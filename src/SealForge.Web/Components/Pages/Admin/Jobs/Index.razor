@@ -1,0 +1,72 @@
+@page "/admin/jobs"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+
+<h3>Admin — Signing Jobs</h3>
+
+@if (jobs is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!jobs.Any())
+{
+    <p>No signing jobs found.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>External Job ID</th>
+                <th>File Name</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Leased By</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var job in jobs)
+            {
+                <tr>
+                    <td><code>@job.ExternalJobId</code></td>
+                    <td>@job.FileName</td>
+                    <td>@job.ArtifactType</td>
+                    <td>
+                        <span class="badge @GetStatusBadgeClass(job.Status)">@job.Status</span>
+                    </td>
+                    <td>@job.CreatedAt.ToString("g")</td>
+                    <td>@(job.LeasedBy ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<SigningJob>? jobs;
+
+    protected override async Task OnInitializedAsync()
+    {
+        jobs = await Db.SigningJobs
+            .OrderByDescending(j => j.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+    }
+
+    private string GetStatusBadgeClass(SigningJobStatus status) => status switch
+    {
+        SigningJobStatus.ReadyForDownload => "bg-success",
+        SigningJobStatus.Failed => "bg-danger",
+        SigningJobStatus.Cancelled => "bg-secondary",
+        SigningJobStatus.Expired => "bg-warning text-dark",
+        SigningJobStatus.BlockedByTokenState => "bg-danger",
+        _ => "bg-info"
+    };
+}

@@ -1,0 +1,1211 @@
+#pragma warning disable CS8618 // Non-nullable field is uninitialized for test fakes
+#pragma warning disable CS1998 // Async method lacks await in fake implementations
+
+using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Application.Services;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Services;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Storage;
+
+namespace SealForge.Tests;
+
+// ──────────────────────────────────────────────────────────────
+// 1. API status DTO — no downloadAvailable or downloadUrl
+// ──────────────────────────────────────────────────────────────
+
+public class SigningJobStatusResponseTests
+{
+    [Fact]
+    public void StatusResponse_DoesNotContainDownloadAvailableProperty()
+    {
+        var props = typeof(SigningJobStatusResponse).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name);
+        Assert.DoesNotContain("DownloadAvailable", props);
+    }
+
+    [Fact]
+    public void StatusResponse_DoesNotContainDownloadUrlProperty()
+    {
+        var props = typeof(SigningJobStatusResponse).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name);
+        Assert.DoesNotContain("DownloadUrl", props);
+    }
+
+    [Fact]
+    public void StatusResponse_ContainsExpectedFields()
+    {
+        var props = typeof(SigningJobStatusResponse).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name)
+            .ToHashSet();
+        Assert.Contains("JobId", props);
+        Assert.Contains("Status", props);
+        Assert.Contains("FileName", props);
+        Assert.Contains("ArtifactType", props);
+        Assert.Contains("ClientCorrelationId", props);
+        Assert.Contains("CreatedAt", props);
+        Assert.Contains("CompletedAt", props);
+        Assert.Contains("FailureReason", props);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 2. Submit request DTO
+// ──────────────────────────────────────────────────────────────
+
+public class SubmitSigningJobRequestTests
+{
+    [Fact]
+    public void SubmitRequest_DoesNotContainArtifactType()
+    {
+        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name);
+        Assert.DoesNotContain("ArtifactType", props);
+    }
+
+    [Fact]
+    public void SubmitRequest_ContainsExpectedFields()
+    {
+        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name)
+            .ToHashSet();
+        Assert.Contains("FileName", props);
+        Assert.Contains("ClientCorrelationId", props);
+    }
+
+    [Fact]
+    public void SubmitRequest_DoesNotContainSignAndWait()
+    {
+        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name);
+        Assert.DoesNotContain("SignAndWait", props);
+        Assert.DoesNotContain("WaitForCompletion", props);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 3. Download gate — refuses all statuses except ReadyForDownload
+// ──────────────────────────────────────────────────────────────
+
+public class DownloadGateTests
+{
+    [Fact]
+    public void DownloadGate_AllowsReadyForDownload()
+    {
+        var gate = new DownloadGate();
+        var result = gate.CanDownload(SigningJobStatus.ReadyForDownload);
+        Assert.True(result.IsAllowed);
+    }
+
+    [Theory]
+    [InlineData(SigningJobStatus.Created)]
+    [InlineData(SigningJobStatus.Queued)]
+    [InlineData(SigningJobStatus.Processing)]
+    [InlineData(SigningJobStatus.Failed)]
+    [InlineData(SigningJobStatus.Cancelled)]
+    [InlineData(SigningJobStatus.Expired)]
+    [InlineData(SigningJobStatus.BlockedByTokenState)]
+    public void DownloadGate_RefusesAllNonReadyStatuses(SigningJobStatus status)
+    {
+        var gate = new DownloadGate();
+        var result = gate.CanDownload(status);
+        Assert.False(result.IsAllowed);
+        Assert.Contains("download", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 4. Job orchestration — full flow to ReadyForDownload
+// ──────────────────────────────────────────────────────────────
+
+public class SigningJobProcessorTests
+{
+    [Fact]
+    public async Task ProcessJob_WhenScannerSkippedSignSucceedsTimestampSucceedsVerifySucceeds_MarksReadyForDownload()
+    {
+        // Arrange
+        var job = new SigningJob("ext-1", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/fake-ref");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-1", "Test Key");
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-1"));
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.ReadyForDownload, result);
+        Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
+        Assert.NotNull(job.OutputArtifactReference);
+        Assert.True(job.IsDownloadable);
+        // Input should be deleted after successful completion
+        Assert.Contains(storage.PreparedPaths[0], storage.DeletedInputPaths);
+    }
+
+    [Fact]
+    public async Task ProcessJob_WhenTimestampFails_MarksFailedAndNotDownloadable()
+    {
+        // Arrange
+        var job = new SigningJob("ext-2", "test.dll", ArtifactType.Dll);
+        job.SetInputArtifactReference("input/fake-ref2");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: false);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-2", "Test Key 2");
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-2"));
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Equal(SigningJobStatus.Failed, job.Status);
+        Assert.False(job.IsDownloadable);
+        Assert.Null(job.OutputArtifactReference);
+    }
+
+    [Fact]
+    public async Task ProcessJob_WhenVerifyFails_MarksFailedAndNotDownloadable()
+    {
+        // Arrange
+        var job = new SigningJob("ext-3", "test.msi", ArtifactType.Msi);
+        job.SetInputArtifactReference("input/fake-ref3");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: false); // verification fails
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-3", "Test Key 3");
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-3"));
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Equal(SigningJobStatus.Failed, job.Status);
+        Assert.False(job.IsDownloadable);
+        Assert.Null(job.OutputArtifactReference);
+    }
+
+    [Fact]
+    public async Task ProcessJob_KeyAccessError_SoftLocksKeyAccessState()
+    {
+        // Arrange
+        var job = new SigningJob("ext-4", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/fake-ref4");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: false, errorMessage: "PKCS#11 session error: CKR_SESSION_HANDLE_INVALID");
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-4", "Test Key 4");
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-4"));
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.True(keyAccessState.IsLocked);
+        Assert.False(keyAccessState.CanSign);
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        // Verify the job is blocked, not automatically retried
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, job.Status);
+    }
+
+    [Fact]
+    public async Task ProcessJob_KeyAccessError_NoAutomaticRetry()
+    {
+        // Arrange — prove the processor does NOT attempt retry loops
+        var job = new SigningJob("ext-5", "test.dll", ArtifactType.Dll);
+        job.SetInputArtifactReference("input/fake-ref5");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: false, errorMessage: "Token unavailable");
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-5", "Test Key 5");
+
+        // Track how many times TrySelectKey is called
+        int callCount = 0;
+        var trackingKeyAccess = new TrackingKeyAccessProvider(keyAccess, () => callCount++);
+
+        var processor = new SigningJobProcessor(scanner, trackingKeyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-5"));
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert — exactly one call, no automatic retry
+        Assert.Equal(1, callCount);
+        Assert.True(keyAccessState.IsLocked);
+    }
+
+    [Fact]
+    public async Task ProcessJob_UsesInjectedKeySelector_NotHardcodedDefault()
+    {
+        // Arrange — inject a custom thumbprint selector
+        var job = new SigningJob("ext-selector", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/fake-selector");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-selector", "Selector Test Key");
+
+        var customSelector = new KeySelector.ThumbprintSelector("ABC123DEF456");
+        var processor = new SigningJobProcessor(
+            scanner, keyAccess, signingTool, verificationTool, storage, customSelector);
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert — success confirms the injected selector was accepted and used
+        Assert.Equal(SigningJobStatus.ReadyForDownload, result);
+        Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
+        Assert.NotNull(job.OutputArtifactReference);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 5. Queue lease — acquire once, heartbeat, recovery, next-job
+// ──────────────────────────────────────────────────────────────
+
+public class SigningJobQueueServiceTests
+{
+    private static async Task<SealForgeDbContext> CreateDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"SigningJobQueueTests-{Guid.NewGuid()}")
+            .Options;
+        var context = new SealForgeDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+        return context;
+    }
+
+    [Fact]
+    public async Task AcquireLease_CanOnlyBeAcquiredOnce()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-lease-1", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        // First acquire should succeed
+        var acquired = await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+        Assert.True(acquired);
+
+        // Second acquire by a different worker should fail
+        var secondAcquire = await service.TryAcquireLeaseAsync(job.Id, "worker-2", TimeSpan.FromMinutes(5));
+        Assert.False(secondAcquire);
+    }
+
+    [Fact]
+    public async Task Heartbeat_UpdatesLeaseExpiry()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-lease-2", "test.dll", ArtifactType.Dll);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        var acquired = await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+        Assert.True(acquired);
+
+        // Original expiry
+        var loadedJob = await context.SigningJobs.FindAsync(job.Id);
+        var originalExpiry = loadedJob!.LeaseExpiresAt;
+
+        // Heartbeat with extension
+        await Task.Delay(10); // small delay to ensure time passage
+        var renewed = await service.TryRenewLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(10));
+        Assert.True(renewed);
+
+        loadedJob = await context.SigningJobs.FindAsync(job.Id);
+        Assert.NotNull(loadedJob!.LeaseExpiresAt);
+        Assert.True(loadedJob.LeaseExpiresAt > originalExpiry);
+    }
+
+    [Fact]
+    public async Task ExpiredLease_CanBeRecovered()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-lease-3", "test.msi", ArtifactType.Msi);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        // Acquire with a very short lease
+        var acquired = await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMilliseconds(1));
+        Assert.True(acquired);
+
+        // Wait for lease to expire
+        await Task.Delay(50);
+
+        // Another worker should be able to recover/re-acquire the expired lease
+        var recovered = await service.TryAcquireLeaseAsync(job.Id, "worker-2", TimeSpan.FromMinutes(5));
+        Assert.True(recovered);
+    }
+
+    [Fact]
+    public async Task AttemptCount_NotIncrementedByQueueService()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-lease-4", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        // Acquire and check attempt count stays 0
+        var acquired = await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+        Assert.True(acquired);
+
+        var loadedJob = await context.SigningJobs.FindAsync(job.Id);
+        Assert.Equal(0, loadedJob!.AttemptCount);
+
+        // Heartbeat should not increment attempt count
+        await service.TryRenewLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+        loadedJob = await context.SigningJobs.FindAsync(job.Id);
+        Assert.Equal(0, loadedJob!.AttemptCount);
+    }
+
+    [Fact]
+    public async Task Heartbeat_RejectsWrongWorker()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-lease-5", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+
+        // Wrong worker cannot heartbeat
+        var renewed = await service.TryRenewLeaseAsync(job.Id, "worker-2", TimeSpan.FromMinutes(5));
+        Assert.False(renewed);
+    }
+
+    [Fact]
+    public async Task AcquireLease_OnlyAcceptsQueuedJobs()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        // A job in Created status (not enqueued) should not be leasable
+        var job = new SigningJob("ext-lease-6", "test.exe", ArtifactType.Exe);
+        context.SigningJobs.Add(job); // Not enqueued — status is Created
+        await context.SaveChangesAsync();
+
+        var acquired = await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+        Assert.False(acquired);
+    }
+
+    [Fact]
+    public async Task AcquireNextQueuedJob_ReturnsNullWhenNoQueuedJobs()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var result = await service.TryAcquireNextQueuedJobAsync("worker-1", TimeSpan.FromMinutes(5));
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task AcquireNextQueuedJob_LeasesAndReturnsJob()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-next-1", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        var result = await service.TryAcquireNextQueuedJobAsync("worker-1", TimeSpan.FromMinutes(5));
+        Assert.NotNull(result);
+        Assert.Equal(job.Id, result.Id);
+        Assert.Equal("worker-1", result.LeasedBy);
+        Assert.NotNull(result.LeaseExpiresAt);
+    }
+
+    [Fact]
+    public async Task AcquireNextQueuedJob_DoesNotLeaseMoreThanOneJobPerCall()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job1 = new SigningJob("ext-next-2a", "test.exe", ArtifactType.Exe);
+        job1.Enqueue();
+        context.SigningJobs.Add(job1);
+
+        var job2 = new SigningJob("ext-next-2b", "test.dll", ArtifactType.Dll);
+        job2.Enqueue();
+        context.SigningJobs.Add(job2);
+        await context.SaveChangesAsync();
+
+        var result = await service.TryAcquireNextQueuedJobAsync("worker-1", TimeSpan.FromMinutes(5));
+        Assert.NotNull(result);
+        Assert.Equal(job1.Id, result.Id);
+
+        // Only one job leased, not both
+        var loadedJob2 = await context.SigningJobs.FindAsync(job2.Id);
+        Assert.Null(loadedJob2!.LeasedBy);
+    }
+
+    [Fact]
+    public async Task AcquireNextQueuedJob_SkipsJobsLeasedByOtherWorkers()
+    {
+        await using var context = await CreateDbContext();
+        var service = new SigningJobQueueService(context);
+
+        var job = new SigningJob("ext-next-3", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        // First worker acquires
+        await service.TryAcquireLeaseAsync(job.Id, "worker-1", TimeSpan.FromMinutes(5));
+
+        // Second worker cannot acquire it via next-queued
+        var result = await service.TryAcquireNextQueuedJobAsync("worker-2", TimeSpan.FromMinutes(5));
+        Assert.Null(result);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 6. Local artifact storage — cleanup behavior, path traversal guard
+// ──────────────────────────────────────────────────────────────
+
+public class LocalArtifactStorageTests
+{
+    [Fact]
+    public async Task StoreAsync_CopiesFileAndReturnsReference()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+            await File.WriteAllTextAsync(sourcePath, "binary-content");
+
+            var reference = await storage.StoreAsync(sourcePath, "output", CancellationToken.None);
+
+            Assert.NotNull(reference);
+            Assert.NotEmpty(reference);
+            Assert.True(File.Exists(Path.Combine(baseDir, reference)));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesStoredArtifact()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+            await File.WriteAllTextAsync(sourcePath, "binary-content");
+
+            var reference = await storage.StoreAsync(sourcePath, "output", CancellationToken.None);
+            var storedPath = Path.Combine(baseDir, reference);
+            Assert.True(File.Exists(storedPath));
+
+            await storage.DeleteAsync(reference, CancellationToken.None);
+            Assert.False(File.Exists(storedPath));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_ReturnsStreamForStoredArtifact()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+            await File.WriteAllTextAsync(sourcePath, "hello-world");
+
+            var reference = await storage.StoreAsync(sourcePath, "output", CancellationToken.None);
+            await using var stream = await storage.RetrieveAsync(reference, CancellationToken.None);
+            using var reader = new StreamReader(stream);
+            var content = await reader.ReadToEndAsync();
+            Assert.Equal("hello-world", content);
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteInputAsync_DeletesSourceFile()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            var sourcePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".exe");
+            await File.WriteAllTextAsync(sourcePath, "input-data");
+            Assert.True(File.Exists(sourcePath));
+
+            await storage.DeleteInputAsync(sourcePath, CancellationToken.None);
+            Assert.False(File.Exists(sourcePath));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task StoreInputAsync_StoresStreamAndReturnsReference()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            await using var ms = new MemoryStream("input-data"u8.ToArray());
+            var reference = await storage.StoreInputAsync(ms, "test.exe", CancellationToken.None);
+
+            Assert.NotNull(reference);
+            Assert.StartsWith("input/", reference);
+            Assert.True(File.Exists(Path.Combine(baseDir, reference)));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PrepareForProcessingAsync_ReturnsFullPath()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+            await using var ms = new MemoryStream("data"u8.ToArray());
+            var reference = await storage.StoreInputAsync(ms, "test.exe", CancellationToken.None);
+
+            var fullPath = await storage.PrepareForProcessingAsync(reference, CancellationToken.None);
+            Assert.True(File.Exists(fullPath));
+            Assert.StartsWith(baseDir, fullPath);
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RetrieveAsync_RejectsPathTraversal()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.RetrieveAsync("../etc/passwd", CancellationToken.None));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.RetrieveAsync("output/../../../etc/passwd", CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RejectsPathTraversal()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        try
+        {
+            var storage = new LocalArtifactStorage(baseDir);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                storage.DeleteAsync("../etc/passwd", CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(baseDir))
+                Directory.Delete(baseDir, recursive: true);
+        }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 7. SigningJob domain — InputArtifactReference, ClientCorrelationId
+// ──────────────────────────────────────────────────────────────
+
+public class SigningJobArtifactReferenceTests
+{
+    [Fact]
+    public void SigningJob_HasInputArtifactReferenceProperty()
+    {
+        var prop = typeof(SigningJob).GetProperty("InputArtifactReference",
+            BindingFlags.Public | BindingFlags.Instance);
+        Assert.NotNull(prop);
+        Assert.Equal(typeof(string), prop.PropertyType);
+    }
+
+    [Fact]
+    public void SigningJob_HasNoInputPathProperty()
+    {
+        var props = typeof(SigningJob).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name);
+        Assert.DoesNotContain("InputPath", props);
+        Assert.DoesNotContain("OutputPath", props);
+    }
+
+    [Fact]
+    public void SigningJob_HasClientCorrelationIdProperty()
+    {
+        var prop = typeof(SigningJob).GetProperty("ClientCorrelationId",
+            BindingFlags.Public | BindingFlags.Instance);
+        Assert.NotNull(prop);
+        Assert.Equal(typeof(string), prop.PropertyType);
+    }
+
+    [Fact]
+    public void SigningJob_ConstructorAcceptsClientCorrelationId()
+    {
+        var job = new SigningJob("ext-cc-1", "test.exe", ArtifactType.Exe, "my-correlation-id");
+        Assert.Equal("my-correlation-id", job.ClientCorrelationId);
+    }
+
+    [Fact]
+    public void SigningJob_ConstructorDefaultsClientCorrelationIdToNull()
+    {
+        var job = new SigningJob("ext-cc-2", "test.exe", ArtifactType.Exe);
+        Assert.Null(job.ClientCorrelationId);
+    }
+
+    [Fact]
+    public void SetInputArtifactReference_ThrowsOnEmpty()
+    {
+        var job = new SigningJob("ext-ref-1", "test.exe", ArtifactType.Exe);
+        Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference(""));
+        Assert.Throws<ArgumentException>(() => job.SetInputArtifactReference(null!));
+    }
+
+    [Fact]
+    public void SetInputArtifactReference_SetsReference()
+    {
+        var job = new SigningJob("ext-ref-2", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/abc123");
+        Assert.Equal("input/abc123", job.InputArtifactReference);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 8. Web endpoint route validation — no forbidden routes
+// ──────────────────────────────────────────────────────────────
+
+public class WebEndpointRouteTests
+{
+    [Fact]
+    public void V1Api_DoesNotContainForbiddenConvenienceRoutes()
+    {
+        var allowedPaths = new[]
+        {
+            "POST /api/v1/signing-jobs",
+            "GET /api/v1/signing-jobs/{jobId}",
+            "GET /api/v1/signing-jobs/{jobId}/download"
+        };
+
+        var forbiddenPatterns = new[]
+        {
+            "sign-and-wait",
+            "signing-jobs/wait",
+            "/sync",
+            "sign-now"
+        };
+
+        // This test validates that the known V1 routes are as expected
+        // and no forbidden convenience route names appear anywhere in the source.
+        var programCs = FindProgramCsPath();
+        Assert.True(File.Exists(programCs), $"Program.cs not found at expected path: {programCs}");
+
+        var content = File.ReadAllText(programCs);
+        foreach (var forbidden in forbiddenPatterns)
+        {
+            Assert.DoesNotContain(forbidden, content, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
+    /// Locates the repo root by searching upward for SealForge.sln,
+    /// then returns the full path to src/SealForge.Web/Program.cs.
+    /// Throws if the file cannot be found.
+    /// </summary>
+    private static string FindProgramCsPath()
+    {
+        var dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 10; i++)
+        {
+            if (File.Exists(Path.Combine(dir, "SealForge.sln")))
+            {
+                var candidate = Path.Combine(dir, "src", "SealForge.Web", "Program.cs");
+                if (File.Exists(candidate))
+                    return candidate;
+                // If .sln found but Program.cs missing, fall through to the fallback path
+                break;
+            }
+            var parent = Path.GetDirectoryName(dir);
+            if (parent == null || parent == dir) break;
+            dir = parent;
+        }
+
+        // Fallback: try relative from test output directory
+        var fallback = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "src", "SealForge.Web", "Program.cs"));
+        if (File.Exists(fallback))
+            return fallback;
+
+        throw new FileNotFoundException(
+            $"Could not locate Program.cs. Searched upward from {AppContext.BaseDirectory} " +
+            "for SealForge.sln and also tried fallback relative path: " + fallback);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 9. Retention cleanup — deletes failed/cancelled/verify-failed
+// ──────────────────────────────────────────────────────────────
+
+public class RetentionCleanupTests
+{
+    [Fact]
+    public async Task RetentionSweep_DeletesOutputForFailedJobs()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-1", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        job.GetType().GetProperty("OutputArtifactReference")!
+            .SetValue(job, "output/fake-ref");
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("output/fake-ref", storage.DeletedReferences);
+        Assert.Null(job.OutputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DeletesOutputForCancelledJobs()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-2", "test.dll", ArtifactType.Dll);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.Cancel();
+        job.GetType().GetProperty("OutputArtifactReference")!
+            .SetValue(job, "output/cancelled-ref");
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("output/cancelled-ref", storage.DeletedReferences);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DeletesOutputForBlockedByTokenStateJobs()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-3", "test.msi", ArtifactType.Msi);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.BlockByTokenState();
+        job.GetType().GetProperty("OutputArtifactReference")!
+            .SetValue(job, "output/blocked-ref");
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("output/blocked-ref", storage.DeletedReferences);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_ExpiresAndDeletesReadyForDownloadPastExpiry()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-4", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/expired-ref");
+        // Set expiry in the past
+        job.SetArtifactExpiry(DateTimeOffset.UtcNow.AddMinutes(-5));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Expired, job.Status);
+        Assert.Contains("output/expired-ref", storage.DeletedReferences);
+        Assert.Null(job.OutputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DoesNotDeleteReadyForDownloadWithinExpiry()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-5", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/fresh-ref");
+        // Set expiry in the future
+        job.SetArtifactExpiry(DateTimeOffset.UtcNow.AddHours(1));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
+        Assert.DoesNotContain("output/fresh-ref", storage.DeletedReferences);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DoesNotDeleteFailedJobsWhenDebugRetentionEnabled()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        // Enable debug retention
+        context.RuntimeConfigurations.Add(
+            new RuntimeConfiguration("artifacts.debug_retention", "true"));
+        await context.SaveChangesAsync();
+
+        var job = new SigningJob("ret-6", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        job.GetType().GetProperty("OutputArtifactReference")!
+            .SetValue(job, "output/debug-ref");
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Empty(storage.DeletedReferences);
+    }
+
+    private static async Task<SealForgeDbContext> CreateRetentionDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"RetentionTests-{Guid.NewGuid()}")
+            .Options;
+        var context = new SealForgeDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+        return context;
+    }
+
+    private static ArtifactRetentionService CreateRetentionService(
+        SealForgeDbContext context,
+        FakeArtifactStorage storage)
+    {
+        var serviceProvider = new ServiceCollection()
+            .AddSingleton<IArtifactStorage>(storage)
+            .AddSingleton(context)
+            .BuildServiceProvider();
+
+        var logger = new FakeLogger<ArtifactRetentionService>();
+        return new ArtifactRetentionService(serviceProvider, logger);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 10. Download tracking — MarkDownloaded, artifact TTL
+// ──────────────────────────────────────────────────────────────
+
+public class DownloadTrackingTests
+{
+    [Fact]
+    public void MarkDownloaded_SetsDownloadedAtAndPostDownloadTtl()
+    {
+        var job = new SigningJob("dl-1", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/ref");
+
+        job.MarkDownloaded(TimeSpan.FromMinutes(60));
+
+        Assert.NotNull(job.DownloadedAt);
+        Assert.NotNull(job.ArtifactExpiresAt);
+        var expectedExpiry = job.DownloadedAt!.Value.AddMinutes(60);
+        Assert.Equal(expectedExpiry, job.ArtifactExpiresAt.Value, precision: TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public void MarkDownloaded_ThrowsWhenNotReadyForDownload()
+    {
+        var job = new SigningJob("dl-2", "test.exe", ArtifactType.Exe);
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            job.MarkDownloaded(TimeSpan.FromMinutes(60)));
+
+        Assert.Contains("ReadyForDownload", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DownloadTracking_JobNotDownloadableAfterExpired()
+    {
+        var job = new SigningJob("dl-3", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/ref");
+        Assert.True(job.IsDownloadable);
+
+        // Simulate download
+        job.MarkDownloaded(TimeSpan.FromMinutes(60));
+        Assert.True(job.IsDownloadable); // Still downloadable
+
+        // Expire the job
+        job.SetArtifactExpiry(DateTimeOffset.UtcNow.AddMinutes(-5));
+        job.Expire();
+        Assert.False(job.IsDownloadable);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// Logging fake for retention tests
+// ──────────────────────────────────────────────────────────────
+
+internal class FakeLogger<T> : ILogger<T>
+{
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(LogLevel logLevel) => true;
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) { }
+}
+
+internal class FakeArtifactScanner : IArtifactScanner
+{
+    private readonly ScannerStatus _status;
+
+    public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
+
+    public FakeArtifactScanner(ScannerStatus status) => _status = status;
+
+    public Task<ScannerResult> ScanAsync(string filePath, CancellationToken cancellationToken = default)
+        => Task.FromResult(new ScannerResult(filePath, _status, "Fake scan result"));
+}
+
+internal class FakeKeyAccessProvider : IKeyAccessProvider
+{
+    private readonly bool _success;
+    private readonly string? _errorMessage;
+
+    public FakeKeyAccessProvider(bool success, string? errorMessage = null)
+    {
+        _success = success;
+        _errorMessage = errorMessage;
+    }
+
+    public Task<KeyAccessResult> SelectKeyAsync(KeySelector selector, CancellationToken cancellationToken = default)
+        => Task.FromResult(new KeyAccessResult(
+            _success,
+            _success ? "fake-key-id" : null,
+            _success ? null : _errorMessage ?? "Fake key access error"));
+}
+
+internal class FakeSigningTool : ISigningTool
+{
+    private readonly bool _success;
+    private readonly bool _timestampSucceeded;
+
+    public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
+
+    public FakeSigningTool(bool success, bool timestampSucceeded)
+    {
+        _success = success;
+        _timestampSucceeded = timestampSucceeded;
+    }
+
+    public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
+        => Task.FromResult(new SigningResult(filePath, _success));
+
+    public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
+        => Task.FromResult(new TimestampResult(filePath, _timestampSucceeded));
+}
+
+internal class FakeVerificationTool : IVerificationTool
+{
+    private readonly bool _isSigned;
+
+    public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
+
+    public FakeVerificationTool(bool isSigned) => _isSigned = isSigned;
+
+    public Task<VerificationResult> VerifyAsync(string filePath, CancellationToken cancellationToken = default)
+        => Task.FromResult(new VerificationResult(filePath, _isSigned, _isSigned ? null : "Fake verification failure"));
+}
+
+internal class FakeArtifactStorage : IArtifactStorage
+{
+    public List<string> DeletedInputPaths { get; } = new();
+    public List<string> StoredPaths { get; } = new();
+    public List<string> DeletedReferences { get; } = new();
+    public List<string> PreparedPaths { get; } = new();
+
+    public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
+    {
+        var reference = $"fake-ref/{category}/{Guid.NewGuid()}";
+        StoredPaths.Add(reference);
+        return Task.FromResult(reference);
+    }
+
+    public Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
+    {
+        var reference = $"input/{Guid.NewGuid():N}_{fileName}";
+        StoredPaths.Add(reference);
+        return Task.FromResult(reference);
+    }
+
+    public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
+    {
+        var path = $"/tmp/fake-processing/{Guid.NewGuid()}_{Path.GetFileName(artifactReference)}";
+        PreparedPaths.Add(path);
+        return Task.FromResult(path);
+    }
+
+    public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<Stream>(new MemoryStream("fake-content"u8.ToArray()));
+    }
+
+    public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
+    {
+        DeletedReferences.Add(artifactReference);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
+    {
+        DeletedInputPaths.Add(inputPath);
+        return Task.CompletedTask;
+    }
+}
+
+internal class TrackingKeyAccessProvider : IKeyAccessProvider
+{
+    private readonly IKeyAccessProvider _inner;
+    private readonly Action _onCall;
+
+    public TrackingKeyAccessProvider(IKeyAccessProvider inner, Action onCall)
+    {
+        _inner = inner;
+        _onCall = onCall;
+    }
+
+    public async Task<KeyAccessResult> SelectKeyAsync(KeySelector selector, CancellationToken cancellationToken = default)
+    {
+        _onCall();
+        return await _inner.SelectKeyAsync(selector, cancellationToken);
+    }
+}

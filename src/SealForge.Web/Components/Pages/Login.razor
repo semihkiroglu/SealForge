@@ -1,0 +1,185 @@
+@page "/login"
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using SealForge.Web.Auth
+@inject InteractiveLoginService LoginService
+@inject NavigationManager Navigation
+@inject IHttpContextAccessor HttpContextAccessor
+
+<h3>Login</h3>
+
+@if (!string.IsNullOrEmpty(ErrorMessage))
+{
+    <div class="alert alert-danger">@ErrorMessage</div>
+}
+
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="alert alert-info">@Message</div>
+}
+
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5>Password + TOTP Login</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="username" class="form-label">Username</label>
+                    <input id="username" type="text" class="form-control" @bind="Username" />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <input id="password" type="password" class="form-control" @bind="Password" />
+                </div>
+                <div class="mb-3">
+                    <label for="totpCode" class="form-label">TOTP Code (if MFA enrolled)</label>
+                    <input id="totpCode" type="text" class="form-control" @bind="TotpCode" placeholder="000000" />
+                    <small class="form-text text-muted">Enter the 6-digit code from your authenticator app.</small>
+                </div>
+                <button class="btn btn-primary" @onclick="LoginWithPassword" disabled="@IsLoggingIn">
+                    @(IsLoggingIn ? "Logging in..." : "Log In")
+                </button>
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-header">
+                <h5>Recovery Code</h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="recoveryCode" class="form-label">Recovery Code</label>
+                    <input id="recoveryCode" type="text" class="form-control" @bind="RecoveryCode" />
+                </div>
+                <button class="btn btn-warning" @onclick="LoginWithRecoveryCode" disabled="@IsLoggingIn">
+                    Use Recovery Code
+                </button>
+                <small class="form-text text-muted d-block mt-2">
+                    Using a recovery code will require MFA re-enrollment.
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string? Username { get; set; }
+    private string? Password { get; set; }
+    private string? TotpCode { get; set; }
+    private string? RecoveryCode { get; set; }
+    private string? ErrorMessage { get; set; }
+    private string? Message { get; set; }
+    private bool IsLoggingIn { get; set; }
+
+    private async Task LoginWithPassword()
+    {
+        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
+        {
+            ErrorMessage = "Username and password are required.";
+            return;
+        }
+
+        IsLoggingIn = true;
+        ErrorMessage = null;
+        Message = null;
+
+        try
+        {
+            var result = await LoginService.LoginWithPasswordAsync(Username, Password, TotpCode);
+
+            if (!result.Success)
+            {
+                ErrorMessage = result.FailureReason ?? "Login failed.";
+                return;
+            }
+
+            if (result.Principal == null)
+            {
+                ErrorMessage = "Login failed — no principal returned.";
+                return;
+            }
+
+            if (result.FailureReason != null)
+            {
+                Message = result.FailureReason;
+            }
+
+            // Sign in with cookie
+            var httpContext = HttpContextAccessor.HttpContext;
+            if (httpContext != null)
+            {
+                await httpContext.SignInAsync(
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    result.Principal,
+                    InteractiveLoginService.CreateSessionProperties());
+
+                Navigation.NavigateTo("/", forceLoad: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Login error: {ex.Message}";
+        }
+        finally
+        {
+            IsLoggingIn = false;
+        }
+    }
+
+    private async Task LoginWithRecoveryCode()
+    {
+        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(RecoveryCode))
+        {
+            ErrorMessage = "Username and recovery code are required.";
+            return;
+        }
+
+        IsLoggingIn = true;
+        ErrorMessage = null;
+        Message = null;
+
+        try
+        {
+            var result = await LoginService.LoginWithRecoveryCodeAsync(Username, RecoveryCode);
+
+            if (!result.Success)
+            {
+                ErrorMessage = result.FailureReason ?? "Recovery code login failed.";
+                return;
+            }
+
+            if (result.Principal == null)
+            {
+                ErrorMessage = "Recovery code login failed — no principal returned.";
+                return;
+            }
+
+            if (result.FailureReason != null)
+            {
+                Message = result.FailureReason;
+            }
+
+            // Sign in with cookie (limited session — no MFA claim)
+            var httpContext = HttpContextAccessor.HttpContext;
+            if (httpContext != null)
+            {
+                await httpContext.SignInAsync(
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    result.Principal,
+                    InteractiveLoginService.CreateSessionProperties());
+
+                Navigation.NavigateTo("/mfa-reenroll", forceLoad: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Recovery code login error: {ex.Message}";
+        }
+        finally
+        {
+            IsLoggingIn = false;
+        }
+    }
+}

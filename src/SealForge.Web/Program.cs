@@ -1,0 +1,291 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.EntityFrameworkCore;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Application.Policies;
+using SealForge.Application.Services;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
+using SealForge.Infrastructure.Services;
+using SealForge.Infrastructure.Storage;
+using SealForge.Web.Auth;
+using SealForge.Web.Components;
+using SealForge.Web.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Add services to the container.
+builder.Services.AddDbContext<SealForgeDbContext>(options =>
+    options.UseNpgsql(
+        builder.Configuration.GetConnectionString("SealForgeDb") ??
+        "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"));
+
+builder.Services.AddScoped<DownloadGate>();
+builder.Services.AddScoped<SigningJobQueueService>();
+builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
+
+// Retention: periodic cleanup of expired artifacts
+builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
+builder.Services.AddHostedService(sp => (ArtifactRetentionService)sp.GetRequiredService<IArtifactRetentionService>());
+
+// ── Security Services ────────────────────────────────────────────
+builder.Services.AddScoped<IApiKeyHasher, ApiKeyHasher>();
+builder.Services.AddScoped<IApiKeyCredentialService, ApiKeyCredentialService>();
+builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
+builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
+    new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
+builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
+builder.Services.AddScoped<InteractiveLoginService>();
+
+// Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
+// In production, provide key file path via configuration.
+var secretProtectorKeyPath = builder.Configuration.GetValue<string>("SecretProtector:KeyFilePath")
+    ?? "/run/secrets/sealforge_protector_key";
+builder.Services.AddSingleton<ISecretProtector>(sp =>
+    new FileBasedSecretProtector(secretProtectorKeyPath, sp.GetService<ILogger<FileBasedSecretProtector>>()));
+
+// Register the admin action auth service BEFORE auth middleware so it's available
+builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionAuthorizationService>();
+
+// ── Authentication ───────────────────────────────────────────────
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    })
+    .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
+    {
+        options.Cookie.Name = ".SealForge.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.ExpireTimeSpan = AuthConstants.SessionDuration;
+        options.SlidingExpiration = false;
+        options.LoginPath = "/login";
+        options.LogoutPath = "/logout";
+        options.AccessDeniedPath = "/access-denied";
+    })
+    .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
+        AuthConstants.ApiKeyScheme, null);
+
+// ── Authorization Policies ──────────────────────────────────────
+builder.Services.AddAuthorization(options =>
+{
+    // API client policy: requires API key authentication
+    options.AddPolicy(AuthConstants.ApiClientPolicy, policy =>
+    {
+        policy.AuthenticationSchemes.Add(AuthConstants.ApiKeyScheme);
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodApiKey);
+    });
+
+    // Interactive admin policy: requires interactive cookie with MFA and admin role
+    options.AddPolicy(AuthConstants.InteractiveAdminPolicy, policy =>
+    {
+        policy.AuthenticationSchemes.Add(CookieAuthenticationDefaults.AuthenticationScheme);
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive);
+        policy.RequireClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue);
+        policy.RequireClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+        policy.RequireRole("InteractiveUser");
+    });
+});
+
+// Razor components and Blazor Server
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+builder.Services.AddCascadingAuthenticationState();
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+builder.Services.AddScoped<IArtifactTypeDetector, ArtifactTypeDetector>();
+builder.Services.AddScoped<IArtifactStorage>(sp =>
+    new LocalArtifactStorage(Path.Combine(Directory.GetCurrentDirectory(), "artifacts")));
+
+// HttpContext accessor for login pages
+builder.Services.AddHttpContextAccessor();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseHttpsRedirection();
+app.UseStaticFiles();
+app.UseAntiforgery();
+
+// ── Authentication & Authorization Middleware ────────────────────
+app.UseAuthentication();
+app.UseAuthorization();
+
+// ─────────────────────────────────────────────────────────────────
+// V1 Blazor Admin UI — component routing with per-page auth
+// MapRazorComponents without global RequireAuthorization so login
+// is reachable; individual admin pages use [Authorize] attributes.
+// ─────────────────────────────────────────────────────────────────
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+// ─────────────────────────────────────────────────────────────────
+// V1 Async Job API — no synchronous convenience route
+// Requires API key authentication
+// ─────────────────────────────────────────────────────────────────
+
+var v1Api = app.MapGroup("/api/v1")
+    .RequireAuthorization(AuthConstants.ApiClientPolicy);
+
+// POST /api/v1/signing-jobs — submit a new signing job via multipart form
+v1Api.MapPost("/signing-jobs", async (
+    HttpRequest request,
+    SealForgeDbContext db,
+    IArtifactStorage storage,
+    IArtifactTypeDetector detector,
+    CancellationToken ct) =>
+{
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { error = "Expected multipart/form-data." });
+
+    var form = await request.ReadFormAsync(ct);
+    var file = form.Files["artifact"];
+    var clientCorrelationId = form["clientCorrelationId"].FirstOrDefault();
+
+    if (file == null || file.Length == 0)
+        return Results.BadRequest(new { error = "Artifact file is required." });
+
+    // Store the uploaded input artifact first
+    await using var uploadStream = file.OpenReadStream();
+    var inputArtifactReference = await storage.StoreInputAsync(uploadStream, file.FileName, ct);
+
+    // Detect and validate artifact type from stored file content
+    ArtifactType artifactType;
+    try
+    {
+        var storedPath = await storage.PrepareForProcessingAsync(inputArtifactReference, ct);
+        await using var storedStream = new FileStream(storedPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var detection = await detector.DetectAsync(file.FileName, storedStream, ct);
+
+        if (!detection.IsSuccess)
+        {
+            // Detection failed — clean up stored file and return appropriate error
+            await storage.DeleteAsync(inputArtifactReference, ct);
+            return detection.ErrorKind switch
+            {
+                DetectionErrorKind.UnsupportedType => Results.Json(new { error = detection.ErrorDetail }, statusCode: 415),
+                DetectionErrorKind.ContentMismatch => Results.BadRequest(new { error = detection.ErrorDetail }),
+                _ => Results.BadRequest(new { error = detection.ErrorDetail })
+            };
+        }
+
+        artifactType = detection.DetectedType!.Value;
+    }
+    catch (OperationCanceledException)
+    {
+        // Clean up before propagating cancellation — do not swallow
+        await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        throw;
+    }
+    catch (FileNotFoundException)
+    {
+        await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        return Results.Problem("Stored artifact could not be found for type detection.");
+    }
+    catch (DirectoryNotFoundException)
+    {
+        await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        return Results.Problem("Stored artifact could not be found for type detection.");
+    }
+    catch (Exception)
+    {
+        await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        return Results.Problem("An unexpected error occurred while processing the artifact.");
+    }
+
+    var job = new SigningJob(
+        Guid.NewGuid().ToString("N"),
+        file.FileName,
+        artifactType,
+        clientCorrelationId);
+
+    job.SetInputArtifactReference(inputArtifactReference);
+    job.Enqueue();
+
+    db.SigningJobs.Add(job);
+    await db.SaveChangesAsync(ct);
+
+    var response = new SigningJobStatusResponse(
+        job.Id,
+        job.Status.ToString(),
+        job.FileName,
+        job.ArtifactType.ToString(),
+        job.ClientCorrelationId,
+        job.CreatedAt,
+        null,
+        null);
+
+    return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);
+})
+.WithName("SubmitSigningJob");
+
+// GET /api/v1/signing-jobs/{jobId} — get job status
+v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
+    Guid jobId,
+    SealForgeDbContext db,
+    CancellationToken ct) =>
+{
+    var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
+    if (job == null)
+        return Results.NotFound(new { error = "Signing job not found." });
+
+    var response = new SigningJobStatusResponse(
+        job.Id,
+        job.Status.ToString(),
+        job.FileName,
+        job.ArtifactType.ToString(),
+        job.ClientCorrelationId,
+        job.CreatedAt,
+        job.CompletedAt,
+        job.FailureReason);
+
+    return Results.Ok(response);
+})
+.WithName("GetSigningJobStatus");
+
+// GET /api/v1/signing-jobs/{jobId}/download — download signed artifact
+v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
+    Guid jobId,
+    SealForgeDbContext db,
+    DownloadGate downloadGate,
+    IArtifactStorage storage,
+    CancellationToken ct) =>
+{
+    var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
+    if (job == null)
+        return Results.NotFound(new { error = "Signing job not found." });
+
+    var gateResult = downloadGate.CanDownload(job.Status);
+    if (!gateResult.IsAllowed)
+        return Results.Forbid();
+
+    if (string.IsNullOrEmpty(job.OutputArtifactReference))
+        return Results.NotFound(new { error = "Artifact not available." });
+
+    var stream = await storage.RetrieveAsync(job.OutputArtifactReference, ct);
+
+    // Track download — sets short post-download TTL for artifact cleanup
+    job.MarkDownloaded(TimeSpan.FromMinutes(30));
+    await db.SaveChangesAsync(ct);
+
+    return Results.File(stream, "application/octet-stream", job.FileName);
+})
+.WithName("DownloadSignedArtifact");
+
+app.Run();

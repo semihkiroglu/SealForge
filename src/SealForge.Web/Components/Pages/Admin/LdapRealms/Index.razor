@@ -1,0 +1,58 @@
+@page "/admin/ldap-realms"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+
+<h3>Admin — LDAP Realms</h3>
+
+@if (realms is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!realms.Any())
+{
+    <p>No authentication realms configured.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Display Name</th>
+                <th>Built-in</th>
+                <th>Enabled</th>
+                <th>LDAP Server</th>
+                <th>Base DN</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var realm in realms)
+            {
+                <tr>
+                    <td>@realm.Name</td>
+                    <td>@realm.DisplayName</td>
+                    <td>@(realm.IsBuiltIn ? "Yes" : "No")</td>
+                    <td>@(realm.Enabled ? "Yes" : "No")</td>
+                    <td>@(realm.LdapServer ?? "—")</td>
+                    <td>@(realm.LdapBaseDn ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<AuthRealm>? realms;
+
+    protected override async Task OnInitializedAsync()
+    {
+        realms = await Db.AuthRealms
+            .OrderBy(r => r.Name)
+            .ToListAsync();
+    }
+}

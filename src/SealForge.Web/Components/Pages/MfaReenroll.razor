@@ -1,0 +1,50 @@
+@page "/mfa-reenroll"
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Domain.Entities
+@using SealForge.Web.Auth
+@inject SealForgeDbContext Db
+@inject NavigationManager Navigation
+@inject IHttpContextAccessor HttpContextAccessor
+
+<h3>MFA Re-Enrollment Required</h3>
+
+<div class="alert alert-warning">
+    <p>
+        Your MFA session requires re-enrollment. This typically happens after using a recovery code.
+        Please contact an administrator to reset your MFA enrollment, or re-enroll using your authenticator app.
+    </p>
+</div>
+
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="alert @(MessageIsError ? "alert-danger" : "alert-success")">@Message</div>
+}
+
+<div class="card">
+    <div class="card-header">
+        <h5>Re-Enroll MFA</h5>
+    </div>
+    <div class="card-body">
+        <p>In V1.0.0, MFA re-enrollment is performed by an admin via the MFA Reset page. This placeholder page acknowledges the re-enrollment requirement.</p>
+
+        <button class="btn btn-secondary" @onclick="Logout">Log Out and Return to Login</button>
+    </div>
+</div>
+
+@code {
+    private string? Message { get; set; }
+    private bool MessageIsError { get; set; }
+
+    private async Task Logout()
+    {
+        var httpContext = HttpContextAccessor.HttpContext;
+        if (httpContext != null)
+        {
+            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+}

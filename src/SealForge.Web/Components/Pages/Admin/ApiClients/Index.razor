@@ -1,0 +1,58 @@
+@page "/admin/api-clients"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+
+<h3>Admin — API Clients</h3>
+
+@if (clients is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!clients.Any())
+{
+    <p>No API clients configured.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Key Prefix</th>
+                <th>Enabled</th>
+                <th>Scopes</th>
+                <th>IP Allowlist</th>
+                <th>Expires</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var client in clients)
+            {
+                <tr>
+                    <td>@client.Name</td>
+                    <td><code>@client.KeyPrefix...</code></td>
+                    <td>@(client.Enabled ? "Yes" : "No")</td>
+                    <td>@(client.Scopes ?? "—")</td>
+                    <td>@(client.IpAllowlist ?? "—")</td>
+                    <td>@(client.ExpiresAt?.ToString("g") ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ApiClient>? clients;
+
+    protected override async Task OnInitializedAsync()
+    {
+        clients = await Db.ApiClients
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+    }
+}

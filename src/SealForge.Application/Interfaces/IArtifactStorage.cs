@@ -1,0 +1,38 @@
+namespace SealForge.Application.Interfaces;
+
+/// <summary>
+/// Abstraction for artifact storage. Domain stores neutral artifact references.
+/// </summary>
+public interface IArtifactStorage
+{
+    /// <summary>
+    /// Store a file from sourcePath, returning an artifact reference.
+    /// </summary>
+    Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Store an uploaded input stream, returning a neutral artifact reference.
+    /// </summary>
+    Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Prepare a stored artifact for processing by resolving its reference to a local filesystem path.
+    /// The caller can use the returned path with scanner/signing/verification tools.
+    /// </summary>
+    Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieve a stored artifact as a stream.
+    /// </summary>
+    Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete a stored artifact by reference.
+    /// </summary>
+    Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete the original input file after processing.
+    /// </summary>
+    Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default);
+}

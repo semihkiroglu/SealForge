@@ -1,0 +1,57 @@
+@page "/admin/signing-assignments"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+
+<h3>Admin — Signing Assignments</h3>
+
+@if (assignments is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!assignments.Any())
+{
+    <p>No signing assignments configured.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>API Client</th>
+                <th>User ID</th>
+                <th>Certificate Thumbprint</th>
+                <th>Enabled</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var assignment in assignments)
+            {
+                <tr>
+                    <td>@assignment.Name</td>
+                    <td>@(assignment.ApiClient?.Name ?? "—")</td>
+                    <td>@(assignment.UserId?.ToString() ?? "—")</td>
+                    <td><code>@(assignment.CertificateThumbprint ?? "—")</code></td>
+                    <td>@(assignment.Enabled ? "Yes" : "No")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<SigningAssignment>? assignments;
+
+    protected override async Task OnInitializedAsync()
+    {
+        assignments = await Db.SigningAssignments
+            .Include(a => a.ApiClient)
+            .OrderBy(a => a.Name)
+            .ToListAsync();
+    }
+}

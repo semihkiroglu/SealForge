@@ -1,0 +1,98 @@
+# SealForge Production Docker Compose (standalone)
+#
+# Standalone production compose file using pre-built images from Docker Hub.
+# Does NOT build locally — all images come from Docker Hub.
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Environment variables (set in .env or shell):
+#   SEALFORGE_IMAGE_NAMESPACE  — Docker Hub namespace (default: semihkiroglu)
+#   SEALFORGE_IMAGE_TAG        — Image tag (default: latest)
+#   Image naming: sealforge:web-${TAG} and sealforge:worker-jsign-${TAG}
+#
+# Example:
+#   SEALFORGE_IMAGE_NAMESPACE=semihkiroglu \
+#   SEALFORGE_IMAGE_TAG=v1.0.0 \
+#   docker compose -f docker-compose.prod.yml up -d
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  reverse-proxy:
+    image: nginx:alpine
+    container_name: sealforge-reverse-proxy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - sealforge-web
+    logging: *default-logging
+
+  sealforge-web:
+    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:web-${SEALFORGE_IMAGE_TAG:-latest}
+    container_name: sealforge-web
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *default-logging
+    # Web must NOT mount sensitive worker resources
+
+  sealforge-worker-jsign:
+    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-latest}
+    container_name: sealforge-worker-jsign
+    restart: unless-stopped
+    environment:
+      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      - Worker__Pkcs11ModulePath=/usr/lib/pkcs11/libeToken.so
+      - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
+      - Worker__PinSecretFilePath=/run/secrets/token_pin
+      - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}
+      - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
+      - Worker__SecretsDirectory=/run/secrets
+    volumes:
+      # Worker-only mounts — PIN, PKCS#11, trust certs, artifact storage
+      - ./secrets/token_pin:/run/secrets/token_pin:ro
+      - ./pkcs11:/usr/lib/pkcs11:ro
+      - ./trust:/etc/ssl/certs/sealforge:ro
+      - artifacts:/var/lib/sealforge/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # No public ports exposed
+    # privileged: true  # LAST RESORT only — see docs
+    logging: *default-logging
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: sealforge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: sealforge
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+volumes:
+  pgdata:
+  artifacts:

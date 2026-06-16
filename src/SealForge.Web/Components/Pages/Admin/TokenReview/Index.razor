@@ -1,0 +1,177 @@
+@page "/admin/token-review"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Interfaces
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+@inject NavigationManager Navigation
+@inject IAdminActionAuthorizationService AdminAuth
+
+<h3>Admin — Token / Key Access Review</h3>
+
+@if (keyStates is null)
+{
+    <p><em>Loading token states...</em></p>
+}
+else if (!keyStates.Any())
+{
+    <p>No token key access states found.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Key Instance</th>
+                <th>Display Name</th>
+                <th>Locked</th>
+                <th>Can Sign</th>
+                <th>Sanitized Summary</th>
+                <th>Locked At</th>
+                <th>Re-enabled By</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var state in keyStates)
+            {
+                <tr class="@(state.IsLocked ? "table-danger" : "")">
+                    <td><code>@state.KeyInstanceId</code></td>
+                    <td>@state.DisplayName</td>
+                    <td>@(state.IsLocked ? "🔒 Yes" : "No")</td>
+                    <td>@(state.CanSign ? "✓" : "✗")</td>
+                    <td>@(state.SanitizedSummary ?? "—")</td>
+                    <td>@(state.LockedAt?.ToString("g") ?? "—")</td>
+                    <td>@(state.ReEnabledBy ?? "—")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (selectedState != null && selectedState.IsLocked)
+    {
+        <div class="card mt-4">
+            <div class="card-header">
+                <h5>Re-enable Token: @selectedState.DisplayName</h5>
+            </div>
+            <div class="card-body">
+                @if (!adminAuthResult.IsMfaAuthenticated)
+                {
+                    <div class="alert alert-warning">
+                        <strong>Authentication required.</strong>
+                        Token re-enable requires a current MFA-authenticated admin session.
+                        The re-enable action is unavailable until an authenticated admin session is established.
+                    </div>
+                }
+
+                <div class="mb-3">
+                    <label for="confirmationPhrase" class="form-label">Confirmation Phrase</label>
+                    <input id="confirmationPhrase" type="text"
+                           @bind="ConfirmationPhrase"
+                           class="form-control"
+                           placeholder="Enter the required confirmation phrase to re-enable..." />
+                    <small class="form-text text-muted">
+                        Required phrase: <code>@KeyAccessState.ReEnableConfirmationPhrase</code>
+                    </small>
+                </div>
+
+                @if (!string.IsNullOrEmpty(Message))
+                {
+                    <div class="alert @(MessageIsError ? "alert-danger" : "alert-success")">@Message</div>
+                }
+
+                <button class="btn btn-warning" @onclick="ReEnableToken" disabled="@(!CanSubmit())">
+                    Re-enable Token
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (keyStates.Any(s => s.IsLocked))
+    {
+        <div class="mt-3">
+            <h5>Locked Tokens</h5>
+            @foreach (var state in keyStates.Where(s => s.IsLocked))
+            {
+                <button class="btn btn-outline-danger btn-sm me-2 mb-2"
+                        @onclick="() => SelectToken(state)">
+                    Review @state.DisplayName
+                </button>
+            }
+        </div>
+    }
+}
+
+@code {
+    private List<KeyAccessState>? keyStates;
+    private KeyAccessState? selectedState;
+    private string ConfirmationPhrase { get; set; } = string.Empty;
+    private AdminActionAuthorization adminAuthResult = AdminActionAuthorization.Denied;
+    private string? Message { get; set; }
+    private bool MessageIsError { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        adminAuthResult = await AdminAuth.GetCurrentAsync();
+
+        keyStates = await Db.KeyAccessStates
+            .OrderBy(k => k.DisplayName)
+            .ToListAsync();
+
+        if (keyStates.Any(s => s.IsLocked))
+            selectedState = keyStates.First(s => s.IsLocked);
+    }
+
+    private void SelectToken(KeyAccessState state)
+    {
+        selectedState = state;
+        ConfirmationPhrase = string.Empty;
+        Message = null;
+    }
+
+    private bool CanSubmit()
+    {
+        if (!adminAuthResult.IsAdmin)
+            return false;
+        if (!adminAuthResult.IsMfaAuthenticated)
+            return false;
+        if (string.IsNullOrEmpty(adminAuthResult.AdminUserId))
+            return false;
+        if (!string.Equals(ConfirmationPhrase, KeyAccessState.ReEnableConfirmationPhrase, StringComparison.Ordinal))
+            return false;
+        return true;
+    }
+
+    private async Task ReEnableToken()
+    {
+        if (selectedState == null || !CanSubmit())
+            return;
+
+        try
+        {
+            selectedState.AdminReEnable(
+                adminMfaAuthenticated: adminAuthResult.IsMfaAuthenticated,
+                confirmationPhrase: ConfirmationPhrase,
+                adminUserId: adminAuthResult.AdminUserId!);
+
+            await Db.SaveChangesAsync();
+            Message = $"Token \"{selectedState.DisplayName}\" re-enabled successfully.";
+            MessageIsError = false;
+
+            // Refresh list
+            keyStates = await Db.KeyAccessStates
+                .OrderBy(k => k.DisplayName)
+                .ToListAsync();
+
+            selectedState = null;
+            ConfirmationPhrase = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Message = $"Error: {ex.Message}";
+            MessageIsError = true;
+        }
+    }
+}

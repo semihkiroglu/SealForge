@@ -1,0 +1,77 @@
+# SealForge — Internal Code Signing Gateway
+
+**SealForge** is an internal code signing gateway for automated, auditable, hardware-backed artifact signing. It provides:
+
+- **REST API** — submit signing jobs, check status, download signed artifacts
+- **Admin UI** — manage users, API clients, signing assignments, audit, and token health
+- **Worker** — Jsign-based signing and verification via PKCS#11 tokens
+- **Docker Compose** deployment — reverse proxy, web, worker, PostgreSQL
+
+---
+
+## Quick Start
+
+```bash
+# 1. Prepare environment
+cp .env.example .env          # edit as needed
+mkdir -p ./secrets ./pkcs11 ./trust ./artifacts
+
+# 2. Place your PIN file (owner-readable only)
+echo -n 'your-token-pin' > ./secrets/token_pin
+chmod 0600 ./secrets/token_pin
+
+# 3. Place PKCS#11 middleware and trust certs
+cp /path/to/libeToken.so ./pkcs11/
+cp /path/to/trust-ca.crt ./trust/
+
+# 4. Start
+docker compose up -d
+
+# 5. Check health
+curl -s http://localhost:5000/api/v1/signing-jobs/health
+```
+
+> **Note:** The worker container requires the PKCS#11 middleware, PIN file, and trust certificates to be mounted. The web container **must not** access these.
+
+---
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Security Model](docs/security-model.md)
+- [Docker Compose Deployment](docs/deployment-docker-compose.md)
+- [API Reference](docs/api.md)
+- [Operations Guide](docs/operations.md)
+
+---
+
+## V1 Scope
+
+| Area | Capability |
+|------|-----------|
+| Artifact types | `.exe` `.dll` `.msi` `.nupkg` |
+| Signing tool | Jsign (bundled in worker image) |
+| Key access | PKCS#11 token (thumbprint selector) |
+| Deployment | Docker Compose (4 containers) |
+| API | Submit → poll status → download (async only) |
+| Auth | Password + TOTP MFA, LDAP realms, API keys |
+| Admin UI | Users, MFA reset, LDAP realms, API clients, signing assignments, jobs, audit, token review, health |
+
+---
+
+## Security Boundaries
+
+| Component | Accesses | Must NOT access |
+|-----------|----------|----------------|
+| `reverse-proxy` | HTTPS termination, routing | Token, PIN, PKCS#11, Jsign |
+| `sealforge-web` | REST API, Admin UI, DB | Token, PIN, PKCS#11, Jsign |
+| `sealforge-worker-jsign` | Jsign, PKCS#11, PIN file, artifacts | Public ports |
+| `postgres` | Jobs, audit, users, config | Token PIN |
+
+See [Security Model](docs/security-model.md) for details.
+
+---
+
+## License
+
+Placeholder — see [LICENSE](LICENSE) for details.

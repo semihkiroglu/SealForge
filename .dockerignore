@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/.git/
+**/.gitignore
+**/.env
+**/node_modules/
+**/artifacts/
+**/secrets/
+**/pkcs11/
+**/trust/
+**/certs/
+**/.hermes/

@@ -1,0 +1,214 @@
+using System.Diagnostics;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Enums;
+
+namespace SealForge.Worker.Jsign;
+
+/// <summary>
+/// V1 signing tool using Jsign with PKCS#11-backed private key access.
+///
+/// This tool invokes Jsign as a subprocess. It does NOT bundle, embed,
+/// or distribute Jsign — the deployer provides Jsign in the worker image.
+///
+/// Security:
+/// - Commands are built by <see cref="JsignCommandBuilder"/> which never
+///   passes a raw PIN value on the command line.
+/// - The PIN is referenced via --storepass file:/path/to/pin syntax.
+///
+/// If Jsign executable is missing or not configured, all operations
+/// return failure/unavailable results. This tool does NOT fake success.
+/// </summary>
+public class JsignSigningTool : ISigningTool
+{
+    private readonly JsignOptions _options;
+    private readonly JsignCommandBuilder _commandBuilder;
+
+    /// <summary>
+    /// Tracks whether a successful sign command (with timestamp URL)
+    /// was executed in the current process session.
+    /// TimestampAsync succeeds ONLY if a sign was previously run
+    /// with a configured timestamp URL.
+    /// </summary>
+    private bool _lastSignSucceededWithTimestampUrl;
+
+    public JsignSigningTool(JsignOptions options, JsignCommandBuilder commandBuilder)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _commandBuilder = commandBuilder ?? throw new ArgumentNullException(nameof(commandBuilder));
+    }
+
+    /// <summary>
+    /// V1 supported artifact types: .exe, .dll, .msi, .nupkg.
+    /// </summary>
+    public ArtifactType SupportedArtifacts =>
+        ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
+
+    /// <summary>
+    /// Sign a file using Jsign.
+    /// Returns failure if Jsign executable is missing or not configured.
+    /// Returns failure if required PKCS#11 settings are missing.
+    /// Does NOT fake success when Jsign is unavailable.
+    /// </summary>
+    public async Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
+    {
+        // Reset previous sign state
+        _lastSignSucceededWithTimestampUrl = false;
+
+        // Validate configuration
+        if (string.IsNullOrEmpty(_options.ExecutablePath))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing is not configured: ExecutablePath is not set.");
+        }
+
+        if (!File.Exists(_options.ExecutablePath))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                $"Jsign executable not found at configured path: {_options.ExecutablePath}.");
+        }
+
+        if (string.IsNullOrEmpty(_options.Pkcs11ModulePath))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing requires PKCS#11 module path (Pkcs11ModulePath) to be configured.");
+        }
+
+        if (string.IsNullOrEmpty(_options.CertificateThumbprint))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing requires certificate thumbprint (CertificateThumbprint) to be configured.");
+        }
+
+        if (string.IsNullOrEmpty(_options.PinSecretFilePath))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing requires PIN secret file path (PinSecretFilePath) to be configured.");
+        }
+
+        if (string.IsNullOrEmpty(_options.TimestampUrl))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing requires timestamp URL (TimestampUrl) to be configured. Timestamping is mandatory.");
+        }
+
+        try
+        {
+            var processInfo = _commandBuilder.BuildSignProcess(filePath, artifactType, _options);
+            var result = await RunProcessAsync(processInfo, cancellationToken);
+
+            if (!result.Success)
+            {
+                return new SigningResult(
+                    filePath,
+                    false,
+                    SanitizeProcessOutput(result.StdErr));
+            }
+
+            // Sign succeeded with timestamp URL configured
+            _lastSignSucceededWithTimestampUrl = !string.IsNullOrEmpty(_options.TimestampUrl);
+
+            return new SigningResult(filePath, true);
+        }
+        catch (OperationCanceledException)
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing was cancelled.");
+        }
+        catch (Exception ex)
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                $"Jsign signing failed: {SanitizeProcessOutput(ex.Message)}");
+        }
+    }
+
+    /// <summary>
+    /// Timestamp a previously signed file.
+    /// 
+    /// Jsign performs timestamping as part of the signing command
+    /// (via --tsaurl flag). This method succeeds ONLY if the prior
+    /// SignAsync call completed successfully with a timestamp URL
+    /// configured. It does NOT fake success — if no prior sign was
+    /// executed, it returns an explicit failure.
+    /// </summary>
+    public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
+    {
+        // TimestampAsync can only succeed if a prior SignAsync succeeded
+        // with a timestamp URL. If no sign ran, return explicit failure.
+        if (!_lastSignSucceededWithTimestampUrl)
+        {
+            return Task.FromResult(new TimestampResult(
+                filePath,
+                false,
+                "Timestamping was not performed: no prior successful sign command " +
+                "with timestamp URL was executed in this process. " +
+                "Jsign embeds the timestamp during signing (--tsaurl), so a " +
+                "separate timestamp step is not needed when sign succeeds with --tsaurl."));
+        }
+
+        // Jsign embeds the timestamp during signing (--tsaurl flag).
+        // If the sign command succeeded with --tsaurl, the timestamp
+        // is already embedded in the signature. No separate command needed.
+        return Task.FromResult(new TimestampResult(filePath, true));
+    }
+
+    private static async Task<ProcessResult> RunProcessAsync(
+        ProcessStartInfo startInfo, CancellationToken cancellationToken)
+    {
+        using var process = new Process { StartInfo = startInfo };
+        process.Start();
+
+        var stdOutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var stdErrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+
+        await process.WaitForExitAsync(cancellationToken);
+
+        var stdOut = await stdOutTask;
+        var stdErr = await stdErrTask;
+
+        return new ProcessResult(
+            process.ExitCode == 0,
+            stdOut ?? string.Empty,
+            stdErr ?? string.Empty);
+    }
+
+    /// <summary>
+    /// Sanitize process output to remove potentially sensitive information
+    /// before returning to callers, audit, or logs.
+    /// </summary>
+    private static string SanitizeProcessOutput(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return string.Empty;
+
+        // Keep the first line/sentence; this is a basic sanitization
+        var firstLine = output.Trim();
+        var idx = firstLine.IndexOfAny(['\r', '\n']);
+        if (idx >= 0)
+            firstLine = firstLine[..idx];
+
+        // Limit length to avoid leaking large error dumps
+        const int maxLength = 500;
+        if (firstLine.Length > maxLength)
+            firstLine = firstLine[..maxLength] + "...";
+
+        return firstLine;
+    }
+
+    private readonly record struct ProcessResult(bool Success, string StdOut, string StdErr);
+}

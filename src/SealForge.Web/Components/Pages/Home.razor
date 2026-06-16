@@ -1,0 +1,42 @@
+﻿@page "/"
+
+<PageTitle>SealForge — Code Signing Gateway</PageTitle>
+
+<div class="container mt-4">
+    <div class="jumbotron">
+        <h1 class="display-4">SealForge</h1>
+        <p class="lead">Internal Code Signing Gateway</p>
+        <hr class="my-4">
+        <p>Controlled, auditable, hardware-backed signing for internal software artifacts.</p>
+    </div>
+
+    <div class="row mt-4">
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">REST API</h5>
+                    <p class="card-text">Submit signing jobs, check status, and download signed artifacts.</p>
+                    <a href="/swagger" class="btn btn-primary">API Docs</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Admin UI</h5>
+                    <p class="card-text">Manage users, API clients, signing assignments, and token health.</p>
+                    <a href="/admin/health" class="btn btn-primary">Dashboard</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Status</h5>
+                    <p class="card-text">View system health and security warnings.</p>
+                    <a href="/admin/health" class="btn btn-outline-info">Health</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

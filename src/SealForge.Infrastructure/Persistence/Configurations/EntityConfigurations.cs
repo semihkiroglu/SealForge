@@ -1,0 +1,192 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using SealForge.Domain.Entities;
+
+namespace SealForge.Infrastructure.Persistence.Configurations;
+
+public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
+{
+    public void Configure(EntityTypeBuilder<SigningJob> builder)
+    {
+        builder.ToTable("signing_jobs");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.ExternalJobId).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.FileName).HasMaxLength(1024).IsRequired();
+        builder.Property(e => e.ArtifactType).HasConversion<string>().HasMaxLength(50);
+        builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(e => e.FailureReason).HasMaxLength(2000);
+        builder.Property(e => e.InputArtifactReference).HasMaxLength(2048);
+        builder.Property(e => e.OutputArtifactReference).HasMaxLength(2048);
+        builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
+        builder.Property(e => e.LeasedBy).HasMaxLength(255);
+        builder.Property(e => e.AttemptCount).HasDefaultValue(0);
+        builder.Property(e => e.DownloadedAt);
+        builder.Property(e => e.ArtifactExpiresAt);
+
+        builder.Ignore(e => e.IsDownloadable);
+        builder.Ignore(e => e.IsLeaseExpired);
+
+        builder.HasMany(e => e.Events)
+            .WithOne()
+            .HasForeignKey("SigningJobId")
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Navigation(e => e.Events).HasField("_events");
+    }
+}
+
+public class JobEventConfiguration : IEntityTypeConfiguration<Domain.ValueObjects.JobEvent>
+{
+    public void Configure(EntityTypeBuilder<Domain.ValueObjects.JobEvent> builder)
+    {
+        builder.ToTable("job_events");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.EventType).HasMaxLength(100).IsRequired();
+        builder.Property(e => e.Details).HasMaxLength(4000);
+    }
+}
+
+public class KeyAccessStateConfiguration : IEntityTypeConfiguration<KeyAccessState>
+{
+    public void Configure(EntityTypeBuilder<KeyAccessState> builder)
+    {
+        builder.ToTable("key_access_states");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.KeyInstanceId).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.SanitizedSummary).HasMaxLength(1000);
+        builder.Property(e => e.LastAdminAction).HasMaxLength(1000);
+        builder.Ignore(e => e.CanSign);
+        builder.Ignore(e => e.RawDetails);
+    }
+}
+
+public class AuthRealmConfiguration : IEntityTypeConfiguration<AuthRealm>
+{
+    public void Configure(EntityTypeBuilder<AuthRealm> builder)
+    {
+        builder.ToTable("auth_realms");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Name).HasMaxLength(100).IsRequired();
+        builder.HasIndex(e => e.Name).IsUnique();
+        builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.LdapServer).HasMaxLength(255);
+        builder.Property(e => e.LdapBindDn).HasMaxLength(500);
+        builder.Property(e => e.LdapBindSecret).HasMaxLength(2000);
+        builder.Property(e => e.LdapBaseDn).HasMaxLength(500);
+        builder.Property(e => e.LdapFilter).HasMaxLength(500);
+    }
+}
+
+public class UserConfiguration : IEntityTypeConfiguration<User>
+{
+    public void Configure(EntityTypeBuilder<User> builder)
+    {
+        builder.ToTable("users");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.Email).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.IsAdmin).HasDefaultValue(false);
+        builder.HasIndex(e => e.Email).IsUnique();
+
+        builder.HasMany(e => e.Identities)
+            .WithOne()
+            .HasForeignKey(e => e.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class UserIdentityConfiguration : IEntityTypeConfiguration<UserIdentity>
+{
+    public void Configure(EntityTypeBuilder<UserIdentity> builder)
+    {
+        builder.ToTable("user_identities");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Username).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.PasswordHash).HasMaxLength(500);
+        builder.Property(e => e.DistinguishedName).HasMaxLength(1000);
+
+        builder.HasOne(e => e.AuthRealm)
+            .WithMany()
+            .HasForeignKey(e => e.AuthRealmId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class ApiClientConfiguration : IEntityTypeConfiguration<ApiClient>
+{
+    public void Configure(EntityTypeBuilder<ApiClient> builder)
+    {
+        builder.ToTable("api_clients");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.KeyPrefix).HasMaxLength(20).IsRequired();
+        builder.Property(e => e.KeyHash).HasMaxLength(500).IsRequired();
+        builder.Property(e => e.IpAllowlist).HasMaxLength(2000);
+        builder.Property(e => e.Scopes).HasMaxLength(500);
+    }
+}
+
+public class SigningAssignmentConfiguration : IEntityTypeConfiguration<SigningAssignment>
+{
+    public void Configure(EntityTypeBuilder<SigningAssignment> builder)
+    {
+        builder.ToTable("signing_assignments");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.CertificateThumbprint).HasMaxLength(100);
+
+        builder.HasOne(e => e.ApiClient)
+            .WithMany()
+            .HasForeignKey(e => e.ApiClientId)
+            .OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+public class AuditEventConfiguration : IEntityTypeConfiguration<AuditEvent>
+{
+    public void Configure(EntityTypeBuilder<AuditEvent> builder)
+    {
+        builder.ToTable("audit_events");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Category).HasMaxLength(100).IsRequired();
+        builder.Property(e => e.SanitizedData).HasColumnType("text").IsRequired();
+    }
+}
+
+public class MfaStateConfiguration : IEntityTypeConfiguration<MfaState>
+{
+    public void Configure(EntityTypeBuilder<MfaState> builder)
+    {
+        builder.ToTable("mfa_states");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.UserId).IsRequired();
+        builder.HasIndex(e => e.UserId).IsUnique();
+        builder.Property(e => e.MfaProtectedData).HasMaxLength(2000);
+    }
+}
+
+public class RecoveryCodeConfiguration : IEntityTypeConfiguration<RecoveryCode>
+{
+    public void Configure(EntityTypeBuilder<RecoveryCode> builder)
+    {
+        builder.ToTable("recovery_codes");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.UserId).IsRequired();
+        builder.HasIndex(e => e.UserId);
+        builder.Property(e => e.CodeHash).HasMaxLength(500).IsRequired();
+    }
+}
+
+public class RuntimeConfigurationConfiguration : IEntityTypeConfiguration<RuntimeConfiguration>
+{
+    public void Configure(EntityTypeBuilder<RuntimeConfiguration> builder)
+    {
+        builder.ToTable("runtime_configuration");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Key).HasMaxLength(255).IsRequired();
+        builder.HasIndex(e => e.Key).IsUnique();
+        builder.Property(e => e.Value).HasMaxLength(4000).IsRequired();
+        builder.Property(e => e.Description).HasMaxLength(1000);
+    }
+}

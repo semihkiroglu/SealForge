@@ -1,0 +1,53 @@
+@page "/admin/audit"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+
+<h3>Admin — Audit Log</h3>
+
+@if (events is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!events.Any())
+{
+    <p>No audit events recorded.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Category</th>
+                <th>Sanitized Data</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var evt in events)
+            {
+                <tr>
+                    <td>@evt.OccurredAt.ToString("g")</td>
+                    <td><span class="badge bg-secondary">@evt.Category</span></td>
+                    <td><code>@evt.SanitizedData</code></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<AuditEvent>? events;
+
+    protected override async Task OnInitializedAsync()
+    {
+        events = await Db.AuditEvents
+            .OrderByDescending(e => e.OccurredAt)
+            .Take(200)
+            .ToListAsync();
+    }
+}

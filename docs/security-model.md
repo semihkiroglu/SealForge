@@ -1,0 +1,77 @@
+# SealForge Security Model
+
+## Overview
+
+SealForge uses a **component-isolation** security model. Each Docker Compose service has defined boundaries on which secrets, cryptographic material, and tools it may access.
+
+## Security Boundaries
+
+| Component | Can access | Must NOT access |
+|-----------|-----------|----------------|
+| `reverse-proxy` | HTTPS certificates, public URLs | Token PIN, PKCS#11 module, Jsign, private keys |
+| `sealforge-web` | REST API, Admin UI state, PostgreSQL (jobs, audit, users, config) | Token PIN, PKCS#11 module, Jsign, private keys, artifact internals |
+| `sealforge-worker-jsign` | Jsign executable, PKCS#11 middleware, token PIN file, trust certificates, artifact storage | Public network ports, Admin UI, API key creation |
+| `postgres` | Jobs, audit, users, API clients, signing assignments, config | Token PIN, private keys, artifact content |
+
+## PIN / Secret Protection
+
+- **Token PIN must never** be stored in: database, appsettings, environment variables, Web/API memory, Admin UI state, logs, audit records, or API responses.
+- The PIN is provided to the worker only via a **read-only file mount** (`/run/secrets/token_pin`).
+- The PIN file must be **owner-only readable** (`chmod 0600`).
+- The `PlainFileSecretProvider` enforces this by rejecting group/other-readable files.
+
+## Token / Key Protection
+
+- Private keys are never exported. Key selection uses certificate thumbprint.
+- If PKCS#11 access reports an error (physical, PIN, session, provider), the affected key access instance enters **admin-review soft-lock**.
+- The soft-lock blocks all signing using that key access instance, including automatic and manually approved signing.
+
+## Artifact Protection
+
+- Signed artifacts are **not downloadable** unless signing, timestamping, and verification all succeed.
+- Unverified output is never exposed to download.
+- Failed, cancelled, verify-failed, and partially processed artifacts are cleaned per retention policy.
+
+## API Security
+
+- No synchronous `sign-and-wait` endpoint.
+- Status responses must not include `downloadAvailable` or `downloadUrl` convenience fields.
+- API clients authenticate via hashed API keys with IP allowlist support.
+
+## Web / Admin UI Security
+
+- Mandatory MFA for all interactive users (password + TOTP).
+- Admin UI does **not** collect or handle the token PIN.
+- Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration.
+- Token re-enable requires MFA-authenticated admin with correct confirmation phrase.
+
+## Docker Compose Security Hardening
+
+- Worker exposes **no public ports**.
+- Web container **must not mount** PIN file, PKCS#11 module, or Jsign.
+- `privileged: true` is **not the default** for any service. If required for token device access, it is documented as a last-resort option only.
+- All services use least-privilege user where possible.
+
+## Worker-Only Mounts
+
+The following paths are mounted **only** on the worker container:
+
+| Mount | Path (worker) | Purpose |
+|-------|--------------|---------|
+| PIN file | `/run/secrets/token_pin` | Token PIN (owner-readable only) |
+| PKCS#11 middleware | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
+| Trust certificates | `/etc/ssl/certs/sealforge/` | CA certificates for chain building |
+| Artifact storage | `/var/lib/sealforge/artifacts` | Shared volume for input/output artifacts |
+
+## Legal / Packaging
+
+- Jsign is bundled in the worker image with version pinning and license notice.
+- SafeNet/Thales PKCS#11 middleware is **not bundled**. Deployers provide it via mount.
+- Microsoft SignTool is not included (Linux-only worker).
+- `osslsigncode` is not included in V1.
+
+## Related
+
+- [Architecture](architecture.md)
+- [Deployment Guide](deployment-docker-compose.md)
+- [Operations Guide](operations.md)

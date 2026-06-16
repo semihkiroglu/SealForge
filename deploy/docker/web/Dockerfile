@@ -1,0 +1,28 @@
+# SealForge Web Dockerfile
+# Build and runtime for the ASP.NET Core web application (REST API + Admin UI)
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Copy project files and restore
+COPY src/SealForge.Domain/SealForge.Domain.csproj src/SealForge.Domain/
+COPY src/SealForge.Application/SealForge.Application.csproj src/SealForge.Application/
+COPY src/SealForge.Infrastructure/SealForge.Infrastructure.csproj src/SealForge.Infrastructure/
+COPY src/SealForge.Web/SealForge.Web.csproj src/SealForge.Web/
+RUN dotnet restore src/SealForge.Web/SealForge.Web.csproj
+
+# Copy source and build
+COPY . .
+RUN dotnet publish src/SealForge.Web/SealForge.Web.csproj -c Release -o /app/publish
+
+# Runtime image
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=build /app/publish .
+
+# Run as non-root user
+USER $APP_UID
+
+EXPOSE 8080
+
+ENTRYPOINT ["dotnet", "SealForge.Web.dll"]

@@ -1,0 +1,56 @@
+@page "/admin/mfa-reset"
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject SealForgeDbContext Db
+
+<h3>Admin — MFA Reset</h3>
+
+@if (mfaStates is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (!mfaStates.Any())
+{
+    <p>No MFA states found. All users have MFA configured.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>User ID</th>
+                <th>Enrolled</th>
+                <th>Reset Required</th>
+                <th>Recovery Re-enroll Required</th>
+                <th>Updated</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var mfa in mfaStates)
+            {
+                <tr>
+                    <td>@mfa.UserId</td>
+                    <td>@(mfa.Enrolled ? "Yes" : "No")</td>
+                    <td>@(mfa.ResetRequired ? "Yes" : "No")</td>
+                    <td>@(mfa.RecoveryCodeReenrollRequired ? "Yes" : "No")</td>
+                    <td>@mfa.UpdatedAt.ToString("g")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<MfaState>? mfaStates;
+
+    protected override async Task OnInitializedAsync()
+    {
+        mfaStates = await Db.MfaStates
+            .OrderByDescending(m => m.UpdatedAt)
+            .ToListAsync();
+    }
+}

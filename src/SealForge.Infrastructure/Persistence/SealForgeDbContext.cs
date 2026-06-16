@@ -1,0 +1,65 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using SealForge.Domain.Entities;
+using SealForge.Domain.ValueObjects;
+using SealForge.Infrastructure.Persistence.Configurations;
+using SealForge.Infrastructure.Security;
+
+namespace SealForge.Infrastructure.Persistence;
+
+/// <summary>
+/// EF Core DbContext for SealForge V1.0.0.
+/// Does not contain any property named "Pin" in the persisted model.
+/// </summary>
+public class SealForgeDbContext : DbContext
+{
+    public DbSet<SigningJob> SigningJobs => Set<SigningJob>();
+    public DbSet<JobEvent> JobEvents => Set<JobEvent>();
+    public DbSet<KeyAccessState> KeyAccessStates => Set<KeyAccessState>();
+    public DbSet<AuthRealm> AuthRealms => Set<AuthRealm>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
+    public DbSet<ApiClient> ApiClients => Set<ApiClient>();
+    public DbSet<SigningAssignment> SigningAssignments => Set<SigningAssignment>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<MfaState> MfaStates => Set<MfaState>();
+    public DbSet<RuntimeConfiguration> RuntimeConfigurations => Set<RuntimeConfiguration>();
+    public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
+
+    public SealForgeDbContext(DbContextOptions<SealForgeDbContext> options) : base(options)
+    {
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(EntityConfigurationsMarker).Assembly);
+
+        // Apply protected-at-rest value converter for LdapBindSecret
+        // Attempt to resolve ISecretProtector from the context's services.
+        // If no protector is registered, fall back to a no-op conversion (development mode).
+        ISecretProtector? protector = null;
+        try
+        {
+            var serviceProvider = ((IInfrastructure<IServiceProvider>)this).Instance;
+            protector = serviceProvider.GetService(typeof(ISecretProtector)) as ISecretProtector;
+        }
+        catch
+        {
+            // Ignore resolution failures — will use default (no encryption)
+        }
+
+        if (protector != null)
+        {
+            var converter = SecretProtectorConverters.CreateProtectedStringConverter(protector);
+            modelBuilder.Entity<AuthRealm>()
+                .Property(e => e.LdapBindSecret)
+                .HasConversion(converter);
+        }
+    }
+}
+
+/// <summary>
+/// Marker class for assembly-scanning entity configurations.
+/// </summary>
+internal class EntityConfigurationsMarker { }

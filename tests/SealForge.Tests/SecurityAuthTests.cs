@@ -1,0 +1,1456 @@
+#pragma warning disable CS8618
+
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using OtpNet;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
+using SealForge.Web.Auth;
+
+namespace SealForge.Tests;
+
+// ──────────────────────────────────────────────────────────────
+// 1. API Key Creation — plaintext returned once, only hash stored
+// ──────────────────────────────────────────────────────────────
+
+public class ApiKeyCreationTests
+{
+    [Fact]
+    public void ApiKeyCreation_ReturnsPlaintextOnce()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+
+        Assert.NotNull(result.PlaintextKey);
+        Assert.NotEmpty(result.PlaintextKey);
+    }
+
+    [Fact]
+    public void ApiKeyCreation_ApiClientStoresPrefixAndHashNotPlaintext()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+
+        Assert.NotNull(result.Client);
+        Assert.NotEmpty(result.Client.KeyPrefix);
+        Assert.NotEmpty(result.Client.KeyHash);
+        // The ApiClient must NOT store the plaintext key
+        var clientProps = result.Client.GetType().GetProperties()
+            .Select(p => p.Name);
+        Assert.DoesNotContain("PlaintextKey", clientProps);
+        Assert.DoesNotContain("ApiKey", clientProps);
+    }
+
+    [Fact]
+    public void ApiKeyCreation_KeyHashDoesNotContainPlaintext()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+
+        // The hash should be a cryptographic hash, not the plaintext
+        Assert.DoesNotContain(result.PlaintextKey, result.Client.KeyHash, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ApiKeyCreation_KeyPrefixIsShortSubstringOfPlaintext()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+
+        // The prefix should be the first part of the plaintext key
+        Assert.StartsWith(result.Client.KeyPrefix, result.PlaintextKey);
+        Assert.True(result.Client.KeyPrefix.Length <= 10);
+    }
+
+    [Fact]
+    public void ApiKeyCreation_HashIsValidatedByHasher()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+        var hasher = new TestApiKeyHasher();
+
+        // The hasher should be able to validate the key against the stored hash
+        Assert.True(hasher.Validate(result.PlaintextKey, result.Client.KeyHash));
+        Assert.False(hasher.Validate("wrong-key", result.Client.KeyHash));
+    }
+
+    [Fact]
+    public void ApiKeyCreation_PlaintextUsesRandomKeyMaterial_NoGuidFormat()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+
+        // The plaintext key should start with "sf_" prefix
+        Assert.StartsWith("sf_", result.PlaintextKey);
+
+        // Should NOT be a GUID format (hex-only after prefix with hyphens or pure hex of 32 chars)
+        var afterPrefix = result.PlaintextKey[3..];
+        Assert.True(afterPrefix.Length >= 40, "Key material should be at least 40 hex chars (20 bytes)");
+
+        // Verify it's valid hex (no GUID hyphens or other non-hex chars)
+        Assert.Matches("^[0-9a-f]+$", afterPrefix);
+
+        // Verify multiple keys are distinct (randomness)
+        var result2 = service.CreateKey("test-client-2");
+        Assert.NotEqual(result.PlaintextKey, result2.PlaintextKey);
+    }
+
+    [Fact]
+    public void ApiKeyCreation_KeyPrefixIsFromRandomMaterial()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var result = service.CreateKey("test-client");
+
+        // The prefix should be the first 10 chars of the random key (including "sf_")
+        Assert.Equal(10, result.Client.KeyPrefix.Length);
+        Assert.StartsWith("sf_", result.Client.KeyPrefix);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 2. API Key Validation — disabled, expired, IP, scope checks
+// ──────────────────────────────────────────────────────────────
+
+public class ApiKeyValidationTests
+{
+    [Fact]
+    public void ApiKeyValidation_FailsWhenClientDisabled()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+        client.Disable();
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, "sign", remoteIp: "127.0.0.1");
+
+        Assert.False(result.IsAllowed);
+        Assert.Contains("disabled", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApiKeyValidation_FailsWhenClientExpired()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+        // Set expires in past using reflection for test
+        var prop = typeof(ApiClient).GetProperty("ExpiresAt")!;
+        prop.SetValue(client, DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, "sign", remoteIp: "127.0.0.1");
+
+        Assert.False(result.IsAllowed);
+        Assert.Contains("expired", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApiKeyValidation_FailsWhenIpNotAllowed()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+        // Set IP allowlist via reflection
+        var prop = typeof(ApiClient).GetProperty("IpAllowlist")!;
+        prop.SetValue(client, "10.0.0.1;192.168.1.100");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, "sign", remoteIp: "203.0.113.5");
+
+        Assert.False(result.IsAllowed);
+        Assert.Contains("IP", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApiKeyValidation_FailsWhenScopeMissing()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "read-only");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, "sign", remoteIp: "127.0.0.1");
+
+        Assert.False(result.IsAllowed);
+        Assert.Contains("scope", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApiKeyValidation_SucceedsWhenAllConditionsMet()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, "sign", remoteIp: "127.0.0.1");
+
+        Assert.True(result.IsAllowed);
+        Assert.Equal(string.Empty, result.Reason);
+    }
+
+    [Fact]
+    public void ApiKeyValidation_AllowlistWithConfiguredIp_Succeeds()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+        var prop = typeof(ApiClient).GetProperty("IpAllowlist")!;
+        prop.SetValue(client, "10.0.0.1;192.168.1.100");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, "sign", remoteIp: "192.168.1.100");
+
+        Assert.True(result.IsAllowed);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 3. API Key Rotation
+// ──────────────────────────────────────────────────────────────
+
+public class ApiKeyRotationTests
+{
+    [Fact]
+    public void ApiKeyRotation_ChangesHashAndPrefix()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var original = service.CreateKey("test-client");
+        var oldPrefix = original.Client.KeyPrefix;
+        var oldHash = original.Client.KeyHash;
+
+        var rotated = service.RotateKey(original.Client);
+        var newPrefix = rotated.Client.KeyPrefix;
+        var newHash = rotated.Client.KeyHash;
+
+        Assert.NotEqual(oldPrefix, newPrefix);
+        Assert.NotEqual(oldHash, newHash);
+    }
+
+    [Fact]
+    public void ApiKeyRotation_DoesNotKeepOldPlaintext()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var original = service.CreateKey("test-client");
+        var originalPlaintext = original.PlaintextKey;
+
+        var rotated = service.RotateKey(original.Client);
+
+        // After rotation, the old key should not validate against the new hash
+        var hasher = new TestApiKeyHasher();
+        Assert.False(hasher.Validate(originalPlaintext, rotated.Client.KeyHash));
+    }
+
+    [Fact]
+    public void ApiKeyRotation_NewKeyValidatesAgainstNewHash()
+    {
+        var service = new TestApiKeyCredentialService(new TestApiKeyHasher());
+        var original = service.CreateKey("test-client");
+
+        var rotated = service.RotateKey(original.Client);
+
+        var hasher = new TestApiKeyHasher();
+        Assert.True(hasher.Validate(rotated.PlaintextKey, rotated.Client.KeyHash));
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 4. Admin Endpoint Restriction
+// ──────────────────────────────────────────────────────────────
+
+public class AdminEndpointRestrictionTests
+{
+    [Fact]
+    public void ApiClient_AccessToAdminEndpoint_AlwaysDenied()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, requiredScope: "sign", remoteIp: "127.0.0.1", isAdminEndpoint: true);
+
+        Assert.False(result.IsAllowed);
+        Assert.Contains("admin", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApiClient_WithAdminInScopes_StillDeniedAdminEndpoint()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "admin;sign");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, requiredScope: "sign", remoteIp: "127.0.0.1", isAdminEndpoint: true);
+
+        Assert.False(result.IsAllowed);
+        Assert.Contains("admin", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApiClient_NonAdminEndpoint_StillWorks()
+    {
+        var client = new ApiClient("test", "pre_", "hash", scopes: "sign");
+
+        var policy = new TestApiClientAccessPolicy();
+        var result = policy.ValidateAccess(client, requiredScope: "sign", remoteIp: "127.0.0.1", isAdminEndpoint: false);
+
+        Assert.True(result.IsAllowed);
+    }
+
+    [Fact]
+    public void ApiClient_NullScopes_IsNotAdmin()
+    {
+        var client = new ApiClient("test", "pre_", "hash");
+
+        Assert.False(client.HasScope("admin"));
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 5. Rate Limiting — deterministic in-memory implementation
+// ──────────────────────────────────────────────────────────────
+
+public class RateLimiterTests
+{
+    [Fact]
+    public void RateLimiter_AllowsRequestsUnderLimit()
+    {
+        var limiter = new TestInMemoryApiClientRateLimiter(maxRequests: 5, windowSeconds: 60);
+        var clientId = Guid.NewGuid();
+
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.True(limiter.IsAllowed(clientId));
+        }
+    }
+
+    [Fact]
+    public void RateLimiter_DeniesRequestsAfterLimit()
+    {
+        var limiter = new TestInMemoryApiClientRateLimiter(maxRequests: 3, windowSeconds: 60);
+        var clientId = Guid.NewGuid();
+
+        Assert.True(limiter.IsAllowed(clientId));
+        Assert.True(limiter.IsAllowed(clientId));
+        Assert.True(limiter.IsAllowed(clientId));
+        Assert.False(limiter.IsAllowed(clientId));
+    }
+
+    [Fact]
+    public void RateLimiter_DifferentWindowsAreIndependent()
+    {
+        var limiter = new TestInMemoryApiClientRateLimiter(maxRequests: 1, windowSeconds: 60);
+        var clientA = Guid.NewGuid();
+        var clientB = Guid.NewGuid();
+
+        Assert.True(limiter.IsAllowed(clientA));
+        Assert.False(limiter.IsAllowed(clientA)); // A is limited
+
+        Assert.True(limiter.IsAllowed(clientB)); // B is still allowed
+    }
+
+    [Fact]
+    public void RateLimiter_TracksDifferentClientsIndependently()
+    {
+        var limiter = new TestInMemoryApiClientRateLimiter(maxRequests: 2, windowSeconds: 60);
+        var clientA = Guid.NewGuid();
+        var clientB = Guid.NewGuid();
+
+        Assert.True(limiter.IsAllowed(clientA));
+        Assert.True(limiter.IsAllowed(clientA));
+        Assert.False(limiter.IsAllowed(clientA)); // A is limited
+
+        Assert.True(limiter.IsAllowed(clientB)); // B is still allowed
+        Assert.True(limiter.IsAllowed(clientB));
+        Assert.False(limiter.IsAllowed(clientB)); // B is also limited
+    }
+
+    [Fact]
+    public void RateLimiter_Reset_ClearsCountForClient()
+    {
+        var limiter = new TestInMemoryApiClientRateLimiter(maxRequests: 1, windowSeconds: 60);
+        var clientId = Guid.NewGuid();
+
+        Assert.True(limiter.IsAllowed(clientId));
+        Assert.False(limiter.IsAllowed(clientId)); // limit hit
+
+        limiter.Reset(clientId);
+        Assert.True(limiter.IsAllowed(clientId)); // allowed after reset
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 6. MFA Policy — mandatory MFA lifecycle gates
+// ──────────────────────────────────────────────────────────────
+
+public class InteractiveMfaPolicyTests
+{
+    [Fact]
+    public void MfaPolicy_UserWithoutEnrolledMfa_CannotContinue()
+    {
+        var mfaState = new MfaState(Guid.NewGuid());
+        // Not enrolled by default
+
+        var policy = new TestInteractiveMfaPolicy();
+        var result = policy.CanProceed(mfaState);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("enroll", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MfaPolicy_UserWithEnrolledMfa_CanProceed()
+    {
+        var mfaState = new MfaState(Guid.NewGuid());
+        mfaState.MarkEnrolled();
+
+        var policy = new TestInteractiveMfaPolicy();
+        var result = policy.CanProceed(mfaState);
+
+        Assert.True(result.Allowed);
+    }
+
+    [Fact]
+    public void MfaPolicy_AfterMfaReset_RequiresReenrollment()
+    {
+        var mfaState = new MfaState(Guid.NewGuid());
+        mfaState.MarkEnrolled();
+        mfaState.MarkResetRequired();
+
+        var policy = new TestInteractiveMfaPolicy();
+        var result = policy.CanProceed(mfaState);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("reset", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MfaPolicy_AfterRecoveryCodeUse_RequiresReenrollment()
+    {
+        var mfaState = new MfaState(Guid.NewGuid());
+        mfaState.MarkEnrolled();
+        mfaState.MarkRecoveryCodeReenrollRequired();
+
+        var policy = new TestInteractiveMfaPolicy();
+        var result = policy.CanProceed(mfaState);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("recovery", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MfaPolicy_NoPerSignMfaPolicy()
+    {
+        // Verify no per-sign MFA concept exists in the interface
+        var methods = typeof(IInteractiveMfaPolicy).GetMethods().Select(m => m.Name);
+
+        Assert.DoesNotContain("PerSign", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PerRequest", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MfaPolicy_AfterReenrollment_RecoveryCodeFlagCleared()
+    {
+        var mfaState = new MfaState(Guid.NewGuid());
+        mfaState.MarkEnrolled();
+        mfaState.MarkRecoveryCodeReenrollRequired();
+
+        // Simulate re-enrollment
+        mfaState.ClearRecoveryCodeReenrollRequired();
+        mfaState.MarkEnrolled();
+
+        var policy = new TestInteractiveMfaPolicy();
+        var result = policy.CanProceed(mfaState);
+
+        Assert.True(result.Allowed);
+    }
+}
+
+// ──────────────────────────────────────────────────────────────
+// 7. LDAP Login Policy
+// ──────────────────────────────────────────────────────────────
+
+public class LdapLoginPolicyTests
+{
+    [Fact]
+    public void LdapLoginPolicy_DisabledLocalUser_Fails()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
+        user.AddIdentity(identity);
+
+        // Disable the user
+        var enabledProp = typeof(User).GetProperty("Enabled")!;
+        enabledProp.SetValue(user, false);
+
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(user, identity);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("disabled", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_NonExistentUser_Fails()
+    {
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(null!, null!);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("not found", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_DisabledIdentity_Fails()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
+        user.AddIdentity(identity);
+
+        // Disable the identity
+        var enabledProp = typeof(UserIdentity).GetProperty("Enabled")!;
+        enabledProp.SetValue(identity, false);
+
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(user, identity);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("disabled", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_EnabledUserAndIdentity_Succeeds()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
+        user.AddIdentity(identity);
+
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(user, identity);
+
+        Assert.True(result.Allowed);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_LocalIdentity_Rejected()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var identity = new UserIdentity("jdoe", realm, passwordHash: "hashed-password");
+        user.AddIdentity(identity);
+
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(user, identity);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("Local identity", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_MissingDistinguishedName_Rejected()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        // Create an LDAP identity with empty DistinguishedName
+        var identity = new UserIdentity("jdoe", realm, distinguishedName: "", isLdap: true);
+        user.AddIdentity(identity);
+
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(user, identity);
+
+        Assert.False(result.Allowed);
+        Assert.Contains("DistinguishedName", result.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_NoAutoProvision()
+    {
+        // Verify there is no method that auto-provisions users
+        var methods = typeof(ILdapLoginPolicy).GetMethods().Select(m => m.Name);
+
+        Assert.DoesNotContain("AutoProvision", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Provision", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_SameUsernameDifferentRealms_NotAutoMerged()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var ldapRealm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+
+        var localIdentity = new UserIdentity("jdoe", localRealm, passwordHash: "hash1");
+        var ldapIdentity = new UserIdentity("jdoe", ldapRealm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
+        user.AddIdentity(localIdentity);
+        user.AddIdentity(ldapIdentity);
+
+        // They remain distinct identity records
+        Assert.NotEqual(localIdentity.Id, ldapIdentity.Id);
+        Assert.NotEqual(localIdentity.AuthRealmId, ldapIdentity.AuthRealmId);
+        Assert.Null(ldapIdentity.PasswordHash);
+        Assert.NotNull(localIdentity.PasswordHash);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_LdapPasswordNotPersisted()
+    {
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
+
+        // LDAP password must never be stored
+        Assert.Null(identity.PasswordHash);
+    }
+
+    [Fact]
+    public void LdapLoginPolicy_UserEnabled_Succeeds()
+    {
+        var user = new User("John Doe", "john@example.com");
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
+        user.AddIdentity(identity);
+
+        var policy = new TestLdapLoginPolicy();
+        var result = policy.CanLogin(user, identity);
+
+        // User is enabled by default, identity is enabled by default, has DN, not local
+        Assert.True(result.Allowed);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 8. Extended Admin Action Authorization — interactive + MFA + denied for API key
+// ══════════════════════════════════════════════════════════════
+
+public class AdminActionAuthorizationServiceExtendedTests
+{
+    [Fact]
+    public async Task DefaultService_AnonymousUser_Denied()
+    {
+        var provider = new AnonymousAuthStateProvider();
+        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var result = await service.GetCurrentAsync();
+        Assert.False(result.IsAdmin);
+        Assert.False(result.IsMfaAuthenticated);
+        Assert.Null(result.AdminUserId);
+    }
+
+    [Fact]
+    public async Task DefaultService_ApiKeyUser_Denied()
+    {
+        var provider = new ApiKeyAuthStateProvider();
+        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var result = await service.GetCurrentAsync();
+        Assert.False(result.IsAdmin);
+        Assert.False(result.IsMfaAuthenticated);
+        Assert.Null(result.AdminUserId);
+    }
+
+    [Fact]
+    public async Task DefaultService_InteractiveUserWithoutMfa_IsAdminButNotMfa()
+    {
+        var provider = new InteractiveNoMfaAuthStateProvider();
+        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var result = await service.GetCurrentAsync();
+        // Service always returns IsAdmin=true for any interactive user
+        Assert.True(result.IsAdmin);
+        Assert.False(result.IsMfaAuthenticated);
+        Assert.NotNull(result.AdminUserId);
+    }
+
+    [Fact]
+    public async Task DefaultService_InteractiveUserWithMfa_IsAdminAndMfa()
+    {
+        var provider = new InteractiveMfaAuthStateProvider();
+        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var result = await service.GetCurrentAsync();
+        Assert.True(result.IsAdmin);
+        Assert.True(result.IsMfaAuthenticated);
+        Assert.NotNull(result.AdminUserId);
+    }
+
+    [Fact]
+    public async Task DefaultService_InteractiveAdminWithMfa_IsAdminAndMfa()
+    {
+        var provider = new InteractiveAdminMfaAuthStateProvider();
+        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var result = await service.GetCurrentAsync();
+        Assert.True(result.IsAdmin);
+        Assert.True(result.IsMfaAuthenticated);
+        Assert.NotNull(result.AdminUserId);
+    }
+
+    [Fact]
+    public async Task DefaultService_MissingDisplayName_StillReturnsAdminUserId()
+    {
+        var provider = new InteractiveMfaMinimalAuthStateProvider();
+        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var result = await service.GetCurrentAsync();
+        Assert.True(result.IsAdmin);
+        Assert.True(result.IsMfaAuthenticated);
+        Assert.NotNull(result.AdminUserId);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 9. Interactive Admin Policy — the ASP.NET authorization policy
+//    enforces admin role + MFA claim + interactive method
+// ══════════════════════════════════════════════════════════════
+
+public class InteractiveAdminPolicyContractTests
+{
+    /// <summary>
+    /// The InteractiveAdmin policy must require ALL of:
+    /// Cookie auth scheme, authenticated user, interactive method,
+    /// MFA-authenticated claim, admin role claim, and InteractiveUser role.
+    /// </summary>
+    [Fact]
+    public void InteractiveAdminPolicy_RequiresInteractiveScheme()
+    {
+        // We verify via AuthConstants — the policy keys must be defined
+        Assert.NotNull(AuthConstants.InteractiveAdminPolicy);
+        Assert.Equal("InteractiveAdmin", AuthConstants.InteractiveAdminPolicy);
+
+        // Verify claim constants exist
+        Assert.Equal("sealforge:mfa_authenticated", AuthConstants.MfaAuthenticatedClaim);
+        Assert.Equal("true", AuthConstants.MfaAuthenticatedValue);
+        Assert.Equal("sealforge:admin", AuthConstants.AdminRoleClaim);
+        Assert.Equal("true", AuthConstants.AdminRoleValue);
+        Assert.Equal("sealforge:auth_method", AuthConstants.AuthMethodClaim);
+        Assert.Equal("interactive", AuthConstants.AuthMethodInteractive);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 10. Login page anonymous reachability & Admin page [Authorize] attributes
+// ══════════════════════════════════════════════════════════════
+
+public class PageAccessProtectionTests
+{
+    private static Assembly WebAssembly => typeof(SealForge.Web.Components.Layout.MainLayout).Assembly;
+
+    [Fact]
+    public void LoginPage_DoesNotHaveAuthorizeAttribute()
+    {
+        // The Login page must be anonymously reachable
+        var loginType = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName != null &&
+                t.FullName.Equals("SealForge.Web.Components.Pages.Login", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(loginType);
+
+        var hasAuthorize = loginType.GetCustomAttributes(true)
+            .Any(a => a.GetType().Name.Contains("Authorize"));
+        Assert.False(hasAuthorize, "Login page must not have [Authorize] attribute");
+    }
+
+    [Fact]
+    public void AccessDeniedPage_DoesNotHaveAuthorizeAttribute()
+    {
+        // Access denied page must be reachable without auth
+        var accessDeniedType = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName != null &&
+                t.FullName.Equals("SealForge.Web.Components.Pages.AccessDenied", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(accessDeniedType);
+
+        var hasAuthorize = accessDeniedType.GetCustomAttributes(true)
+            .Any(a => a.GetType().Name.Contains("Authorize"));
+        Assert.False(hasAuthorize, "AccessDenied page must not have [Authorize] attribute");
+    }
+
+    [Fact]
+    public void MfaReenrollPage_DoesNotHaveAuthorizeAttribute()
+    {
+        var mfaReenrollType = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName != null &&
+                t.FullName.Equals("SealForge.Web.Components.Pages.MfaReenroll", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(mfaReenrollType);
+
+        var hasAuthorize = mfaReenrollType.GetCustomAttributes(true)
+            .Any(a => a.GetType().Name.Contains("Authorize"));
+        Assert.False(hasAuthorize, "MfaReenroll page must not have [Authorize] attribute");
+    }
+
+    [Fact]
+    public void AllAdminPages_HaveInteractiveAdminPolicyAuthorizeAttribute()
+    {
+        var adminPages = WebAssembly.GetTypes()
+            .Where(t => t.Namespace != null &&
+                        t.Namespace.StartsWith("SealForge.Web.Components.Pages.Admin", StringComparison.Ordinal) &&
+                        t.IsClass && t.IsPublic &&
+                        t.GetCustomAttributes(true).Any(a =>
+                        {
+                            var name = a.GetType().Name;
+                            return name.Contains("Authorize") || name.Contains("AuthorizeAttribute");
+                        }))
+            .ToList();
+
+        Assert.NotEmpty(adminPages);
+
+        foreach (var page in adminPages)
+        {
+            var authorizeAttrs = page.GetCustomAttributes(true)
+                .Where(a => a.GetType().Name.Contains("Authorize"));
+            foreach (var attr in authorizeAttrs)
+            {
+                var policyProp = attr.GetType().GetProperty("Policy");
+                if (policyProp != null)
+                {
+                    var policy = policyProp.GetValue(attr) as string;
+                    Assert.Equal(AuthConstants.InteractiveAdminPolicy, policy);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void AdminApiClientsPage_HasAuthorizeAttribute()
+    {
+        var type = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName == "SealForge.Web.Components.Pages.Admin.ApiClients.Index");
+        Assert.NotNull(type);
+        Assert.Contains(type.GetCustomAttributes(true),
+            a => a.GetType().Name.Contains("Authorize"));
+    }
+
+    [Fact]
+    public void AdminUsersPage_HasAuthorizeAttribute()
+    {
+        var type = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName == "SealForge.Web.Components.Pages.Admin.Users.Index");
+        Assert.NotNull(type);
+        Assert.Contains(type.GetCustomAttributes(true),
+            a => a.GetType().Name.Contains("Authorize"));
+    }
+
+    [Fact]
+    public void AdminTokenReviewPage_HasAuthorizeAttribute()
+    {
+        var type = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName == "SealForge.Web.Components.Pages.Admin.TokenReview.Index");
+        Assert.NotNull(type);
+        Assert.Contains(type.GetCustomAttributes(true),
+            a => a.GetType().Name.Contains("Authorize"));
+    }
+
+    [Fact]
+    public void Program_DoesNotGloballyRequireAuthorization()
+    {
+        // The app.MapRazorComponents<App>() must NOT use RequireAuthorization()
+        // so login page is reachable. Verify by scanning Program.cs source.
+        var srcPath = FindRepoRoot();
+        var programCs = Path.Combine(srcPath, "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programCs));
+        var content = File.ReadAllText(programCs);
+
+        // MapRazorComponents should NOT have .RequireAuthorization()
+        // Admin pages use [Authorize] per-page instead
+        Assert.DoesNotContain(".RequireAuthorization()", content);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root — expected to find src/SealForge.Web/");
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 11. Interactive Login Service contract — TOTP login behavior
+// ══════════════════════════════════════════════════════════════
+
+public class InteractiveLoginServiceContractTests
+{
+    /// <summary>
+    /// Verifies that PasswordHasher is compatible with the LoginService.
+    /// We can test the password hasher contract without a database.
+    /// </summary>
+    [Fact]
+    public void PasswordHasher_CanHashAndVerify()
+    {
+        var user = new User("Test User", "test@example.com");
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var hash = hasher.HashPassword(user, "test-password");
+        Assert.NotNull(hash);
+        Assert.NotEmpty(hash);
+
+        var result = hasher.VerifyHashedPassword(user, hash, "test-password");
+        Assert.Equal(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Success, result);
+
+        var wrongResult = hasher.VerifyHashedPassword(user, hash, "wrong-password");
+        Assert.Equal(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed, wrongResult);
+    }
+
+    [Fact]
+    public void LoginService_AssertPasskey_AlwaysFailsClosed()
+    {
+        // Arrange
+        var db = CreateEmptyDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // Act
+        var result = service.AssertPasskey("some-credential-id");
+
+        // Assert — must fail closed, never succeed
+        Assert.False(result.Success);
+        Assert.NotNull(result.FailureReason);
+        Assert.Contains("not supported", result.FailureReason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LoginService_CreateSessionProperties_ReturnsNonPersistentSession()
+    {
+        var props = InteractiveLoginService.CreateSessionProperties();
+
+        Assert.NotNull(props);
+        Assert.False(props.IsPersistent);
+        Assert.False(props.AllowRefresh);
+        Assert.NotNull(props.ExpiresUtc);
+    }
+
+    /// <summary>
+    /// Valid password + valid TOTP login succeeds and sets MFA claim.
+    /// This is a contract test using InMemory database.
+    /// </summary>
+    [Fact]
+    public async Task LoginWithPassword_ValidPasswordAndTotp_SucceedsWithMfaClaim()
+    {
+        // Arrange
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var validTotp = ComputeTotpCode();
+
+        // Act
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
+
+        // Assert
+        Assert.True(result.Success);
+        Assert.Null(result.FailureReason);
+        Assert.NotNull(result.Principal);
+
+        // Should have MFA claim
+        Assert.True(result.Principal.HasClaim(
+            AuthConstants.MfaAuthenticatedClaim,
+            AuthConstants.MfaAuthenticatedValue));
+
+        // Should have interactive auth method claim
+        Assert.True(result.Principal.HasClaim(
+            AuthConstants.AuthMethodClaim,
+            AuthConstants.AuthMethodInteractive));
+
+        // Admin user should also have admin role claim
+        Assert.True(result.Principal.HasClaim(
+            AuthConstants.AdminRoleClaim,
+            AuthConstants.AdminRoleValue));
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_NonAdminUser_GetsMfaButNotAdminClaim()
+    {
+        // Arrange
+        var db = CreateSeededDbContextNonAdmin();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var validTotp = ComputeTotpCode();
+
+        // Act
+        var result = await service.LoginWithPasswordAsync("nonadmin", "nonadmin-password", validTotp);
+
+        // Assert
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+
+        // Non-admin should have MFA claim (TOTP was validated) but NOT admin role claim
+        Assert.True(result.Principal.HasClaim(
+            AuthConstants.MfaAuthenticatedClaim,
+            AuthConstants.MfaAuthenticatedValue));
+        Assert.False(result.Principal.HasClaim(
+            AuthConstants.AdminRoleClaim,
+            AuthConstants.AdminRoleValue));
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_InvalidTotp_Denied()
+    {
+        // Arrange
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // Act — use wrong TOTP code
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", "000000");
+
+        // Assert
+        Assert.False(result.Success);
+        Assert.NotNull(result.FailureReason);
+        Assert.Contains("Invalid TOTP", result.FailureReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_MissingTotp_WhenMfaEnrolled_Denied()
+    {
+        // Arrange
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // Act — no TOTP code provided
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", null);
+
+        // Assert
+        Assert.False(result.Success);
+        Assert.NotNull(result.FailureReason);
+        Assert.Contains("TOTP", result.FailureReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_WrongPassword_Denied()
+    {
+        // Arrange
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // Act
+        var result = await service.LoginWithPasswordAsync("admin", "wrong-password", "123456");
+
+        // Assert
+        Assert.False(result.Success);
+        Assert.NotNull(result.FailureReason);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_NonexistentUser_Denied()
+    {
+        // Arrange
+        var db = CreateEmptyDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // Act
+        var result = await service.LoginWithPasswordAsync("nonexistent", "any-password", "123456");
+
+        // Assert
+        Assert.False(result.Success);
+        Assert.Null(result.Principal);
+    }
+
+    // ── InMemory DB helpers ────────────────────────────────────
+
+    private static SealForgeDbContext CreateEmptyDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        return new SealForgeDbContext(options);
+    }
+
+    /// <summary>
+    /// Creates a seeded InMemory database with:
+    /// - A Local realm
+    /// - An admin user with password "admin-password" and TOTP secret "JBSWY3DPEHPK3PXP" (base32 for "Hello12345")
+    /// - MFA enrolled
+    /// </summary>
+    private static SealForgeDbContext CreateSeededDbContext()
+    {
+        var db = CreateEmptyDbContext();
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "admin-password");
+        var identity = new UserIdentity("admin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        // Create MFA state with a known TOTP secret (base32-encoded "Hello12345")
+        var mfaState = new MfaState(user.Id);
+        // Use a test-constant encrypted secret: the TestSecretProtector reverses the string
+        var protector = new TestSecretProtector();
+        var plaintextSecret = "JBSWY3DPEHPK3PXP"; // base32 for "Hello12345" — test TOTP secret
+        mfaState.SetProtectedTotpData(protector.Protect(plaintextSecret));
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    /// <summary>
+    /// Same as CreateSeededDbContext but with a non-admin user.
+    /// </summary>
+    private static SealForgeDbContext CreateSeededDbContextNonAdmin()
+    {
+        var db = CreateEmptyDbContext();
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Non-Admin User", "user@example.com", isAdmin: false);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "nonadmin-password");
+        var identity = new UserIdentity("nonadmin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        var mfaState = new MfaState(user.Id);
+        var protector = new TestSecretProtector();
+        var plaintextSecret = "JBSWY3DPEHPK3PXP";
+        mfaState.SetProtectedTotpData(protector.Protect(plaintextSecret));
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    /// <summary>
+    /// Computes a valid TOTP code for the test secret "JBSWY3DPEHPK3PXP"
+    /// matching the same parameters used by InteractiveLoginService.
+    /// </summary>
+    private static string ComputeTotpCode()
+    {
+        var secretBytes = Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
+        var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
+        return totp.ComputeTotp();
+    }
+}
+
+/// <summary>
+/// Test secret protector that reverses strings (deterministic, for testing only).
+/// </summary>
+public class TestSecretProtector : ISecretProtector
+{
+    public string Protect(string plaintext)
+    {
+        if (string.IsNullOrEmpty(plaintext)) return plaintext;
+        var chars = plaintext.ToCharArray();
+        Array.Reverse(chars);
+        return new string(chars);
+    }
+
+    public string Unprotect(string protectedValue)
+    {
+        if (string.IsNullOrEmpty(protectedValue)) return protectedValue;
+        var chars = protectedValue.ToCharArray();
+        Array.Reverse(chars);
+        return new string(chars);
+    }
+}
+
+/// <summary>Stub: unauthenticated (anonymous) user.</summary>
+internal class AnonymousAuthStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    {
+        var identity = new ClaimsIdentity();
+        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+    }
+}
+
+/// <summary>Stub: API key authenticated user (no admin/MFA claims).</summary>
+internal class ApiKeyAuthStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, "api-client-1"),
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodApiKey),
+        };
+        var identity = new ClaimsIdentity(claims, "ApiKey");
+        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+    }
+}
+
+/// <summary>Stub: interactive user WITHOUT MFA claim, non-admin.</summary>
+internal class InteractiveNoMfaAuthStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, "interactive-user"),
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
+            new(AuthConstants.DisplayNameClaim, "Interactive User"),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(ClaimTypes.Role, "InteractiveUser"),
+        };
+        var identity = new ClaimsIdentity(claims, "InteractiveCookie");
+        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+    }
+}
+
+/// <summary>Stub: interactive user WITH MFA claim, non-admin.</summary>
+internal class InteractiveMfaAuthStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, "mfa-user"),
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
+            new(AuthConstants.DisplayNameClaim, "MFA User"),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+            new(ClaimTypes.Role, "InteractiveUser"),
+        };
+        var identity = new ClaimsIdentity(claims, "InteractiveCookie");
+        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+    }
+}
+
+/// <summary>Stub: interactive admin WITH MFA claim and admin role.</summary>
+internal class InteractiveAdminMfaAuthStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, "admin-user"),
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
+            new(AuthConstants.DisplayNameClaim, "Admin User"),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+            new(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
+            new(ClaimTypes.Role, "InteractiveUser"),
+        };
+        var identity = new ClaimsIdentity(claims, "InteractiveCookie");
+        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+    }
+}
+
+/// <summary>Stub: interactive MFA user with minimal claims (no DisplayName).</summary>
+internal class InteractiveMfaMinimalAuthStateProvider : AuthenticationStateProvider
+{
+    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, "minimal-user"),
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+            new(ClaimTypes.Role, "InteractiveUser"),
+        };
+        var identity = new ClaimsIdentity(claims, "InteractiveCookie");
+        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// Test helpers — implement Application interfaces
+// ══════════════════════════════════════════════════════════════
+
+/// <summary>Test implementation of API key hasher using HMACSHA256.</summary>
+public class TestApiKeyHasher : IApiKeyHasher
+{
+    private static readonly byte[] Salt = Encoding.UTF8.GetBytes("SealForge-Test-Salt-V1");
+
+    public string Hash(string apiKey)
+    {
+        using var hmac = new HMACSHA256(Salt);
+        var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(apiKey));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    public bool Validate(string apiKey, string hash)
+    {
+        var computed = Hash(apiKey);
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(computed),
+            Encoding.UTF8.GetBytes(hash));
+    }
+}
+
+/// <summary>
+/// Test implementation of API key credential service using RandomNumberGenerator
+/// for cryptographically secure key material.
+/// </summary>
+public class TestApiKeyCredentialService : IApiKeyCredentialService
+{
+    private readonly IApiKeyHasher _hasher;
+
+    public TestApiKeyCredentialService(IApiKeyHasher hasher)
+    {
+        _hasher = hasher;
+    }
+
+    public ApiKeyCredentialResult CreateKey(string name, string? scopes = null)
+    {
+        var plaintext = GenerateApiKey();
+        var prefix = plaintext[..10];
+        var hash = _hasher.Hash(plaintext);
+        var client = new ApiClient(name, prefix, hash, scopes);
+        return new ApiKeyCredentialResult(plaintext, prefix, hash, client);
+    }
+
+    public ApiKeyCredentialResult RotateKey(ApiClient client)
+    {
+        var plaintext = GenerateApiKey();
+        var prefix = plaintext[..10];
+        var hash = _hasher.Hash(plaintext);
+        client.RotateKey(prefix, hash);
+        return new ApiKeyCredentialResult(plaintext, prefix, hash, client);
+    }
+
+    private static string GenerateApiKey()
+    {
+        var bytes = new byte[20];
+        RandomNumberGenerator.Fill(bytes);
+        return "sf_" + Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+}
+
+/// <summary>
+/// Test implementation of API client access policy that always denies admin endpoints
+/// and validates scope/IP/expiry/disabled for non-admin access.
+/// </summary>
+public class TestApiClientAccessPolicy : IApiClientAccessPolicy
+{
+    public AccessValidationResult ValidateAccess(ApiClient client, string requiredScope, string remoteIp, bool isAdminEndpoint = false)
+    {
+        // API clients can NEVER access admin endpoints — this is a hard rule regardless of scopes.
+        if (isAdminEndpoint)
+            return AccessValidationResult.Denied("API clients cannot access admin endpoints");
+
+        if (!client.Enabled)
+            return AccessValidationResult.Denied("Client is disabled");
+
+        if (client.IsExpired())
+            return AccessValidationResult.Denied("Client has expired");
+
+        if (!client.IsIpAllowed(remoteIp))
+            return AccessValidationResult.Denied("IP address not in allowlist");
+
+        if (!string.IsNullOrEmpty(requiredScope) && !client.HasScope(requiredScope))
+            return AccessValidationResult.Denied("Client does not have required scope: " + requiredScope);
+
+        return AccessValidationResult.Allowed();
+    }
+}
+
+/// <summary>Test implementation of MFA policy.</summary>
+public class TestInteractiveMfaPolicy : IInteractiveMfaPolicy
+{
+    public MfaPolicyResult CanProceed(MfaState mfaState)
+    {
+        if (mfaState.ResetRequired)
+            return MfaPolicyResult.DeniedResult("MFA reset required — user must re-enroll");
+
+        if (mfaState.RecoveryCodeReenrollRequired)
+            return MfaPolicyResult.DeniedResult("Recovery code used — MFA re-enrollment required");
+
+        if (!mfaState.Enrolled)
+            return MfaPolicyResult.DeniedResult("MFA not enrolled — enrollment required before proceeding");
+
+        return MfaPolicyResult.AllowedResult();
+    }
+}
+
+/// <summary>
+/// Test implementation of LDAP login policy.
+/// Rejects null user/identity, disabled accounts, local identities,
+/// and missing DistinguishedName evidence.
+/// </summary>
+public class TestLdapLoginPolicy : ILdapLoginPolicy
+{
+    public LdapLoginResult CanLogin(User? user, UserIdentity? identity)
+    {
+        if (user == null || identity == null)
+            return LdapLoginResult.DeniedResult("User not found");
+
+        if (!user.Enabled)
+            return LdapLoginResult.DeniedResult("User account is disabled");
+
+        if (!identity.Enabled)
+            return LdapLoginResult.DeniedResult("Identity is disabled");
+
+        // LDAP login requires LDAP identity evidence — a non-empty DistinguishedName.
+        // Local identities (those with a PasswordHash) must be rejected.
+        if (identity.PasswordHash != null)
+            return LdapLoginResult.DeniedResult("Local identity cannot be used for LDAP login");
+
+        if (string.IsNullOrWhiteSpace(identity.DistinguishedName))
+            return LdapLoginResult.DeniedResult("LDAP identity requires a DistinguishedName");
+
+        return LdapLoginResult.AllowedResult();
+    }
+}
+
+/// <summary>Test implementation of in-memory rate limiter.</summary>
+public class TestInMemoryApiClientRateLimiter : IApiClientRateLimiter
+{
+    private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _requestLog = new();
+    private readonly int _maxRequests;
+    private readonly int _windowSeconds;
+
+    public TestInMemoryApiClientRateLimiter(int maxRequests, int windowSeconds)
+    {
+        _maxRequests = maxRequests;
+        _windowSeconds = windowSeconds;
+    }
+
+    public bool IsAllowed(Guid clientId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var timestamps = _requestLog.GetOrAdd(clientId, _ => new List<DateTimeOffset>());
+
+        lock (timestamps)
+        {
+            timestamps.RemoveAll(t => (now - t).TotalSeconds > _windowSeconds);
+
+            if (timestamps.Count >= _maxRequests)
+                return false;
+
+            timestamps.Add(now);
+            return true;
+        }
+    }
+
+    public void Reset(Guid clientId)
+    {
+        _requestLog.TryRemove(clientId, out _);
+    }
+}

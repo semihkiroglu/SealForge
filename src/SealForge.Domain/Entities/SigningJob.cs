@@ -1,0 +1,252 @@
+using SealForge.Domain.Enums;
+using SealForge.Domain.Security;
+
+namespace SealForge.Domain.Entities;
+
+/// <summary>
+/// Aggregate root for a signing job. Tracks its lifecycle through domain methods.
+/// </summary>
+public class SigningJob
+{
+    private readonly List<ValueObjects.JobEvent> _events = new();
+
+    public Guid Id { get; private set; }
+    public string ExternalJobId { get; private set; } = null!;
+    public string FileName { get; private set; } = null!;
+    public ArtifactType ArtifactType { get; private set; }
+    public SigningJobStatus Status { get; private set; }
+    public bool IsDownloadable => Status == SigningJobStatus.ReadyForDownload;
+    public string? FailureReason { get; private set; }
+    public string? InputArtifactReference { get; private set; }
+    public string? OutputArtifactReference { get; private set; }
+    public string? ClientCorrelationId { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? CompletedAt { get; private set; }
+
+    // Lease fields for worker queue management
+    public string? LeasedBy { get; private set; }
+    public DateTimeOffset? LeasedAt { get; private set; }
+    public DateTimeOffset? LeaseExpiresAt { get; private set; }
+    public int AttemptCount { get; private set; }
+
+    // Download tracking
+    public DateTimeOffset? DownloadedAt { get; private set; }
+
+    // Retention / artifact TTL (null = not yet set or uses default policy)
+    public DateTimeOffset? ArtifactExpiresAt { get; private set; }
+
+    // Internal flags for sign/timestamp/verify success before ReadyForDownload
+    private bool _signSucceeded;
+    private bool _timestampSucceeded;
+    private bool _verifySucceeded;
+
+    public bool IsLeaseExpired =>
+        LeasedAt.HasValue && LeaseExpiresAt.HasValue && DateTimeOffset.UtcNow > LeaseExpiresAt.Value;
+
+    public IReadOnlyList<ValueObjects.JobEvent> Events => _events;
+
+    private SigningJob() { } // EF Core
+
+    public SigningJob(string externalJobId, string fileName, ArtifactType artifactType, string? clientCorrelationId = null)
+    {
+        Id = Guid.NewGuid();
+        ExternalJobId = externalJobId;
+        FileName = fileName;
+        ArtifactType = artifactType;
+        Status = SigningJobStatus.Created;
+        CreatedAt = DateTimeOffset.UtcNow;
+        ClientCorrelationId = clientCorrelationId;
+    }
+
+    public void SetInputArtifactReference(string inputArtifactReference)
+    {
+        if (string.IsNullOrWhiteSpace(inputArtifactReference))
+            throw new ArgumentException("InputArtifactReference must not be null or empty.", nameof(inputArtifactReference));
+        InputArtifactReference = inputArtifactReference;
+    }
+
+    public void Enqueue()
+    {
+        if (Status != SigningJobStatus.Created)
+            throw new InvalidOperationException($"Cannot enqueue job in status {Status}.");
+        Status = SigningJobStatus.Queued;
+        _events.Add(new ValueObjects.JobEvent(Id, "Enqueued"));
+    }
+
+    public void StartProcessing()
+    {
+        if (Status != SigningJobStatus.Queued)
+            throw new InvalidOperationException($"Cannot start processing job in status {Status}.");
+        Status = SigningJobStatus.Processing;
+        _events.Add(new ValueObjects.JobEvent(Id, "ProcessingStarted"));
+    }
+
+    public void RecordSignSuccess()
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot record sign success in status {Status}.");
+        _signSucceeded = true;
+        _events.Add(new ValueObjects.JobEvent(Id, "Signed"));
+    }
+
+    public void RecordTimestampSuccess()
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot record timestamp success in status {Status}.");
+        _timestampSucceeded = true;
+        _events.Add(new ValueObjects.JobEvent(Id, "Timestamped"));
+    }
+
+    public void RecordVerifySuccess()
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot record verify success in status {Status}.");
+        _verifySucceeded = true;
+        _events.Add(new ValueObjects.JobEvent(Id, "Verified"));
+    }
+
+    public void MarkReadyForDownload(string outputArtifactReference)
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot mark ready for download in status {Status}.");
+        if (!_signSucceeded)
+            throw new InvalidOperationException("Cannot mark ReadyForDownload without successful sign.");
+        if (!_timestampSucceeded)
+            throw new InvalidOperationException("Cannot mark ReadyForDownload without successful timestamp.");
+        if (!_verifySucceeded)
+            throw new InvalidOperationException("Cannot mark ReadyForDownload without successful verification.");
+        if (string.IsNullOrWhiteSpace(outputArtifactReference))
+            throw new ArgumentException("OutputArtifactReference must not be null or empty.", nameof(outputArtifactReference));
+        OutputArtifactReference = outputArtifactReference;
+        Status = SigningJobStatus.ReadyForDownload;
+        CompletedAt = DateTimeOffset.UtcNow;
+        _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
+    }
+
+    public void RecordSignFailure(string reason)
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot record sign failure in status {Status}.");
+        Fail(reason);
+        _events.Add(new ValueObjects.JobEvent(Id, "SignFailed", reason));
+    }
+
+    public void RecordTimestampFailure(string reason)
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot record timestamp failure in status {Status}.");
+        Fail(reason);
+        _events.Add(new ValueObjects.JobEvent(Id, "TimestampFailed", reason));
+    }
+
+    public void RecordVerifyFailure(string reason)
+    {
+        if (Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot record verify failure in status {Status}.");
+        Fail(reason);
+        _events.Add(new ValueObjects.JobEvent(Id, "VerifyFailed", reason));
+    }
+
+    public void BlockByTokenState()
+    {
+        if (Status != SigningJobStatus.Queued && Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot block job in status {Status}.");
+        Status = SigningJobStatus.BlockedByTokenState;
+        _events.Add(new ValueObjects.JobEvent(Id, "BlockedByTokenState"));
+    }
+
+    public void Cancel()
+    {
+        if (Status == SigningJobStatus.ReadyForDownload ||
+            Status == SigningJobStatus.Failed ||
+            Status == SigningJobStatus.Cancelled ||
+            Status == SigningJobStatus.Expired)
+            throw new InvalidOperationException($"Cannot cancel job in status {Status}.");
+        Status = SigningJobStatus.Cancelled;
+        CompletedAt = DateTimeOffset.UtcNow;
+        _events.Add(new ValueObjects.JobEvent(Id, "Cancelled"));
+    }
+
+    /// <summary>
+    /// Try to acquire a lease for worker processing. Only accepts Queued jobs.
+    /// If already leased and lease not expired, returns false.
+    /// </summary>
+    public bool TryAcquireLease(string workerId, TimeSpan duration)
+    {
+        if (Status != SigningJobStatus.Queued)
+            return false;
+        if (LeasedBy != null && LeaseExpiresAt.HasValue && LeaseExpiresAt.Value > DateTimeOffset.UtcNow)
+            return false;
+
+        LeasedBy = workerId;
+        LeasedAt = DateTimeOffset.UtcNow;
+        LeaseExpiresAt = DateTimeOffset.UtcNow + duration;
+        return true;
+    }
+
+    /// <summary>
+    /// Renew/extend the lease. Only the lease-holding worker can renew.
+    /// </summary>
+    public bool TryRenewLease(string workerId, TimeSpan extension)
+    {
+        if (LeasedBy != workerId)
+            return false;
+        LeaseExpiresAt = DateTimeOffset.UtcNow + extension;
+        return true;
+    }
+
+    /// <summary>
+    /// Release the lease.
+    /// </summary>
+    public void ReleaseLease()
+    {
+        LeasedBy = null;
+        LeasedAt = null;
+        LeaseExpiresAt = null;
+    }
+
+    /// <summary>
+    /// Record that the artifact was downloaded. Sets artifact TTL to short expiry
+    /// (caller provides the post-download TTL).
+    /// </summary>
+    public void MarkDownloaded(TimeSpan postDownloadTtl)
+    {
+        if (Status != SigningJobStatus.ReadyForDownload)
+            throw new InvalidOperationException($"Cannot mark downloaded unless status is ReadyForDownload. Current status: {Status}.");
+        DownloadedAt = DateTimeOffset.UtcNow;
+        ArtifactExpiresAt = DateTimeOffset.UtcNow + postDownloadTtl;
+        _events.Add(new ValueObjects.JobEvent(Id, "Downloaded"));
+    }
+
+    /// <summary>
+    /// Set the absolute expiry for the artifact (used by retention service).
+    /// </summary>
+    public void SetArtifactExpiry(DateTimeOffset expiresAt)
+    {
+        ArtifactExpiresAt = expiresAt;
+    }
+
+    /// <summary>
+    /// Clear the output artifact reference (used by retention cleanup after deletion).
+    /// </summary>
+    public void ClearOutputArtifactReference()
+    {
+        OutputArtifactReference = null;
+    }
+
+    public void Expire()
+    {
+        if (Status != SigningJobStatus.ReadyForDownload)
+            throw new InvalidOperationException($"Cannot expire job in status {Status}.");
+        Status = SigningJobStatus.Expired;
+        CompletedAt = DateTimeOffset.UtcNow;
+        _events.Add(new ValueObjects.JobEvent(Id, "Expired"));
+    }
+
+    private void Fail(string reason)
+    {
+        Status = SigningJobStatus.Failed;
+        FailureReason = SensitiveDataSanitizer.Sanitize(reason);
+        CompletedAt = DateTimeOffset.UtcNow;
+    }
+}

@@ -1,0 +1,17 @@
+@page "/access-denied"
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+
+<h3>Access Denied</h3>
+
+<div class="alert alert-danger">
+    <p>You do not have permission to access this resource.</p>
+    <p>This may be because:</p>
+    <ul>
+        <li>You are not logged in.</li>
+        <li>Your session does not have MFA authentication.</li>
+        <li>Your MFA re-enrollment is required (recovery code was used).</li>
+        <li>Your session has expired.</li>
+    </ul>
+    <a href="/login" class="btn btn-primary">Log In</a>
+</div>
