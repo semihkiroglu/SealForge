@@ -159,6 +159,8 @@ public class InteractiveLoginService
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
             new(ClaimTypes.Role, "InteractiveUser"),
+            // Security stamp for session revocation validation
+            new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             // Session lifecycle claims for absolute lifetime and idle timeout
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
@@ -282,6 +284,8 @@ public class InteractiveLoginService
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
             new(ClaimTypes.Role, "InteractiveUser"),
+            // Security stamp for session revocation validation
+            new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             // Session lifecycle claims for absolute lifetime and idle timeout
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),

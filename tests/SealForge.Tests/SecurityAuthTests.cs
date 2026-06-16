@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -1271,6 +1272,12 @@ public class AuthConstantsTests
     {
         Assert.Equal(5, AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes);
     }
+
+    [Fact]
+    public void AuthConstants_HasSecurityStampClaim()
+    {
+        Assert.Equal("sealforge:security_stamp", AuthConstants.SecurityStampClaim);
+    }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -1388,6 +1395,342 @@ public class InteractiveLoginClaimsTests
         var secretBytes = Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
         var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
         return totp.ComputeTotp();
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 11. Security Stamp — domain behavior
+// ══════════════════════════════════════════════════════════════
+
+public class SecurityStampDomainTests
+{
+    [Fact]
+    public void NewUser_HasNonEmptySecurityStamp()
+    {
+        var user = new User("Test", "test@example.com");
+        Assert.NotNull(user.SecurityStamp);
+        Assert.NotEmpty(user.SecurityStamp);
+    }
+
+    [Fact]
+    public void RotateSecurityStamp_ChangesStamp()
+    {
+        var user = new User("Test", "test@example.com");
+        var originalStamp = user.SecurityStamp;
+
+        user.RotateSecurityStamp();
+
+        Assert.NotNull(user.SecurityStamp);
+        Assert.NotEmpty(user.SecurityStamp);
+        Assert.NotEqual(originalStamp, user.SecurityStamp);
+    }
+
+    [Fact]
+    public void RotateSecurityStamp_TwoCalls_DifferentValues()
+    {
+        var user = new User("Test", "test@example.com");
+        user.RotateSecurityStamp();
+        var first = user.SecurityStamp;
+
+        user.RotateSecurityStamp();
+        var second = user.SecurityStamp;
+
+        Assert.NotEqual(first, second);
+    }
+
+    [Fact]
+    public void SecurityStamp_IsBase64Encoded256Bits()
+    {
+        var user = new User("Test", "test@example.com");
+        // 32 bytes in base64 produces 44 chars plus padding
+        Assert.True(user.SecurityStamp.Length >= 40,
+            $"Expected at least 40 chars, got {user.SecurityStamp.Length}");
+        // Should be valid base64
+        Assert.Matches("^[A-Za-z0-9+/=]+$", user.SecurityStamp);
+    }
+
+    [Fact]
+    public void TwoNewUsers_HaveDifferentStamps()
+    {
+        var user1 = new User("User1", "u1@example.com");
+        var user2 = new User("User2", "u2@example.com");
+
+        Assert.NotEqual(user1.SecurityStamp, user2.SecurityStamp);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 12. Security Stamp — login claims include stamp
+// ══════════════════════════════════════════════════════════════
+
+public class SecurityStampClaimTests
+{
+    [Fact]
+    public async Task LoginWithPassword_IncludesSecurityStampClaim()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var totpCode = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+
+        var stampClaim = result.Principal.FindFirst(AuthConstants.SecurityStampClaim)?.Value;
+        Assert.NotNull(stampClaim);
+        Assert.NotEmpty(stampClaim);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_StampClaimMatchesUserStamp()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // Load the user to get the expected stamp
+        var user = await db.Users.FirstAsync(u => u.DisplayName == "Admin User");
+
+        var totpCode = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
+
+        Assert.True(result.Success);
+        var stampClaim = result.Principal!.FindFirst(AuthConstants.SecurityStampClaim)?.Value;
+        Assert.Equal(user.SecurityStamp, stampClaim);
+    }
+
+    [Fact]
+    public async Task LoginWithRecoveryCode_IncludesSecurityStampClaim()
+    {
+        var db = CreateSeededDbContextWithRecoveryCodes();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "test-recovery-code");
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+
+        var stampClaim = result.Principal.FindFirst(AuthConstants.SecurityStampClaim)?.Value;
+        Assert.NotNull(stampClaim);
+        Assert.NotEmpty(stampClaim);
+    }
+
+    private static SealForgeDbContext CreateSeededDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var db = new SealForgeDbContext(options);
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "admin-password");
+        var identity = new UserIdentity("admin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        var mfaState = new MfaState(user.Id);
+        var protector = new TestSecretProtector();
+        var plaintextSecret = "JBSWY3DPEHPK3PXP";
+        mfaState.SetProtectedTotpData(protector.Protect(plaintextSecret));
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    private static SealForgeDbContext CreateSeededDbContextWithRecoveryCodes()
+    {
+        var db = CreateSeededDbContext();
+        var user = db.Users.First(u => u.DisplayName == "Admin User");
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var codeHash = hasher.HashPassword(user, "test-recovery-code");
+        var recoveryCode = new RecoveryCode(user.Id, codeHash);
+        db.RecoveryCodes.Add(recoveryCode);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    private static string ComputeTotpCode()
+    {
+        var secretBytes = Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
+        var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
+        return totp.ComputeTotp();
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 13. Security Stamp Validator — testable session verification
+// ══════════════════════════════════════════════════════════════
+
+public class SecurityStampValidatorTests
+{
+    [Fact]
+    public async Task Validate_ValidPrincipal_ReturnsValid()
+    {
+        var db = CreateDbWithUser();
+        var user = db.Users.First();
+        var principal = CreatePrincipal(user.Id, user.SecurityStamp);
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.True(result.IsValid);
+        Assert.True(result.UserExists);
+        Assert.True(result.UserEnabled);
+    }
+
+    [Fact]
+    public async Task Validate_StampMismatch_ReturnsInvalid()
+    {
+        var db = CreateDbWithUser();
+        var user = db.Users.First();
+        var principal = CreatePrincipal(user.Id, "different-stamp-value");
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.False(result.IsValid);
+        Assert.True(result.UserExists);
+        Assert.True(result.UserEnabled);
+    }
+
+    [Fact]
+    public async Task Validate_DisabledUser_ReturnsInvalid()
+    {
+        var db = CreateDbWithUser();
+        var user = db.Users.First();
+        // Disable the user via reflection (no public method exists)
+        var enabledProp = typeof(User).GetProperty("Enabled")!;
+        enabledProp.SetValue(user, false);
+        db.SaveChanges();
+
+        var principal = CreatePrincipal(user.Id, user.SecurityStamp);
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.False(result.IsValid);
+        Assert.True(result.UserExists);
+        Assert.False(result.UserEnabled);
+    }
+
+    [Fact]
+    public async Task Validate_NonExistentUser_ReturnsInvalid()
+    {
+        var db = CreateDbWithUser();
+        var principal = CreatePrincipal(Guid.NewGuid(), "any-stamp");
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.False(result.IsValid);
+        Assert.False(result.UserExists);
+        Assert.False(result.UserEnabled);
+    }
+
+    [Fact]
+    public async Task Validate_MissingAdminUserIdClaim_ReturnsInvalid()
+    {
+        var db = CreateDbWithUser();
+        var identity = new ClaimsIdentity(new List<Claim>
+        {
+            new(ClaimTypes.Name, "test"),
+            new(AuthConstants.SecurityStampClaim, "some-stamp"),
+        }, "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.False(result.IsValid);
+        Assert.False(result.UserExists);
+    }
+
+    [Fact]
+    public async Task Validate_MissingSecurityStampClaim_ReturnsInvalid()
+    {
+        var db = CreateDbWithUser();
+        var user = db.Users.First();
+        var principal = CreatePrincipal(user.Id, claimStamp: null);
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.False(result.IsValid);
+        Assert.True(result.UserExists);
+    }
+
+    [Fact]
+    public async Task Validate_StampRotated_ReturnsInvalid()
+    {
+        var db = CreateDbWithUser();
+        var user = db.Users.First();
+        var originalStamp = user.SecurityStamp;
+
+        // Rotate the stamp (simulating MFA reset or admin action)
+        user.RotateSecurityStamp();
+        db.SaveChanges();
+
+        // Principal was created with the old stamp
+        var principal = CreatePrincipal(user.Id, originalStamp);
+
+        var validator = new SealForge.Web.Auth.SecurityStampValidator(db);
+        var result = await validator.ValidateAsync(principal);
+
+        Assert.False(result.IsValid);
+        Assert.True(result.UserExists);
+        Assert.True(result.UserEnabled);
+    }
+
+    private static SealForgeDbContext CreateDbWithUser()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var db = new SealForgeDbContext(options);
+
+        var user = new User("Test User", "test@example.com");
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(Guid userId, string? claimStamp = "dummy-stamp")
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new(AuthConstants.AdminUserIdClaim, userId.ToString()),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+        };
+        if (claimStamp != null)
+        {
+            claims.Add(new(AuthConstants.SecurityStampClaim, claimStamp));
+        }
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        return new ClaimsPrincipal(identity);
     }
 }
 

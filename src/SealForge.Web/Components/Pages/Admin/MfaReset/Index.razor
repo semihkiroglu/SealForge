@@ -292,6 +292,13 @@ else
             Db.RecoveryCodes.Remove(code);
         }
 
+        // Rotate security stamp to revoke all existing sessions for the target user
+        var targetUser = await Db.Users.FindAsync(resetUserId);
+        if (targetUser != null)
+        {
+            targetUser.RotateSecurityStamp();
+        }
+
         // Record audit event
         var auditEvent = new AuditEvent(
             "MfaReset",

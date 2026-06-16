@@ -420,6 +420,12 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<bool>("MfaEnrolled")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("security_stamp");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")

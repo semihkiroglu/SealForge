@@ -56,6 +56,7 @@ builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
+builder.Services.AddScoped<SecurityStampValidator>();
 builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
@@ -88,7 +89,8 @@ builder.Services
         options.LogoutPath = "/logout";
         options.AccessDeniedPath = "/access-denied";
 
-        // Enforce idle timeout and absolute lifetime via cookie claims
+        // Enforce idle timeout and absolute lifetime via cookie claims,
+        // and validate user security stamp for session revocation.
         options.Events = new CookieAuthenticationEvents
         {
             OnValidatePrincipal = async context =>
@@ -104,26 +106,43 @@ builder.Services
 
                 // Check session creation time for absolute lifetime
                 var sessionCreatedAtStr = principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
-                if (sessionCreatedAtStr != null &&
-                    DateTimeOffset.TryParse(sessionCreatedAtStr, out var sessionCreatedAt))
+                if (string.IsNullOrWhiteSpace(sessionCreatedAtStr) ||
+                    !DateTimeOffset.TryParse(sessionCreatedAtStr, out var sessionCreatedAt))
                 {
-                    if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
-                    {
-                        context.RejectPrincipal();
-                        return;
-                    }
+                    context.RejectPrincipal();
+                    return;
+                }
+
+                if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
+                {
+                    context.RejectPrincipal();
+                    return;
                 }
 
                 // Check last activity time for idle timeout
                 var lastActivityAtStr = principal.FindFirst(AuthConstants.LastActivityAtClaim)?.Value;
-                if (lastActivityAtStr != null &&
-                    DateTimeOffset.TryParse(lastActivityAtStr, out var lastActivityAt))
+                if (string.IsNullOrWhiteSpace(lastActivityAtStr) ||
+                    !DateTimeOffset.TryParse(lastActivityAtStr, out var lastActivityAt))
                 {
-                    if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
-                    {
-                        context.RejectPrincipal();
-                        return;
-                    }
+                    context.RejectPrincipal();
+                    return;
+                }
+
+                if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
+                {
+                    context.RejectPrincipal();
+                    return;
+                }
+
+                // Validate user security stamp against DB — reject if user missing,
+                // disabled, or stamp has been rotated (session revoked).
+                var validator = context.HttpContext.RequestServices
+                    .GetRequiredService<SecurityStampValidator>();
+                var stampResult = await validator.ValidateAsync(principal);
+                if (!stampResult.IsValid)
+                {
+                    context.RejectPrincipal();
+                    return;
                 }
 
                 // Update last activity timestamp and renew the cookie
