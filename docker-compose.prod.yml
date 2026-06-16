@@ -37,7 +37,7 @@ services:
     logging: *default-logging
 
   sealforge-web:
-    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.4}
+    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.5}
     container_name: sealforge-web
     restart: unless-stopped
     expose:
@@ -52,7 +52,7 @@ services:
     # Web must NOT mount sensitive worker resources
 
   sealforge-worker-jsign:
-    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.4}
+    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.5}
     container_name: sealforge-worker-jsign
     restart: unless-stopped
     environment:
