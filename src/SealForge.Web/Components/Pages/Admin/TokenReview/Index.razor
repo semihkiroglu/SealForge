@@ -4,11 +4,14 @@
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject IAdminActionAuthorizationService AdminAuth
+@inject InteractiveMfaFreshnessService MfaFreshness
+@inject IHttpContextAccessor HttpContextAccessor
 
 <h3>Admin — Token / Key Access Review</h3>
 
@@ -65,6 +68,15 @@ else
                         The re-enable action is unavailable until an authenticated admin session is established.
                     </div>
                 }
+                else if (!_isMfaFresh)
+                {
+                    <div class="alert alert-warning">
+                        <strong>MFA session is stale.</strong>
+                        Token re-enable requires fresh MFA verification (within
+                        @AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes minutes).
+                        Please log out and log in again, or visit the MFA re-verification page.
+                    </div>
+                }
 
                 <div class="mb-3">
                     <label for="confirmationPhrase" class="form-label">Confirmation Phrase</label>
@@ -109,12 +121,25 @@ else
     private KeyAccessState? selectedState;
     private string ConfirmationPhrase { get; set; } = string.Empty;
     private AdminActionAuthorization adminAuthResult = AdminActionAuthorization.Denied;
+    private bool _isMfaFresh;
     private string? Message { get; set; }
     private bool MessageIsError { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
         adminAuthResult = await AdminAuth.GetCurrentAsync();
+
+        // Check MFA freshness — required for token re-enable
+        var httpContext = HttpContextAccessor.HttpContext;
+        if (httpContext?.User != null)
+        {
+            var freshness = MfaFreshness.CheckFreshness(httpContext.User);
+            _isMfaFresh = freshness.IsFresh;
+        }
+        else
+        {
+            _isMfaFresh = false;
+        }
 
         keyStates = await Db.KeyAccessStates
             .OrderBy(k => k.DisplayName)
@@ -137,6 +162,8 @@ else
             return false;
         if (!adminAuthResult.IsMfaAuthenticated)
             return false;
+        if (!_isMfaFresh)
+            return false;
         if (string.IsNullOrEmpty(adminAuthResult.AdminUserId))
             return false;
         if (!string.Equals(ConfirmationPhrase, KeyAccessState.ReEnableConfirmationPhrase, StringComparison.Ordinal))
@@ -151,6 +178,14 @@ else
 
         try
         {
+            // Re-check freshness at execution time for defense-in-depth
+            if (!_isMfaFresh)
+            {
+                Message = "Your MFA session is stale. Please log out and log in again, or visit the MFA re-verification page to re-enable this token.";
+                MessageIsError = true;
+                return;
+            }
+
             selectedState.AdminReEnable(
                 adminMfaAuthenticated: adminAuthResult.IsMfaAuthenticated,
                 confirmationPhrase: ConfirmationPhrase,

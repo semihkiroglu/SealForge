@@ -466,6 +466,22 @@ public class TokenReEnableModelTests
     }
 
     [Fact]
+    public void TokenReEnableModel_CanSubmit_ValidatesMfaFreshness()
+    {
+        var model = new TestTokenReEnableModel();
+        model.ConfirmationPhrase = KeyAccessState.ReEnableConfirmationPhrase;
+        model.IsAdmin = true;
+        model.AdminMfaAuthenticated = true;
+        model.AdminUserId = "test-admin-user";
+        // IsMfaFresh defaults to true, so this should pass
+        Assert.True(model.CanSubmit());
+
+        // Setting IsMfaFresh to false should fail
+        model.IsMfaFresh = false;
+        Assert.False(model.CanSubmit());
+    }
+
+    [Fact]
     public void TokenReEnableModel_NoUnknownAdminFallback()
     {
         var model = new TestTokenReEnableModel();
@@ -562,14 +578,17 @@ public class TestTokenReEnableModel
     public bool AdminMfaAuthenticated { get; set; }
     public bool IsAdmin { get; set; }
     public string? AdminUserId { get; set; }
+    public bool IsMfaFresh { get; set; } = true;
     public string RequiredConfirmationPhrase => KeyAccessState.ReEnableConfirmationPhrase;
 
-    /// <summary>Validates that the model can be submitted (admin + MFA + admin id + correct phrase).</summary>
+    /// <summary>Validates that the model can be submitted (admin + MFA + fresh MFA + admin id + correct phrase).</summary>
     public bool CanSubmit()
     {
         if (!IsAdmin)
             return false;
         if (!AdminMfaAuthenticated)
+            return false;
+        if (!IsMfaFresh)
             return false;
         if (string.IsNullOrEmpty(AdminUserId))
             return false;
@@ -652,6 +671,48 @@ public class AdminTokenReviewNoSelfAttestationTests
 
         // Must not contain the "unknown-admin" fallback string
         Assert.DoesNotContain("unknown-admin", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TokenReviewPage_UsesMfaFreshnessService()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // Page must use InteractiveMfaFreshnessService for MFA freshness checking
+        Assert.Contains("InteractiveMfaFreshnessService", content, StringComparison.Ordinal);
+        Assert.Contains("MfaFreshness.CheckFreshness", content, StringComparison.Ordinal);
+        Assert.Contains("IHttpContextAccessor", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TokenReviewPage_EnforcesMfaFreshnessInCanSubmit()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // CanSubmit must check _isMfaFresh
+        Assert.Contains("_isMfaFresh", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TokenReviewPage_ShowsStaleMfaMessage()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // The page must show a clear stale-MFA message to the user
+        Assert.Contains("MFA session is stale", content, StringComparison.Ordinal);
+        Assert.Contains("HighRiskActionMfaFreshnessWindow", content, StringComparison.Ordinal);
     }
 }
 
