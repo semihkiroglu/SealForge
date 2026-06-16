@@ -1,7 +1,8 @@
 # SealForge — Docker Hub publish workflow
 #
 # Builds and pushes sealforge-web and sealforge-worker-jsign images to
-# Docker Hub.
+# Docker Hub. Only tagged versions produce images; "latest" is intentionally
+# omitted — consumers always pin to a specific version tag.
 #
 # Secrets required (set in GitHub repo settings → Secrets and variables → Actions):
 #   DOCKERHUB_USERNAME  — Docker Hub user (e.g. semihkiroglu)
@@ -14,22 +15,23 @@
 # Triggers:
 #   workflow_dispatch     — manual trigger via GitHub UI / CLI
 #   push tags v*.*.*      — on version tags (e.g. v1.0.0, v2.3.1-alpha)
-#   push branch main      — on commits to main (builds :latest; disable if unwanted)
 #
 # Image naming (single repo, component tags):
 #   semihkiroglu/sealforge:web-${TAG}
 #   semihkiroglu/sealforge:worker-jsign-${TAG}
 #
-# Single-arch (linux/amd64) for now.  Multi-arch (arm64) can be added
-# later once CI runners support it.
+# Architectures: linux/amd64, linux/arm64
 
 name: Publish Docker Hub images
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Override image tag (default: git tag or ref name)'
+        required: false
+        type: string
   push:
-    branches:
-      - main
     tags:
       - 'v*.*.*'
 
@@ -40,7 +42,7 @@ env:
 
 jobs:
   build-and-push:
-    name: Build & push
+    name: Build & push (${{ matrix.image.name }})
     runs-on: ubuntu-latest
     if: github.repository_owner == 'semihkiroglu'
     strategy:
@@ -71,24 +73,24 @@ jobs:
         id: tags
         shell: bash
         run: |
-          # Use git tag if available, otherwise "latest"
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
-          elif [[ "${GITHUB_REF}" == refs/heads/main ]]; then
-            TAG="latest"
           else
-            TAG="latest"
+            echo "error: tag push or workflow_dispatch with tag input required"
+            exit 1
           fi
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "image=${DOCKERHUB_NAMESPACE}/sealforge:${{ matrix.image.name }}-${TAG}" >> "${GITHUB_OUTPUT}"
 
-      - name: Build and push
+      - name: Build and push (multi-arch)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.image.dockerfile }}
           push: true
           tags: ${{ steps.tags.outputs.image }}
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           cache-from: type=gha
           cache-to: type=gha,mode=max
