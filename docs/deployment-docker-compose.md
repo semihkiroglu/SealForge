@@ -24,8 +24,8 @@ Two deployment paths are supported:
 
 1. **Docker** 24+ and **Docker Compose** v2+.
 2. **PKCS#11 middleware** (vendor-provided `.so` file) — not bundled.
-3. **Token PIN file** — create as owner-only readable (`chmod 0600`).
-4. **SecretProtector key** — at least 32 random bytes, owner-only readable (`chmod 0600`).
+3. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
+4. **SecretProtector key** — at least 32 random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
 5. **Trust certificates** — CA certificates for certificate chain building.
 6. **HTTPS certificate** for the reverse proxy — place files in `./certs/` directory.
 
@@ -43,8 +43,8 @@ sealforge-deployment/
 │   └── nginx/
 │       └── default.conf
 ├── secrets/
-│   ├── token_pin            (chmod 0600, owner-only — worker only)
-│   └── sealforge_protector_key  (chmod 0600, owner-only — web only)
+│   ├── token_pin            (chmod 0400, UID 1654 — worker only)
+│   └── sealforge_protector_key  (chmod 0400, UID 1654 — web only)
 ├── pkcs11/
 │   └── libeToken.so         (vendor PKCS#11 middleware)
 ├── trust/
@@ -86,7 +86,8 @@ The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets,
 ```bash
 # Generate 32 random raw bytes for the secret file
 openssl rand -out secrets/sealforge_protector_key 32
-chmod 0600 secrets/sealforge_protector_key
+sudo chown 1654:1654 secrets/sealforge_protector_key
+sudo chmod 0400 secrets/sealforge_protector_key
 ```
 
 This key is mounted into the web container only — the worker does not access it.
@@ -110,9 +111,9 @@ nano .env   # configure passwords and settings
 
 # 3. Place secrets
 echo -n 'your-pin-here' > secrets/token_pin
-chmod 0600 secrets/token_pin
+sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin
 openssl rand -out secrets/sealforge_protector_key 32
-chmod 0600 secrets/sealforge_protector_key
+sudo chown 1654:1654 secrets/sealforge_protector_key && sudo chmod 0400 secrets/sealforge_protector_key
 
 # 4. Place PKCS#11 middleware
 cp /path/to/libeToken.so pkcs11/

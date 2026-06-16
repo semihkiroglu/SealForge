@@ -12,7 +12,7 @@ SealForge provides a health/status endpoint through the Admin UI at `/admin/heal
 
 When starting the worker, verify:
 
-1. **PIN file** is present at the configured path, owner-readable only (0600).
+1. **PIN file** is present at the configured path, owned by UID 1654 with mode 0400 (owner-read only).
 2. **PKCS#11 module** is accessible at the configured path.
 3. **Jsign executable** is available and runnable.
 4. **Timestamp server** is reachable.
@@ -102,7 +102,7 @@ docker compose up -d sealforge-worker-jsign
 | Job stays `Queued` | Worker not running | `docker compose ps` |
 | Job fails immediately | PIN/PKCS#11 module missing | Worker logs |
 | `403` on download | Job not yet `ReadyForDownload` | Check job status |
-| Worker logs "permission denied" | PIN file permissions wrong | `chmod 0600 secrets/token_pin` |
+| Worker logs "permission denied" | PIN file owner/permissions wrong | `sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin` |
 | Health page shows critical token warning | Token soft-locked | Admin UI → Token Review |
 
 ## Monitoring

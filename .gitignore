@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Local test certificates
 /certs/
+
+# Local deployment secrets
+/secrets/

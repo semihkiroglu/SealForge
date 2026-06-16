@@ -16,9 +16,9 @@
 cp .env.example .env          # edit as needed
 mkdir -p ./secrets ./pkcs11 ./trust ./artifacts
 
-# 2. Place your PIN file (owner-readable only)
+# 2. Place your PIN file (owned by container UID 1654, owner-read only)
 echo -n 'your-token-pin' > ./secrets/token_pin
-chmod 0600 ./secrets/token_pin
+sudo chown 1654:1654 ./secrets/token_pin && sudo chmod 0400 ./secrets/token_pin
 
 # 3. Place PKCS#11 middleware and trust certs
 cp /path/to/libeToken.so ./pkcs11/

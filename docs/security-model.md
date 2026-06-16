@@ -17,7 +17,7 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 
 - **Token PIN must never** be stored in: database, appsettings, environment variables, Web/API memory, Admin UI state, logs, audit records, or API responses.
 - The PIN is provided to the worker only via a **read-only file mount** (`/run/secrets/token_pin`).
-- The PIN file must be **owner-only readable** (`chmod 0600`).
+- The PIN file must be **owner-only readable** (`chmod 0400`) and owned by the container's non-root user (UID 1654).
 - The `PlainFileSecretProvider` enforces this by rejecting group/other-readable files.
 
 ## Token / Key Protection

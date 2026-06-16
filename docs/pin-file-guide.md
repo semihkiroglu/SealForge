@@ -18,17 +18,17 @@ echo -n 'your-token-pin-here' > secrets/token_pin
 
 ## File Permissions
 
-The PIN file must be **owner-only readable** (mode `0600`). The `PlainFileSecretProvider` in the worker rejects files with group or other read permissions.
+The PIN file must be **owned by the container UID 1654** with **owner-read only** (mode `0400`). The `PlainFileSecretProvider` in the worker rejects files with group or other read permissions.
 
 ```bash
-chmod 0600 secrets/token_pin
+sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin
 ```
 
 Verify permissions:
 
 ```bash
 ls -la secrets/token_pin
-# Expected: -rw-------  1 user user  ...
+# Expected: -r--------  1 1654 1654  ...
 ```
 
 ## Mounting in Docker Compose
@@ -67,6 +67,6 @@ The `PlainFileSecretProvider` reads the file, trims trailing whitespace, and ret
 
 | Symptom | Cause | Resolution |
 |---------|-------|------------|
-| Worker log: "permission denied" | PIN file has group/other read permissions | `chmod 0600 secrets/token_pin` |
+| Worker log: "permission denied" | PIN file has wrong owner or group/other read permissions | `sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin` |
 | Worker log: "secret file not found" | PIN file missing or wrong path | Verify `Worker__PinSecretFilePath` matches mounted path |
 | Job stays `Queued` | PIN not accessible by worker | Check worker logs for PIN-related errors |
