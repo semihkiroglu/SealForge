@@ -48,6 +48,9 @@ COPY deploy/docker/worker/NOTICE.txt /usr/share/doc/sealforge/NOTICE.txt
 COPY deploy/docker/worker/entrypoint.sh /usr/local/bin/sealforge-entrypoint.sh
 RUN chmod +x /usr/local/bin/sealforge-entrypoint.sh
 
+# Create artifacts directory (writable by non-root user, for worker storage)
+RUN mkdir -p /var/lib/sealforge/artifacts && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts
+
 WORKDIR /app
 COPY --from=build /app/publish .
 

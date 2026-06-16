@@ -40,7 +40,13 @@ fi
 # Drop privileges to APP_UID if running as root
 if [ "$(id -u)" = "0" ] && [ -n "$APP_UID" ]; then
     echo "Dropping privileges to UID $APP_UID..."
-    exec su -s /bin/sh -c "exec dotnet /app/SealForge.Worker.Jsign.dll" "$APP_UID" -- "$@"
+    APP_USER=$(getent passwd "$APP_UID" | cut -d: -f1)
+    if [ -n "$APP_USER" ]; then
+        echo "Resolved UID $APP_UID to user \"$APP_USER\""
+        exec su -s /bin/sh -c "exec dotnet /app/SealForge.Worker.Jsign.dll" "$APP_USER" -- "$@"
+    else
+        echo "WARNING: Cannot resolve UID $APP_UID to a user — running as root"
+    fi
 fi
 
 # Launch the .NET worker application

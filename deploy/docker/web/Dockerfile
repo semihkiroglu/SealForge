@@ -20,6 +20,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 
+# Create artifacts directory (writable by non-root user)
+RUN mkdir -p /app/artifacts && chown $APP_UID:$APP_UID /app/artifacts
+
 # Run as non-root user
 USER $APP_UID
 
