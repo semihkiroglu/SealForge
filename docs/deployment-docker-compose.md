@@ -64,6 +64,7 @@ POSTGRES_DB=sealforge
 # Web
 ASPNETCORE_URLS=http://+:8080
 ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=postgres;Password=change-me
+SEALFORGE_MAX_UPLOAD_SIZE=1024m
 
 # Worker
 Worker__Pkcs11ModulePath=/usr/lib/pkcs11/libeToken.so
@@ -175,6 +176,7 @@ Documented as a warning in the health dashboard when detected.
 - The web container **must not** mount the PIN file, PKCS#11 module, or Jsign.
 - The worker exposes **no public ports**.
 - The reverse proxy is the only public-facing service.
+- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, hard cap `4096m`). Invalid or over-cap values cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB overhead for multipart headers).
 - SafeNet/Thales middleware is not bundled — deployers mount it.
 - Jsign is bundled in the worker image with version pinning.
 - Docker Hub images are published via the `Publish Docker Hub images` GitHub Actions workflow. See `.github/workflows/docker-hub-publish.yml` for details.

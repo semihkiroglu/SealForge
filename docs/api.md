@@ -189,8 +189,10 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123
 | `403 Forbidden` | Artifact not yet ready for download, or access denied |
 | `404 Not Found` | Job ID does not exist |
 | `409 Conflict` | Job state conflict (e.g., already completed) |
+| `413 Payload Too Large` | Artifact exceeds the configured maximum upload size (`SEALFORGE_MAX_UPLOAD_SIZE`, default 1024 MiB) |
 | `415 Unsupported Artifact Type` | File extension is not supported (.exe, .dll, .msi, .nupkg only) |
 | `500 Internal Server Error` | Unexpected server error |
+| `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
 All error responses follow a consistent JSON format:
 ```json

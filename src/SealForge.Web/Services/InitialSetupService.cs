@@ -1,0 +1,346 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using OtpNet;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
+
+namespace SealForge.Web.Services;
+
+/// <summary>
+/// Manages the Initial Setup / bootstrap flow:
+/// - Generates a high-entropy one-time setup code (kept hashed in memory).
+/// - Validates the code with single-use and rate-limiting semantics.
+/// - Completes setup by creating the first Local admin, enrolling TOTP,
+///   generating recovery codes, and marking SetupCompleted.
+/// </summary>
+public class InitialSetupService
+{
+    private readonly ILogger<InitialSetupService> _logger;
+    private readonly ISecretProtector _secretProtector;
+
+    // In-memory state (volatile — regenerated on restart while setup is required)
+    private string? _setupCodeHash;
+    private DateTimeOffset _codeGeneratedAt = DateTimeOffset.MinValue;
+    private readonly object _lock = new();
+
+    // Rate-limiting: track attempts by client IP (in-memory)
+    private readonly ConcurrentDictionary<string, RateLimitState> _attempts = new();
+
+    private const int MaxAttemptsPerWindow = 5;
+    private static readonly TimeSpan RateLimitWindow = TimeSpan.FromMinutes(1);
+    private const int SetupCodeByteLength = 24; // 48 hex chars = ~192 bits entropy
+
+    public InitialSetupService(
+        ILogger<InitialSetupService> logger,
+        ISecretProtector secretProtector)
+    {
+        _logger = logger;
+        _secretProtector = secretProtector;
+    }
+
+    /// <summary>
+    /// Generates a new high-entropy setup code, stores its hash in memory,
+    /// and returns the plaintext code (to be printed once to Docker logs).
+    /// </summary>
+    public string GenerateAndLogSetupCode()
+    {
+        lock (_lock)
+        {
+            var plaintext = GenerateCryptoRandomString(SetupCodeByteLength);
+            _setupCodeHash = HashCode(plaintext);
+            _codeGeneratedAt = DateTimeOffset.UtcNow;
+
+            _logger.LogWarning(
+                "=== INITIAL SETUP CODE ===");
+            _logger.LogWarning(
+                "=== {SetupCode} ===", plaintext);
+            _logger.LogWarning(
+                "=== This code is required for first-time setup. Single-use only. ===");
+
+            return plaintext;
+        }
+    }
+
+    /// <summary>
+    /// Validates a setup code attempt. Returns true only if:
+    /// - A code has been generated (setup is pending)
+    /// - The hash matches
+    /// - The code has not been used yet (single-use)
+    /// - The caller has not exceeded the rate limit
+    /// On successful validation, the stored hash is cleared (single-use consumed).
+    /// </summary>
+    public bool ValidateAndConsumeSetupCode(string code, string clientIp)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return false;
+
+        // Rate-limit check
+        if (!IsRateLimitAllowed(clientIp))
+            return false;
+
+        lock (_lock)
+        {
+            if (_setupCodeHash == null)
+                return false; // No code generated (setup already done or not needed)
+
+            var attemptedHash = HashCode(code);
+
+            if (!string.Equals(_setupCodeHash, attemptedHash, StringComparison.Ordinal))
+            {
+                RecordAttempt(clientIp);
+                return false;
+            }
+
+            // Single-use: consume the code
+            _setupCodeHash = null;
+
+            // Clear rate-limit state for this IP on success
+            _attempts.TryRemove(clientIp, out _);
+
+            _logger.LogInformation("Setup code validated and consumed successfully.");
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Indicates whether a setup code has been generated and is pending validation.
+    /// Safe boolean — does not expose the plaintext code.
+    /// </summary>
+    public bool HasPendingSetupCode => _setupCodeHash != null;
+
+    /// <summary>
+    /// Checks whether setup has already been completed by looking up
+    /// the RuntimeConfiguration key "SetupCompleted".
+    /// </summary>
+    public static async Task<bool> IsSetupCompletedAsync(SealForgeDbContext db)
+    {
+        var config = await db.RuntimeConfigurations
+            .FirstOrDefaultAsync(rc => rc.Key == "SetupCompleted");
+        return config?.Value == "true";
+    }
+
+    /// <summary>
+    /// Checks whether at least one interactive (Local) admin user exists.
+    /// </summary>
+    public static async Task<bool> HasInteractiveAdminAsync(SealForgeDbContext db)
+    {
+        var localRealm = await db.AuthRealms
+            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+        if (localRealm == null)
+            return false;
+
+        return await db.Users
+            .AnyAsync(u => u.IsAdmin && u.Enabled &&
+                db.UserIdentities.Any(ui =>
+                    ui.UserId == u.Id &&
+                    ui.AuthRealmId == localRealm.Id));
+    }
+
+    /// <summary>
+    /// Determines whether Initial Setup is required:
+    /// SetupCompleted != true AND no interactive admin exists.
+    /// </summary>
+    public static async Task<bool> IsSetupRequiredAsync(SealForgeDbContext db)
+    {
+        return !await IsSetupCompletedAsync(db) && !await HasInteractiveAdminAsync(db);
+    }
+
+    /// <summary>
+    /// Completes the setup flow transactionally:
+    /// 1. Creates the first Local admin user with the given credentials.
+    /// 2. Enrolls TOTP.
+    /// 3. Generates recovery codes.
+    /// 4. Marks SetupCompleted = true in RuntimeConfiguration.
+    /// Returns the plaintext recovery codes so they can be shown to the admin once.
+    /// </summary>
+    public async Task<SetupCompletionResult> CompleteSetupAsync(
+        SealForgeDbContext db,
+        string displayName,
+        string email,
+        string username,
+        string password,
+        string totpSecretBase32)
+    {
+        // Ensure the local realm exists
+        var localRealm = await db.AuthRealms
+                           .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local")
+                       ?? throw new InvalidOperationException("Local auth realm not found — has the database been initialized?");
+
+        // Guard: verify setup is still required (idempotency guard)
+        // Use a transaction if supported (PostgreSQL) for concurrency safety.
+        // InMemory provider does not support transactions — proceed without.
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
+        try
+        {
+            transaction = await db.Database.BeginTransactionAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            // InMemory provider: transactions not supported, proceed without.
+        }
+
+        // Re-check setup status for concurrency safety
+        var existingCompleted = await db.RuntimeConfigurations
+            .FirstOrDefaultAsync(rc => rc.Key == "SetupCompleted");
+        if (existingCompleted?.Value == "true")
+        {
+            throw new InvalidOperationException("Setup has already been completed.");
+        }
+
+        // Re-check admin existence under transaction
+        var hasAdmin = await db.Users
+            .AnyAsync(u => u.IsAdmin && u.Enabled &&
+                db.UserIdentities.Any(ui =>
+                    ui.UserId == u.Id &&
+                    ui.AuthRealmId == localRealm.Id));
+        if (hasAdmin)
+        {
+            throw new InvalidOperationException("An interactive admin already exists — setup is not available.");
+        }
+
+        // 1. Create the admin user
+        var user = new User(displayName, email, isAdmin: true);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var hasher = new PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, password);
+        var identity = new UserIdentity(username, localRealm, passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        await db.SaveChangesAsync();
+
+        // 2. Enroll TOTP
+        var mfaState = new MfaState(user.Id);
+        var protectedSecret = _secretProtector.Protect(totpSecretBase32);
+        mfaState.SetProtectedTotpData(protectedSecret);
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        await db.SaveChangesAsync();
+
+        // 3. Generate 10 recovery codes
+        var passwordHasher = new PasswordHasher<User>();
+        var recoveryCodePlaintexts = new List<string>();
+        var recoveryCodes = new List<RecoveryCode>();
+
+        for (int i = 0; i < 10; i++)
+        {
+            var plaintext = GenerateRecoveryCode();
+            recoveryCodePlaintexts.Add(plaintext);
+            var codeHash = passwordHasher.HashPassword(user, plaintext);
+            var rc = new RecoveryCode(user.Id, codeHash);
+            recoveryCodes.Add(rc);
+        }
+
+        db.RecoveryCodes.AddRange(recoveryCodes);
+        await db.SaveChangesAsync();
+
+        // 4. Mark SetupCompleted
+        if (existingCompleted == null)
+        {
+            var setupCompletedConfig = new RuntimeConfiguration(
+                "SetupCompleted", "true",
+                "Indicates whether the initial setup flow has been completed.");
+            db.RuntimeConfigurations.Add(setupCompletedConfig);
+        }
+        else
+        {
+            // Should not happen after our check, but handle idempotently
+            // by setting the value via reflection since the entity uses private setters
+            var valueProp = typeof(RuntimeConfiguration).GetProperty("Value")!;
+            valueProp.SetValue(existingCompleted, "true");
+        }
+
+        // 5. Audit setup completion (no secrets/codes in audit)
+        var auditEvent = new AuditEvent("Setup", "Initial setup completed. Admin user created, TOTP enrolled, recovery codes generated.");
+        db.AuditEvents.Add(auditEvent);
+
+        await db.SaveChangesAsync();
+        if (transaction != null)
+            await transaction.CommitAsync();
+
+        // Clear in-memory setup code state
+        lock (_lock)
+        {
+            _setupCodeHash = null;
+        }
+
+        _logger.LogInformation("Initial setup completed successfully by user {UserId}.", user.Id);
+
+        return new SetupCompletionResult(user.Id, recoveryCodePlaintexts);
+    }
+
+    private static string GenerateCryptoRandomString(int byteLength)
+    {
+        var bytes = new byte[byteLength];
+        RandomNumberGenerator.Fill(bytes);
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    private static string GenerateRecoveryCode()
+    {
+        var bytes = new byte[8]; // 16 hex chars = 64 bits per code
+        RandomNumberGenerator.Fill(bytes);
+        // Format: sf-XXXX-XXXX
+        var hex = Convert.ToHexString(bytes).ToLowerInvariant();
+        return $"sf-{hex[..4]}-{hex[4..]}";
+    }
+
+    private static string HashCode(string code)
+    {
+        var bytes = Encoding.UTF8.GetBytes(code);
+        var hash = SHA256.HashData(bytes);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private bool IsRateLimitAllowed(string clientIp)
+    {
+        if (string.IsNullOrWhiteSpace(clientIp))
+            clientIp = "unknown";
+
+        var now = DateTimeOffset.UtcNow;
+
+        var state = _attempts.GetOrAdd(clientIp, _ => new RateLimitState());
+
+        lock (state)
+        {
+            // Purge expired entries
+            state.Attempts.RemoveAll(t => (now - t) > RateLimitWindow);
+
+            if (state.Attempts.Count >= MaxAttemptsPerWindow)
+            {
+                _logger.LogWarning("Rate limit exceeded for setup code attempts from IP {ClientIp}", clientIp);
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    private void RecordAttempt(string clientIp)
+    {
+        if (string.IsNullOrWhiteSpace(clientIp))
+            clientIp = "unknown";
+
+        var state = _attempts.GetOrAdd(clientIp, _ => new RateLimitState());
+
+        lock (state)
+        {
+            state.Attempts.Add(DateTimeOffset.UtcNow);
+        }
+    }
+
+    private class RateLimitState
+    {
+        public List<DateTimeOffset> Attempts { get; } = new();
+    }
+}
+
+/// <summary>
+/// Result of a successful setup completion.
+/// </summary>
+public record SetupCompletionResult(Guid AdminUserId, List<string> RecoveryCodes);

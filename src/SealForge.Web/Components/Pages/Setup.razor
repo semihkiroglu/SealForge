@@ -1,0 +1,387 @@
+@page "/setup"
+@using System.Security.Cryptography
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using OtpNet
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Infrastructure.Security
+@using SealForge.Web.Auth
+@using SealForge.Web.Services
+@inject InitialSetupService SetupService
+@inject SealForgeDbContext Db
+@inject NavigationManager Navigation
+@inject IHttpContextAccessor HttpContextAccessor
+@inject ISecretProtector SecretProtector
+@inject ILogger<Setup> Logger
+
+@{
+    // Suppress Razor compiler warning about async HTML — handled by the code-behind pattern
+}
+
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+
+            @* ── Error / Info Messages ─────────────────────── *@
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="alert alert-danger">@ErrorMessage</div>
+            }
+            @if (!string.IsNullOrEmpty(InfoMessage))
+            {
+                <div class="alert alert-info">@InfoMessage</div>
+            }
+            @if (!string.IsNullOrEmpty(SuccessMessage))
+            {
+                <div class="alert alert-success">@SuccessMessage</div>
+            }
+
+            @* ── Step 1: Enter Setup Code ─────────────────── *@
+            @if (CurrentStep == SetupStep.EnterCode)
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h4>🔐 Initial Setup</h4>
+                        <p class="text-muted mb-0">Welcome to SealForge. Enter the setup code from the Docker logs to begin.</p>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label for="setupCode" class="form-label">Setup Code</label>
+                            <input id="setupCode" type="text" class="form-control font-monospace" @bind="SetupCodeInput"
+                                   placeholder="Paste the setup code here" />
+                        </div>
+                        <button class="btn btn-primary" @onclick="ValidateCodeAsync" disabled="@IsProcessing">
+                            @(IsProcessing ? "Validating..." : "Validate Setup Code")
+                        </button>
+                    </div>
+                </div>
+            }
+
+            @* ── Step 2: Create Admin Account ─────────────── *@
+            @if (CurrentStep == SetupStep.CreateAdmin)
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h4>👤 Create Admin Account</h4>
+                        <p class="text-muted mb-0">Create the first administrative user for SealForge.</p>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label for="displayName" class="form-label">Display Name</label>
+                            <input id="displayName" type="text" class="form-control" @bind="DisplayName" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email</label>
+                            <input id="email" type="email" class="form-control" @bind="Email" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="username" class="form-label">Username</label>
+                            <input id="username" type="text" class="form-control" @bind="AdminUsername" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="password" class="form-label">Password (min. 12 characters)</label>
+                            <input id="password" type="password" class="form-control" @bind="Password" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="confirmPassword" class="form-label">Confirm Password</label>
+                            <input id="confirmPassword" type="password" class="form-control" @bind="ConfirmPassword" />
+                        </div>
+                        <button class="btn btn-primary" @onclick="ProceedToTotpAsync" disabled="@IsProcessing">
+                            @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
+                        </button>
+                    </div>
+                </div>
+            }
+
+            @* ── Step 3: Enroll TOTP ──────────────────────── *@
+            @if (CurrentStep == SetupStep.EnrollTotp)
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h4>📱 Enroll TOTP</h4>
+                        <p class="text-muted mb-0">Set up two-factor authentication using an authenticator app.</p>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label">Secret Key</label>
+                            <div class="input-group">
+                                <input type="text" class="form-control font-monospace" readonly value="@TotpSecret" />
+                                <button class="btn btn-outline-secondary" @onclick="CopyTotpSecret">Copy</button>
+                            </div>
+                            <small class="form-text text-muted">
+                                Enter this key into your authenticator app (e.g., Google Authenticator, Authy).
+                            </small>
+                        </div>
+                        <div class="mb-3">
+                            <label for="totpCode" class="form-label">Verification Code</label>
+                            <input id="totpCode" type="text" class="form-control" @bind="TotpCodeInput"
+                                   placeholder="000000" maxlength="6" />
+                            <small class="form-text text-muted">Enter the 6-digit code from your authenticator app to verify.</small>
+                        </div>
+                        <button class="btn btn-primary" @onclick="VerifyTotpAsync" disabled="@IsProcessing">
+                            @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
+                        </button>
+                    </div>
+                </div>
+            }
+
+            @* ── Step 4: Recovery Codes (final) ───────────── *@
+            @if (CurrentStep == SetupStep.RecoveryCodes)
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h4>🔑 Recovery Codes</h4>
+                        <p class="text-muted mb-0">Save these recovery codes in a secure place. Each code can be used only once.</p>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert alert-warning">
+                            <strong>⚠️ Important:</strong> These codes will not be shown again. Store them safely.
+                        </div>
+                        <div class="mb-3">
+                            @foreach (var rc in RecoveryCodesList)
+                            {
+                                <div class="font-monospace mb-1">@* Escaped: recovery code display *@@rc</div>
+                            }
+                        </div>
+                        <div class="mb-3">
+                            <button class="btn btn-outline-secondary" @onclick="CopyRecoveryCodes">📋 Copy All</button>
+                        </div>
+                        <button class="btn btn-success" @onclick="FinishSetupAsync">
+                            ✅ Done — Go to Login
+                        </button>
+                    </div>
+                </div>
+            }
+
+        </div>
+    </div>
+</div>
+
+@code {
+    private enum SetupStep { EnterCode, CreateAdmin, EnrollTotp, RecoveryCodes, Completed }
+
+    private SetupStep CurrentStep { get; set; } = SetupStep.EnterCode;
+    private string? ErrorMessage { get; set; }
+    private string? InfoMessage { get; set; }
+    private string? SuccessMessage { get; set; }
+    private bool IsProcessing { get; set; }
+
+    // Step 1 fields
+    private string? SetupCodeInput { get; set; }
+
+    // Step 2 fields
+    private string? DisplayName { get; set; }
+    private string? Email { get; set; }
+    private string? AdminUsername { get; set; }
+    private string? Password { get; set; }
+    private string? ConfirmPassword { get; set; }
+
+    // Step 3 fields
+    private string TotpSecret { get; set; } = "";
+    private string? TotpCodeInput { get; set; }
+
+    // Step 4 fields
+    private List<string> RecoveryCodesList { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // If setup is already completed or an admin exists, redirect to login
+        if (!await InitialSetupService.IsSetupRequiredAsync(Db))
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+            return;
+        }
+
+        // Generate and log a setup code if one hasn't been generated yet
+        if (!SetupService.HasPendingSetupCode)
+        {
+            SetupService.GenerateAndLogSetupCode();
+        }
+
+        InfoMessage = "A setup code has been printed to the Docker logs. Check the container logs to retrieve it.";
+    }
+
+    private async Task ValidateCodeAsync()
+    {
+        ErrorMessage = null;
+        InfoMessage = null;
+
+        if (string.IsNullOrWhiteSpace(SetupCodeInput))
+        {
+            ErrorMessage = "Please enter the setup code from the Docker logs.";
+            return;
+        }
+
+        IsProcessing = true;
+        try
+        {
+            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+            if (SetupService.ValidateAndConsumeSetupCode(SetupCodeInput.Trim(), clientIp))
+            {
+                CurrentStep = SetupStep.CreateAdmin;
+                InfoMessage = "Setup code validated. Now create the first admin account.";
+            }
+            else
+            {
+                ErrorMessage = "Invalid setup code or too many attempts. Check the Docker logs for the current code and try again.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error validating setup code");
+            ErrorMessage = "An error occurred while validating the setup code.";
+        }
+        finally
+        {
+            IsProcessing = false;
+        }
+    }
+
+    private async Task ProceedToTotpAsync()
+    {
+        ErrorMessage = null;
+        InfoMessage = null;
+
+        // Validate admin creation fields
+        if (string.IsNullOrWhiteSpace(DisplayName))
+        {
+            ErrorMessage = "Display name is required.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(Email) || !Email.Contains('@'))
+        {
+            ErrorMessage = "A valid email address is required.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(AdminUsername))
+        {
+            ErrorMessage = "Username is required.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(Password) || Password.Length < 12)
+        {
+            ErrorMessage = "Password must be at least 12 characters.";
+            return;
+        }
+        if (Password != ConfirmPassword)
+        {
+            ErrorMessage = "Passwords do not match.";
+            return;
+        }
+
+        IsProcessing = true;
+        try
+        {
+            // Check username uniqueness before proceeding to TOTP
+            var localRealm = await Db.AuthRealms
+                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+
+            if (localRealm != null)
+            {
+                var existingUser = await Db.UserIdentities
+                    .AnyAsync(ui => ui.AuthRealmId == localRealm.Id && ui.Username == AdminUsername);
+                if (existingUser)
+                {
+                    ErrorMessage = "Username is already taken.";
+                    IsProcessing = false;
+                    return;
+                }
+            }
+
+            // Generate a TOTP secret for the admin
+            var secretKey = KeyGeneration.GenerateRandomKey(20);
+            TotpSecret = Base32Encoding.ToString(secretKey);
+
+            CurrentStep = SetupStep.EnrollTotp;
+            InfoMessage = "Scan the QR code or enter the secret key into your authenticator app.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error preparing TOTP enrollment");
+            ErrorMessage = "An error occurred while preparing TOTP enrollment.";
+        }
+        finally
+        {
+            IsProcessing = false;
+        }
+    }
+
+    private async Task VerifyTotpAsync()
+    {
+        ErrorMessage = null;
+        InfoMessage = null;
+
+        if (string.IsNullOrWhiteSpace(TotpCodeInput) || TotpCodeInput.Length != 6)
+        {
+            ErrorMessage = "Enter a valid 6-digit TOTP code.";
+            return;
+        }
+
+        IsProcessing = true;
+        try
+        {
+            // Verify the TOTP code against the generated secret
+            var secretBytes = Base32Encoding.ToBytes(TotpSecret);
+            var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
+            long timeWindowUsed;
+            var isValid = totp.VerifyTotp(TotpCodeInput, out timeWindowUsed, new VerificationWindow(previous: 1, future: 1));
+
+            if (!isValid)
+            {
+                ErrorMessage = "Invalid TOTP code. Make sure your authenticator app is set up correctly and try again.";
+                IsProcessing = false;
+                return;
+            }
+
+            // Complete setup — create admin, enroll TOTP, generate recovery codes
+            var result = await SetupService.CompleteSetupAsync(
+                Db,
+                DisplayName!,
+                Email!,
+                AdminUsername!,
+                Password!,
+                TotpSecret);
+
+            RecoveryCodesList = result.RecoveryCodes;
+            CurrentStep = SetupStep.RecoveryCodes;
+            SuccessMessage = "Setup completed successfully! Please save your recovery codes.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error completing setup");
+            ErrorMessage = "An error occurred while completing setup.";
+        }
+        finally
+        {
+            IsProcessing = false;
+        }
+    }
+
+    private async Task FinishSetupAsync()
+    {
+        // Redirect to login
+        Navigation.NavigateTo("/login", forceLoad: true);
+        await Task.CompletedTask;
+    }
+
+    private async Task CopyTotpSecret()
+    {
+        // Clipboard copy — fallback to user manually selecting
+        InfoMessage = "Secret key: " + TotpSecret;
+        await Task.CompletedTask;
+    }
+
+    private async Task CopyRecoveryCodes()
+    {
+        InfoMessage = "Recovery codes:\n" + string.Join("\n", RecoveryCodesList);
+        await Task.CompletedTask;
+    }
+}

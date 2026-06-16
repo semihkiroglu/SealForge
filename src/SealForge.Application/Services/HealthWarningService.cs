@@ -19,6 +19,12 @@ public class HealthWarningService : IHealthWarningService
             // ── Critical ──────────────────────────────────────
             new()
             {
+                Code = "SETUP_INCOMPLETE",
+                Message = "Initial setup has not been completed. No admin user exists and the system is not operational. Complete the setup flow via the web UI using the setup code from the Docker logs.",
+                Severity = HealthWarningSeverity.Critical
+            },
+            new()
+            {
                 Code = "TOKEN_SOFT_LOCK_ADMIN_REVIEW",
                 Message = "One or more signing token key access instances are soft-locked and require admin review for re-enablement.",
                 Severity = HealthWarningSeverity.Critical

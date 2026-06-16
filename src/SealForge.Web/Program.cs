@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
@@ -15,6 +16,21 @@ using SealForge.Web.Components;
 using SealForge.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// ── Upload Size Configuration ────────────────────────────────
+// Parse SEALFORGE_MAX_UPLOAD_SIZE; fail startup if invalid or over-cap.
+var maxUploadSizeValue = builder.Configuration.GetValue<string>("SEALFORGE_MAX_UPLOAD_SIZE") ?? "1024m";
+var maxUploadSizeBytes = UploadSizeParser.ParseToBytes(maxUploadSizeValue);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = maxUploadSizeBytes;
+});
+
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = maxUploadSizeBytes;
+});
 
 // Add services to the container.
 builder.Services.AddDbContext<SealForgeDbContext>(options =>
@@ -38,6 +54,7 @@ builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<InteractiveLoginService>();
+builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
 // In production, provide key file path via configuration.
@@ -128,6 +145,31 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+// ── Initial Setup Check ───────────────────────────────────────────
+// If setup is required (SetupCompleted != true AND no admin exists),
+// generate a setup code and print it to the logs.
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+    var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
+    try
+    {
+        if (await InitialSetupService.IsSetupRequiredAsync(db))
+        {
+            setupService.GenerateAndLogSetupCode();
+            app.Logger.LogWarning("Initial Setup is required — setup code has been generated and printed above.");
+        }
+        else
+        {
+            app.Logger.LogInformation("Initial Setup is not required — skipping setup code generation.");
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Failed to check initial setup status — setup code may not be available.");
+    }
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -175,6 +217,18 @@ v1Api.MapPost("/signing-jobs", async (
 
     if (file == null || file.Length == 0)
         return Results.BadRequest(new { error = "Artifact file is required." });
+
+    // ── Upload Size Enforcement ─────────────────────────────
+    if (file.Length > maxUploadSizeBytes)
+        return Results.Json(new { error = $"Artifact size ({file.Length:N0} bytes) exceeds the configured maximum upload size ({maxUploadSizeBytes:N0} bytes)." }, statusCode: 413);
+
+    // ── Storage Capacity Check ──────────────────────────────
+    // v1 rule: require at least 2 * uploaded artifact size + 64 MiB available
+    const long overheadBytes = 64L * 1024 * 1024; // 64 MiB
+    var requiredCapacity = (file.Length * 2) + overheadBytes;
+    var availableSpace = await storage.GetAvailableFreeSpaceAsync(ct);
+    if (availableSpace < requiredCapacity)
+        return Results.Json(new { error = "Insufficient storage capacity to process this artifact." }, statusCode: 507);
 
     // Store the uploaded input artifact first
     await using var uploadStream = file.OpenReadStream();

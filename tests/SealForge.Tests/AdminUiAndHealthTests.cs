@@ -160,6 +160,16 @@ public class HealthWarningServiceTests
     }
 
     [Fact]
+    public async Task GetWarningsAsync_CriticalIncludesSetupIncomplete()
+    {
+        var service = new HealthWarningService();
+        var warnings = await service.GetWarningsAsync();
+        Assert.Contains(warnings, w =>
+            w.Severity == HealthWarningSeverity.Critical &&
+            w.Code.Contains("SETUP_INCOMPLETE", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task GetWarningsAsync_CriticalIncludesTokenSoftLockAdminReview()
     {
         var service = new HealthWarningService();

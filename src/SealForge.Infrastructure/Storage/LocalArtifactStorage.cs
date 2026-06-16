@@ -82,6 +82,23 @@ public class LocalArtifactStorage : IArtifactStorage
         return Task.CompletedTask;
     }
 
+    public Task<long> GetAvailableFreeSpaceAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var driveInfo = new DriveInfo(
+                string.IsNullOrEmpty(_baseDirectory)
+                    ? Directory.GetCurrentDirectory()
+                    : _baseDirectory);
+            return Task.FromResult(driveInfo.AvailableFreeSpace);
+        }
+        catch
+        {
+            // If DriveInfo fails (e.g. non-rooted path), return max as unknown
+            return Task.FromResult(long.MaxValue);
+        }
+    }
+
     private static void GuardAgainstTraversal(string artifactReference)
     {
         if (string.IsNullOrWhiteSpace(artifactReference))

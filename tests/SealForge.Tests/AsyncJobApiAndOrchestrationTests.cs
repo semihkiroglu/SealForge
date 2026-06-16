@@ -1190,6 +1190,9 @@ internal class FakeArtifactStorage : IArtifactStorage
         DeletedInputPaths.Add(inputPath);
         return Task.CompletedTask;
     }
+
+    public Task<long> GetAvailableFreeSpaceAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(long.MaxValue);
 }
 
 internal class TrackingKeyAccessProvider : IKeyAccessProvider

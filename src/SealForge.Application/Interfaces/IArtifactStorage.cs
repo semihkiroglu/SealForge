@@ -35,4 +35,10 @@ public interface IArtifactStorage
     /// Delete the original input file after processing.
     /// </summary>
     Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the available free space (in bytes) under the storage directory/volume.
+    /// Returns long.MaxValue if the free space cannot be determined.
+    /// </summary>
+    Task<long> GetAvailableFreeSpaceAsync(CancellationToken cancellationToken = default);
 }
