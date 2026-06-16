@@ -113,6 +113,21 @@ builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
+// ── Auto-migrate database on startup ────────────────────────────
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+    try
+    {
+        db.Database.Migrate();
+        app.Logger.LogInformation("Database migrations applied successfully");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
+    }
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

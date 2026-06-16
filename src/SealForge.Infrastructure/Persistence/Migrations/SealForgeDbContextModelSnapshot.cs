@@ -17,7 +17,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.6")
+                .HasAnnotation("ProductVersion", "10.0.9")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -322,6 +322,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("ArtifactExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ArtifactType")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -340,6 +343,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DownloadedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ExternalJobId")
