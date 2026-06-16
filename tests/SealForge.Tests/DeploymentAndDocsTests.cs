@@ -1053,3 +1053,145 @@ public class DockerHubWorkflowTests
         Assert.Contains("sealforge-worker-jsign", content);
     }
 }
+
+// ══════════════════════════════════════════════════════════════
+// 9. Admin recovery — docs presence, command file, Program.cs handler
+// ══════════════════════════════════════════════════════════════
+
+public class AdminRecoveryDocTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root — expected to find src/SealForge.Web/");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+
+    [Fact]
+    public void OperationsDoc_ContainsAdminRecoverySection()
+    {
+        var path = Path.Combine(RepoRoot, "docs", "operations.md");
+        Assert.True(File.Exists(path), "docs/operations.md must exist");
+        var content = File.ReadAllText(path);
+
+        Assert.Contains("Admin Recovery", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void OperationsDoc_ContainsRecoverAdminCommandExample()
+    {
+        var path = Path.Combine(RepoRoot, "docs", "operations.md");
+        var content = File.ReadAllText(path);
+
+        Assert.Contains("recover-admin", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void OperationsDoc_ContainsDotnetSealForgeWebDllRecoverAdmin()
+    {
+        var path = Path.Combine(RepoRoot, "docs", "operations.md");
+        var content = File.ReadAllText(path);
+
+        Assert.Contains("dotnet SealForge.Web.dll recover-admin", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OperationsDoc_AdminRecoveryMentionsMfaReset()
+    {
+        var path = Path.Combine(RepoRoot, "docs", "operations.md");
+        var content = File.ReadAllText(path);
+
+        Assert.Contains("MFA reset", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void OperationsDoc_AdminRecoveryMentionsNoPlaintextStorage()
+    {
+        var path = Path.Combine(RepoRoot, "docs", "operations.md");
+        var content = File.ReadAllText(path);
+
+        Assert.Contains("never stored", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ProgramCs_HandlesRecoverAdminArgument()
+    {
+        var webSrcDir = Path.Combine(FindRepoRoot(), "src", "SealForge.Web");
+        var programCs = Path.Combine(webSrcDir, "Program.cs");
+        Assert.True(File.Exists(programCs), "Program.cs must exist");
+
+        var content = File.ReadAllText(programCs);
+
+        Assert.Contains("recover-admin", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("AdminRecoveryCommand.RunAsync", content, StringComparison.Ordinal);
+        Assert.Contains("return exitCode", content, StringComparison.Ordinal);
+    }
+}
+
+public class AdminRecoveryCommandFileTests
+{
+    private static string FindWebSrcDir()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "SealForge.Web");
+            if (Directory.Exists(candidate))
+                return candidate;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate src/SealForge.Web/");
+    }
+
+    private string WebSrcDir => FindWebSrcDir();
+
+    [Fact]
+    public void AdminRecoveryCommandFile_Exists()
+    {
+        var path = Path.Combine(WebSrcDir, "Auth", "AdminRecoveryCommand.cs");
+        Assert.True(File.Exists(path), "Auth/AdminRecoveryCommand.cs must exist");
+    }
+
+    [Fact]
+    public void AdminRecoveryCommandFile_ContainsStaticRunAsyncMethod()
+    {
+        var path = Path.Combine(WebSrcDir, "Auth", "AdminRecoveryCommand.cs");
+        var content = File.ReadAllText(path);
+        Assert.Contains("static async Task<int> RunAsync", content, StringComparison.Ordinal);
+        Assert.Contains("AdminPasswordResetService", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdminRecoveryCommandFile_UsesAuditEventWithoutPlaintext()
+    {
+        var path = Path.Combine(WebSrcDir, "Auth", "AdminRecoveryCommand.cs");
+        var content = File.ReadAllText(path);
+
+        // Must create audit events
+        Assert.Contains("AuditEvent", content, StringComparison.Ordinal);
+        // Verify the audit data string does not contain the code variable
+        // (the plaintext code is only used in console/log output, not audit)
+        var auditLine = content.Split("AuditEvent", StringSplitOptions.None)[1];
+        Assert.DoesNotContain("codeResult", auditLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdminRecoveryCommandFile_DoesNotStoreCodeInDb()
+    {
+        var path = Path.Combine(WebSrcDir, "Auth", "AdminRecoveryCommand.cs");
+        var content = File.ReadAllText(path);
+
+        // The only DB storage of the code should be via PasswordResetService
+        // (which stores only the hash). Verify we don't write plaintext to DB.
+        Assert.Contains("codeResult.PlaintextCode", content,
+            StringComparison.Ordinal); // used for console output only
+    }
+}

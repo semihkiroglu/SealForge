@@ -45,6 +45,40 @@ docker compose exec postgres pg_dump -U postgres sealforge > sealforge-backup-$(
 
 Migrations are applied automatically on first run via EF Core.
 
+### Admin Recovery
+
+If an admin loses access to their account (e.g. forgotten password, locked out due to MFA loss), a one-time recovery code can be generated at the host/container level without the web server running:
+
+```bash
+# Inside the sealforge-web container:
+dotnet SealForge.Web.dll recover-admin --user admin@example.com
+```
+
+If exactly one enabled local admin exists, `--user` can be omitted:
+
+```bash
+dotnet SealForge.Web.dll recover-admin
+```
+
+If multiple local admins exist, the command lists them and requires `--user` to specify which one.
+
+What the command does:
+1. Generates a high-entropy, single-use, short-lived (30 min) password reset code.
+2. Prints the plaintext code to console and logs (only shown once).
+3. Marks MFA reset required — the admin must re-enroll MFA after password reset.
+4. Deletes all unused recovery codes for that admin.
+5. Rotates the security stamp, invalidating any existing sessions.
+6. Creates an audit event (no plaintext stored in DB/audit).
+
+The admin then uses the code at the password reset page to set a new password and re-enroll MFA.
+
+**Security notes:**
+- The plaintext code is only displayed once and is never stored in the database.
+- Only the SHA-256 hash of the code is persisted.
+- The code expires after 30 minutes.
+- MFA reset ensures the admin must re-establish MFA enrollment.
+- Unused recovery codes are purged to prevent backdoor access.
+
 ### Clean Up Old Artifacts
 
 Artifact cleanup follows retention policy:

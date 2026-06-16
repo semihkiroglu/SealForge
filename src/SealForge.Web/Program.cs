@@ -434,4 +434,16 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 })
 .WithName("DownloadSignedArtifact");
 
+// ── Command-mode: recover-admin ──────────────────────────────────
+// If the first argument is "recover-admin", run in command mode and exit
+// without starting the web server.
+if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalIgnoreCase))
+{
+    var commandLogger = app.Services.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("AdminRecoveryCommand");
+    var exitCode = await AdminRecoveryCommand.RunAsync(args, app.Services, commandLogger);
+    return exitCode;
+}
+
 app.Run();
+return 0;

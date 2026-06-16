@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using OtpNet;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -2347,5 +2348,231 @@ public class AdminPasswordResetServiceTests
         db.SaveChanges();
 
         return db;
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 8. AdminRecoveryCommand — selection behavior and flow
+// ══════════════════════════════════════════════════════════════
+
+public class AdminRecoveryCommandTests
+{
+    [Fact]
+    public async Task RecoverAdmin_SingleAdminAutoSelect_Succeeds()
+    {
+        // Arrange: one enabled admin with local identity
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
+        var args = new[] { "recover-admin" };
+
+        // Act
+        var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        // Assert
+        Assert.Equal(0, exitCode);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_ExplicitUserByEmail_Succeeds()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 2);
+        var targetEmail = "admin1@example.com";
+        var args = new[] { "recover-admin", "--user", targetEmail };
+
+        var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        Assert.Equal(0, exitCode);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_MultipleAdminsNoTarget_FailsWithList()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 3);
+        var args = new[] { "recover-admin" };
+
+        var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        Assert.Equal(1, exitCode);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_NoAdmins_Fails()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 0);
+        var args = new[] { "recover-admin" };
+
+        var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        Assert.Equal(1, exitCode);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_UnknownUser_Fails()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
+        var args = new[] { "recover-admin", "--user", "nonexistent@example.com" };
+
+        var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        Assert.Equal(1, exitCode);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_GeneratesPasswordResetCode()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
+        var args = new[] { "recover-admin" };
+
+        await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        // Verify a PasswordResetCode was created
+        var codes = await db.PasswordResetCodes.ToListAsync();
+        Assert.NotEmpty(codes);
+        Assert.Single(codes);
+        Assert.Equal("admin-recovery", codes[0].Purpose);
+        Assert.False(codes[0].IsUsed);
+        Assert.False(codes[0].IsExpired);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_CreatesAuditEvent()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
+        var args = new[] { "recover-admin" };
+
+        await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        var auditEvents = await db.AuditEvents
+            .Where(a => a.Category == "AdminRecovery")
+            .ToListAsync();
+        Assert.NotEmpty(auditEvents);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_RotatesSecurityStamp()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
+        var admin = await db.Users.FirstAsync(u => u.IsAdmin);
+        var originalStamp = admin.SecurityStamp;
+
+        await AdminRecoveryCommand.RunAsync(
+            new[] { "recover-admin" }, provider, logger);
+
+        var reloadedAdmin = await db.Users.FindAsync(admin.Id);
+        Assert.NotNull(reloadedAdmin);
+        Assert.NotEqual(originalStamp, reloadedAdmin!.SecurityStamp);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_MarksMfaResetRequired_WhenMfaExists()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1, withMfa: true);
+        var admin = await db.Users.FirstAsync(u => u.IsAdmin);
+
+        // Verify MFA was enrolled before recovery
+        var mfaBefore = await db.MfaStates.FirstAsync(m => m.UserId == admin.Id);
+        Assert.True(mfaBefore.Enrolled);
+        Assert.False(mfaBefore.ResetRequired);
+
+        await AdminRecoveryCommand.RunAsync(
+            new[] { "recover-admin" }, provider, logger);
+
+        // Verify MFA is now reset
+        var mfaAfter = await db.MfaStates.FirstAsync(m => m.UserId == admin.Id);
+        Assert.False(mfaAfter.Enrolled);
+        Assert.True(mfaAfter.ResetRequired);
+    }
+
+    [Fact]
+    public async Task RecoverAdmin_DeletesRecoveryCodes_WhenMfaExists()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1, withMfa: true);
+        var admin = await db.Users.FirstAsync(u => u.IsAdmin);
+
+        // Verify recovery codes exist before
+        var codesBefore = await db.RecoveryCodes
+            .Where(rc => rc.UserId == admin.Id)
+            .ToListAsync();
+        Assert.NotEmpty(codesBefore);
+
+        await AdminRecoveryCommand.RunAsync(
+            new[] { "recover-admin" }, provider, logger);
+
+        // Verify recovery codes are gone
+        var codesAfter = await db.RecoveryCodes
+            .Where(rc => rc.UserId == admin.Id && rc.UsedAt == null)
+            .ToListAsync();
+        Assert.Empty(codesAfter);
+    }
+
+    // ── Test helpers ──────────────────────────────────────────
+
+    /// <summary>
+    /// Sets up an InMemory DB, ServiceProvider, and logger for
+    /// AdminRecoveryCommand testing.
+    /// </summary>
+    private static (SealForgeDbContext db, IServiceProvider provider,
+        ILogger logger) CreateRecoveryTestEnvironment(
+        int adminCount,
+        bool withMfa = false)
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var db = new SealForgeDbContext(options);
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+
+        for (int i = 0; i < adminCount; i++)
+        {
+            var admin = new User(
+                $"Admin {i}",
+                $"admin{i}@example.com",
+                isAdmin: true);
+            db.Users.Add(admin);
+            db.SaveChanges();
+
+            var passwordHash = hasher.HashPassword(admin, $"password-{i}");
+            var identity = new UserIdentity(
+                $"admin{i}",
+                localRealm,
+                passwordHash: passwordHash);
+            admin.AddIdentity(identity);
+            db.UserIdentities.Add(identity);
+
+            if (withMfa)
+            {
+                var mfaState = new MfaState(admin.Id);
+                mfaState.MarkEnrolled(protectedTotpData: "encrypted-secret-data");
+                db.MfaStates.Add(mfaState);
+
+                // Add a few recovery codes
+                for (int j = 0; j < 3; j++)
+                {
+                    var rc = new RecoveryCode(
+                        admin.Id,
+                        hasher.HashPassword(admin, $"recovery-{i}-{j}"));
+                    db.RecoveryCodes.Add(rc);
+                }
+            }
+        }
+
+        db.SaveChanges();
+
+        // Build a minimal service collection
+        // Register DbContext as singleton so it survives scope disposal
+        // inside AdminRecoveryCommand.RunAsync.
+        var services = new ServiceCollection();
+        services.AddSingleton(db);
+        services.AddScoped<AdminPasswordResetService>();
+        services.AddLogging();
+
+        var serviceProvider = services.BuildServiceProvider();
+        var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
+        var logger = loggerFactory.CreateLogger("AdminRecoveryCommandTests");
+
+        return (db, serviceProvider, logger);
     }
 }
