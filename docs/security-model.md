@@ -9,8 +9,8 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 | Component | Can access | Must NOT access |
 |-----------|-----------|----------------|
 | `reverse-proxy` | HTTPS certificates, public URLs | Token PIN, PKCS#11 module, Jsign, private keys |
-| `sealforge-web` | REST API, Admin UI state, PostgreSQL (jobs, audit, users, config) | Token PIN, PKCS#11 module, Jsign, private keys, artifact internals |
-| `sealforge-worker-jsign` | Jsign executable, PKCS#11 middleware, token PIN file, trust certificates, artifact storage | Public network ports, Admin UI, API key creation |
+| `sealforge-web` | REST API, Admin UI state, PostgreSQL (jobs, audit, users, config), SecretProtector key (`sealforge_protector_key`) | Token PIN, PKCS#11 module, Jsign, private keys, artifact internals |
+| `sealforge-worker-jsign` | Jsign executable, PKCS#11 middleware, token PIN file, trust certificates, artifact storage | Public network ports, Admin UI, API key creation, SecretProtector key |
 | `postgres` | Jobs, audit, users, API clients, signing assignments, config | Token PIN, private keys, artifact content |
 
 ## PIN / Secret Protection
@@ -62,6 +62,16 @@ The following paths are mounted **only** on the worker container:
 | PKCS#11 middleware | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
 | Trust certificates | `/etc/ssl/certs/sealforge/` | CA certificates for chain building |
 | Artifact storage | `/var/lib/sealforge/artifacts` | Shared volume for input/output artifacts |
+
+## Web-Only Secret
+
+The SecretProtector key (`sealforge_protector_key`) is mounted **only** on the web container:
+
+| Mount | Path (web) | Purpose |
+|-------|-----------|---------|
+| SecretProtector key | `/run/secrets/sealforge_protector_key` | Protects DB-stored MFA/LDAP secrets |
+
+This key is never accessible to the worker container, just as the token PIN is never accessible to the web container.
 
 ## Legal / Packaging
 

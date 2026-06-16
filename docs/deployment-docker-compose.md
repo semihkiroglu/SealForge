@@ -25,8 +25,9 @@ Two deployment paths are supported:
 1. **Docker** 24+ and **Docker Compose** v2+.
 2. **PKCS#11 middleware** (vendor-provided `.so` file) — not bundled.
 3. **Token PIN file** — create as owner-only readable (`chmod 0600`).
-4. **Trust certificates** — CA certificates for certificate chain building.
-5. **HTTPS certificate** for the reverse proxy — place files in `./certs/` directory.
+4. **SecretProtector key** — at least 32 random bytes, owner-only readable (`chmod 0600`).
+5. **Trust certificates** — CA certificates for certificate chain building.
+6. **HTTPS certificate** for the reverse proxy — place files in `./certs/` directory.
 
 ## Directory Layout
 
@@ -42,7 +43,8 @@ sealforge-deployment/
 │   └── nginx/
 │       └── default.conf
 ├── secrets/
-│   └── token_pin            (chmod 0600, owner-only)
+│   ├── token_pin            (chmod 0600, owner-only — worker only)
+│   └── sealforge_protector_key  (chmod 0600, owner-only — web only)
 ├── pkcs11/
 │   └── libeToken.so         (vendor PKCS#11 middleware)
 ├── trust/
@@ -74,9 +76,24 @@ Worker__TimestampUrl=http://timestamp.digicert.com
 Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
 
 # Docker Hub images (only used with docker-compose.prod.yml)
-# SEALFORGE_IMAGE_NAMESPACE=semihkiroglu
-# SEALFORGE_IMAGE_TAG=latest
+# SEALFORGE_IMAGE_TAG=v1.0.0
 ```
+
+## SecretProtector Key
+
+The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets, LDAP bind credentials, etc.). Generate it before first deployment:
+
+```bash
+# Generate 32 random raw bytes for the secret file
+openssl rand -out secrets/sealforge_protector_key 32
+chmod 0600 secrets/sealforge_protector_key
+```
+
+This key is mounted into the web container only — the worker does not access it.
+
+## DataProtection Key Persistence
+
+ASP.NET DataProtection keys are persisted to a named volume (`dataprotection-keys`) mounted at `/var/lib/sealforge/dataprotection-keys` in the web container. This avoids the "ephemeral key" warning on every restart and preserves encrypted authentication/session cookies across container restarts. No additional setup required.
 
 ## Deployment Steps
 
@@ -94,6 +111,8 @@ nano .env   # configure passwords and settings
 # 3. Place secrets
 echo -n 'your-pin-here' > secrets/token_pin
 chmod 0600 secrets/token_pin
+openssl rand -out secrets/sealforge_protector_key 32
+chmod 0600 secrets/sealforge_protector_key
 
 # 4. Place PKCS#11 middleware
 cp /path/to/libeToken.so pkcs11/
@@ -118,7 +137,7 @@ cd sealforge
 
 # 2. Prepare environment and secrets (same as above)
 
-# 3. Set desired image tag (optional — defaults to latest)
+# 3. Set desired image tag (optional — defaults to v1.0.0-beta.2)
 export SEALFORGE_IMAGE_TAG=v1.0.0
 
 # 4. Start using pre-built Docker Hub images
@@ -136,14 +155,11 @@ Available image tags on Docker Hub:
 | `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-*` |
 | `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-*` |
 
-The image namespace and tag are configurable via environment variables:
-- `SEALFORGE_IMAGE_NAMESPACE` — Docker Hub namespace (default: `semihkiroglu`)
-- `SEALFORGE_IMAGE_TAG` — image version tag (default: `latest`)
+The image tag is configurable via the `SEALFORGE_IMAGE_TAG` environment variable (default: `v1.0.0-beta.2`).
 
-Example overriding both:
+Example overriding the tag:
 
 ```bash
-SEALFORGE_IMAGE_NAMESPACE=myorg \
 SEALFORGE_IMAGE_TAG=v2.0.0 \
 docker compose -f docker-compose.prod.yml up -d
 ```

@@ -805,10 +805,12 @@ public class DockerComposeProdTests
     }
 
     [Fact]
-    public void ProdCompose_UsesConfigurableNamespace()
+    public void ProdCompose_UsesFixedNamespace()
     {
         var content = ReadProdCompose();
-        Assert.Contains("SEALFORGE_IMAGE_NAMESPACE", content);
+        // Namespace is now hardcoded to semihkiroglu — not configurable
+        Assert.DoesNotContain("SEALFORGE_IMAGE_NAMESPACE", content);
+        Assert.Contains("semihkiroglu", content);
     }
 
     [Fact]
@@ -823,9 +825,9 @@ public class DockerComposeProdTests
     {
         var content = ReadProdCompose();
         Assert.Contains("docker.io/", content);
-        // Both image lines should use docker.io/ prefix with single-repo format
-        Assert.Contains("docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:web-", content);
-        Assert.Contains("docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:worker-jsign-", content);
+        // Both image lines should use docker.io/ prefix with fixed single-repo format
+        Assert.Contains("docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.2}", content);
+        Assert.Contains("docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.2}", content);
     }
 
     [Fact]
@@ -863,7 +865,7 @@ public class DockerComposeProdTests
         // Inspect only the web service block — the worker service references
         // pkcs11/pkcs#11 and would cause a false failure on whole-file scan
         var webSection = GetProdWebSection(content);
-        Assert.True(webSection.All(l => !l.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) && !l.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase)),
+        Assert.True(webSection.All(l => !l.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) && !l.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
             "Web service block must not reference pkcs11 or pkcs#11");
     }
 
@@ -876,6 +878,34 @@ public class DockerComposeProdTests
         var webSection = GetProdWebSection(content);
         Assert.True(webSection.All(l => !l.Contains("jsign", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
             "Web service block must not reference Jsign");
+    }
+
+    [Fact]
+    public void ProdCompose_WebHasSecretProtectorKeyEnv()
+    {
+        var content = ReadProdCompose();
+        var webSection = string.Join("\n", GetProdWebSection(content));
+        Assert.Contains("SecretProtector__KeyFilePath", webSection);
+        Assert.Contains("/run/secrets/sealforge_protector_key", webSection);
+    }
+
+    [Fact]
+    public void ProdCompose_WebHasSecretProtectorKeyMount()
+    {
+        var content = ReadProdCompose();
+        var webSection = GetProdWebSection(content);
+        var joined = string.Join("\n", webSection);
+        Assert.Contains("sealforge_protector_key", joined);
+    }
+
+    [Fact]
+    public void ProdCompose_HasDataProtectionVolume()
+    {
+        var content = ReadProdCompose();
+        // Named volume declared at top level
+        Assert.Contains("dataprotection-keys:", content);
+        // Mounted in web service
+        Assert.Contains("/var/lib/sealforge/dataprotection-keys", content);
     }
 
     /// <summary>Extract lines belonging to the sealforge-web section
@@ -1051,6 +1081,28 @@ public class DockerHubWorkflowTests
     {
         var content = ReadWorkflow();
         Assert.Contains("sealforge-worker-jsign", content);
+    }
+
+    [Fact]
+    public void Workflow_UsesFixedRepository()
+    {
+        var content = ReadWorkflow();
+        // DOCKERHUB_NAMESPACE variable should be removed
+        Assert.DoesNotContain("DOCKERHUB_NAMESPACE", content);
+        // Fixed repository should be declared
+        Assert.Contains("DOCKERHUB_REPOSITORY: semihkiroglu/sealforge", content);
+    }
+
+    [Fact]
+    public void Workflow_UsesUpdatedActionVersions()
+    {
+        var content = ReadWorkflow();
+        // Actions addressing Node 20 deprecation — low-risk major upgrades
+        Assert.Contains("actions/checkout@v6", content);
+        Assert.Contains("docker/setup-qemu-action@v4", content);
+        Assert.Contains("docker/setup-buildx-action@v4", content);
+        Assert.Contains("docker/login-action@v4", content);
+        Assert.Contains("docker/build-push-action@v7", content);
     }
 }
 

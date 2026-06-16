@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
@@ -204,6 +205,11 @@ builder.Services.AddScoped<IArtifactStorage>(sp =>
 
 // HttpContext accessor for login pages
 builder.Services.AddHttpContextAccessor();
+
+// DataProtection key persistence (avoid ephemeral key warning on every restart)
+builder.Services.AddDataProtection()
+    .SetApplicationName("SealForge")
+    .PersistKeysToFileSystem(new DirectoryInfo("/var/lib/sealforge/dataprotection-keys"));
 
 var app = builder.Build();
 
