@@ -182,6 +182,20 @@ public class RecoveryCodeConfiguration : IEntityTypeConfiguration<RecoveryCode>
     }
 }
 
+public class PasswordResetCodeConfiguration : IEntityTypeConfiguration<PasswordResetCode>
+{
+    public void Configure(EntityTypeBuilder<PasswordResetCode> builder)
+    {
+        builder.ToTable("password_reset_codes");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.UserId).IsRequired();
+        builder.Property(e => e.CodeHash).HasMaxLength(500).IsRequired();
+        builder.Property(e => e.CreatedByAdminUserId).IsRequired();
+        builder.Property(e => e.Purpose).HasMaxLength(100);
+        builder.HasIndex(e => e.UserId);
+    }
+}
+
 public class RuntimeConfigurationConfiguration : IEntityTypeConfiguration<RuntimeConfiguration>
 {
     public void Configure(EntityTypeBuilder<RuntimeConfiguration> builder)

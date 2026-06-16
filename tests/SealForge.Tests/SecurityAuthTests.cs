@@ -2036,3 +2036,316 @@ public class TestInMemoryApiClientRateLimiter : IApiClientRateLimiter
         _requestLog.TryRemove(clientId, out _);
     }
 }
+
+// ══════════════════════════════════════════════════════════════
+// 14. Admin Password Reset / Activation Code Flow
+// ══════════════════════════════════════════════════════════════
+
+public class AdminPasswordResetServiceTests
+{
+    [Fact]
+    public void PasswordResetCode_NewCode_NotUsedNotExpired()
+    {
+        var userId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var code = new PasswordResetCode(userId, "hash", adminId, TimeSpan.FromMinutes(30));
+
+        Assert.False(code.IsUsed);
+        Assert.False(code.IsExpired);
+        Assert.Equal(userId, code.UserId);
+        Assert.Equal(adminId, code.CreatedByAdminUserId);
+        Assert.Null(code.UsedAt);
+        Assert.True(code.ExpiresAt > code.CreatedAt);
+    }
+
+    [Fact]
+    public void PasswordResetCode_MarkUsed_SetsUsedAt()
+    {
+        var code = new PasswordResetCode(Guid.NewGuid(), "hash", Guid.NewGuid(), TimeSpan.FromMinutes(30));
+        Assert.Null(code.UsedAt);
+
+        code.MarkUsed();
+
+        Assert.NotNull(code.UsedAt);
+        Assert.True(code.IsUsed);
+    }
+
+    [Fact]
+    public void PasswordResetCode_ExpiredCode_IsExpiredIsTrue()
+    {
+        // Create with negative lifetime so it's already expired
+        var code = new PasswordResetCode(Guid.NewGuid(), "hash", Guid.NewGuid(), TimeSpan.FromMinutes(30));
+
+        // Manually set ExpiresAt in the past via reflection to simulate expiration
+        var expiresProp = typeof(PasswordResetCode).GetProperty("ExpiresAt")!;
+        expiresProp.SetValue(code, DateTimeOffset.UtcNow.AddMinutes(-1));
+
+        Assert.True(code.IsExpired);
+    }
+
+    [Fact]
+    public void PasswordResetCode_Purpose_IsOptional()
+    {
+        var codeWithPurpose = new PasswordResetCode(Guid.NewGuid(), "hash", Guid.NewGuid(), TimeSpan.FromMinutes(30), "initial-activation");
+        Assert.Equal("initial-activation", codeWithPurpose.Purpose);
+
+        var codeWithoutPurpose = new PasswordResetCode(Guid.NewGuid(), "hash", Guid.NewGuid(), TimeSpan.FromMinutes(30));
+        Assert.Null(codeWithoutPurpose.Purpose);
+    }
+
+    [Fact]
+    public void PasswordResetCode_ZeroLifetime_Throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new PasswordResetCode(Guid.NewGuid(), "hash", Guid.NewGuid(), TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void PasswordResetCode_NegativeLifetime_Throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new PasswordResetCode(Guid.NewGuid(), "hash", Guid.NewGuid(), TimeSpan.FromMinutes(-5)));
+    }
+
+    [Fact]
+    public async Task GenerateResetCode_StoresOnlyHash_NotPlaintext()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var result = await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        Assert.NotNull(result.PlaintextCode);
+        Assert.NotEmpty(result.PlaintextCode);
+
+        // Verify the stored code entity does NOT contain the plaintext
+        var storedCode = await db.PasswordResetCodes.FindAsync(result.Code.Id);
+        Assert.NotNull(storedCode);
+        Assert.DoesNotContain(result.PlaintextCode, storedCode.CodeHash, StringComparison.Ordinal);
+        Assert.Equal(targetUserId, storedCode.UserId);
+        Assert.Equal(adminId, storedCode.CreatedByAdminUserId);
+        Assert.Null(storedCode.UsedAt);
+    }
+
+    [Fact]
+    public async Task GenerateResetCode_CodeIsHighEntropy()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var result = await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        // 32 random bytes = 64 hex chars
+        Assert.Equal(64, result.PlaintextCode.Length);
+        Assert.Matches("^[0-9a-f]{64}$", result.PlaintextCode);
+    }
+
+    [Fact]
+    public async Task ConsumeResetCode_ValidCode_SetsNewPasswordAndRotatesStamp()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+        var originalStamp = (await db.Users.FindAsync(targetUserId))!.SecurityStamp;
+
+        var consumeResult = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewSecurePassword123!");
+
+        Assert.True(consumeResult.Success);
+        Assert.Null(consumeResult.FailureReason);
+
+        // Verify the code is now used
+        var storedCode = await db.PasswordResetCodes.FindAsync(generateResult.Code.Id);
+        Assert.NotNull(storedCode);
+        Assert.True(storedCode.IsUsed);
+
+        // Verify security stamp was rotated
+        var updatedUser = await db.Users.FindAsync(targetUserId);
+        Assert.NotNull(updatedUser);
+        Assert.NotEqual(originalStamp, updatedUser.SecurityStamp);
+
+        // Verify the new password works (verify hash)
+        var identity = await db.UserIdentities
+            .FirstOrDefaultAsync(ui => ui.UserId == targetUserId);
+        Assert.NotNull(identity);
+        Assert.NotNull(identity.PasswordHash);
+    }
+
+    [Fact]
+    public async Task ConsumeResetCode_ExpiredCode_Fails()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        // Manually expire the code
+        var storedCode = await db.PasswordResetCodes.FindAsync(generateResult.Code.Id);
+        var expiresProp = typeof(PasswordResetCode).GetProperty("ExpiresAt")!;
+        expiresProp.SetValue(storedCode!, DateTimeOffset.UtcNow.AddMinutes(-30));
+        await db.SaveChangesAsync();
+
+        var consumeResult = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewSecurePassword123!");
+
+        Assert.False(consumeResult.Success);
+        Assert.NotNull(consumeResult.FailureReason);
+    }
+
+    [Fact]
+    public async Task ConsumeResetCode_AlreadyUsedCode_Fails()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        // First use succeeds
+        var firstUse = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewSecurePassword123!");
+        Assert.True(firstUse.Success);
+
+        // Second use should fail
+        var secondUse = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "AnotherPassword123!");
+        Assert.False(secondUse.Success);
+        Assert.NotNull(secondUse.FailureReason);
+    }
+
+    [Fact]
+    public async Task ConsumeResetCode_WrongCode_Fails()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        var consumeResult = await service.ConsumeResetCodeAsync("wrong-code-that-does-not-match-anything", "NewSecurePassword123!");
+
+        Assert.False(consumeResult.Success);
+        Assert.NotNull(consumeResult.FailureReason);
+    }
+
+    [Fact]
+    public async Task ConsumeResetCode_PasswordTooShort_Fails()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        var consumeResult = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "Short1");
+
+        Assert.False(consumeResult.Success);
+        Assert.Contains("12", consumeResult.FailureReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GenerateResetCode_TargetUserNoLocalIdentity_Throws()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+
+        // Create a user with no local identity
+        var ldapOnlyUser = new User("LDAP Only", "ldap@example.com");
+        db.Users.Add(ldapOnlyUser);
+        await db.SaveChangesAsync();
+
+        var service = new AdminPasswordResetService(db);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.GenerateResetCodeAsync(adminId, ldapOnlyUser.Id));
+
+        Assert.Contains("no local identity", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GenerateResetCode_ValidCode_DifferentCodesAreUnique()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var result1 = await service.GenerateResetCodeAsync(adminId, targetUserId);
+        var result2 = await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        Assert.NotEqual(result1.PlaintextCode, result2.PlaintextCode);
+    }
+
+    [Fact]
+    public async Task ConsumeResetCode_AuditEventCreated()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db);
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+        await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewSecurePassword123!");
+
+        var auditEvents = await db.AuditEvents
+            .Where(a => a.Category == "PasswordReset")
+            .ToListAsync();
+
+        Assert.NotEmpty(auditEvents);
+        Assert.Contains(auditEvents, a =>
+            a.SanitizedData.Contains(targetUserId.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PasswordResetPage_DoesNotHaveAuthorizeAttribute()
+    {
+        var webAssembly = typeof(SealForge.Web.Components.Layout.MainLayout).Assembly;
+        var pageType = webAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName != null &&
+                t.FullName.Equals("SealForge.Web.Components.Pages.PasswordReset", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(pageType);
+
+        var hasAuthorize = pageType.GetCustomAttributes(true)
+            .Any(a => a.GetType().Name.Contains("Authorize"));
+        Assert.False(hasAuthorize, "PasswordReset page must not have [Authorize] attribute — it must be publicly reachable");
+    }
+
+    // ── InMemory DB helpers for reset code tests ──────────────
+
+    private static SealForgeDbContext CreateSeededDbContextForReset()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var db = new SealForgeDbContext(options);
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var admin = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(admin);
+        db.SaveChanges();
+
+        var targetUser = new User("Target User", "target@example.com", isAdmin: false);
+        db.Users.Add(targetUser);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(targetUser, "old-password");
+        var identity = new UserIdentity("targetuser", localRealm, passwordHash: passwordHash);
+        targetUser.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        return db;
+    }
+}

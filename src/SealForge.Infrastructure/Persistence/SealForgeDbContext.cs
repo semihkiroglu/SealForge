@@ -25,6 +25,7 @@ public class SealForgeDbContext : DbContext
     public DbSet<MfaState> MfaStates => Set<MfaState>();
     public DbSet<RuntimeConfiguration> RuntimeConfigurations => Set<RuntimeConfiguration>();
     public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
+    public DbSet<PasswordResetCode> PasswordResetCodes => Set<PasswordResetCode>();
 
     public SealForgeDbContext(DbContextOptions<SealForgeDbContext> options) : base(options)
     {

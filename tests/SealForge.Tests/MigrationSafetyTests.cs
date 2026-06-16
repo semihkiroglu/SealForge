@@ -33,6 +33,12 @@ public sealed class MigrationSafetyTests
         "key_access_states",
     ];
 
+    // Tables added in subsequent V1 beta.x migrations
+    private static readonly string[] RequiredV1BetaTables =
+    [
+        "password_reset_codes",
+    ];
+
     // Prohibited column/field name patterns that must NOT appear in the migration schema.
     // These match whole words in column definitions (e.g. `Pin`, `PrivateKey`, `RawDetails`).
     private static readonly (string Label, string Pattern)[] ProhibitedColumns =
@@ -212,6 +218,45 @@ public sealed class MigrationSafetyTests
     {
         var snapshotContent = GetSnapshotFileContent();
         Assert.Contains("ProductVersion\", \"10.0.", snapshotContent);
+    }
+
+    /// <summary>
+    /// Checks that the model snapshot contains all beta.x entity types.
+    /// </summary>
+    [Fact]
+    public void ModelSnapshot_ContainsAllV1BetaEntities()
+    {
+        var snapshotContent = GetSnapshotFileContent();
+
+        // PasswordResetCode must appear in the model snapshot
+        Assert.Contains("SealForge.Domain.Entities.PasswordResetCode", snapshotContent);
+
+        // The beta table must be in the snapshot's ToTable calls
+        foreach (var table in RequiredV1BetaTables)
+        {
+            Assert.Contains($"ToTable(\"{table}\"", snapshotContent);
+        }
+    }
+
+    [Fact]
+    public void BetaMigration_CreatesPasswordResetCodesTable()
+    {
+        // Find the beta2 PasswordResetCode migration file
+        var repoRoot = FindRepositoryRoot();
+        var migrationsDir = Path.Combine(repoRoot, MigrationDirectory);
+        var migrationFiles = Directory.GetFiles(migrationsDir, "*PasswordResetCode.cs")
+            .Where(f => !f.Contains("Designer"))
+            .ToList();
+
+        Assert.NotEmpty(migrationFiles);
+
+        var migrationContent = File.ReadAllText(migrationFiles[0]);
+
+        // Should create the password_reset_codes table
+        AssertTableCreated(migrationContent, "password_reset_codes");
+
+        // Should also drop the table in Down
+        AssertTableDropped(migrationContent, "password_reset_codes");
     }
 
     // ───────────────────────────────────────────────────────────────────

@@ -714,6 +714,21 @@ public class AdminTokenReviewNoSelfAttestationTests
         Assert.Contains("MFA session is stale", content, StringComparison.Ordinal);
         Assert.Contains("HighRiskActionMfaFreshnessWindow", content, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void UsersPage_RequiresFreshMfaForPasswordResetCodeGeneration()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "Users", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        Assert.Contains("InteractiveMfaFreshnessService", content, StringComparison.Ordinal);
+        Assert.Contains("MfaFreshness.CheckFreshness", content, StringComparison.Ordinal);
+        Assert.Contains("MFA session is stale", content, StringComparison.Ordinal);
+        Assert.Contains("HighRiskActionMfaFreshnessWindow", content, StringComparison.Ordinal);
+    }
 }
 
 // ══════════════════════════════════════════════════════════════

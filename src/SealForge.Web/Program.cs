@@ -55,6 +55,7 @@ builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<InteractiveLoginService>();
+builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
 builder.Services.AddScoped<SecurityStampValidator>();
 builder.Services.AddSingleton<InitialSetupService>();
