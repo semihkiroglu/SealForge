@@ -149,6 +149,7 @@ public class InteractiveLoginService
 
         // Build claims
         var isMfaEnrolledAndValid = mfaState?.Enrolled == true;
+        var now = DateTimeOffset.UtcNow;
 
         var claims = new List<Claim>
         {
@@ -158,12 +159,16 @@ public class InteractiveLoginService
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
             new(ClaimTypes.Role, "InteractiveUser"),
+            // Session lifecycle claims for absolute lifetime and idle timeout
+            new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
+            new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
         };
 
-        // Only add MFA claim if TOTP was validated
+        // Only add MFA claims if TOTP was validated
         if (isMfaEnrolledAndValid)
         {
             claims.Add(new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue));
+            claims.Add(new(AuthConstants.MfaVerifiedAtClaim, now.ToString("O")));
         }
 
         // Only add admin role claim if the user is an admin AND MFA is authenticated
@@ -226,7 +231,7 @@ public class InteractiveLoginService
 
         // Find unused recovery codes for this user
         var storedCodes = await _db.RecoveryCodes
-            .Where(rc => rc.UserId == user.Id && !rc.IsUsed)
+            .Where(rc => rc.UserId == user.Id && rc.UsedAt == null)
             .ToListAsync();
 
         if (storedCodes.Count == 0)
@@ -268,6 +273,7 @@ public class InteractiveLoginService
         mfaState.MarkRecoveryCodeReenrollRequired();
 
         // Build limited claims — no MFA claim, no admin
+        var now = DateTimeOffset.UtcNow;
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, user.DisplayName),
@@ -276,6 +282,9 @@ public class InteractiveLoginService
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
             new(ClaimTypes.Role, "InteractiveUser"),
+            // Session lifecycle claims for absolute lifetime and idle timeout
+            new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
+            new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
             // Intentionally no MfaAuthenticatedClaim or AdminRoleClaim
         };
 
@@ -336,14 +345,16 @@ public class InteractiveLoginService
     }
 
     /// <summary>
-    /// Creates a cookie authentication properties with short-lived session.
+    /// Creates a cookie authentication properties with absolute lifetime (60 minutes).
+    /// Idle timeout is enforced via cookie OnValidatePrincipal using the last_activity_at claim.
+    /// No remember-me/persistent login in V1.
     /// </summary>
     public static AuthenticationProperties CreateSessionProperties()
     {
         return new AuthenticationProperties
         {
             IsPersistent = false,
-            ExpiresUtc = DateTimeOffset.UtcNow.Add(AuthConstants.SessionDuration),
+            ExpiresUtc = DateTimeOffset.UtcNow.Add(AuthConstants.SessionAbsoluteLifetime),
             AllowRefresh = false,
         };
     }

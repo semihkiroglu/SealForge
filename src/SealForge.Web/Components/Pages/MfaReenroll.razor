@@ -3,40 +3,334 @@
 @using Microsoft.AspNetCore.Authentication.Cookies
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Infrastructure.Persistence
+@using SealForge.Infrastructure.Security
 @using SealForge.Domain.Entities
 @using SealForge.Web.Auth
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
+@inject ISecretProtector SecretProtector
 
-<h3>MFA Re-Enrollment Required</h3>
-
-<div class="alert alert-warning">
-    <p>
-        Your MFA session requires re-enrollment. This typically happens after using a recovery code.
-        Please contact an administrator to reset your MFA enrollment, or re-enroll using your authenticator app.
-    </p>
-</div>
+<h3>MFA Re-Enrollment</h3>
 
 @if (!string.IsNullOrEmpty(Message))
 {
     <div class="alert @(MessageIsError ? "alert-danger" : "alert-success")">@Message</div>
 }
 
-<div class="card">
-    <div class="card-header">
-        <h5>Re-Enroll MFA</h5>
+@if (state == ReenrollState.SetupComplete)
+{
+    <div class="card">
+        <div class="card-header">
+            <h5>Re-Enrollment Successful</h5>
+        </div>
+        <div class="card-body">
+            <p>
+                Your TOTP MFA has been re-enrolled successfully. New recovery codes have been generated.
+            </p>
+            <p>
+                <strong>Save these recovery codes in a secure location.</strong>
+                Each code is single-use and can be used to regain access if you lose your authenticator device.
+            </p>
+            <div class="mb-3">
+                <textarea class="form-control font-monospace" rows="5" readonly>@recoveryCodesDisplay</textarea>
+            </div>
+            <button class="btn btn-primary" @onclick="ProceedToApp">
+                Continue to Application
+            </button>
+            <button class="btn btn-outline-secondary" @onclick="CopyRecoveryCodes">
+                Copy Recovery Codes
+            </button>
+        </div>
     </div>
-    <div class="card-body">
-        <p>In V1.0.0, MFA re-enrollment is performed by an admin via the MFA Reset page. This placeholder page acknowledges the re-enrollment requirement.</p>
+}
+else if (state == ReenrollState.Verifying)
+{
+    <div class="card">
+        <div class="card-header">
+            <h5>Step 2: Verify TOTP Code</h5>
+        </div>
+        <div class="card-body">
+            <p>
+                Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator),
+                or manually enter the secret key.
+            </p>
 
-        <button class="btn btn-secondary" @onclick="Logout">Log Out and Return to Login</button>
+            <div class="mb-3 text-center">
+                @if (!string.IsNullOrEmpty(qrCodeUri))
+                {
+                    <div class="mb-2">
+                        <img src="@qrCodeUri" alt="TOTP QR Code" style="width: 200px; height: 200px;"
+                             onerror="this.style.display='none'" />
+                    </div>
+                }
+                <div class="mb-2">
+                    <strong>Secret key:</strong>
+                    <code class="user-select-all">@plaintextSecret</code>
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="CopySecret">
+                    Copy Secret
+                </button>
+            </div>
+
+            <p>Enter the 6-digit code from your authenticator app to verify:</p>
+            <div class="mb-3">
+                <input type="text" class="form-control" maxlength="6"
+                       @bind="verificationCode"
+                       placeholder="000000"
+                       disabled="@isVerifying" />
+            </div>
+            <button class="btn btn-primary" @onclick="VerifyCode" disabled="@isVerifying">
+                @(isVerifying ? "Verifying..." : "Verify & Complete")
+            </button>
+            <button class="btn btn-secondary ms-2" @onclick="RestartSetup">
+                Start Over
+            </button>
+        </div>
     </div>
-</div>
+}
+else if (state == ReenrollState.SettingUp)
+{
+    <div class="card">
+        <div class="card-header">
+            <h5>Step 1: Set Up Authenticator App</h5>
+        </div>
+        <div class="card-body">
+            <div class="alert alert-info">
+                <p>
+                    MFA re-enrollment is required for your account. This typically happens after using a recovery code
+                    or after an administrator resets your MFA.
+                </p>
+                <p>
+                    You will need an authenticator app that supports TOTP (time-based one-time passwords).
+                </p>
+            </div>
+            <button class="btn btn-primary" @onclick="BeginSetup">
+                Begin Setup
+            </button>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="card-header">
+            <h5>Access Restricted</h5>
+        </div>
+        <div class="card-body">
+            <p>You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.</p>
+            <button class="btn btn-secondary" @onclick="Logout">Log Out and Return to Login</button>
+        </div>
+    </div>
+}
 
 @code {
-    private string? Message { get; set; }
-    private bool MessageIsError { get; set; }
+    private enum ReenrollState { Checking, SettingUp, Verifying, SetupComplete }
+    private ReenrollState state = ReenrollState.Checking;
+    private string? Message;
+    private bool MessageIsError;
+    private string? verificationCode;
+    private bool isVerifying;
+    private string? qrCodeUri;
+    private string? plaintextSecret;
+    private string recoveryCodesDisplay = "";
+    private string? generatedSecret;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CheckAccessAsync();
+    }
+
+    private async Task CheckAccessAsync()
+    {
+        var httpContext = HttpContextAccessor.HttpContext;
+        if (httpContext?.User == null || !httpContext.User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+            return;
+        }
+
+        var userIdStr = httpContext.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+        if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
+        {
+            SetMessage("Could not determine your user identity. Please log in again.", true);
+            return;
+        }
+
+        var mfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
+        if (mfaState == null)
+        {
+            // No MFA state — user needs enrollment (possibly never enrolled)
+            state = ReenrollState.SettingUp;
+            return;
+        }
+
+        // Check if re-enrollment is required
+        if (mfaState.ResetRequired || mfaState.RecoveryCodeReenrollRequired || !mfaState.Enrolled)
+        {
+            state = ReenrollState.SettingUp;
+            return;
+        }
+
+        // User already has valid MFA — redirect to home
+        SetMessage("Your MFA is already configured and active.", false);
+        state = ReenrollState.SetupComplete;
+    }
+
+    private async Task BeginSetup()
+    {
+        // Generate a new TOTP secret (random 20 bytes = 32 base32 chars)
+        var secretBytes = new byte[20];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(secretBytes);
+        generatedSecret = OtpNet.Base32Encoding.ToString(secretBytes);
+        plaintextSecret = generatedSecret;
+
+        // Get user info for the QR code
+        var httpContext = HttpContextAccessor.HttpContext;
+        var displayName = httpContext?.User.FindFirst(AuthConstants.DisplayNameClaim)?.Value ?? "User";
+
+        // Build otpauth URI for QR code
+        var issuer = Uri.EscapeDataString("SealForge");
+        var accountName = Uri.EscapeDataString(displayName);
+        qrCodeUri = $"otpauth://totp/{issuer}:{accountName}?secret={plaintextSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+
+        state = ReenrollState.Verifying;
+    }
+
+    private async Task VerifyCode()
+    {
+        if (string.IsNullOrWhiteSpace(verificationCode))
+        {
+            SetMessage("Please enter the 6-digit code from your authenticator app.", true);
+            return;
+        }
+
+        if (string.IsNullOrEmpty(generatedSecret))
+        {
+            SetMessage("Setup session expired. Please start over.", true);
+            state = ReenrollState.SettingUp;
+            return;
+        }
+
+        isVerifying = true;
+        StateHasChanged();
+
+        try
+        {
+            // Validate the TOTP code against the generated secret
+            var secretBytes = OtpNet.Base32Encoding.ToBytes(generatedSecret);
+            var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
+            long timeWindowUsed;
+            if (!totp.VerifyTotp(verificationCode, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 1, future: 1)))
+            {
+                SetMessage("Invalid code. Please try again or generate a new secret.", true);
+                isVerifying = false;
+                return;
+            }
+
+            // Code is valid — complete enrollment
+            var httpContext = HttpContextAccessor.HttpContext;
+            var userIdStr = httpContext?.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+            if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
+            {
+                SetMessage("Could not determine your user identity.", true);
+                isVerifying = false;
+                return;
+            }
+
+            // Get or create MFA state
+            var mfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
+            if (mfaState == null)
+            {
+                mfaState = new MfaState(userId);
+                Db.MfaStates.Add(mfaState);
+            }
+
+            // Protect the TOTP secret
+            var protectedData = SecretProtector.Protect(generatedSecret);
+
+            // Mark enrolled: clears ResetRequired, sets Enrolled=true
+            mfaState.MarkEnrolled(protectedData);
+            // Clear any recovery-code-reenroll flag
+            mfaState.ClearRecoveryCodeReenrollRequired();
+
+            // Regenerate recovery codes (invalidate old ones, create new ones)
+            var oldCodes = await Db.RecoveryCodes
+                .Where(rc => rc.UserId == userId)
+                .ToListAsync();
+            Db.RecoveryCodes.RemoveRange(oldCodes);
+
+            // Use PasswordHasher for recovery code hashing (same as login service)
+            var user = await Db.Users.FindAsync(userId);
+            var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+
+            var newCodes = new List<string>();
+            var codeEntities = new List<RecoveryCode>();
+            for (int i = 0; i < 10; i++)
+            {
+                var codeBytes = new byte[16];
+                System.Security.Cryptography.RandomNumberGenerator.Fill(codeBytes);
+                var plainCode = Convert.ToHexString(codeBytes).ToLowerInvariant();
+                newCodes.Add(plainCode);
+
+                var codeHash = hasher.HashPassword(user!, plainCode);
+                codeEntities.Add(new RecoveryCode(userId, codeHash));
+            }
+            Db.RecoveryCodes.AddRange(codeEntities);
+
+            // Record audit event
+            var auditEvent = new AuditEvent(
+                "MfaReenroll",
+                $"User {userId} completed MFA re-enrollment with new TOTP and recovery codes");
+            Db.AuditEvents.Add(auditEvent);
+
+            await Db.SaveChangesAsync();
+
+            // Display recovery codes
+            recoveryCodesDisplay = string.Join(Environment.NewLine, newCodes);
+            state = ReenrollState.SetupComplete;
+            SetMessage("MFA re-enrollment completed successfully!", false);
+        }
+        catch (Exception ex)
+        {
+            SetMessage($"An error occurred during verification: {ex.Message}", true);
+        }
+        finally
+        {
+            isVerifying = false;
+        }
+    }
+
+    private async Task CopyRecoveryCodes()
+    {
+        // The recovery codes are displayed in a textarea — user can copy manually
+        // This is a UX helper that complements the textarea
+        SetMessage("Recovery codes displayed above. Copy and store them securely.", false);
+        await Task.CompletedTask;
+    }
+
+    private async Task CopySecret()
+    {
+        SetMessage("Secret key copied! (simulated — use keyboard copy)", false);
+        await Task.CompletedTask;
+    }
+
+    private void RestartSetup()
+    {
+        generatedSecret = null;
+        plaintextSecret = null;
+        qrCodeUri = null;
+        verificationCode = null;
+        state = ReenrollState.SettingUp;
+        Message = null;
+    }
+
+    private async Task ProceedToApp()
+    {
+        // Redirect to home — the user now has a valid MFA session
+        Navigation.NavigateTo("/", forceLoad: true);
+        await Task.CompletedTask;
+    }
 
     private async Task Logout()
     {
@@ -46,5 +340,11 @@
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         }
         Navigation.NavigateTo("/login", forceLoad: true);
+    }
+
+    private void SetMessage(string message, bool isError)
+    {
+        Message = message;
+        MessageIsError = isError;
     }
 }

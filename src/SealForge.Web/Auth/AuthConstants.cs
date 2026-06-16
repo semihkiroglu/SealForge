@@ -29,6 +29,9 @@ public static class AuthConstants
     /// <summary>Claim value indicating MFA is authenticated.</summary>
     public const string MfaAuthenticatedValue = "true";
 
+    /// <summary>Claim type for the last MFA verification timestamp (ISO 8601 UTC).</summary>
+    public const string MfaVerifiedAtClaim = "sealforge:mfa_verified_at";
+
     /// <summary>Claim type for the user display name.</summary>
     public const string DisplayNameClaim = "sealforge:display_name";
 
@@ -47,6 +50,21 @@ public static class AuthConstants
     /// <summary>Claim value indicating user is an admin.</summary>
     public const string AdminRoleValue = "true";
 
-    /// <summary>Default session duration for interactive cookies (15 minutes).</summary>
+    /// <summary>Claim type for session creation timestamp (ISO 8601 UTC). Used to enforce absolute lifetime.</summary>
+    public const string SessionCreatedAtClaim = "sealforge:session_created_at";
+
+    /// <summary>Claim type for last activity timestamp (ISO 8601 UTC). Used to enforce idle timeout.</summary>
+    public const string LastActivityAtClaim = "sealforge:last_activity_at";
+
+    /// <summary>Maximum idle time before session expires.</summary>
+    public static readonly TimeSpan SessionIdleTimeout = TimeSpan.FromMinutes(15);
+
+    /// <summary>Absolute maximum session lifetime from creation.</summary>
+    public static readonly TimeSpan SessionAbsoluteLifetime = TimeSpan.FromMinutes(60);
+
+    /// <summary>MFA freshness window for high-risk actions.</summary>
+    public static readonly TimeSpan HighRiskActionMfaFreshnessWindow = TimeSpan.FromMinutes(5);
+
+    /// <summary>Default session duration for legacy compatibility (15 minutes).</summary>
     public static readonly TimeSpan SessionDuration = TimeSpan.FromMinutes(15);
 }

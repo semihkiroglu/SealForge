@@ -14,6 +14,7 @@ using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
 using SealForge.Web.Components;
 using SealForge.Web.Services;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -54,6 +55,7 @@ builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<InteractiveLoginService>();
+builder.Services.AddScoped<InteractiveMfaFreshnessService>();
 builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
@@ -80,11 +82,66 @@ builder.Services
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Strict;
-        options.ExpireTimeSpan = AuthConstants.SessionDuration;
+        options.ExpireTimeSpan = AuthConstants.SessionAbsoluteLifetime;
         options.SlidingExpiration = false;
         options.LoginPath = "/login";
         options.LogoutPath = "/logout";
         options.AccessDeniedPath = "/access-denied";
+
+        // Enforce idle timeout and absolute lifetime via cookie claims
+        options.Events = new CookieAuthenticationEvents
+        {
+            OnValidatePrincipal = async context =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var principal = context.Principal;
+
+                if (principal == null)
+                {
+                    context.RejectPrincipal();
+                    return;
+                }
+
+                // Check session creation time for absolute lifetime
+                var sessionCreatedAtStr = principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
+                if (sessionCreatedAtStr != null &&
+                    DateTimeOffset.TryParse(sessionCreatedAtStr, out var sessionCreatedAt))
+                {
+                    if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
+                    {
+                        context.RejectPrincipal();
+                        return;
+                    }
+                }
+
+                // Check last activity time for idle timeout
+                var lastActivityAtStr = principal.FindFirst(AuthConstants.LastActivityAtClaim)?.Value;
+                if (lastActivityAtStr != null &&
+                    DateTimeOffset.TryParse(lastActivityAtStr, out var lastActivityAt))
+                {
+                    if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
+                    {
+                        context.RejectPrincipal();
+                        return;
+                    }
+                }
+
+                // Update last activity timestamp and renew the cookie
+                // (claims mutation requires re-issuing the ticket)
+                var identity = principal.Identity as ClaimsIdentity;
+                if (identity != null)
+                {
+                    // Remove old last_activity_at
+                    var oldClaim = identity.FindFirst(AuthConstants.LastActivityAtClaim);
+                    if (oldClaim != null)
+                    {
+                        identity.RemoveClaim(oldClaim);
+                    }
+                    identity.AddClaim(new Claim(AuthConstants.LastActivityAtClaim, now.ToString("O")));
+                    context.ShouldRenew = true;
+                }
+            }
+        };
     })
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
         AuthConstants.ApiKeyScheme, null);

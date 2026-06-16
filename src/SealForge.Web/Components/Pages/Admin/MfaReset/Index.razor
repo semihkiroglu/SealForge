@@ -2,12 +2,24 @@
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
+@using SealForge.Infrastructure.Security
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject InteractiveMfaFreshnessService MfaFreshness
+@inject IHttpContextAccessor HttpContextAccessor
+@inject NavigationManager Navigation
 
 <h3>Admin — MFA Reset</h3>
+
+@if (!string.IsNullOrEmpty(StatusMessage))
+{
+    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+        @StatusMessage
+    </div>
+}
 
 @if (mfaStates is null)
 {
@@ -19,38 +31,285 @@ else if (!mfaStates.Any())
 }
 else
 {
+    <div class="alert alert-info">
+        <strong>Note:</strong> MFA reset requires fresh MFA verification (within
+        @AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes minutes).
+        If your MFA is stale, you will be prompted to re-verify.
+    </div>
+
     <table class="table table-striped">
         <thead>
             <tr>
                 <th>User ID</th>
+                <th>Display Name</th>
                 <th>Enrolled</th>
                 <th>Reset Required</th>
                 <th>Recovery Re-enroll Required</th>
                 <th>Updated</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody>
             @foreach (var mfa in mfaStates)
             {
+                var userName = GetUserDisplayName(mfa.UserId);
                 <tr>
                     <td>@mfa.UserId</td>
+                    <td>@userName</td>
                     <td>@(mfa.Enrolled ? "Yes" : "No")</td>
                     <td>@(mfa.ResetRequired ? "Yes" : "No")</td>
                     <td>@(mfa.RecoveryCodeReenrollRequired ? "Yes" : "No")</td>
                     <td>@mfa.UpdatedAt.ToString("g")</td>
+                    <td>
+                        @if (mfa.Enrolled)
+                        {
+                            <button class="btn btn-warning btn-sm"
+                                    @onclick="() => ConfirmReset(mfa.UserId)">
+                                Reset MFA
+                            </button>
+                        }
+                        else
+                        {
+                            <span class="text-muted">Not enrolled</span>
+                        }
+                    </td>
                 </tr>
             }
         </tbody>
     </table>
 }
 
+@if (showConfirmDialog)
+{
+    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm MFA Reset</h5>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        Are you sure you want to reset MFA for user <strong>@resetUserId</strong>?
+                    </p>
+                    <p class="text-warning">
+                        This will invalidate the user's current TOTP enrollment and recovery codes.
+                        The user will be required to re-enroll TOTP before normal access.
+                    </p>
+                    <p>
+                        <strong>Fresh MFA is required</strong> to perform this action.
+                        @if (!isFreshlyVerified)
+                        {
+                            <span class="text-danger">
+                                Your MFA session is stale. Please re-verify with TOTP below.
+                            </span>
+                        }
+                    </p>
+
+                    @if (!isFreshlyVerified)
+                    {
+                        <div class="mb-3">
+                            <label for="totpCode" class="form-label">TOTP Code (fresh verification)</label>
+                            <input type="text" id="totpCode" class="form-control"
+                                   @bind="totpCodeInput" placeholder="000000"
+                                   maxlength="6" />
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CancelReset">Cancel</button>
+                    <button class="btn btn-danger"
+                            @onclick="ExecuteReset"
+                            disabled="@(!isFreshlyVerified && string.IsNullOrWhiteSpace(totpCodeInput))">
+                        Confirm Reset
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private List<MfaState>? mfaStates;
+    private string? StatusMessage;
+    private bool StatusMessageIsError;
+    private bool showConfirmDialog;
+    private Guid resetUserId;
+    private bool isFreshlyVerified;
+    private string? totpCodeInput;
+    private Dictionary<Guid, string> _userNames = new();
 
     protected override async Task OnInitializedAsync()
+    {
+        await LoadMfaStatesAsync();
+        await LoadUserNamesAsync();
+    }
+
+    private async Task LoadMfaStatesAsync()
     {
         mfaStates = await Db.MfaStates
             .OrderByDescending(m => m.UpdatedAt)
             .ToListAsync();
+    }
+
+    private async Task LoadUserNamesAsync()
+    {
+        if (mfaStates == null) return;
+        var userIds = mfaStates.Select(m => m.UserId).Distinct().ToList();
+        var users = await Db.Users
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.DisplayName);
+        _userNames = users;
+    }
+
+    private string GetUserDisplayName(Guid userId)
+    {
+        return _userNames.TryGetValue(userId, out var name) ? name : "Unknown";
+    }
+
+    private async Task ConfirmReset(Guid userId)
+    {
+        resetUserId = userId;
+
+        // Check MFA freshness
+        var httpContext = HttpContextAccessor.HttpContext;
+        if (httpContext?.User != null)
+        {
+            var freshness = MfaFreshness.CheckFreshness(httpContext.User);
+            isFreshlyVerified = freshness.IsFresh;
+        }
+        else
+        {
+            isFreshlyVerified = false;
+        }
+
+        totpCodeInput = null;
+        showConfirmDialog = true;
+    }
+
+    private void CancelReset()
+    {
+        showConfirmDialog = false;
+        resetUserId = Guid.Empty;
+        totpCodeInput = null;
+    }
+
+    private async Task ExecuteReset()
+    {
+        showConfirmDialog = false;
+
+        // Require fresh MFA — if stale, attempt TOTP re-verification
+        var httpContext = HttpContextAccessor.HttpContext;
+        if (httpContext?.User == null)
+        {
+            SetStatus("Authentication context unavailable.", true);
+            return;
+        }
+
+        var adminUserIdClaim = httpContext.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+        if (string.IsNullOrEmpty(adminUserIdClaim) || !Guid.TryParse(adminUserIdClaim, out var adminUserId))
+        {
+            SetStatus("Could not determine your user identity.", true);
+            return;
+        }
+
+        // If MFA is stale, validate the provided TOTP code to establish freshness
+        var freshness = MfaFreshness.CheckFreshness(httpContext.User);
+        if (!freshness.IsFresh)
+        {
+            if (string.IsNullOrWhiteSpace(totpCodeInput))
+            {
+                SetStatus("Fresh MFA verification is required to reset another user's MFA.", true);
+                return;
+            }
+
+            // Validate TOTP against the current admin user's MFA state
+            var adminMfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == adminUserId);
+            if (adminMfaState == null || !adminMfaState.Enrolled || string.IsNullOrWhiteSpace(adminMfaState.MfaProtectedData))
+            {
+                SetStatus("Your MFA state is not available for re-verification.", true);
+                return;
+            }
+
+            var protector = HttpContextAccessor.HttpContext!.RequestServices
+                .GetRequiredService(typeof(ISecretProtector)) as ISecretProtector;
+
+            if (protector == null)
+            {
+                SetStatus("Secret protector unavailable.", true);
+                return;
+            }
+
+            try
+            {
+                var plaintextSecret = protector.Unprotect(adminMfaState.MfaProtectedData);
+                if (string.IsNullOrWhiteSpace(plaintextSecret))
+                {
+                    SetStatus("Could not decrypt your TOTP secret.", true);
+                    return;
+                }
+
+                var secretBytes = OtpNet.Base32Encoding.ToBytes(plaintextSecret);
+                var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
+                long timeWindowUsed;
+                if (!totp.VerifyTotp(totpCodeInput, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 1, future: 1)))
+                {
+                    SetStatus("Invalid TOTP code — please try again.", true);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"TOTP verification failed: {ex.Message}", true);
+                return;
+            }
+        }
+
+        // Proceed with MFA reset
+        var targetMfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == resetUserId);
+        if (targetMfaState == null)
+        {
+            SetStatus("Target user's MFA state not found.", true);
+            return;
+        }
+
+        if (!targetMfaState.Enrolled)
+        {
+            SetStatus("Target user is not currently enrolled in MFA.", false);
+            return;
+        }
+
+        // Clear MFA state: mark reset required, clear enrolled flag, clear protected data
+        targetMfaState.MarkResetRequired();
+        targetMfaState.SetProtectedTotpData(string.Empty);
+        targetMfaState.ClearRecoveryCodeReenrollRequired();
+
+        // Invalidate all recovery codes for the target user
+        var recoveryCodes = await Db.RecoveryCodes
+            .Where(rc => rc.UserId == resetUserId)
+            .ToListAsync();
+        foreach (var code in recoveryCodes)
+        {
+            Db.RecoveryCodes.Remove(code);
+        }
+
+        // Record audit event
+        var auditEvent = new AuditEvent(
+            "MfaReset",
+            $"Admin user {adminUserIdClaim} reset MFA for user {resetUserId}");
+        Db.AuditEvents.Add(auditEvent);
+
+        await Db.SaveChangesAsync();
+
+        SetStatus($"MFA has been reset for user {resetUserId}. They must re-enroll TOTP before normal access. Recovery codes have been invalidated.", false);
+
+        // Reload the list
+        await LoadMfaStatesAsync();
+        await LoadUserNamesAsync();
+    }
+
+    private void SetStatus(string message, bool isError)
+    {
+        StatusMessage = message;
+        StatusMessageIsError = isError;
     }
 }

@@ -14,6 +14,7 @@ using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
+using SealForge.Web.Services;
 
 namespace SealForge.Tests;
 
@@ -1144,6 +1145,244 @@ public class InteractiveLoginServiceContractTests
     /// Computes a valid TOTP code for the test secret "JBSWY3DPEHPK3PXP"
     /// matching the same parameters used by InteractiveLoginService.
     /// </summary>
+    private static string ComputeTotpCode()
+    {
+        var secretBytes = Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
+        var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
+        return totp.ComputeTotp();
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 8. MFA Freshness Service Tests
+// ══════════════════════════════════════════════════════════════
+
+public class InteractiveMfaFreshnessServiceTests
+{
+    [Fact]
+    public void CheckFreshness_NullPrincipal_ReturnsStale()
+    {
+        var service = new InteractiveMfaFreshnessService();
+        var result = service.CheckFreshness(null!);
+        Assert.False(result.IsFresh);
+        Assert.Null(result.LastVerifiedAt);
+    }
+
+    [Fact]
+    public void CheckFreshness_NoMfaVerifiedClaim_ReturnsStale()
+    {
+        var service = new InteractiveMfaFreshnessService();
+        var identity = new ClaimsIdentity(new List<Claim>
+        {
+            new(ClaimTypes.Name, "test"),
+        }, "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var result = service.CheckFreshness(principal);
+        Assert.False(result.IsFresh);
+    }
+
+    [Fact]
+    public void CheckFreshness_WithinWindow_ReturnsFresh()
+    {
+        var service = new InteractiveMfaFreshnessService();
+        var now = DateTimeOffset.UtcNow;
+        var identity = new ClaimsIdentity(new List<Claim>
+        {
+            new(AuthConstants.MfaVerifiedAtClaim, now.ToString("O")),
+        }, "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var result = service.CheckFreshness(principal);
+        Assert.True(result.IsFresh);
+        Assert.NotNull(result.LastVerifiedAt);
+    }
+
+    [Fact]
+    public void CheckFreshness_JustOutsideWindow_ReturnsStale()
+    {
+        var service = new InteractiveMfaFreshnessService();
+        var staleTime = DateTimeOffset.UtcNow.AddMinutes(-6); // 6 min > 5 min window
+        var identity = new ClaimsIdentity(new List<Claim>
+        {
+            new(AuthConstants.MfaVerifiedAtClaim, staleTime.ToString("O")),
+        }, "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var result = service.CheckFreshness(principal);
+        Assert.False(result.IsFresh);
+        Assert.NotNull(result.Elapsed);
+        Assert.True(result.Elapsed.Value.TotalMinutes > 5);
+    }
+
+    [Fact]
+    public void CheckFreshness_MalformedDate_ReturnsStale()
+    {
+        var service = new InteractiveMfaFreshnessService();
+        var identity = new ClaimsIdentity(new List<Claim>
+        {
+            new(AuthConstants.MfaVerifiedAtClaim, "not-a-date"),
+        }, "test");
+        var principal = new ClaimsPrincipal(identity);
+
+        var result = service.CheckFreshness(principal);
+        Assert.False(result.IsFresh);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 9. AuthConstants Values
+// ══════════════════════════════════════════════════════════════
+
+public class AuthConstantsTests
+{
+    [Fact]
+    public void AuthConstants_HasMfaVerifiedAtClaim()
+    {
+        Assert.Equal("sealforge:mfa_verified_at", AuthConstants.MfaVerifiedAtClaim);
+    }
+
+    [Fact]
+    public void AuthConstants_HasSessionCreatedAtClaim()
+    {
+        Assert.Equal("sealforge:session_created_at", AuthConstants.SessionCreatedAtClaim);
+    }
+
+    [Fact]
+    public void AuthConstants_HasLastActivityAtClaim()
+    {
+        Assert.Equal("sealforge:last_activity_at", AuthConstants.LastActivityAtClaim);
+    }
+
+    [Fact]
+    public void AuthConstants_SessionIdleTimeout_Is15Minutes()
+    {
+        Assert.Equal(15, AuthConstants.SessionIdleTimeout.TotalMinutes);
+    }
+
+    [Fact]
+    public void AuthConstants_SessionAbsoluteLifetime_Is60Minutes()
+    {
+        Assert.Equal(60, AuthConstants.SessionAbsoluteLifetime.TotalMinutes);
+    }
+
+    [Fact]
+    public void AuthConstants_HighRiskActionMfaFreshnessWindow_Is5Minutes()
+    {
+        Assert.Equal(5, AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 10. Login Claims Behavior — verify session + MFA claims
+// ══════════════════════════════════════════════════════════════
+
+public class InteractiveLoginClaimsTests
+{
+    [Fact]
+    public async Task LoginWithPassword_WithMfa_IncludesSessionClaims()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var totpCode = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+
+        var sessionCreated = result.Principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
+        var lastActivity = result.Principal.FindFirst(AuthConstants.LastActivityAtClaim)?.Value;
+        var mfaVerified = result.Principal.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
+
+        Assert.NotNull(sessionCreated);
+        Assert.NotNull(lastActivity);
+        Assert.NotNull(mfaVerified);
+
+        // Verify timestamps are parseable
+        Assert.True(DateTimeOffset.TryParse(sessionCreated, out _));
+        Assert.True(DateTimeOffset.TryParse(lastActivity, out _));
+        Assert.True(DateTimeOffset.TryParse(mfaVerified, out _));
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_WithMfa_IncludesMfaAuthenticatedClaim()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var totpCode = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+
+        var mfaClaim = result.Principal.FindFirst(AuthConstants.MfaAuthenticatedClaim)?.Value;
+        Assert.Equal(AuthConstants.MfaAuthenticatedValue, mfaClaim);
+    }
+
+    [Fact]
+    public async Task CreateSessionProperties_UsesAbsoluteLifetime()
+    {
+        var props = InteractiveLoginService.CreateSessionProperties();
+
+        Assert.NotNull(props.ExpiresUtc);
+        Assert.False(props.IsPersistent);
+        Assert.False(props.AllowRefresh);
+
+        // Should be approximately 60 minutes from now
+        var expectedMax = DateTimeOffset.UtcNow.AddMinutes(61);
+        var expectedMin = DateTimeOffset.UtcNow.AddMinutes(59);
+        Assert.True(props.ExpiresUtc.Value >= expectedMin,
+            $"Expected ExpiresUtc >= {expectedMin:O}, got {props.ExpiresUtc:O}");
+        Assert.True(props.ExpiresUtc.Value <= expectedMax,
+            $"Expected ExpiresUtc <= {expectedMax:O}, got {props.ExpiresUtc:O}");
+    }
+
+    private static SealForgeDbContext CreateEmptyDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        return new SealForgeDbContext(options);
+    }
+
+    private static SealForgeDbContext CreateSeededDbContext()
+    {
+        var db = CreateEmptyDbContext();
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "admin-password");
+        var identity = new UserIdentity("admin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        var mfaState = new MfaState(user.Id);
+        var protector = new TestSecretProtector();
+        var plaintextSecret = "JBSWY3DPEHPK3PXP";
+        mfaState.SetProtectedTotpData(protector.Protect(plaintextSecret));
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+
     private static string ComputeTotpCode()
     {
         var secretBytes = Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
