@@ -12,8 +12,8 @@ using SealForge.Infrastructure.Persistence;
 namespace SealForge.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(SealForgeDbContext))]
-    [Migration("20260616135142_V1_0_0_Beta3_ModelSync")]
-    partial class V1_0_0_Beta3_ModelSync
+    [Migration("20260616142055_V1_0_0_Beta3_ModelFixes")]
+    partial class V1_0_0_Beta3_ModelFixes
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
