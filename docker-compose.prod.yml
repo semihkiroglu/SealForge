@@ -8,7 +8,7 @@
 #
 # Environment variables (set in .env or shell):
 #   SEALFORGE_IMAGE_NAMESPACE  — Docker Hub namespace (default: semihkiroglu)
-#   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.4)
+#   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.6)
 #   Image naming: sealforge:web-${TAG} and sealforge:worker-jsign-${TAG}
 #
 # Example:
@@ -37,7 +37,7 @@ services:
     logging: *default-logging
 
   sealforge-web:
-    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.5}
+    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.6}
     container_name: sealforge-web
     restart: unless-stopped
     expose:
@@ -52,7 +52,7 @@ services:
     # Web must NOT mount sensitive worker resources
 
   sealforge-worker-jsign:
-    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.5}
+    image: docker.io/${SEALFORGE_IMAGE_NAMESPACE:-semihkiroglu}/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.6}
     container_name: sealforge-worker-jsign
     restart: unless-stopped
     environment:
