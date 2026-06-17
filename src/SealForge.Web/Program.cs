@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using SealForge.Application.Dtos;
@@ -212,6 +213,21 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo("/var/lib/sealforge/dataprotection-keys"));
 
 var app = builder.Build();
+
+// ── Forwarded Headers (HTTPS termination behind Nginx) ──────────
+// Trust X-Forwarded-For and X-Forwarded-Proto so redirects and
+// auth challenge URLs use the correct scheme when TLS is terminated
+// by a reverse proxy. Because docker compose / nginx networks use
+// dynamic internal IPs, we clear KnownIPNetworks and KnownProxies to
+// trust all proxies for this deployment.
+// See: https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer
+var forwardedHeadersOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedHeadersOptions.KnownIPNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // ── Auto-migrate database on startup ────────────────────────────
 using (var scope = app.Services.CreateScope())

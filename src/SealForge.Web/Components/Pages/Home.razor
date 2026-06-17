@@ -1,4 +1,5 @@
 ﻿@page "/"
+@layout PublicLayout
 
 <PageTitle>SealForge — Code Signing Gateway</PageTitle>
 
@@ -8,6 +9,10 @@
         <p class="lead">Internal Code Signing Gateway</p>
         <hr class="my-4">
         <p>Controlled, auditable, hardware-backed signing for internal software artifacts.</p>
+        <div class="mt-3">
+            <a href="/setup" class="btn btn-success btn-lg me-2">Initial Setup</a>
+            <a href="/login" class="btn btn-primary btn-lg">Log In</a>
+        </div>
     </div>
 
     <div class="row mt-4">
@@ -23,9 +28,9 @@
         <div class="col-md-4">
             <div class="card">
                 <div class="card-body">
-                    <h5 class="card-title">Admin UI</h5>
-                    <p class="card-text">Manage users, API clients, signing assignments, and token health.</p>
-                    <a href="/admin/health" class="btn btn-primary">Dashboard</a>
+                    <h5 class="card-title">Admin Console</h5>
+                    <p class="card-text">Manage users, API clients, signing assignments, and system configuration.</p>
+                    <a href="/admin" class="btn btn-primary">Admin Dashboard</a>
                 </div>
             </div>
         </div>

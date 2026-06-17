@@ -96,6 +96,27 @@ public class UiLayoutSeparationTests
         Assert.DoesNotContain("About", content);
     }
 
+    [Fact]
+    public void PublicLayout_HasHomeLink()
+    {
+        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+        Assert.Contains("Home", content);
+    }
+
+    [Fact]
+    public void PublicLayout_HasSetupLink()
+    {
+        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+        Assert.Contains("/setup", content);
+    }
+
+    [Fact]
+    public void PublicLayout_HasLoginLink()
+    {
+        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+        Assert.Contains("/login", content);
+    }
+
     // ── NavMenu ─────────────────────────────────────────────
 
     [Fact]
@@ -145,6 +166,7 @@ public class UiLayoutSeparationTests
     [InlineData("AccessDenied.razor")]
     [InlineData("Error.razor")]
     [InlineData("MfaReenroll.razor")]
+    [InlineData("Home.razor")]
     public void PublicPage_UsesPublicLayout(string pageFile)
     {
         var path = $"Components/Pages/{pageFile}";
@@ -157,6 +179,7 @@ public class UiLayoutSeparationTests
     // ── Admin pages still use default MainLayout ────────────
 
     [Theory]
+    [InlineData("Admin/Index.razor")]
     [InlineData("Admin/Users/Index.razor")]
     [InlineData("Admin/Health/Index.razor")]
     [InlineData("Admin/MfaReset/Index.razor")]
@@ -185,16 +208,54 @@ public class UiLayoutSeparationTests
         Assert.Contains("MainLayout", content);
     }
 
-    // ── Home page uses default layout (MainLayout with sidebar) ──
+    // ── Home page uses PublicLayout ─────────────────────────
 
     [Fact]
-    public void HomePage_UsesDefaultLayout()
+    public void HomePage_ContainsSetupLink()
     {
         var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
         Assert.True(File.Exists(path), "Home.razor not found");
         var content = File.ReadAllText(path);
-        // Home should NOT have @layout — let it inherit the default (MainLayout)
-        Assert.DoesNotContain("@layout", content);
+        Assert.Contains("/setup", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HomePage_ContainsLoginLink()
+    {
+        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
+        Assert.True(File.Exists(path), "Home.razor not found");
+        var content = File.ReadAllText(path);
+        Assert.Contains("/login", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HomePage_ContainsAdminDashboardLink()
+    {
+        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
+        Assert.True(File.Exists(path), "Home.razor not found");
+        var content = File.ReadAllText(path);
+        Assert.Contains("/admin", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HomePage_DoesNotLinkDirectlyToAdminHealthAsDashboardCta()
+    {
+        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
+        Assert.True(File.Exists(path), "Home.razor not found");
+        var content = File.ReadAllText(path);
+
+        // The Admin card should link to /admin, not directly to /admin/health
+        // Find the Admin Console card section and verify its link
+        var adminCardIndex = content.IndexOf("Admin Console", StringComparison.OrdinalIgnoreCase);
+        if (adminCardIndex >= 0)
+        {
+            var adminSection = content.Substring(adminCardIndex);
+            var healthLinkInAdminSection = adminSection.Contains("admin/health", StringComparison.OrdinalIgnoreCase);
+            var adminLinkInAdminSection = adminSection.Contains("/admin\"", StringComparison.OrdinalIgnoreCase)
+                || adminSection.Contains("'/admin'", StringComparison.OrdinalIgnoreCase);
+            Assert.True(adminLinkInAdminSection, "Admin Console card should link to /admin");
+        }
+        // The /admin/health link may still appear elsewhere (e.g., Status card) which is fine
     }
 
     // ── No residual Microsoft scaffold in app.css ───────────

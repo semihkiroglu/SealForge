@@ -111,6 +111,13 @@ public class AdminPageInventoryTests
         Assert.True(TypeExists("SealForge.Web.Components.Pages.Admin.TokenReview.Index"),
             "Expected type not found");
     }
+
+    [Fact]
+    public void AdminPages_AdminDashboardPageExists()
+    {
+        Assert.True(TypeExists("SealForge.Web.Components.Pages.Admin.Index"),
+            "Expected type SealForge.Web.Components.Pages.Admin.Index not found");
+    }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -798,5 +805,112 @@ public class BreakGlassHealthWarningTests
 
         Assert.DoesNotContain("bypass", breakGlass.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("bypasses", breakGlass.Message, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 8. Program.cs ForwardedHeaders configuration
+// ══════════════════════════════════════════════════════════════
+
+public class ProgramCsForwardedHeadersTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root — expected to find src/SealForge.Web/");
+    }
+
+    [Fact]
+    public void ProgramCs_ImportsHttpOverrides()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        Assert.Contains("Microsoft.AspNetCore.HttpOverrides", content);
+    }
+
+    [Fact]
+    public void ProgramCs_UsesForwardedHeaders()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        Assert.Contains("UseForwardedHeaders", content);
+    }
+
+    [Fact]
+    public void ProgramCs_ConfiguresXForwardedProto()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        Assert.Contains("XForwardedProto", content);
+    }
+
+    [Fact]
+    public void ProgramCs_ConfiguresXForwardedFor()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        Assert.Contains("XForwardedFor", content);
+    }
+
+    [Fact]
+    public void ProgramCs_ClearsKnownNetworks()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        // Must explicitly call .Clear() rather than using a collection initializer
+        Assert.Contains("KnownIPNetworks.Clear()", content);
+        Assert.DoesNotContain("KnownIPNetworks = { }", content);
+    }
+
+    [Fact]
+    public void ProgramCs_ClearsKnownProxies()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        // Must explicitly call .Clear() rather than using a collection initializer
+        Assert.Contains("KnownProxies.Clear()", content);
+        Assert.DoesNotContain("KnownProxies = { }", content);
+    }
+
+    [Fact]
+    public void UseForwardedHeaders_BeforeUseHttpsRedirection()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        var forwardedIndex = content.IndexOf("UseForwardedHeaders");
+        var httpsRedirectIndex = content.IndexOf("UseHttpsRedirection");
+
+        Assert.True(forwardedIndex >= 0, "UseForwardedHeaders not found in Program.cs");
+        Assert.True(httpsRedirectIndex >= 0, "UseHttpsRedirection not found in Program.cs");
+        Assert.True(forwardedIndex < httpsRedirectIndex,
+            "UseForwardedHeaders must appear before UseHttpsRedirection in middleware pipeline");
     }
 }
