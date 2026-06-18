@@ -1598,6 +1598,66 @@ public class NginxEntrypointTests
         }
         return result.ToString();
     }
+
+    [Fact]
+    public void Entrypoint_NoSubstringGrepForSanMatching()
+    {
+        var content = ReadEntrypoint();
+        // Must NOT use grep -iq "DNS:$PUBLIC_URL_HOST" substring regex matching
+        Assert.DoesNotContain("grep -iq \"DNS:", content, StringComparison.Ordinal);
+        // Must NOT use grep -i (case-insensitive) for SAN matching at all
+        Assert.DoesNotContain("grep -i \"DNS:", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Entrypoint_UsesExactSanMatching()
+    {
+        var content = ReadEntrypoint();
+        // Must normalize SAN entries (one per line, lowercase)
+        Assert.Contains("SAN_NORMALIZED", content, StringComparison.Ordinal);
+        // Must split by comma to get one entry per line
+        Assert.Contains("tr ',' '\\n'", content, StringComparison.Ordinal);
+        // Must use case-insensitive normalization
+        Assert.Contains("tr '[:upper:]' '[:lower:]'", content, StringComparison.Ordinal);
+        // Must use exact case comparison (not grep substring)
+        Assert.Contains("case \"$entry\" in", content, StringComparison.Ordinal);
+        Assert.Contains("\"dns:$public_url_host_lower\"", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Entrypoint_SupportsIpSanMatching()
+    {
+        var content = ReadEntrypoint();
+        // Must handle IP addresses in SAN
+        Assert.Contains("IS_IP_ADDR", content, StringComparison.Ordinal);
+        // Must accept both IP Address: and ipaddress: SAN formats
+        Assert.Contains("ip address:", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ipaddress:", content, StringComparison.OrdinalIgnoreCase);
+        // Must also accept DNS:<ip> for IP addresses
+        Assert.Contains("\"dns:$PUBLIC_URL_HOST_LOWER\"", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Entrypoint_SupportsWildcardSanMatching()
+    {
+        var content = ReadEntrypoint();
+        // Must handle wildcard DNS entries (e.g. dns:*.example.com)
+        Assert.Contains("\"dns:*.\"*", content, StringComparison.Ordinal);
+        // Wildcard matching must use a real shell glob against the host, not a quoted literal asterisk.
+        Assert.Contains("*.\"$WC_DOMAIN\"", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("\".*.$WC_DOMAIN\"", content, StringComparison.Ordinal);
+        // Must enforce single-label subdomain only (not multi-level)
+        Assert.Contains("WC_DOMAIN", content, StringComparison.Ordinal);
+        Assert.Contains("PREFIX", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Entrypoint_ExtractsBracketedIpv6PublicUrlHost()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("PUBLIC_URL_HOST_RAW", content, StringComparison.Ordinal);
+        Assert.Contains(@"^\[([^]]+)\]", content, StringComparison.Ordinal);
+    }
 }
 
 public class NginxConfigTemplateTests

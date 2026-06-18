@@ -21,7 +21,11 @@ SEALFORGE_TLS_KEY_FILE="${SEALFORGE_TLS_KEY_FILE:-/etc/nginx/certs/key.pem}"
 SEALFORGE_MAX_UPLOAD_SIZE="${SEALFORGE_MAX_UPLOAD_SIZE:-1024}"
 
 # Compute derived values
-PUBLIC_URL_HOST=$(echo "$SEALFORGE_PUBLIC_URL" | sed -E 's|^https?://||;s|[:/].*$||')
+PUBLIC_URL_HOST_RAW=$(echo "$SEALFORGE_PUBLIC_URL" | sed -E 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||')
+case "$PUBLIC_URL_HOST_RAW" in
+    \[*\]*) PUBLIC_URL_HOST=$(echo "$PUBLIC_URL_HOST_RAW" | sed -E 's|^\[([^]]+)\].*|\1|') ;;
+    *) PUBLIC_URL_HOST=$(echo "$PUBLIC_URL_HOST_RAW" | sed -E 's|[:/].*$||') ;;
+esac
 CLIENT_MAX_BODY_SIZE="$((SEALFORGE_MAX_UPLOAD_SIZE + 5))m"
 
 echo "=== SealForge Nginx Entrypoint ==="
@@ -142,9 +146,67 @@ fi
 echo "  ✓ Certificate notBefore is in the past"
 
 # 6. SAN matches public URL host — fail closed on mismatch
-SAN=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -ext subjectAltName 2>/dev/null || echo "")
-if echo "$SAN" | grep -iq "DNS:$PUBLIC_URL_HOST"; then
-    SAN_MATCHES="true"
+SAN_RAW=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -ext subjectAltName 2>/dev/null || echo "")
+
+# Normalize SAN: skip header line, split by comma, trim spaces, lowercase
+SAN_NORMALIZED=$(echo "$SAN_RAW" | tail -n +2 | tr ',' '\n' | sed 's/^ *//;s/ *$//' | tr '[:upper:]' '[:lower:]' | grep -v '^[[:space:]]*$')
+
+# Determine if PUBLIC_URL_HOST is an IP address (IPv4 or IPv6)
+IS_IP_ADDR="false"
+case "$PUBLIC_URL_HOST" in
+    *[!0-9.]*)
+        # Contains non-digit/dot characters — check for IPv6 (contains colon)
+        case "$PUBLIC_URL_HOST" in
+            *:*) IS_IP_ADDR="true" ;;
+        esac
+        ;;
+    *)
+        # Only digits and dots — valid IPv4 if exactly 4 octets
+        OCTET_COUNT=$(echo "$PUBLIC_URL_HOST" | tr '.' '\n' | grep -c .)
+        [ "$OCTET_COUNT" -eq 4 ] && IS_IP_ADDR="true"
+        ;;
+esac
+
+PUBLIC_URL_HOST_LOWER=$(echo "$PUBLIC_URL_HOST" | tr '[:upper:]' '[:lower:]')
+SAN_MATCHES="false"
+
+while IFS= read -r entry; do
+    [ -z "$entry" ] && continue
+
+    if [ "$IS_IP_ADDR" = "true" ]; then
+        # IP matching: accept DNS:<ip>, IP Address:<ip>, ipaddress:<ip>
+        case "$entry" in
+            "dns:$PUBLIC_URL_HOST_LOWER"|"ip address:$PUBLIC_URL_HOST_LOWER"|"ipaddress:$PUBLIC_URL_HOST_LOWER")
+                SAN_MATCHES="true"
+                break
+                ;;
+        esac
+    else
+        # DNS name matching
+        case "$entry" in
+            "dns:$PUBLIC_URL_HOST_LOWER")
+                SAN_MATCHES="true"
+                break
+                ;;
+            "dns:*."*)
+                WC_DOMAIN="${entry#dns:\*.}"
+                case "$PUBLIC_URL_HOST_LOWER" in
+                    *."$WC_DOMAIN")
+                        PREFIX="${PUBLIC_URL_HOST_LOWER%.$WC_DOMAIN}"
+                        if [ -n "$PREFIX" ] && [ "${PREFIX#*.}" = "$PREFIX" ]; then
+                            SAN_MATCHES="true"
+                            break
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+    fi
+done <<EOF
+$SAN_NORMALIZED
+EOF
+
+if [ "$SAN_MATCHES" = "true" ]; then
     echo "  ✓ SAN matches configured public URL host '$PUBLIC_URL_HOST'"
 else
     echo "FATAL: SAN does not contain DNS:$PUBLIC_URL_HOST" >&2
