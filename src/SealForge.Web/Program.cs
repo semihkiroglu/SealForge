@@ -15,7 +15,9 @@ using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
 using SealForge.Web.Components;
+using SealForge.Web.Middleware;
 using SealForge.Web.Services;
+using System.Net;
 using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -44,6 +46,9 @@ builder.Services.AddDbContext<SealForgeDbContext>(options =>
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
+
+// Singleton: TLS certificate metadata caching from trusted proxy headers
+builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMetadataService>();
 
 // Retention: periodic cleanup of expired artifacts
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
@@ -214,19 +219,43 @@ builder.Services.AddDataProtection()
 
 var app = builder.Build();
 
+// ── TLS Metadata Middleware ───────────────────────────────────
+// Reads X-SealForge-Tls-* headers from trusted reverse proxy
+// requests and caches certificate metadata for health display
+// and fingerprint change detection.
+// MUST RUN BEFORE forwarded headers middleware so that
+// HttpContext.Connection.RemoteIpAddress still holds the direct
+// Nginx / reverse-proxy peer IP, not the external client IP
+// that UseForwardedHeaders will inject from X-Forwarded-For.
+// Trusted-header validation (IsTrustedRemoteIp) relies on the
+// real peer address, not the forwarded client IP.
+app.UseMiddleware<TlsMetadataMiddleware>();
+
 // ── Forwarded Headers (HTTPS termination behind Nginx) ──────────
 // Trust X-Forwarded-For and X-Forwarded-Proto so redirects and
 // auth challenge URLs use the correct scheme when TLS is terminated
-// by a reverse proxy. Because docker compose / nginx networks use
-// dynamic internal IPs, we clear KnownIPNetworks and KnownProxies to
-// trust all proxies for this deployment.
+// by a reverse proxy. Only private/internal IP networks and loopback
+// are trusted to supply forwarded headers.
+// Must run after TlsMetadataMiddleware (which needs the raw peer IP)
+// and before UseHttpsRedirection.
 // See: https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost,
+    ForwardLimit = 2
 };
 forwardedHeadersOptions.KnownIPNetworks.Clear();
+forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
+    IPAddress.Parse("10.0.0.0"), 8));
+forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
+    IPAddress.Parse("172.16.0.0"), 12));
+forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
+    IPAddress.Parse("192.168.0.0"), 16));
+forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
+    IPAddress.Parse("127.0.0.0"), 8));
 forwardedHeadersOptions.KnownProxies.Clear();
+forwardedHeadersOptions.KnownProxies.Add(IPAddress.Loopback);
+forwardedHeadersOptions.KnownProxies.Add(IPAddress.IPv6Loopback);
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // ── Auto-migrate database on startup ────────────────────────────
@@ -305,8 +334,19 @@ v1Api.MapPost("/signing-jobs", async (
     SealForgeDbContext db,
     IArtifactStorage storage,
     IArtifactTypeDetector detector,
+    ITlsCertificateMetadataService tlsMetadata,
     CancellationToken ct) =>
 {
+    // ── TLS Fingerprint Blocker Check ────────────────────────
+    // If the TLS certificate has changed after startup, block new
+    // signing job submissions until Web/API is restarted.
+    var tlsStatus = tlsMetadata.GetStatus();
+    if (tlsStatus.FingerprintChanged)
+    {
+        return Results.Json(
+            new { error = tlsStatus.BlockerMessage },
+            statusCode: 503);
+    }
     if (!request.HasFormContentType)
         return Results.BadRequest(new { error = "Expected multipart/form-data." });
 

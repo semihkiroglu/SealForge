@@ -872,20 +872,25 @@ public class ProgramCsForwardedHeadersTests
     }
 
     [Fact]
-    public void ProgramCs_ClearsKnownNetworks()
+    public void ProgramCs_ClearsAndAddsKnownNetworks()
     {
         var programPath = Path.Combine(
             FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
         Assert.True(File.Exists(programPath), "Program.cs not found");
         var content = File.ReadAllText(programPath);
 
-        // Must explicitly call .Clear() rather than using a collection initializer
+        // Must explicitly call .Clear() then add private IP networks
         Assert.Contains("KnownIPNetworks.Clear()", content);
         Assert.DoesNotContain("KnownIPNetworks = { }", content);
+        Assert.Contains("new System.Net.IPNetwork(", content);
+        Assert.Contains("IPAddress.Parse(\"10.0.0.0\"), 8", content);
+        Assert.Contains("IPAddress.Parse(\"172.16.0.0\"), 12", content);
+        Assert.Contains("IPAddress.Parse(\"192.168.0.0\"), 16", content);
+        Assert.Contains("IPAddress.Parse(\"127.0.0.0\"), 8", content);
     }
 
     [Fact]
-    public void ProgramCs_ClearsKnownProxies()
+    public void ProgramCs_ClearsAndAddsKnownProxies()
     {
         var programPath = Path.Combine(
             FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
@@ -895,6 +900,32 @@ public class ProgramCsForwardedHeadersTests
         // Must explicitly call .Clear() rather than using a collection initializer
         Assert.Contains("KnownProxies.Clear()", content);
         Assert.DoesNotContain("KnownProxies = { }", content);
+        Assert.Contains("KnownProxies.Add(IPAddress.Loopback)", content);
+        Assert.Contains("KnownProxies.Add(IPAddress.IPv6Loopback)", content);
+    }
+
+    [Fact]
+    public void ProgramCs_HasForwardLimit()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        Assert.Contains("ForwardLimit = 2", content);
+    }
+
+    [Fact]
+    public void ProgramCs_DoesNotTrustAllProxies()
+    {
+        var programPath = Path.Combine(
+            FindRepoRoot(), "src", "SealForge.Web", "Program.cs");
+        Assert.True(File.Exists(programPath), "Program.cs not found");
+        var content = File.ReadAllText(programPath);
+
+        // The old comment about "trust all proxies" must be gone
+        Assert.DoesNotContain("trust all proxies", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("dynamic internal IPs", content, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

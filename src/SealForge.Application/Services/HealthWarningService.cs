@@ -6,9 +6,23 @@ namespace SealForge.Application.Services;
 /// V1 health/security warning service. Returns a code-defined set of checks
 /// over the current DB/config state. Warnings are representative placeholders
 /// for V1 that will be wired to real checks in later iterations.
+/// Includes TLS certificate metadata warnings from the injected
+/// <see cref="ITlsCertificateMetadataService"/>.
 /// </summary>
 public class HealthWarningService : IHealthWarningService
 {
+    private readonly ITlsCertificateMetadataService? _tlsMetadata;
+
+    /// <summary>
+    /// Creates a HealthWarningService with an optional TLS metadata service.
+    /// When called without arguments (as existing tests do), no TLS warnings
+    /// are emitted.
+    /// </summary>
+    public HealthWarningService(ITlsCertificateMetadataService? tlsMetadata = null)
+    {
+        _tlsMetadata = tlsMetadata;
+    }
+
     /// <summary>
     /// Returns the complete V1 set of health/security warnings.
     /// </summary>
@@ -116,6 +130,42 @@ public class HealthWarningService : IHealthWarningService
                 Severity = HealthWarningSeverity.Info
             },
         };
+
+        // ── TLS Certificate Metadata Warnings ─────────────────
+        if (_tlsMetadata is not null)
+        {
+            var tlsStatus = _tlsMetadata.GetStatus();
+
+            if (tlsStatus.FingerprintChanged)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TLS_FINGERPRINT_CHANGED",
+                    Message = tlsStatus.BlockerMessage ?? "TLS certificate fingerprint has changed. Restart sealforge-web before signing resumes.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            if (tlsStatus.HasMetadata && string.Equals(tlsStatus.CachedMetadata!.Mode, "local-self-signed", StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TLS_LOCAL_SELF_SIGNED",
+                    Message = "SealForge is running with a locally generated self-signed TLS certificate. This mode is for local, demo, or lab environments only — do NOT use in production.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+            }
+
+            if (tlsStatus.ExpiryWarning)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TLS_CERTIFICATE_EXPIRY_SOON",
+                    Message = "The TLS certificate will expire within 30 days. Renew the certificate before the current one expires to avoid service disruption.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+            }
+        }
 
         return Task.FromResult(warnings);
     }
