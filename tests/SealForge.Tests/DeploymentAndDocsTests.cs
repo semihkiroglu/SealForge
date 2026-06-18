@@ -2106,3 +2106,313 @@ public class NginxComposeIntegrationTests
         return lines.Skip(start).Take(end - start).ToList();
     }
 }
+
+// ══════════════════════════════════════════════════════════════
+// 10. Security model — TLS private key boundary
+// ══════════════════════════════════════════════════════════════
+
+public class SecurityModelTlsBoundaryTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+
+    private string SecurityModelPath => Path.Combine(RepoRoot, "docs", "security-model.md");
+    private string ReadSecurityModel() => File.ReadAllText(SecurityModelPath);
+
+    [Fact]
+    public void SecurityModel_Exists()
+    {
+        Assert.True(File.Exists(SecurityModelPath),
+            "docs/security-model.md must exist");
+    }
+
+    [Fact]
+    public void SecurityModel_MentionsTlsPrivateKeyBoundary()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("TLS Private Key Boundary", content);
+    }
+
+    [Fact]
+    public void SecurityModel_ReverseProxyCanAccessTlsKey()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("reverse-proxy", content);
+        Assert.Contains("TLS key access", content);
+    }
+
+    [Fact]
+    public void SecurityModel_WebMustNotAccessTlsKey()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("sealforge-web", content);
+        Assert.Contains("never mounts", content);
+    }
+
+    [Fact]
+    public void SecurityModel_WorkerMustNotAccessTlsKey()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("sealforge-worker", content);
+        Assert.Contains("No TLS key access", content);
+    }
+
+    [Fact]
+    public void SecurityModel_MetadataHeadersNoSecrets()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("X-SealForge-Tls-", content);
+        Assert.Contains("no secrets", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void SecurityModel_CertificateReplacementRequiresRestart()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("Certificate Replacement", content);
+        Assert.Contains("restart reverse-proxy sealforge-web", content);
+    }
+
+    [Fact]
+    public void SecurityModel_ClientTrustClarified()
+    {
+        var content = ReadSecurityModel();
+        Assert.Contains("Client Trust", content);
+        Assert.Contains("cannot verify", content, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 11. Deployment docs — TLS content
+// ══════════════════════════════════════════════════════════════
+
+public class DeploymentDocsTlsContentTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+    private string DeployDocPath => Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md");
+    private string ReadDeployDoc() => File.ReadAllText(DeployDocPath);
+
+    [Fact]
+    public void DeployDoc_Exists()
+    {
+        Assert.True(File.Exists(DeployDocPath),
+            "docs/deployment-docker-compose.md must exist");
+    }
+
+    [Fact]
+    public void DeployDoc_HasTlsHttpsSection()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("TLS/HTTPS Configuration", content);
+    }
+
+    [Fact]
+    public void DeployDoc_MentionsTlsModes()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("TLS Modes", content);
+        Assert.Contains("external", content);
+        Assert.Contains("local-self-signed", content);
+    }
+
+    [Fact]
+    public void DeployDoc_DefaultModeIsExternal()
+    {
+        var content = ReadDeployDoc();
+        // Find the TLS modes table and verify external is default
+        var modeSection = content.Substring(content.IndexOf("TLS Modes"));
+        Assert.Contains("external", modeSection);
+    }
+
+    [Fact]
+    public void DeployDoc_MentionsCertificatePaths()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("fullchain.pem", content);
+        Assert.Contains("key.pem", content);
+    }
+
+    [Fact]
+    public void DeployDoc_LegacyFallbackMentioned()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("legacy", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("sealforge.crt", content);
+    }
+
+    [Fact]
+    public void DeployDoc_PrivateInternalCaSupport()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("AD CS", content);
+        Assert.Contains("private", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("internal", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DeployDoc_ClientTrustClarified()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("cannot verify", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("client", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DeployDoc_CertValidationCheckList()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("File existence", content);
+        Assert.Contains("Parse validity", content);
+        Assert.Contains("Public-key match", content);
+        Assert.Contains("Validity period", content);
+        Assert.Contains("SAN match", content);
+    }
+
+    [Fact]
+    public void DeployDoc_FailClosedStated()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("fail-closed", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DeployDoc_RuntimeCopiesMentioned()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("/run/nginx-certs", content);
+    }
+
+    [Fact]
+    public void DeployDoc_TlsKeyBoundaryDocumented()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("TLS Private Key Boundary", content);
+        Assert.Contains("Only the reverse-proxy container", content);
+    }
+
+    [Fact]
+    public void DeployDoc_MetadataHeadersNoSecrets()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("X-SealForge-Tls-", content);
+        Assert.Contains("no secrets", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DeployDoc_CertReplacementRequiresRestart()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("restart reverse-proxy", content);
+        Assert.Contains("sealforge-web", content);
+    }
+
+    [Fact]
+    public void DeployDoc_NginxImageNotAlpine()
+    {
+        var content = ReadDeployDoc();
+        // The service table must NOT use bare nginx:alpine — local uses custom build, production uses Docker Hub
+        Assert.DoesNotContain("| `reverse-proxy` | nginx:alpine", content);
+        // Must reference the Docker Hub nginx image pattern for production
+        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-", content);
+    }
+
+    [Fact]
+    public void DeployDoc_HasNginxInDockerHubImagesList()
+    {
+        var content = ReadDeployDoc();
+        // The Docker Hub images table must include the nginx image
+        Assert.Contains("sealforge-nginx", content);
+        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-*", content);
+    }
+
+    [Fact]
+    public void DeployDoc_LocalDeployMentionsTlsMode()
+    {
+        var content = ReadDeployDoc();
+        // The local/test deployment steps must tell the user about TLS mode before docker compose up
+        // Either mention external cert files (fullchain.pem / key.pem) or local-self-signed
+        var localSection = ExtractLocalDeploySection(content);
+        Assert.Contains("TLS mode", localSection);
+        Assert.True(
+            localSection.Contains("external", StringComparison.OrdinalIgnoreCase) ||
+            localSection.Contains("local-self-signed", StringComparison.OrdinalIgnoreCase),
+            "Local deployment steps must reference TLS mode (external or local-self-signed)"
+        );
+    }
+
+    [Fact]
+    public void DeployDoc_TlsMetadataCacheDocumentsCachingFromFirstRequest()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("TLS Metadata Cache", content);
+        Assert.Contains("first trusted proxied request after startup", content);
+    }
+
+    [Fact]
+    public void DeployDoc_TlsMetadataCacheBlockerMessageMatchesImplementation()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains(
+            "TLS certificate changed after SealForge Web startup. " +
+            "Restart sealforge-web so the application can re-validate and cache " +
+            "the active TLS certificate before signing resumes.",
+            content
+        );
+    }
+
+    [Fact]
+    public void DeployDoc_LocalSelfSignedExplicitlyNotForProduction()
+    {
+        var content = ReadDeployDoc();
+        Assert.Contains("local-self-signed", content);
+        Assert.Contains("not for production", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("local development, demo, or lab environments", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Extract the Local / Test deployment code block.</summary>
+    private static string ExtractLocalDeploySection(string content)
+    {
+        var marker = "### Local / Test (build from source)";
+        int start = content.IndexOf(marker);
+        if (start < 0) return string.Empty;
+
+        // Find the end of the code block (next ### header or end of file)
+        var afterStart = content.Substring(start + marker.Length);
+        int end = afterStart.IndexOf("\n### ");
+        var section = end > 0 ? afterStart.Substring(0, end) : afterStart;
+
+        // Only look at the bash code block within the section
+        var codeBlockStart = section.IndexOf("```bash\n");
+        var codeBlockEnd = section.IndexOf("\n```");
+        if (codeBlockStart >= 0 && codeBlockEnd > codeBlockStart)
+        {
+            return section.Substring(codeBlockStart, codeBlockEnd - codeBlockStart);
+        }
+        return section;
+    }
+}

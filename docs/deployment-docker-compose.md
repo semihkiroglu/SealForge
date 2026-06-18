@@ -15,7 +15,7 @@ Two deployment paths are supported:
 
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
-| `reverse-proxy` | nginx:alpine | 443 (HTTPS) | TLS termination, routing to web |
+| `reverse-proxy` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
 | `sealforge-web` | sealforge-web:latest | none (internal) | REST API, Admin UI |
 | `sealforge-worker-jsign` | sealforge-worker:latest | none | Jsign signing/verification |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
@@ -27,7 +27,7 @@ Two deployment paths are supported:
 3. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
 4. **SecretProtector key** — at least 32 random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
 5. **Trust certificates** — CA certificates for certificate chain building.
-6. **HTTPS certificate** for the reverse proxy — place files in `./certs/` directory.
+6. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
 ## Directory Layout
 
@@ -37,8 +37,8 @@ sealforge-deployment/
 ├── docker-compose.prod.yml    (standalone — production Docker Hub images)
 ├── .env
 ├── certs/
-│   ├── sealforge.crt        (HTTPS certificate for reverse proxy)
-│   └── sealforge.key        (HTTPS certificate private key)
+│   ├── fullchain.pem        (HTTPS certificate — production; see TLS section)
+│   └── key.pem              (HTTPS certificate private key — production)
 ├── deploy/
 │   └── nginx/
 │       └── default.conf
@@ -76,7 +76,7 @@ Worker__TimestampUrl=http://timestamp.digicert.com
 Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
 
 # Docker Hub images (only used with docker-compose.prod.yml)
-# SEALFORGE_IMAGE_TAG=v1.0.0
+# SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
 ```
 
 ## SecretProtector Key
@@ -121,10 +121,15 @@ cp /path/to/libeToken.so pkcs11/
 # 5. Place trust certificates
 cp /path/to/ca-bundle.crt trust/
 
-# 6. Start (builds images locally)
+# 6. TLS mode: default is external (requires ./certs/fullchain.pem + ./certs/key.pem).
+#    For local/demo/lab without production certs, set explicitly:
+#    export SEALFORGE_TLS_MODE=local-self-signed
+#    See TLS/HTTPS Configuration section for details.
+
+# 7. Start (builds images locally)
 docker compose up -d
 
-# 7. Verify
+# 8. Verify
 docker compose ps
 curl -k https://localhost/api/v1/signing-jobs/health
 ```
@@ -138,7 +143,7 @@ cd sealforge
 
 # 2. Prepare environment and secrets (same as above)
 
-# 3. Set desired image tag (optional — defaults to v1.0.0-beta.2)
+# 3. Set desired image tag (optional — defaults to v1.0.0-beta.3)
 export SEALFORGE_IMAGE_TAG=v1.0.0
 
 # 4. Start using pre-built Docker Hub images
@@ -155,8 +160,9 @@ Available image tags on Docker Hub:
 |-------|-----------------------|
 | `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-*` |
 | `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-*` |
+| `sealforge-nginx` | `docker.io/semihkiroglu/sealforge:nginx-*` |
 
-The image tag is configurable via the `SEALFORGE_IMAGE_TAG` environment variable (default: `v1.0.0-beta.2`).
+The image tag is configurable via the `SEALFORGE_IMAGE_TAG` environment variable (default: `v1.0.0-beta.3`).
 
 Example overriding the tag:
 
@@ -187,6 +193,107 @@ sealforge-worker-jsign:
 ```
 
 Documented as a warning in the health dashboard when detected.
+
+## TLS/HTTPS Configuration
+
+SealForge uses Nginx for TLS termination. The reverse proxy validates, copies, and injects certificate metadata at startup.
+
+### TLS Modes
+
+| Mode | Env value | Default | Use case |
+|------|-----------|---------|----------|
+| External (production) | `external` | **Yes** | Production certificates from a CA (public, private, or internal AD CS). |
+| Local self-signed | `local-self-signed` | No | Local dev, demo, or lab environments. Generates a self-signed cert automatically. |
+
+Set via `SEALFORGE_TLS_MODE`:
+
+```bash
+# Default (external):
+docker compose up -d
+
+# Explicit opt-in to local self-signed:
+SEALFORGE_TLS_MODE=local-self-signed docker compose up -d
+```
+
+In `local-self-signed` mode, Nginx generates a self-signed certificate valid for 365 days, stored in the persistent `nginx-local-certs` volume. On container restart, the same certificate is reused if it already exists. **This mode is for local development, demo, or lab environments only — not for production use.**
+
+### Certificate Provisioning (Production)
+
+For `external` (production) mode, place your certificate and private key in `./certs/`:
+
+| File | Default path | Purpose |
+|------|-------------|---------|
+| Full chain cert | `./certs/fullchain.pem` | X.509 certificate including any intermediate CA chains |
+| Private key | `./certs/key.pem` | TLS private key (must match the certificate) |
+
+**Legacy fallback:** If `fullchain.pem` is not found, Nginx falls back to `./certs/sealforge.crt` and `./certs/sealforge.key` for backward compatibility.
+
+**Private/internal CA support:** SealForge is designed for internal deployments. Certificates issued by AD CS, other private/internal CAs, or enterprise PKI are fully supported. A public/global CA is not required.
+
+**Client browser trust:** SealForge **cannot verify** that clients trust the issuing CA. The operator must deploy the issuing CA's root certificate to all client machines (browsers, CI/CD runners, API consumers). This is standard for internal PKI deployments.
+
+### Certificate Validation (Fail-Closed)
+
+At startup, the Nginx entrypoint performs these checks and **exits with failure** if any fail:
+
+1. **File existence** — cert and key files exist at the configured paths.
+2. **Parse validity** — certificate parses as valid X.509; key parses as RSA or EC.
+3. **Public-key match** — the certificate and key share the same public key (SHA-256 digest comparison).
+4. **Validity period** — `notBefore` is in the past; `notAfter` is in the future.
+5. **SAN match** — subjectAltName contains `DNS:<SEALFORGE_PUBLIC_URL_HOST>`. Mismatch is a fatal error.
+
+All checks are **fail-closed**: any failure prevents Nginx from starting, ensuring no unsecured or misconfigured TLS state.
+
+### Runtime Certificates
+
+At startup, Nginx copies the validated certificate and key to `/run/nginx-certs/` (a tmpfs mount). Nginx uses these runtime copies, **not** the live-mounted input files. This means:
+
+- **File changes after startup are not hot-applied.** If you replace the certificate files in `./certs/`, Nginx does not pick them up automatically.
+- **To replace a certificate:** restart the reverse-proxy container **and** the sealforge-web container. If only Nginx restarts with a new certificate, the Web/API detects the changed TLS fingerprint and blocks signing jobs until sealforge-web also restarts (see [TLS Metadata Cache](#tls-metadata-cache)).
+
+### TLS Private Key Boundary
+
+**Only the reverse-proxy container** mounts the TLS private key:
+
+| Container | TLS cert/key access |
+|-----------|-------------------|
+| `reverse-proxy` | Mounts `./certs/` (read-only). Accesses cert and key for TLS termination. |
+| `sealforge-web` | **Never** mounts TLS cert or key files. Receives only public metadata via proxy headers. |
+| `sealforge-worker-jsign` | **Never** mounts TLS cert or key files. No TLS key access. |
+
+This isolation ensures that if the Web or Worker containers are compromised, the TLS private key remains protected.
+
+### Proxy Metadata Headers
+
+Nginx injects the following headers to pass **public-only** TLS metadata to the Web container:
+
+| Header | Content | Contains secrets? |
+|--------|---------|-------------------|
+| `X-SealForge-Tls-Mode` | `external` or `local-self-signed` | No |
+| `X-SealForge-Tls-Subject` | Certificate subject DN | No |
+| `X-SealForge-Tls-Issuer` | Certificate issuer DN | No |
+| `X-SealForge-Tls-Not-Before` | Validity start timestamp | No |
+| `X-SealForge-Tls-Not-After` | Validity end timestamp | No |
+| `X-SealForge-Tls-Fingerprint-Sha256` | SHA-256 fingerprint of the DER certificate | No |
+| `X-SealForge-Tls-San-Matches-Public-Url` | `true`/`false` | No |
+| `X-SealForge-Tls-Self-Signed` | `true`/`false` | No |
+
+**These headers contain no secrets.** The private key is never exposed in HTTP headers or environment variables.
+
+The Web container accepts these headers **only from trusted IPs** (loopback, RFC 1918 private ranges, link-local, and unique-local IPv6). Headers from public IPs are silently ignored.
+
+### TLS Metadata Cache
+
+The Web container caches TLS certificate metadata from the first trusted proxied request after startup. Once cached:
+
+- The fingerprint is compared on every incoming proxied request.
+- If the fingerprint changes (certificate replaced without restarting sealforge-web), the service sets a **blocker** that prevents new signing jobs.
+- The blocker message reads: *"TLS certificate changed after SealForge Web startup. Restart sealforge-web so the application can re-validate and cache the active TLS certificate before signing resumes."*
+- To clear the blocker, restart both:
+  ```bash
+  docker compose restart reverse-proxy sealforge-web
+  ```
+- Certificate expiry within 30 days also produces a health dashboard warning (non-blocking).
 
 ## Important Notes
 

@@ -8,10 +8,10 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 
 | Component | Can access | Must NOT access |
 |-----------|-----------|----------------|
-| `reverse-proxy` | HTTPS certificates, public URLs | Token PIN, PKCS#11 module, Jsign, private keys |
-| `sealforge-web` | REST API, Admin UI state, PostgreSQL (jobs, audit, users, config), SecretProtector key (`sealforge_protector_key`) | Token PIN, PKCS#11 module, Jsign, private keys, artifact internals |
-| `sealforge-worker-jsign` | Jsign executable, PKCS#11 middleware, token PIN file, trust certificates, artifact storage | Public network ports, Admin UI, API key creation, SecretProtector key |
-| `postgres` | Jobs, audit, users, API clients, signing assignments, config | Token PIN, private keys, artifact content |
+| `reverse-proxy` | HTTPS certificates (cert + private key), public URLs | Token PIN, PKCS#11 module, Jsign, signing private keys, worker secrets |
+| `sealforge-web` | REST API, Admin UI state, PostgreSQL (jobs, audit, users, config), SecretProtector key (`sealforge_protector_key`), **public TLS metadata only** | Token PIN, PKCS#11 module, Jsign, **TLS private key**, signing private keys, artifact internals |
+| `sealforge-worker-jsign` | Jsign executable, PKCS#11 middleware, token PIN file, trust certificates, artifact storage, **signing private keys (via PKCS#11 token)** | Public network ports, Admin UI, API key creation, SecretProtector key, **TLS private key** |
+| `postgres` | Jobs, audit, users, API clients, signing assignments, config | Token PIN, private keys (TLS or signing), artifact content |
 
 ## PIN / Secret Protection
 
@@ -62,6 +62,32 @@ The following paths are mounted **only** on the worker container:
 | PKCS#11 middleware | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
 | Trust certificates | `/etc/ssl/certs/sealforge/` | CA certificates for chain building |
 | Artifact storage | `/var/lib/sealforge/artifacts` | Shared volume for input/output artifacts |
+
+## TLS Private Key Boundary
+
+**Only the reverse-proxy container (`reverse-proxy`) may access the TLS private key.** The TLS certificate and key files are mounted into Nginx via `./certs/:/etc/nginx/certs:ro`. No other container mounts any path from `./certs/`.
+
+| Container | TLS key access | Mechanism |
+|-----------|---------------|-----------|
+| `reverse-proxy` | **Yes** — mounts `./certs/` ro, reads cert + key | Nginx reads from `/etc/nginx/certs/` |
+| `sealforge-web` | **No** — never mounts certs/ | Receives only public metadata via HTTP headers |
+| `sealforge-worker-jsign` | **No** — never mounts certs/ | No TLS key access at all |
+
+The Web container receives **public-only** TLS metadata (mode, subject, issuer, validity, fingerprint, SAN match, self-signed flag) via `X-SealForge-Tls-*` proxy headers. These headers contain no secrets — the private key is never exposed in HTTP headers, environment variables, or configuration files.
+
+### Certificate Replacement
+
+When a TLS certificate is replaced:
+1. The reverse-proxy container must be restarted to pick up the new cert (runtime copies under `/run/nginx-certs/` are not hot-applied).
+2. `sealforge-web` must also be restarted. If only the reverse-proxy restarts with a new cert, the Web container detects the changed fingerprint and blocks signing jobs with a blocker message.
+3. Both containers should be restarted together:
+   ```bash
+   docker compose restart reverse-proxy sealforge-web
+   ```
+
+## Client Trust
+
+SealForge validates that the TLS certificate is internally consistent (cert + key match, valid dates, SAN matches public URL) but **cannot verify** that clients trust the issuing CA. For internal deployments with private/AD CS CAs, operators must deploy the issuing CA's root certificate to all client machines (browsers, CI/CD runners, API consumers).
 
 ## Web-Only Secret
 
