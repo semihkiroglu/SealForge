@@ -7,9 +7,10 @@
 #   docker compose -f docker-compose.prod.yml up -d
 #
 # Environment variables (set in .env or shell):
-#   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.2)
+#   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.3)
 #   Image naming: docker.io/semihkiroglu/sealforge:web-${TAG}
-#                  and docker.io/semihkiroglu/sealforge:worker-jsign-${TAG}
+#                  docker.io/semihkiroglu/sealforge:worker-jsign-${TAG}
+#                  docker.io/semihkiroglu/sealforge:nginx-${TAG}
 #
 # Example:
 #   SEALFORGE_IMAGE_TAG=v1.0.0 \
@@ -23,20 +24,28 @@ x-logging: &default-logging
 
 services:
   reverse-proxy:
-    image: nginx:alpine
+    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     container_name: sealforge-reverse-proxy
     restart: unless-stopped
     ports:
       - "443:443"
     volumes:
-      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certs:/etc/nginx/certs:ro
+      - nginx-local-certs:/var/lib/sealforge/nginx-certs
+    tmpfs:
+      - /run/nginx-certs
+    environment:
+      - SEALFORGE_TLS_MODE=${SEALFORGE_TLS_MODE:-external}
+      - SEALFORGE_PUBLIC_URL=${SEALFORGE_PUBLIC_URL:-https://sealforge.example.com}
+      - SEALFORGE_TLS_CERT_FILE=${SEALFORGE_TLS_CERT_FILE:-/etc/nginx/certs/fullchain.pem}
+      - SEALFORGE_TLS_KEY_FILE=${SEALFORGE_TLS_KEY_FILE:-/etc/nginx/certs/key.pem}
+      - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}
     depends_on:
       - sealforge-web
     logging: *default-logging
 
   sealforge-web:
-    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.2}
+    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     container_name: sealforge-web
     restart: unless-stopped
     expose:
@@ -55,10 +64,10 @@ services:
       postgres:
         condition: service_healthy
     logging: *default-logging
-    # Web must NOT mount sensitive worker resources (PIN, PKCS#11, Jsign, etc.)
+    # Web must NOT mount TLS cert/key files or sensitive worker resources (PIN, PKCS#11, Jsign, etc.)
 
   sealforge-worker-jsign:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.2}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     container_name: sealforge-worker-jsign
     restart: unless-stopped
     environment:
@@ -103,3 +112,4 @@ volumes:
   pgdata:
   artifacts:
   dataprotection-keys:
+  nginx-local-certs:

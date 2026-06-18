@@ -15,6 +15,7 @@
 # Image naming (fixed repository, component tags):
 #   semihkiroglu/sealforge:web-${TAG}
 #   semihkiroglu/sealforge:worker-jsign-${TAG}
+#   semihkiroglu/sealforge:nginx-${TAG}
 #
 # Architectures: linux/amd64, linux/arm64
 
@@ -46,6 +47,8 @@ jobs:
             dockerfile: deploy/docker/web/Dockerfile
           - name: worker-jsign
             dockerfile: deploy/docker/worker/Dockerfile
+          - name: nginx
+            dockerfile: deploy/nginx/Dockerfile
 
     steps:
       - name: Checkout

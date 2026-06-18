@@ -1,0 +1,51 @@
+server {
+    listen 443 ssl;
+    server_name ${SEALFORGE_SERVER_NAME};
+
+    ssl_certificate /run/nginx-certs/fullchain.pem;
+    ssl_certificate_key /run/nginx-certs/key.pem;
+
+    # Security headers
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    # Upload size (SEALFORGE_MAX_UPLOAD_SIZE + 5 MiB overhead)
+    client_max_body_size ${SEALFORGE_CLIENT_MAX_BODY_SIZE};
+
+    # Upload/Download Timeouts
+    proxy_connect_timeout 120s;
+    proxy_send_timeout 300s;
+    proxy_read_timeout 86400s;
+
+    # Request Body Buffering
+    client_body_buffer_size 128k;
+    client_body_temp_path /tmp/nginx-body-temp 1 2;
+    client_body_in_file_only off;
+
+    location / {
+        proxy_pass http://sealforge-web:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # TLS metadata headers injected by entrypoint
+        proxy_set_header X-SealForge-Tls-Fingerprint-Sha256 "${SEALFORGE_TLS_FINGERPRINT_SHA256}";
+        proxy_set_header X-SealForge-Tls-Subject "${SEALFORGE_TLS_SUBJECT}";
+        proxy_set_header X-SealForge-Tls-Issuer "${SEALFORGE_TLS_ISSUER}";
+        proxy_set_header X-SealForge-Tls-Not-Before "${SEALFORGE_TLS_NOT_BEFORE}";
+        proxy_set_header X-SealForge-Tls-Not-After "${SEALFORGE_TLS_NOT_AFTER}";
+        proxy_set_header X-SealForge-Tls-San-Matches-Public-Url "${SEALFORGE_TLS_SAN_MATCHES}";
+        proxy_set_header X-SealForge-Tls-Self-Signed "${SEALFORGE_TLS_SELF_SIGNED}";
+        proxy_set_header X-SealForge-Tls-Mode "${SEALFORGE_TLS_MODE}";
+
+        # Blazor Server requires long-lived connections
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+}

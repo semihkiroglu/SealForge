@@ -826,8 +826,9 @@ public class DockerComposeProdTests
         var content = ReadProdCompose();
         Assert.Contains("docker.io/", content);
         // Both image lines should use docker.io/ prefix with fixed single-repo format
-        Assert.Contains("docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.2}", content);
-        Assert.Contains("docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.2}", content);
+        Assert.Contains("docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
+        Assert.Contains("docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
+        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
     }
 
     [Fact]
@@ -1084,6 +1085,14 @@ public class DockerHubWorkflowTests
     }
 
     [Fact]
+    public void Workflow_MatrixHasNginxImage()
+    {
+        var content = ReadWorkflow();
+        Assert.Contains("deploy/nginx/Dockerfile", content);
+        Assert.Contains("name: nginx", content);
+    }
+
+    [Fact]
     public void Workflow_UsesFixedRepository()
     {
         var content = ReadWorkflow();
@@ -1245,5 +1254,855 @@ public class AdminRecoveryCommandFileTests
         // (which stores only the hash). Verify we don't write plaintext to DB.
         Assert.Contains("codeResult.PlaintextCode", content,
             StringComparison.Ordinal); // used for console output only
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 10. Nginx TLS mode — Dockerfile, entrypoint, config template,
+//     compose overrides, and workflow matrix
+// ══════════════════════════════════════════════════════════════
+
+public class NginxDockerfileTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+    private string DockerfilePath => Path.Combine(RepoRoot, "deploy", "nginx", "Dockerfile");
+
+    private string ReadDockerfile()
+    {
+        Assert.True(File.Exists(DockerfilePath),
+            "deploy/nginx/Dockerfile must exist for custom nginx build");
+        return File.ReadAllText(DockerfilePath);
+    }
+
+    [Fact]
+    public void Dockerfile_Exists()
+    {
+        Assert.True(File.Exists(DockerfilePath));
+    }
+
+    [Fact]
+    public void Dockerfile_BasedOnNginxAlpine()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("FROM nginx:alpine", content);
+    }
+
+    [Fact]
+    public void Dockerfile_InstallsOpenssl()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("openssl", content);
+    }
+
+    [Fact]
+    public void Dockerfile_InstallsCoreutils()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("coreutils", content);
+    }
+
+    [Fact]
+    public void Dockerfile_InstallsGettext()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("gettext", content);
+    }
+
+    [Fact]
+    public void Dockerfile_CopiesEntrypoint()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("entrypoint.sh", content);
+        Assert.Contains("chmod +x", content);
+    }
+
+    [Fact]
+    public void Dockerfile_CopiesConfigTemplate()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("default.conf.template", content);
+    }
+
+    [Fact]
+    public void Dockerfile_UseShellEntrypoint()
+    {
+        var content = ReadDockerfile();
+        Assert.Contains("ENTRYPOINT", content);
+        Assert.Contains("sealforge-entrypoint.sh", content);
+    }
+}
+
+public class NginxEntrypointTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+    private string EntrypointPath => Path.Combine(RepoRoot, "deploy", "nginx", "entrypoint.sh");
+
+    private string ReadEntrypoint()
+    {
+        Assert.True(File.Exists(EntrypointPath),
+            "deploy/nginx/entrypoint.sh must exist");
+        return File.ReadAllText(EntrypointPath);
+    }
+
+    [Fact]
+    public void Entrypoint_Exists()
+    {
+        Assert.True(File.Exists(EntrypointPath));
+    }
+
+    [Fact]
+    public void Entrypoint_DefaultsToExternalMode()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("SEALFORGE_TLS_MODE:-external}", content);
+    }
+
+    [Fact]
+    public void Entrypoint_SupportsLocalSelfSignedMode()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("local-self-signed", content);
+    }
+
+    [Fact]
+    public void Entrypoint_DoesNotGenerateInExternalMode()
+    {
+        var content = ReadEntrypoint();
+        // external mode must never generate self-signed certs
+        var externalSection = ExtractCaseSection(content, "external");
+        Assert.DoesNotContain("openssl req", externalSection);
+        Assert.DoesNotContain("genrsa", externalSection);
+    }
+
+    [Fact]
+    public void Entrypoint_GeneratesInLocalSelfSignedMode()
+    {
+        var content = ReadEntrypoint();
+        var localSection = ExtractCaseSection(content, "local-self-signed");
+        Assert.Contains("openssl req", localSection);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesCertFileExists()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("FATAL: Certificate file", content);
+        // Must exit 1 on missing cert
+        Assert.Contains("exit 1", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesKeyFileExists()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("FATAL: Key file", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesCertParses()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("openssl x509 -in", content);
+        Assert.Contains("cannot be parsed", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesKeyParses()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("openssl rsa -in", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesCertKeyMatch()
+    {
+        var content = ReadEntrypoint();
+        // Must use public-key SHA-256 digest comparison (RSA + EC)
+        Assert.Contains("-pubkey", content);
+        Assert.Contains("openssl pkey", content);
+        Assert.Contains("dgst -sha256", content);
+        Assert.Contains("do not match", content);
+        // Must NOT use modulus comparison (broken for EC)
+        Assert.DoesNotContain("-modulus", content);
+        Assert.DoesNotContain("EC_KEY_SKIP_MODULUS_CHECK", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesNotAfter()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("checkend", content);
+        Assert.Contains("has expired", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesNotBefore()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("notBefore", content);
+        Assert.Contains("not yet valid", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ValidatesSanMatchesPublicUrl()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("subjectAltName", content);
+        Assert.Contains("SAN_MATCHES", content);
+    }
+
+    [Fact]
+    public void Entrypoint_SanMismatchFailsClosed()
+    {
+        var content = ReadEntrypoint();
+        // SAN mismatch must be a fatal error, not a warning
+        Assert.Contains("FATAL: SAN does not contain DNS:", content);
+        Assert.Contains("exit 1", content);
+    }
+
+    [Fact]
+    public void Entrypoint_NoSanWarningContinueBehavior()
+    {
+        var content = ReadEntrypoint();
+        // Must NOT have the old WARNING + continue behavior
+        Assert.DoesNotContain("WARNING: SAN", content);
+        Assert.DoesNotContain("expected for self-signed certs", content);
+    }
+
+    [Fact]
+    public void Entrypoint_CopiesCertToRuntimePath()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("/run/nginx-certs", content);
+        Assert.Contains("fullchain.pem", content);
+        Assert.Contains("key.pem", content);
+    }
+
+    [Fact]
+    public void Entrypoint_RendersConfigWithEnvsubst()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("envsubst", content);
+        Assert.Contains("default.conf", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ExtractsFingerprintSha256()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("FINGERPRINT_SHA256", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ExtractsSubjectAndIssuer()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("subject", content);
+        Assert.Contains("issuer", content);
+    }
+
+    [Fact]
+    public void Entrypoint_DetectsSelfSigned()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("SELF_SIGNED", content);
+    }
+
+    [Fact]
+    public void Entrypoint_SanitizesHeaderValues()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("sanitize_nginx", content);
+        // Removes carriage returns
+        Assert.Contains("tr -d", content);
+        // Replaces newlines with spaces
+        Assert.Contains("tr '\\n' ' '", content);
+        // Escapes backslashes (sed pattern: s/\\/\\\\/g)
+        Assert.Contains("s/\\\\/\\\\\\\\/g", content);
+        // Escapes double quotes (sed pattern: s/\"/\\"/g)
+        Assert.Contains("s/\"/\\\\\"/g", content);
+        // Strips control characters (ASCII 0-31, 127)
+        Assert.Contains("-d '\\000-\\037\\177'", content);
+    }
+
+    [Fact]
+    public void Entrypoint_ExecNginxAtEnd()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("exec nginx", content);
+    }
+
+    [Fact]
+    public void Entrypoint_BackwardCompatOldCertNames()
+    {
+        var content = ReadEntrypoint();
+        // Must fall back to sealforge.crt / sealforge.key if new defaults absent
+        Assert.Contains("sealforge.crt", content);
+        Assert.Contains("sealforge.key", content);
+    }
+
+    [Fact]
+    public void Entrypoint_UnknownModeFails()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("Unknown SEALFORGE_TLS_MODE", content);
+        Assert.Contains("exit 1", content);
+    }
+
+    /// <summary>Extract lines belonging to a shell case arm.</summary>
+    private static string ExtractCaseSection(string content, string caseLabel)
+    {
+        var lines = content.Split('\n');
+        var result = new System.Text.StringBuilder();
+        bool inSection = false;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (trimmed.StartsWith(caseLabel + ")"))
+            {
+                inSection = true;
+                continue;
+            }
+            if (inSection)
+            {
+                // Stop at ;;  (end of case arm) or next case pattern or esac
+                if (trimmed == ";;" || trimmed.StartsWith("*)") || trimmed == "esac")
+                    break;
+                result.AppendLine(lines[i]);
+            }
+        }
+        return result.ToString();
+    }
+}
+
+public class NginxConfigTemplateTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+    private string TemplatePath => Path.Combine(RepoRoot, "deploy", "nginx", "default.conf.template");
+    private string StaticConfigPath => Path.Combine(RepoRoot, "deploy", "nginx", "default.conf");
+
+    private string ReadTemplate()
+    {
+        Assert.True(File.Exists(TemplatePath),
+            "deploy/nginx/default.conf.template must exist");
+        return File.ReadAllText(TemplatePath);
+    }
+
+    private string ReadStaticConfig()
+    {
+        Assert.True(File.Exists(StaticConfigPath),
+            "deploy/nginx/default.conf must exist");
+        return File.ReadAllText(StaticConfigPath);
+    }
+
+    [Fact]
+    public void ConfigTemplate_Exists()
+    {
+        Assert.True(File.Exists(TemplatePath));
+    }
+
+    [Fact]
+    public void StaticConfig_Exists()
+    {
+        Assert.True(File.Exists(StaticConfigPath));
+    }
+
+    [Fact]
+    public void Template_UsesRuntimeSslCertPath()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("/run/nginx-certs/fullchain.pem", content);
+    }
+
+    [Fact]
+    public void Template_UsesRuntimeSslKeyPath()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("/run/nginx-certs/key.pem", content);
+    }
+
+    [Fact]
+    public void StaticConfig_UsesRuntimeSslCertPath()
+    {
+        var content = ReadStaticConfig();
+        Assert.Contains("/run/nginx-certs/fullchain.pem", content);
+    }
+
+    [Fact]
+    public void StaticConfig_UsesRuntimeSslKeyPath()
+    {
+        var content = ReadStaticConfig();
+        Assert.Contains("/run/nginx-certs/key.pem", content);
+    }
+
+    [Fact]
+    public void Template_HasFingerprintSha256Header()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Fingerprint-Sha256", content);
+    }
+
+    [Fact]
+    public void Template_HasSubjectHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Subject", content);
+    }
+
+    [Fact]
+    public void Template_HasIssuerHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Issuer", content);
+    }
+
+    [Fact]
+    public void Template_HasNotBeforeHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Not-Before", content);
+    }
+
+    [Fact]
+    public void Template_HasNotAfterHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Not-After", content);
+    }
+
+    [Fact]
+    public void Template_HasSanMatchesHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-San-Matches-Public-Url", content);
+    }
+
+    [Fact]
+    public void Template_HasSelfSignedHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Self-Signed", content);
+    }
+
+    [Fact]
+    public void Template_HasModeHeader()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-SealForge-Tls-Mode", content);
+    }
+
+    [Fact]
+    public void Template_HasAllEightRequiredHeaders()
+    {
+        var content = ReadTemplate();
+        var requiredHeaders = new[]
+        {
+            "X-SealForge-Tls-Fingerprint-Sha256",
+            "X-SealForge-Tls-Subject",
+            "X-SealForge-Tls-Issuer",
+            "X-SealForge-Tls-Not-Before",
+            "X-SealForge-Tls-Not-After",
+            "X-SealForge-Tls-San-Matches-Public-Url",
+            "X-SealForge-Tls-Self-Signed",
+            "X-SealForge-Tls-Mode",
+        };
+        foreach (var header in requiredHeaders)
+        {
+            Assert.Contains(header, content);
+        }
+    }
+
+    [Fact]
+    public void Template_DoesNotContainGeneratedBySealForge()
+    {
+        var content = ReadTemplate();
+        Assert.DoesNotContain("GeneratedBySealForge", content);
+    }
+
+    [Fact]
+    public void StaticConfig_DoesNotContainGeneratedBySealForge()
+    {
+        var content = ReadStaticConfig();
+        Assert.DoesNotContain("GeneratedBySealForge", content);
+    }
+
+    [Fact]
+    public void Template_HeaderValuesComeFromEnvVars()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("${SEALFORGE_TLS_FINGERPRINT_SHA256}", content);
+        Assert.Contains("${SEALFORGE_TLS_SUBJECT}", content);
+        Assert.Contains("${SEALFORGE_TLS_ISSUER}", content);
+        Assert.Contains("${SEALFORGE_TLS_NOT_BEFORE}", content);
+        Assert.Contains("${SEALFORGE_TLS_NOT_AFTER}", content);
+        Assert.Contains("${SEALFORGE_TLS_SAN_MATCHES}", content);
+        Assert.Contains("${SEALFORGE_TLS_SELF_SIGNED}", content);
+        Assert.Contains("${SEALFORGE_TLS_MODE}", content);
+    }
+
+    [Fact]
+    public void Template_NoPrivateKeyMaterialInHeaders()
+    {
+        var content = ReadTemplate();
+        // Header values must not contain private key material
+        Assert.DoesNotContain("BEGIN RSA PRIVATE KEY", content);
+        Assert.DoesNotContain("BEGIN EC PRIVATE KEY", content);
+        Assert.DoesNotContain("BEGIN PRIVATE KEY", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_KEY", content);
+    }
+
+    [Fact]
+    public void Template_ContainsStandardProxyHeaders()
+    {
+        var content = ReadTemplate();
+        Assert.Contains("X-Real-IP", content);
+        Assert.Contains("X-Forwarded-For", content);
+        Assert.Contains("X-Forwarded-Proto", content);
+    }
+
+    [Fact]
+    public void Template_UsesEnvsubstVariablesOnly()
+    {
+        var content = ReadTemplate();
+        // The template should reference nginx $variables (not substituted by envsubst)
+        Assert.Contains("$http_upgrade", content);
+        Assert.Contains("$remote_addr", content);
+        Assert.Contains("$proxy_add_x_forwarded_for", content);
+        Assert.Contains("$scheme", content);
+        Assert.Contains("$host", content);
+    }
+
+    [Fact]
+    public void Template_LocalSelfSignedVolumePath()
+    {
+        var entrypointPath = Path.Combine(RepoRoot, "deploy", "nginx", "entrypoint.sh");
+        var entrypoint = File.ReadAllText(entrypointPath);
+        Assert.Contains("/var/lib/sealforge/nginx-certs", entrypoint);
+    }
+}
+
+public class NginxComposeIntegrationTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+    private string ComposePath => Path.Combine(RepoRoot, "docker-compose.yml");
+    private string ProdComposePath => Path.Combine(RepoRoot, "docker-compose.prod.yml");
+
+    private string ReadCompose() => File.ReadAllText(ComposePath);
+    private string ReadProdCompose() => File.ReadAllText(ProdComposePath);
+
+    [Fact]
+    public void Compose_NginxBuildsFromDockerfile()
+    {
+        var content = ReadCompose();
+        // The reverse-proxy section should have build: context + dockerfile
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("deploy/nginx/Dockerfile", proxyText);
+        Assert.DoesNotContain("image: nginx:alpine", proxyText);
+    }
+
+    [Fact]
+    public void Compose_NginxHasTmpfs()
+    {
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("tmpfs", proxyText);
+        Assert.Contains("/run/nginx-certs", proxyText);
+    }
+
+    [Fact]
+    public void Compose_NginxHasLocalCertsVolume()
+    {
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("nginx-local-certs", proxyText);
+        Assert.Contains("/var/lib/sealforge/nginx-certs", proxyText);
+
+        // The volume should be declared at the top level
+        Assert.Contains("nginx-local-certs:", content);
+    }
+
+    [Fact]
+    public void Compose_NginxHasTlsEnvVars()
+    {
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("SEALFORGE_TLS_MODE", proxyText);
+        Assert.Contains("SEALFORGE_PUBLIC_URL", proxyText);
+        Assert.Contains("SEALFORGE_TLS_CERT_FILE", proxyText);
+        Assert.Contains("SEALFORGE_TLS_KEY_FILE", proxyText);
+        Assert.Contains("SEALFORGE_MAX_UPLOAD_SIZE", proxyText);
+    }
+
+    [Fact]
+    public void Compose_NginxDefaultModeExternal()
+    {
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("SEALFORGE_TLS_MODE:-external}", proxyText);
+    }
+
+    [Fact]
+    public void Compose_NginxOnlyPort443()
+    {
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        // Must not have port 80
+        Assert.DoesNotContain("\"80:", proxyText);
+        Assert.DoesNotContain("\"80\"", proxyText);
+        // Must have port 443
+        Assert.True(
+            proxyText.Contains("\"443:443\"") || proxyText.Contains("443:443"),
+            "Nginx reverse proxy must expose port 443"
+        );
+    }
+
+    [Fact]
+    public void Compose_NginxCertsMount()
+    {
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("./certs:/etc/nginx/certs:ro", proxyText);
+    }
+
+    [Fact]
+    public void Compose_WebMustNotHaveTlsCertMount()
+    {
+        var content = ReadCompose();
+        var webSection = GetSection(content, "sealforge-web:");
+        var webText = string.Join("\n", webSection);
+        Assert.DoesNotContain("fullchain.pem", webText);
+        Assert.DoesNotContain("sealforge.crt", webText);
+        Assert.DoesNotContain("sealforge.key", webText);
+        // Web must not mount /etc/nginx/certs or /run/nginx-certs
+        Assert.DoesNotContain("nginx-certs", webText);
+        Assert.DoesNotContain("/etc/nginx/certs", webText);
+    }
+
+    [Fact]
+    public void Compose_WorkerMustNotHaveTlsCertMount()
+    {
+        var content = ReadCompose();
+        var workerSection = GetSection(content, "sealforge-worker-jsign:");
+        var workerText = string.Join("\n", workerSection);
+        Assert.DoesNotContain("fullchain.pem", workerText);
+        Assert.DoesNotContain("sealforge.crt", workerText);
+        Assert.DoesNotContain("sealforge.key", workerText);
+        Assert.DoesNotContain("nginx-certs", workerText);
+    }
+
+    [Fact]
+    public void ProdCompose_NginxImageFromDockerHub()
+    {
+        var content = ReadProdCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-", proxyText);
+    }
+
+    [Fact]
+    public void ProdCompose_NginxHasTmpfs()
+    {
+        var content = ReadProdCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("tmpfs", proxyText);
+        Assert.Contains("/run/nginx-certs", proxyText);
+    }
+
+    [Fact]
+    public void ProdCompose_NginxHasLocalCertsVolume()
+    {
+        var content = ReadProdCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("nginx-local-certs", proxyText);
+        Assert.Contains("/var/lib/sealforge/nginx-certs", proxyText);
+        Assert.Contains("nginx-local-certs:", content);
+    }
+
+    [Fact]
+    public void ProdCompose_NginxHasTlsEnvVars()
+    {
+        var content = ReadProdCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.Contains("SEALFORGE_TLS_MODE", proxyText);
+        Assert.Contains("SEALFORGE_PUBLIC_URL", proxyText);
+        Assert.Contains("SEALFORGE_TLS_CERT_FILE", proxyText);
+        Assert.Contains("SEALFORGE_TLS_KEY_FILE", proxyText);
+    }
+
+    [Fact]
+    public void ProdCompose_WebAndWorkerNoTlsCertMount()
+    {
+        var content = ReadProdCompose();
+        var webSection = GetSection(content, "sealforge-web:");
+        var workerSection = GetSection(content, "sealforge-worker-jsign:");
+        var allNonProxy = string.Join("\n", webSection) + "\n" + string.Join("\n", workerSection);
+
+        Assert.DoesNotContain("fullchain.pem", allNonProxy);
+        Assert.DoesNotContain("sealforge.crt", allNonProxy);
+        Assert.DoesNotContain("sealforge.key", allNonProxy);
+        Assert.DoesNotContain("nginx-certs", allNonProxy);
+    }
+
+    [Fact]
+    public void ProdCompose_DefaultTagIsBeta3()
+    {
+        var content = ReadProdCompose();
+        Assert.Contains("v1.0.0-beta.3", content);
+    }
+
+    [Fact]
+    public void Compose_NginxNoConfFileMount()
+    {
+        // The old default.conf mount must be removed when using custom Dockerfile
+        var content = ReadCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.DoesNotContain("default.conf", proxyText);
+    }
+
+    [Fact]
+    public void ProdCompose_NginxNoConfFileMount()
+    {
+        var content = ReadProdCompose();
+        var proxySection = GetReverseProxySection(content);
+        var proxyText = string.Join("\n", proxySection);
+        Assert.DoesNotContain("default.conf", proxyText);
+    }
+
+    /// <summary>Extract lines belonging to the reverse-proxy service section.</summary>
+    private static List<string> GetReverseProxySection(string content)
+    {
+        var lines = content.Split('\n').ToList();
+        int start = -1;
+        int end = lines.Count;
+
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var trimmed = lines[i].TrimStart();
+            if (trimmed.StartsWith("reverse-proxy:", StringComparison.OrdinalIgnoreCase))
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start < 0) return new List<string>();
+
+        var proxyLine = lines[start];
+        int proxyIndent = proxyLine.Length - proxyLine.TrimStart().Length;
+
+        for (int i = start + 1; i < lines.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+            var trimmed = lines[i].TrimStart();
+            if (trimmed.StartsWith("#")) continue;
+
+            int lineIndent = lines[i].Length - lines[i].TrimStart().Length;
+            if (lineIndent <= proxyIndent)
+            {
+                end = i;
+                break;
+            }
+        }
+
+        return lines.Skip(start).Take(end - start).ToList();
+    }
+
+    /// <summary>Extract lines belonging to a named service section.</summary>
+    private static List<string> GetSection(string content, string serviceName)
+    {
+        var lines = content.Split('\n').ToList();
+        int start = -1;
+        int end = lines.Count;
+
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var trimmed = lines[i].TrimStart();
+            if (trimmed.StartsWith(serviceName, StringComparison.OrdinalIgnoreCase))
+            {
+                start = i;
+                break;
+            }
+        }
+
+        if (start < 0) return new List<string>();
+
+        var serviceLine = lines[start];
+        int serviceIndent = serviceLine.Length - serviceLine.TrimStart().Length;
+
+        for (int i = start + 1; i < lines.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+            var trimmed = lines[i].TrimStart();
+            if (trimmed.StartsWith("#")) continue;
+
+            int lineIndent = lines[i].Length - lines[i].TrimStart().Length;
+            if (lineIndent <= serviceIndent)
+            {
+                end = i;
+                break;
+            }
+        }
+
+        return lines.Skip(start).Take(end - start).ToList();
     }
 }
