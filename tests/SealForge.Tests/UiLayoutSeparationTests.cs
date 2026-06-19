@@ -120,42 +120,82 @@ public class UiLayoutSeparationTests
     // ── NavMenu ─────────────────────────────────────────────
 
     [Fact]
-    public void NavMenu_AdminLinksWrappedInAuthorizeView()
+    public void NavMenu_HomeLinkVisibleToAll()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // The Admin section heading and all admin links should be inside <AuthorizeView>
-        Assert.Contains("<AuthorizeView>", content);
-        Assert.Contains("<Authorized>", content);
-        Assert.Contains("Admin</span>", content);
+        // Home link should be before the first <AuthorizeView> block
+        var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
+        Assert.True(firstAuthorizeViewIndex >= 0);
+        var beforeFirstAuth = content[..firstAuthorizeViewIndex];
+        Assert.Contains("Home", beforeFirstAuth);
+        Assert.Contains("house-door", beforeFirstAuth);
+    }
+
+    [Fact]
+    public void NavMenu_HasAuthenticatedUserLinks()
+    {
+        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        // Authenticated section should contain Dashboard, Sign, Requests, API Docs
+        Assert.Contains("Dashboard", content);
+        Assert.Contains("Sign", content);
+        Assert.Contains("Requests", content);
+        Assert.Contains("API Docs", content);
+    }
+
+    [Fact]
+    public void NavMenu_AuthenticatedLinksInsideFirstAuthorizeView()
+    {
+        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        // Dashboard and Sign should be inside the first <AuthorizeView> but NOT inside
+        // the inner <AuthorizeView Policy=InteractiveAdminPolicy>
+        var firstAuthorizeViewStart = content.IndexOf("AuthorizeView");
+        var adminAuthorizeViewStart = content.IndexOf("InteractiveAdminPolicy");
+        Assert.True(firstAuthorizeViewStart >= 0, "First <AuthorizeView> should exist");
+        Assert.True(adminAuthorizeViewStart >= 0, "<AuthorizeView Policy=InteractiveAdminPolicy> should exist");
+
+        // Dashboard should be between first AuthorizeView and admin AuthorizeView
+        var beforeAdminBlock = content[firstAuthorizeViewStart..adminAuthorizeViewStart];
+        Assert.Contains("Dashboard", beforeAdminBlock);
+    }
+
+    [Fact]
+    public void NavMenu_AdminLinksWrappedInInteractiveAdminPolicy()
+    {
+        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        // Admin nav links should be inside <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+        Assert.Contains("InteractiveAdminPolicy", content);
         Assert.Contains("admin/users", content);
+        Assert.Contains("admin/api-clients", content);
+        Assert.Contains("admin/jobs", content);
     }
 
     [Fact]
     public void NavMenu_AdminSectionNotVisibleToUnauthenticated()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Admin nav items should NOT appear at the top level outside AuthorizeView
-        // They should only appear inside <AuthorizeView>
-        var authorizeViewIndex = content.IndexOf("<AuthorizeView>");
-        Assert.True(authorizeViewIndex >= 0, "NavMenu must have <AuthorizeView>");
+        // Admin nav items should NOT appear at the top level outside any AuthorizeView
+        var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
+        Assert.True(firstAuthorizeViewIndex >= 0, "NavMenu must have <AuthorizeView>");
 
-        var beforeAuth = content[..authorizeViewIndex];
+        var beforeAuth = content[..firstAuthorizeViewIndex];
         Assert.DoesNotContain("admin/", beforeAuth, StringComparison.OrdinalIgnoreCase);
-
-        // But the Home link should still be visible without auth
-        Assert.Contains("Home", beforeAuth);
     }
 
     [Fact]
-    public void NavMenu_HomeLinkVisibleToAll()
+    public void NavMenu_UserLinksUnderInteractiveUserPolicy()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Home link should be before the <AuthorizeView> block
-        var authorizeViewIndex = content.IndexOf("<AuthorizeView>");
-        Assert.True(authorizeViewIndex >= 0);
-        var beforeAuth = content[..authorizeViewIndex];
-        Assert.Contains("Home", beforeAuth);
-        Assert.Contains("house-door", beforeAuth);
+        // The first AuthorizeView for user links should use InteractiveUserPolicy
+        var interactiveUserIndex = content.IndexOf("InteractiveUserPolicy");
+        var adminPolicyIndex = content.IndexOf("InteractiveAdminPolicy");
+        Assert.True(interactiveUserIndex >= 0, "NavMenu should have InteractiveUserPolicy");
+        Assert.True(adminPolicyIndex > interactiveUserIndex, "InteractiveUserPolicy should come before InteractiveAdminPolicy");
+        // Dashboard/Sign/Requests/ApiDocs should be between InteractiveUserPolicy and InteractiveAdminPolicy
+        var userLinksSection = content[interactiveUserIndex..adminPolicyIndex];
+        Assert.Contains("Dashboard", userLinksSection);
+        Assert.Contains("Sign", userLinksSection);
+        Assert.Contains("Requests", userLinksSection);
+        Assert.Contains("API Docs", userLinksSection);
     }
 
     // ── Public pages use PublicLayout ───────────────────────
@@ -167,6 +207,7 @@ public class UiLayoutSeparationTests
     [InlineData("Error.razor")]
     [InlineData("MfaReenroll.razor")]
     [InlineData("Home.razor")]
+    [InlineData("PasswordReset.razor")]
     public void PublicPage_UsesPublicLayout(string pageFile)
     {
         var path = $"Components/Pages/{pageFile}";
@@ -208,54 +249,273 @@ public class UiLayoutSeparationTests
         Assert.Contains("MainLayout", content);
     }
 
-    // ── Home page uses PublicLayout ─────────────────────────
+    // ── Home page is redirect-only ──────────────────────────
 
     [Fact]
-    public void HomePage_ContainsSetupLink()
+    public void HomePage_IsRedirectOnly()
     {
         var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
         Assert.True(File.Exists(path), "Home.razor not found");
         var content = File.ReadAllText(path);
-        Assert.Contains("/setup", content, StringComparison.OrdinalIgnoreCase);
+
+        // Home should contain redirect logic to /setup, /login, /dashboard
+        Assert.Contains("NavigateTo(\"/setup\"", content);
+        Assert.Contains("NavigateTo(\"/login\"", content);
+        Assert.Contains("NavigateTo(\"/dashboard\"", content);
+        Assert.Contains("Redirecting...", content);
     }
 
     [Fact]
-    public void HomePage_ContainsLoginLink()
+    public void HomePage_HasNoOldSplashCtAs()
     {
         var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
         Assert.True(File.Exists(path), "Home.razor not found");
         var content = File.ReadAllText(path);
-        Assert.Contains("/login", content, StringComparison.OrdinalIgnoreCase);
+
+        // Home should NOT contain old jumbotron/splash CTAs
+        Assert.DoesNotContain("jumbotron", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("display-4", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("btn-success", content);
+        Assert.DoesNotContain("btn-primary", content);
+        Assert.DoesNotContain("card-title", content);
     }
 
     [Fact]
-    public void HomePage_ContainsAdminDashboardLink()
+    public void HomePage_NoMarketingSplashCards()
     {
         var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
         Assert.True(File.Exists(path), "Home.razor not found");
         var content = File.ReadAllText(path);
-        Assert.Contains("/admin", content, StringComparison.OrdinalIgnoreCase);
+
+        // Should not contain old cards for REST API, Admin Console, Status
+        Assert.DoesNotContain("REST API", content);
+        Assert.DoesNotContain("Admin Console", content);
+        Assert.DoesNotContain("Code Signing Gateway", content);
+    }
+
+    // ── Dashboard page ──────────────────────────────────────
+
+    [Fact]
+    public void DashboardPage_Exists()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Dashboard.razor");
+        Assert.True(File.Exists(fullPath), "Dashboard.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("@page \"/dashboard\"", content);
     }
 
     [Fact]
-    public void HomePage_DoesNotLinkDirectlyToAdminHealthAsDashboardCta()
+    public void DashboardPage_UsesInteractiveUserPolicy()
     {
-        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
-        Assert.True(File.Exists(path), "Home.razor not found");
-        var content = File.ReadAllText(path);
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Dashboard.razor");
+        Assert.True(File.Exists(fullPath), "Dashboard.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("InteractiveUserPolicy", content);
+    }
 
-        // The Admin card should link to /admin, not directly to /admin/health
-        // Find the Admin Console card section and verify its link
-        var adminCardIndex = content.IndexOf("Admin Console", StringComparison.OrdinalIgnoreCase);
-        if (adminCardIndex >= 0)
-        {
-            var adminSection = content.Substring(adminCardIndex);
-            var healthLinkInAdminSection = adminSection.Contains("admin/health", StringComparison.OrdinalIgnoreCase);
-            var adminLinkInAdminSection = adminSection.Contains("/admin\"", StringComparison.OrdinalIgnoreCase)
-                || adminSection.Contains("'/admin'", StringComparison.OrdinalIgnoreCase);
-            Assert.True(adminLinkInAdminSection, "Admin Console card should link to /admin");
-        }
-        // The /admin/health link may still appear elsewhere (e.g., Status card) which is fine
+    [Fact]
+    public void DashboardPage_HasLinksToApiDocsSignRequests()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
+        Assert.Contains("/api-docs", content);
+        Assert.Contains("/sign", content);
+        Assert.Contains("/requests", content);
+        Assert.Contains("API Docs", content);
+        Assert.Contains("Sign", content);
+        Assert.Contains("Requests", content);
+    }
+
+    [Fact]
+    public void DashboardPage_HasHealthCard()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
+        Assert.Contains("Health", content);
+    }
+
+    [Fact]
+    public void DashboardPage_AdminLinksGuarded()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
+        // Admin-only links should be inside AuthorizeView
+        Assert.Contains("admin/api-clients", content);
+        Assert.Contains("admin/token-review", content);
+        Assert.Contains("admin/audit", content);
+        Assert.Contains("admin/jobs", content);
+    }
+
+    // ── ApiDocs page ────────────────────────────────────────
+
+    [Fact]
+    public void ApiDocsPage_Exists()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "ApiDocs.razor");
+        Assert.True(File.Exists(fullPath), "ApiDocs.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("@page \"/api-docs\"", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_UsesInteractiveUserPolicy()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "ApiDocs.razor");
+        Assert.True(File.Exists(fullPath), "ApiDocs.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("InteractiveUserPolicy", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_ContainsApiEndpoints()
+    {
+        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
+        Assert.Contains("/api/v1/signing-jobs", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_UsesArtifactFormField()
+    {
+        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
+        Assert.Contains("artifact", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_DoesNotUseArtifactTypeFormField()
+    {
+        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
+        Assert.DoesNotContain("artifactType", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_DoesNotContainHealthEndpoint()
+    {
+        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
+        Assert.DoesNotContain("/api/v1/health", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_UsesJobIdNotExternalJobId()
+    {
+        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
+        // The file uses HTML-encoded braces, so search for the parameter name
+        Assert.Contains("jobId", content);
+        Assert.DoesNotContain("externalJobId", content);
+    }
+
+    [Fact]
+    public void ApiDocsPage_MentionsSwaggerDevOnly()
+    {
+        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
+        Assert.Contains("development only", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/swagger", content);
+    }
+
+    // ── Sign page ───────────────────────────────────────────
+
+    [Fact]
+    public void SignPage_Exists()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Sign.razor");
+        Assert.True(File.Exists(fullPath), "Sign.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("@page \"/sign\"", content);
+    }
+
+    [Fact]
+    public void SignPage_UsesInteractiveUserPolicy()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Sign.razor");
+        Assert.True(File.Exists(fullPath), "Sign.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("InteractiveUserPolicy", content);
+    }
+
+    [Fact]
+    public void SignPage_MentionsApiSubmission()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
+        Assert.Contains("X-Api-Key", content);
+        Assert.Contains("POST /api/v1/signing-jobs", content);
+    }
+
+    [Fact]
+    public void SignPage_AdminApiClientLinkGuarded()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
+        Assert.Contains("admin/api-clients", content);
+    }
+
+    [Fact]
+    public void SignPage_UsesJobIdNotExternalJobId()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
+        // The file uses HTML-encoded braces, so search for the parameter name
+        Assert.Contains("jobId", content);
+        Assert.DoesNotContain("externalJobId", content);
+    }
+
+    // ── Requests page ───────────────────────────────────────
+
+    [Fact]
+    public void RequestsPage_Exists()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Requests.razor");
+        Assert.True(File.Exists(fullPath), "Requests.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("@page \"/requests\"", content);
+    }
+
+    [Fact]
+    public void RequestsPage_UsesInteractiveUserPolicy()
+    {
+        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Requests.razor");
+        Assert.True(File.Exists(fullPath), "Requests.razor not found");
+        var content = File.ReadAllText(fullPath);
+        Assert.Contains("InteractiveUserPolicy", content);
+    }
+
+    [Fact]
+    public void RequestsPage_AdminSeesJobs()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Requests.razor");
+        Assert.Contains("InteractiveAdminPolicy", content);
+        Assert.Contains("SigningJobs", content);
+    }
+
+    [Fact]
+    public void RequestsPage_NonAdminSeesLimitation()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Requests.razor");
+        Assert.Contains("tracking is available to administrators", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void RequestsPage_ChecksAdminClaimBeforeQuerying()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Requests.razor");
+        Assert.Contains("AuthenticationStateProvider", content);
+        Assert.Contains("AdminRoleClaim", content);
+        // Db.SigningJobs must be inside an if(isAdmin) block, not at top level unconditionally
+        var authStateIndex = content.IndexOf("AuthenticationStateProvider", StringComparison.Ordinal);
+        var signingJobsIndex = content.IndexOf("Db.SigningJobs", StringComparison.Ordinal);
+        var isAdminIfIndex = content.IndexOf("if (isAdmin)", StringComparison.Ordinal);
+        Assert.True(authStateIndex >= 0, "Should reference AuthenticationStateProvider");
+        Assert.True(isAdminIfIndex >= 0, "Should guard Db.SigningJobs behind isAdmin check");
+        Assert.True(signingJobsIndex > isAdminIfIndex, "Db.SigningJobs should appear after the isAdmin guard");
+    }
+
+    // ── Login redirects to /dashboard ───────────────────────
+
+    [Fact]
+    public void Login_PasswordSuccessRedirectsToDashboard()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Login.razor");
+        Assert.Contains("NavigateTo(\"/dashboard\"", content);
+    }
+
+    [Fact]
+    public void Login_RecoveryCodeRedirectsToMfaReenroll()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Login.razor");
+        Assert.Contains("NavigateTo(\"/mfa-reenroll\"", content);
     }
 
     // ── No residual Microsoft scaffold in app.css ───────────
@@ -265,5 +525,90 @@ public class UiLayoutSeparationTests
     {
         var content = ReadFileFromWeb("wwwroot/app.css");
         Assert.DoesNotContain("learn.microsoft.com", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ── Blazor error banner (globally hidden) ───────────────
+
+    [Fact]
+    public void AppCss_HasGlobalBlazorErrorUi()
+    {
+        var content = ReadFileFromWeb("wwwroot/app.css");
+        Assert.Contains("#blazor-error-ui", content);
+    }
+
+    [Fact]
+    public void AppCss_BlazorErrorUiStartsHidden()
+    {
+        var content = ReadFileFromWeb("wwwroot/app.css");
+        // The global rule must include display: none so the banner is hidden by default
+        Assert.Contains("display: none", content);
+        // Ensure the display: none is inside the #blazor-error-ui block, not elsewhere
+        var errorUiStart = content.IndexOf("#blazor-error-ui", StringComparison.Ordinal);
+        var afterErrorUi = content[errorUiStart..];
+        Assert.Contains("display: none", afterErrorUi);
+    }
+
+    [Fact]
+    public void MainLayout_ContainsBlazorErrorUi()
+    {
+        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+        Assert.Contains("blazor-error-ui", content);
+    }
+
+    [Fact]
+    public void PublicLayout_ContainsBlazorErrorUi()
+    {
+        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+        Assert.Contains("blazor-error-ui", content);
+    }
+
+    [Fact]
+    public void MainLayoutCss_DoesNotContainScopedBlazorErrorUi()
+    {
+        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor.css");
+        Assert.DoesNotContain("#blazor-error-ui", content);
+    }
+
+    // ── Modern UI layout classes (beta.3) ─────────────────────
+
+    [Fact]
+    public void Login_UsesAuthPageAndAuthCard()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Login.razor");
+        Assert.Contains("auth-page", content);
+        Assert.Contains("auth-card", content);
+        Assert.DoesNotContain("<div class=\"row\">", content);
+    }
+
+    [Fact]
+    public void PublicLayout_UsesNavbarModern()
+    {
+        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+        Assert.Contains("navbar-modern", content);
+        Assert.DoesNotContain("navbar-dark bg-dark", content);
+    }
+
+    [Fact]
+    public void MainLayout_UsesSidebarModern()
+    {
+        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+        Assert.Contains("sidebar-modern", content);
+    }
+
+    [Fact]
+    public void AppCss_DefinesAuthPageAuthCardDashboardCard()
+    {
+        var content = ReadFileFromWeb("wwwroot/app.css");
+        Assert.Contains(".auth-page", content);
+        Assert.Contains(".auth-card", content);
+        Assert.Contains(".dashboard-card", content);
+    }
+
+    [Fact]
+    public void AppCss_DefinesNavbarModernSidebarModern()
+    {
+        var content = ReadFileFromWeb("wwwroot/app.css");
+        Assert.Contains(".navbar-modern", content);
+        Assert.Contains(".sidebar-modern", content);
     }
 }

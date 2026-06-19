@@ -22,11 +22,10 @@
     // Suppress Razor compiler warning about async HTML — handled by the code-behind pattern
 }
 
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-md-8 col-lg-6">
+<div class="auth-page">
+    <div class="auth-card auth-card--wide">
 
-            @* ── Error / Info Messages ─────────────────────── *@
+        @* ── Error / Info Messages ─────────────────────── *@
             @if (!string.IsNullOrEmpty(ErrorMessage))
             {
                 <div class="alert alert-danger">@ErrorMessage</div>
@@ -157,7 +156,6 @@
                 </div>
             }
 
-        </div>
     </div>
 </div>
 

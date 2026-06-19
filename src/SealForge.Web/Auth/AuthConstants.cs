@@ -15,6 +15,12 @@ public static class AuthConstants
     public const string ApiClientPolicy = "ApiClient";
 
     /// <summary>
+    /// Policy name for interactive authenticated user access (MFA-authenticated,
+    /// admin not required).
+    /// </summary>
+    public const string InteractiveUserPolicy = "InteractiveUser";
+
+    /// <summary>
     /// Policy name for interactive admin access. Requires an MFA-authenticated
     /// interactive session with admin privileges.
     /// </summary>

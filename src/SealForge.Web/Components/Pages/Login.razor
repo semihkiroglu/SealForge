@@ -7,61 +7,59 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 
-<h3>Login</h3>
+<div class="auth-page">
+    <div class="auth-card">
 
-@if (!string.IsNullOrEmpty(ErrorMessage))
-{
-    <div class="alert alert-danger">@ErrorMessage</div>
-}
-
-@if (!string.IsNullOrEmpty(Message))
-{
-    <div class="alert alert-info">@Message</div>
-}
-
-<div class="row">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header">
-                <h5>Password + TOTP Login</h5>
-            </div>
-            <div class="card-body">
-                <div class="mb-3">
-                    <label for="username" class="form-label">Username</label>
-                    <input id="username" type="text" class="form-control" @bind="Username" />
-                </div>
-                <div class="mb-3">
-                    <label for="password" class="form-label">Password</label>
-                    <input id="password" type="password" class="form-control" @bind="Password" />
-                </div>
-                <div class="mb-3">
-                    <label for="totpCode" class="form-label">TOTP Code (if MFA enrolled)</label>
-                    <input id="totpCode" type="text" class="form-control" @bind="TotpCode" placeholder="000000" />
-                    <small class="form-text text-muted">Enter the 6-digit code from your authenticator app.</small>
-                </div>
-                <button class="btn btn-primary" @onclick="LoginWithPassword" disabled="@IsLoggingIn">
-                    @(IsLoggingIn ? "Logging in..." : "Log In")
-                </button>
-            </div>
+        <div class="auth-header">
+            <h3>Login</h3>
+            <p>Sign in to SealForge</p>
         </div>
 
-        <div class="card mt-3">
-            <div class="card-header">
-                <h5>Recovery Code</h5>
-            </div>
-            <div class="card-body">
-                <div class="mb-3">
-                    <label for="recoveryCode" class="form-label">Recovery Code</label>
-                    <input id="recoveryCode" type="text" class="form-control" @bind="RecoveryCode" />
-                </div>
-                <button class="btn btn-warning" @onclick="LoginWithRecoveryCode" disabled="@IsLoggingIn">
-                    Use Recovery Code
-                </button>
-                <small class="form-text text-muted d-block mt-2">
-                    Using a recovery code will require MFA re-enrollment.
-                </small>
-            </div>
+        @if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            <div class="alert alert-danger">@ErrorMessage</div>
+        }
+
+        @if (!string.IsNullOrEmpty(Message))
+        {
+            <div class="alert alert-info">@Message</div>
+        }
+
+        <div class="mb-3">
+            <label for="username" class="form-label">Username</label>
+            <input id="username" type="text" class="form-control" @bind="Username" />
         </div>
+        <div class="mb-3">
+            <label for="password" class="form-label">Password</label>
+            <input id="password" type="password" class="form-control" @bind="Password" />
+        </div>
+        <div class="mb-3">
+            <label for="totpCode" class="form-label">TOTP Code (if MFA enrolled)</label>
+            <input id="totpCode" type="text" class="form-control" @bind="TotpCode" placeholder="000000" />
+            <small class="form-text text-muted">Enter the 6-digit code from your authenticator app.</small>
+        </div>
+        <div class="auth-actions">
+            <button class="btn btn-primary" @onclick="LoginWithPassword" disabled="@IsLoggingIn">
+                @(IsLoggingIn ? "Logging in..." : "Log In")
+            </button>
+        </div>
+
+        <hr class="my-4" />
+
+        <h5 class="mb-3">Recovery Code</h5>
+        <div class="mb-3">
+            <label for="recoveryCode" class="form-label">Recovery Code</label>
+            <input id="recoveryCode" type="text" class="form-control" @bind="RecoveryCode" />
+        </div>
+        <div class="auth-actions">
+            <button class="btn btn-warning" @onclick="LoginWithRecoveryCode" disabled="@IsLoggingIn">
+                Use Recovery Code
+            </button>
+        </div>
+        <small class="form-text text-muted d-block mt-2">
+            Using a recovery code will require MFA re-enrollment.
+        </small>
+
     </div>
 </div>
 
@@ -116,7 +114,7 @@
                     result.Principal,
                     InteractiveLoginService.CreateSessionProperties());
 
-                Navigation.NavigateTo("/", forceLoad: true);
+                Navigation.NavigateTo("/dashboard", forceLoad: true);
             }
         }
         catch (Exception ex)

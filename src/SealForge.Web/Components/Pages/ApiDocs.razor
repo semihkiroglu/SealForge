@@ -1,0 +1,66 @@
+@page "/api-docs"
+@using Microsoft.AspNetCore.Authorization
+@using SealForge.Web.Auth
+@attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+
+<PageTitle>API Docs — SealForge</PageTitle>
+
+<div class="dashboard-page">
+    <div class="page-header">
+        <h3>API Reference</h3>
+        <p>SealForge v1 REST API — Code Signing Gateway</p>
+    </div>
+
+    <div class="alert alert-info">
+        <strong>Note:</strong> Interactive Swagger UI is available in development only at
+        <a href="/swagger"><code>/swagger</code></a>. It is not enabled in production.
+    </div>
+
+    <h4 class="mt-4">Authentication</h4>
+    <p>
+        API requests use API key authentication. Include the header
+        <code>X-Api-Key: &lt;your-api-key&gt;</code> with every request.
+        API clients are managed by administrators.
+    </p>
+
+    <h4 class="mt-4">Endpoints</h4>
+
+    <div class="dashboard-card mb-3">
+        <div class="card-header">
+            <code>POST /api/v1/signing-jobs</code>
+        </div>
+        <div class="card-body">
+            <p>Submit a new signing job. Accepts multipart/form-data with the artifact file and metadata.</p>
+            <h6>Request Body</h6>
+            <ul>
+                <li><code>artifact</code> — the artifact to sign (binary upload)</li>
+                <li><code>clientCorrelationId</code> (optional) — caller-supplied identifier for tracking</li>
+            </ul>
+            <p>Artifact type is detected server-side automatically from the uploaded content.</p>
+            <h6>Response</h6>
+            <p><code>201 Created</code> with the job details including <code>id</code> (the job's GUID).</p>
+        </div>
+    </div>
+
+    <div class="dashboard-card mb-3">
+        <div class="card-header">
+            <code>GET /api/v1/signing-jobs/&#123;jobId&#125;</code>
+        </div>
+        <div class="card-body">
+            <p>Retrieve the status and details of a signing job.</p>
+            <h6>Response</h6>
+            <p><code>200 OK</code> with job status, file name, artifact type, and timestamps.</p>
+        </div>
+    </div>
+
+    <div class="dashboard-card mb-3">
+        <div class="card-header">
+            <code>GET /api/v1/signing-jobs/&#123;jobId&#125;/download</code>
+        </div>
+        <div class="card-body">
+            <p>Download the signed artifact. Only available when status is <code>ReadyForDownload</code>.</p>
+            <h6>Response</h6>
+            <p><code>200 OK</code> with the signed artifact binary.</p>
+        </div>
+    </div>
+</div>

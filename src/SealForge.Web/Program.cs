@@ -184,6 +184,15 @@ builder.Services.AddAuthorization(options =>
         policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodApiKey);
     });
 
+    // Interactive user policy: requires interactive cookie with MFA (admin not required)
+    options.AddPolicy(AuthConstants.InteractiveUserPolicy, policy =>
+    {
+        policy.AuthenticationSchemes.Add(CookieAuthenticationDefaults.AuthenticationScheme);
+        policy.RequireAuthenticatedUser();
+        policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive);
+        policy.RequireClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue);
+    });
+
     // Interactive admin policy: requires interactive cookie with MFA and admin role
     options.AddPolicy(AuthConstants.InteractiveAdminPolicy, policy =>
     {

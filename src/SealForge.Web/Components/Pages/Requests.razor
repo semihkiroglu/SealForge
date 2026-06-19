@@ -1,0 +1,96 @@
+@page "/requests"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using System.Security.Claims
+@attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+@inject SealForgeDbContext Db
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Requests — SealForge</PageTitle>
+
+<div class="dashboard-page">
+    <div class="page-header">
+        <h3>Signing Job Requests</h3>
+    </div>
+
+    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+        <Authorized>
+            @if (signingJobs is null)
+            {
+                <p><em>Loading...</em></p>
+            }
+            else if (!signingJobs.Any())
+            {
+                <p>No signing jobs found.</p>
+            }
+            else
+            {
+                <table class="table table-modern">
+                    <thead>
+                        <tr>
+                            <th>Job ID</th>
+                            <th>File Name</th>
+                            <th>Type</th>
+                            <th>Status</th>
+                            <th>Created</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var job in signingJobs)
+                        {
+                            <tr>
+                                <td><code>@job.Id</code></td>
+                                <td>@job.FileName</td>
+                                <td>@job.ArtifactType</td>
+                                <td>
+                                    <span class="badge @GetStatusBadgeClass(job.Status)">@job.Status</span>
+                                </td>
+                                <td>@job.CreatedAt.ToString("g")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <div class="alert alert-secondary">
+                <p>Signing job request tracking is available to administrators.</p>
+                <p>If you need to check the status of a specific job, contact an administrator with your external job ID.</p>
+            </div>
+        </NotAuthorized>
+    </AuthorizeView>
+</div>
+
+@code {
+    private List<SigningJob>? signingJobs;
+    private bool isAdmin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthState.GetAuthenticationStateAsync();
+        var user = authState.User;
+        isAdmin = user.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+
+        if (isAdmin)
+        {
+            signingJobs = await Db.SigningJobs
+                .OrderByDescending(j => j.CreatedAt)
+                .Take(50)
+                .ToListAsync();
+        }
+    }
+
+    private string GetStatusBadgeClass(SigningJobStatus status) => status switch
+    {
+        SigningJobStatus.ReadyForDownload => "bg-success",
+        SigningJobStatus.Failed => "bg-danger",
+        SigningJobStatus.Cancelled => "bg-secondary",
+        SigningJobStatus.Expired => "bg-warning text-dark",
+        SigningJobStatus.BlockedByTokenState => "bg-danger",
+        _ => "bg-info"
+    };
+}

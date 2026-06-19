@@ -1,0 +1,41 @@
+@page "/sign"
+@using Microsoft.AspNetCore.Authorization
+@using SealForge.Web.Auth
+@attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+
+<PageTitle>Sign — SealForge</PageTitle>
+
+<div class="dashboard-page">
+    <div class="page-header">
+        <h3>Signing Requests</h3>
+        <p>Submit signing requests via the SealForge API.</p>
+    </div>
+
+    <div class="alert alert-info">
+        Signing submission is done via API clients. Use the
+        <code>POST /api/v1/signing-jobs</code> endpoint with your API key.
+    </div>
+
+    <h4 class="mt-4">How to Submit a Signing Request</h4>
+    <ol>
+        <li>Obtain an API client key from an administrator.</li>
+        <li>Include the <code>X-Api-Key</code> header in your request.</li>
+        <li>POST the artifact file to <code>/api/v1/signing-jobs</code> with the required metadata.</li>
+        <li>Poll <code>GET /api/v1/signing-jobs/&#123;jobId&#125;</code> for status.</li>
+        <li>Download the signed artifact when status is <code>ReadyForDownload</code>.</li>
+    </ol>
+
+    <p>
+        For more details, see the <a href="/api-docs">API Docs</a>.
+    </p>
+
+    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+        <Authorized>
+            <div class="mt-4">
+                <p>
+                    <a href="/admin/api-clients" class="btn btn-outline-primary">Manage API Clients</a>
+                </p>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+</div>

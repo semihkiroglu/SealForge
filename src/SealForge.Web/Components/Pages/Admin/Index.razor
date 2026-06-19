@@ -3,92 +3,96 @@
 @using SealForge.Web.Auth
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 
-<h3>Admin Dashboard</h3>
-<p class="text-muted">Welcome to the SealForge administration console. Select a section below.</p>
+<div class="dashboard-page">
+    <div class="page-header">
+        <h3>Admin Dashboard</h3>
+        <p>Welcome to the SealForge administration console. Select a section below.</p>
+    </div>
 
-<div class="row mt-3">
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Health</h5>
-                <p class="card-text">System health status, security warnings, and critical alerts.</p>
-                <a href="/admin/health" class="btn btn-primary">View Health</a>
+    <div class="row mt-3">
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">Health</h5>
+                    <p class="card-text">System health status, security warnings, and critical alerts.</p>
+                    <a href="/admin/health" class="btn btn-primary">View Health</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">Users</h5>
+                    <p class="card-text">Manage admin users, reset passwords, and view activity.</p>
+                    <a href="/admin/users" class="btn btn-primary">Manage Users</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">API Clients</h5>
+                    <p class="card-text">Manage API credentials and client access policies.</p>
+                    <a href="/admin/api-clients" class="btn btn-primary">Manage Clients</a>
+                </div>
             </div>
         </div>
     </div>
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Users</h5>
-                <p class="card-text">Manage admin users, reset passwords, and view activity.</p>
-                <a href="/admin/users" class="btn btn-primary">Manage Users</a>
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">Signing Assignments</h5>
+                    <p class="card-text">Configure which artifacts are signed by which keys.</p>
+                    <a href="/admin/signing-assignments" class="btn btn-primary">View Assignments</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">Jobs</h5>
+                    <p class="card-text">Monitor signing job status and history.</p>
+                    <a href="/admin/jobs" class="btn btn-primary">View Jobs</a>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">Audit Log</h5>
+                    <p class="card-text">Review administrative actions and system events.</p>
+                    <a href="/admin/audit" class="btn btn-primary">View Audit</a>
+                </div>
             </div>
         </div>
     </div>
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">API Clients</h5>
-                <p class="card-text">Manage API credentials and client access policies.</p>
-                <a href="/admin/api-clients" class="btn btn-primary">Manage Clients</a>
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">MFA Reset</h5>
+                    <p class="card-text">Reset multi-factor authentication for users.</p>
+                    <a href="/admin/mfa-reset" class="btn btn-primary">MFA Reset</a>
+                </div>
             </div>
         </div>
-    </div>
-</div>
-<div class="row">
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Signing Assignments</h5>
-                <p class="card-text">Configure which artifacts are signed by which keys.</p>
-                <a href="/admin/signing-assignments" class="btn btn-primary">View Assignments</a>
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">LDAP Realms</h5>
+                    <p class="card-text">Configure LDAP authentication realms.</p>
+                    <a href="/admin/ldap-realms" class="btn btn-primary">Manage Realms</a>
+                </div>
             </div>
         </div>
-    </div>
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Jobs</h5>
-                <p class="card-text">Monitor signing job status and history.</p>
-                <a href="/admin/jobs" class="btn btn-primary">View Jobs</a>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Audit Log</h5>
-                <p class="card-text">Review administrative actions and system events.</p>
-                <a href="/admin/audit" class="btn btn-primary">View Audit</a>
-            </div>
-        </div>
-    </div>
-</div>
-<div class="row">
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">MFA Reset</h5>
-                <p class="card-text">Reset multi-factor authentication for users.</p>
-                <a href="/admin/mfa-reset" class="btn btn-primary">MFA Reset</a>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">LDAP Realms</h5>
-                <p class="card-text">Configure LDAP authentication realms.</p>
-                <a href="/admin/ldap-realms" class="btn btn-primary">Manage Realms</a>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-4 mb-3">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Token Review</h5>
-                <p class="card-text">Review signing token status and re-enable soft-locked tokens.</p>
-                <a href="/admin/token-review" class="btn btn-primary">Review Tokens</a>
+        <div class="col-md-4 mb-3">
+            <div class="dashboard-card">
+                <div class="card-body">
+                    <h5 class="card-title">Token Review</h5>
+                    <p class="card-text">Review signing token status and re-enable soft-locked tokens.</p>
+                    <a href="/admin/token-review" class="btn btn-primary">Review Tokens</a>
+                </div>
             </div>
         </div>
     </div>

@@ -1,47 +1,46 @@
 ﻿@page "/"
 @layout PublicLayout
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using SealForge.Web.Services
+@inject SealForgeDbContext Db
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
 
-<PageTitle>SealForge — Code Signing Gateway</PageTitle>
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        var requiresSetup = await InitialSetupService.IsSetupRequiredAsync(Db);
+        if (requiresSetup)
+        {
+            Navigation.NavigateTo("/setup", forceLoad: true);
+            return;
+        }
 
-<div class="container mt-4">
-    <div class="jumbotron">
-        <h1 class="display-4">SealForge</h1>
-        <p class="lead">Internal Code Signing Gateway</p>
-        <hr class="my-4">
-        <p>Controlled, auditable, hardware-backed signing for internal software artifacts.</p>
-        <div class="mt-3">
-            <a href="/setup" class="btn btn-success btn-lg me-2">Initial Setup</a>
-            <a href="/login" class="btn btn-primary btn-lg">Log In</a>
-        </div>
-    </div>
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
 
-    <div class="row mt-4">
-        <div class="col-md-4">
-            <div class="card">
-                <div class="card-body">
-                    <h5 class="card-title">REST API</h5>
-                    <p class="card-text">Submit signing jobs, check status, and download signed artifacts.</p>
-                    <a href="/swagger" class="btn btn-primary">API Docs</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card">
-                <div class="card-body">
-                    <h5 class="card-title">Admin Console</h5>
-                    <p class="card-text">Manage users, API clients, signing assignments, and system configuration.</p>
-                    <a href="/admin" class="btn btn-primary">Admin Dashboard</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4">
-            <div class="card">
-                <div class="card-body">
-                    <h5 class="card-title">Status</h5>
-                    <p class="card-text">View system health and security warnings.</p>
-                    <a href="/admin/health" class="btn btn-outline-info">Health</a>
-                </div>
-            </div>
-        </div>
-    </div>
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+            return;
+        }
+
+        var mfaClaim = user.FindFirst(AuthConstants.MfaAuthenticatedClaim);
+        if (mfaClaim?.Value != AuthConstants.MfaAuthenticatedValue)
+        {
+            Navigation.NavigateTo("/mfa-reenroll", forceLoad: true);
+            return;
+        }
+
+        Navigation.NavigateTo("/dashboard", forceLoad: true);
+    }
+}
+
+<PageTitle>SealForge</PageTitle>
+
+<div class="container mt-5 text-center">
+    <p>Redirecting...</p>
 </div>
