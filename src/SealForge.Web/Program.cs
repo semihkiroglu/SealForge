@@ -209,6 +209,9 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+// MudBlazor — Material Design component library
+builder.Services.AddMudServices();
+
 builder.Services.AddCascadingAuthenticationState();
 
 builder.Services.AddEndpointsApiExplorer();

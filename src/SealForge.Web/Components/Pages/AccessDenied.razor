@@ -3,16 +3,22 @@
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Authentication.Cookies
 
-<h3>Access Denied</h3>
-
-<div class="alert alert-danger">
-    <p>You do not have permission to access this resource.</p>
-    <p>This may be because:</p>
-    <ul>
-        <li>You are not logged in.</li>
-        <li>Your session does not have MFA authentication.</li>
-        <li>Your MFA re-enrollment is required (recovery code was used).</li>
-        <li>Your session has expired.</li>
-    </ul>
-    <a href="/login" class="btn btn-primary">Log In</a>
-</div>
+<MudPaper Class="pa-8 text-center" Elevation="3" Style="width: 100%; max-width: 500px;">
+    <MudIcon Icon="@Icons.Material.Filled.Block" Size="Size.Large" Color="Color.Error" />
+    <MudText Typo="Typo.h4" Class="mt-4" GutterBottom="true">Access Denied</MudText>
+    <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
+        You do not have permission to access this resource.
+    </MudText>
+    <MudPaper Class="pa-4 text-left mb-4" Elevation="0" Style="background: var(--mud-palette-background-gray);">
+        <MudText Typo="Typo.body2">This may be because:</MudText>
+        <MudList Dense="true">
+            <MudListItem Icon="@Icons.Material.Filled.Circle">You are not logged in.</MudListItem>
+            <MudListItem Icon="@Icons.Material.Filled.Circle">Your session does not have MFA authentication.</MudListItem>
+            <MudListItem Icon="@Icons.Material.Filled.Circle">Your MFA re-enrollment is required (recovery code was used).</MudListItem>
+            <MudListItem Icon="@Icons.Material.Filled.Circle">Your session has expired.</MudListItem>
+        </MudList>
+    </MudPaper>
+    <MudButton Href="/login" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
+        Log In
+    </MudButton>
+</MudPaper>

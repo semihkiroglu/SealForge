@@ -12,68 +12,56 @@
 
 <PageTitle>Requests — SealForge</PageTitle>
 
-<div class="dashboard-page">
-    <div class="page-header">
-        <h3>Signing Job Requests</h3>
-    </div>
+<MudText Typo="Typo.h4" GutterBottom="true">Signing Job Requests</MudText>
 
-    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-        <Authorized>
-            @if (signingJobs is null)
-            {
-                <p><em>Loading...</em></p>
-            }
-            else if (!signingJobs.Any())
-            {
-                <p>No signing jobs found.</p>
-            }
-            else
-            {
-                <table class="table table-modern">
-                    <thead>
-                        <tr>
-                            <th>Job ID</th>
-                            <th>File Name</th>
-                            <th>Type</th>
-                            <th>Status</th>
-                            <th>Created</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var job in signingJobs)
-                        {
-                            <tr>
-                                <td><code>@job.Id</code></td>
-                                <td>@job.FileName</td>
-                                <td>@job.ArtifactType</td>
-                                <td>
-                                    <span class="badge @GetStatusBadgeClass(job.Status)">@job.Status</span>
-                                </td>
-                                <td>@job.CreatedAt.ToString("g")</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            }
-        </Authorized>
-        <NotAuthorized>
-            <div class="alert alert-secondary">
-                <p>Signing job request tracking is available to administrators.</p>
-                <p>If you need to check the status of a specific job, contact an administrator with your external job ID.</p>
-            </div>
-        </NotAuthorized>
-    </AuthorizeView>
-</div>
+<AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+    <Authorized>
+        @if (signingJobs is null)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
+        }
+        else if (!signingJobs.Any())
+        {
+            <MudAlert Severity="Severity.Info">No signing jobs found.</MudAlert>
+        }
+        else
+        {
+            <MudTable Items="@signingJobs" Hover="true" Breakpoint="Breakpoint.Sm" Class="mt-4">
+                <HeaderContent>
+                    <MudTh>Job ID</MudTh>
+                    <MudTh>File Name</MudTh>
+                    <MudTh>Type</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Created</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@context.Id</MudText></MudTd>
+                    <MudTd DataLabel="File">@context.FileName</MudTd>
+                    <MudTd DataLabel="Type">@context.ArtifactType</MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip Color="@GetStatusColor(context.Status)" Size="Size.Small">@context.Status</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </Authorized>
+    <NotAuthorized>
+        <MudAlert Severity="Severity.Info" Class="mt-4">
+            <MudText>Signing job request tracking is available to administrators.</MudText>
+            <MudText>If you need to check the status of a specific job, contact an administrator with your external job ID.</MudText>
+        </MudAlert>
+    </NotAuthorized>
+</AuthorizeView>
 
 @code {
     private List<SigningJob>? signingJobs;
-    private bool isAdmin;
 
     protected override async Task OnInitializedAsync()
     {
         var authState = await AuthState.GetAuthenticationStateAsync();
         var user = authState.User;
-        isAdmin = user.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+        var isAdmin = user.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
 
         if (isAdmin)
         {
@@ -84,13 +72,13 @@
         }
     }
 
-    private string GetStatusBadgeClass(SigningJobStatus status) => status switch
+    private Color GetStatusColor(SigningJobStatus status) => status switch
     {
-        SigningJobStatus.ReadyForDownload => "bg-success",
-        SigningJobStatus.Failed => "bg-danger",
-        SigningJobStatus.Cancelled => "bg-secondary",
-        SigningJobStatus.Expired => "bg-warning text-dark",
-        SigningJobStatus.BlockedByTokenState => "bg-danger",
-        _ => "bg-info"
+        SigningJobStatus.ReadyForDownload => Color.Success,
+        SigningJobStatus.Failed => Color.Error,
+        SigningJobStatus.Cancelled => Color.Secondary,
+        SigningJobStatus.Expired => Color.Warning,
+        SigningJobStatus.BlockedByTokenState => Color.Error,
+        _ => Color.Info
     };
 }

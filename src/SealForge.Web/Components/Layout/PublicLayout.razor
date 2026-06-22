@@ -1,26 +1,52 @@
 @inherits LayoutComponentBase
 
-<nav class="navbar navbar-expand navbar-modern">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="/">SealForge</a>
-        <div class="navbar-nav">
-            <a class="nav-link" href="/">Home</a>
-            <a class="nav-link" href="/setup">Setup</a>
-            <a class="nav-link" href="/login">Login</a>
-        </div>
-    </div>
-</nav>
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
+<MudDialogProvider />
+<MudSnackbarProvider />
 
-<div class="page">
-    <main>
-        <article class="content px-4">
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudText Typo="Typo.h6" Class="ml-2">
+            <MudLink Href="/" Typo="Typo.h6" Underline="Underline.None" Color="Color.Inherit">
+                🔐 SealForge
+            </MudLink>
+        </MudText>
+        <MudSpacer />
+        <MudIconButton Icon="@Icons.Material.Filled.Brightness4" Color="Color.Inherit"
+                       OnClick="@((e) => _isDarkMode = !_isDarkMode)" />
+    </MudAppBar>
+
+    <MudMainContent Class="mud-background-gray">
+        <MudContainer MaxWidth="MaxWidth.Small" Class="d-flex align-center justify-center" Style="min-height: calc(100vh - 100px);">
             @Body
-        </article>
-    </main>
-</div>
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
 
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+@code {
+    private bool _isDarkMode;
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#4f46e5",
+            Secondary = "#6b7280",
+            AppbarBackground = "#ffffff",
+            AppbarText = "#1a1d23",
+            Background = "#f1f3f5",
+            Surface = "#ffffff",
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#818cf8",
+            Secondary = "#9ca3af",
+            Background = "#111318",
+            Surface = "#1a1d23",
+            AppbarBackground = "#15171c",
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography { FontFamily = new[] { "Inter", "Segoe UI", "Roboto", "sans-serif" } }
+        }
+    };
+}

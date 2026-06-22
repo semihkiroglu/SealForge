@@ -9,6 +9,11 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 
+<MudPaper Class="pa-8 text-center" Elevation="2">
+    <MudProgressCircular Color="Color.Primary" Size="Size.Medium" Indeterminate="true" Class="mb-4" />
+    <MudText Typo="Typo.h6">Loading SealForge...</MudText>
+</MudPaper>
+
 @code {
     protected override async Task OnInitializedAsync()
     {
@@ -38,9 +43,3 @@
         Navigation.NavigateTo("/dashboard", forceLoad: true);
     }
 }
-
-<PageTitle>SealForge</PageTitle>
-
-<div class="container mt-5 text-center">
-    <p>Redirecting...</p>
-</div>

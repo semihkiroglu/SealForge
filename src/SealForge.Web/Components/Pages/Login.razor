@@ -7,61 +7,52 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 
-<div class="auth-page">
-    <div class="auth-card">
+<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 440px;">
+    <MudText Typo="Typo.h4" Align="Align.Center" GutterBottom="true">Sign In</MudText>
+    <MudText Typo="Typo.body2" Align="Align.Center" Class="mb-6 mud-text-secondary">
+        Enter your credentials to access SealForge
+    </MudText>
 
-        <div class="auth-header">
-            <h3>Login</h3>
-            <p>Sign in to SealForge</p>
-        </div>
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
+    }
+    @if (!string.IsNullOrEmpty(Message))
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@Message</MudAlert>
+    }
 
-        @if (!string.IsNullOrEmpty(ErrorMessage))
-        {
-            <div class="alert alert-danger">@ErrorMessage</div>
-        }
+    <MudForm>
+        <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Required="true" Immediate="true" />
+        <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Required="true" InputType="InputType.Password" />
+        <MudTextField @bind-Value="TotpCode" Label="TOTP Code (if MFA enrolled)" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" Placeholder="000000" MaxLength="6" />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
+            Enter the 6-digit code from your authenticator app
+        </MudText>
 
-        @if (!string.IsNullOrEmpty(Message))
-        {
-            <div class="alert alert-info">@Message</div>
-        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                   OnClick="LoginWithPassword" Disabled="@IsLoggingIn" Class="mb-4">
+            @(IsLoggingIn ? "Signing in..." : "Sign In")
+        </MudButton>
 
-        <div class="mb-3">
-            <label for="username" class="form-label">Username</label>
-            <input id="username" type="text" class="form-control" @bind="Username" />
-        </div>
-        <div class="mb-3">
-            <label for="password" class="form-label">Password</label>
-            <input id="password" type="password" class="form-control" @bind="Password" />
-        </div>
-        <div class="mb-3">
-            <label for="totpCode" class="form-label">TOTP Code (if MFA enrolled)</label>
-            <input id="totpCode" type="text" class="form-control" @bind="TotpCode" placeholder="000000" />
-            <small class="form-text text-muted">Enter the 6-digit code from your authenticator app.</small>
-        </div>
-        <div class="auth-actions">
-            <button class="btn btn-primary" @onclick="LoginWithPassword" disabled="@IsLoggingIn">
-                @(IsLoggingIn ? "Logging in..." : "Log In")
-            </button>
-        </div>
+        <MudDivider Class="mb-4">
+            <MudText Typo="Typo.overline">Recovery Access</MudText>
+        </MudDivider>
 
-        <hr class="my-4" />
-
-        <h5 class="mb-3">Recovery Code</h5>
-        <div class="mb-3">
-            <label for="recoveryCode" class="form-label">Recovery Code</label>
-            <input id="recoveryCode" type="text" class="form-control" @bind="RecoveryCode" />
-        </div>
-        <div class="auth-actions">
-            <button class="btn btn-warning" @onclick="LoginWithRecoveryCode" disabled="@IsLoggingIn">
-                Use Recovery Code
-            </button>
-        </div>
-        <small class="form-text text-muted d-block mt-2">
-            Using a recovery code will require MFA re-enrollment.
-        </small>
-
-    </div>
-</div>
+        <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
+                      Margin="Margin.Dense" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
+                   OnClick="LoginWithRecoveryCode" Disabled="@IsLoggingIn">
+            Use Recovery Code
+        </MudButton>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+            Using a recovery code requires MFA re-enrollment
+        </MudText>
+    </MudForm>
+</MudPaper>
 
 @code {
     private string? Username { get; set; }
@@ -105,7 +96,6 @@
                 Message = result.FailureReason;
             }
 
-            // Sign in with cookie
             var httpContext = HttpContextAccessor.HttpContext;
             if (httpContext != null)
             {
@@ -160,7 +150,6 @@
                 Message = result.FailureReason;
             }
 
-            // Sign in with cookie (limited session — no MFA claim)
             var httpContext = HttpContextAccessor.HttpContext;
             if (httpContext != null)
             {

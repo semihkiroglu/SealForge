@@ -1,105 +1,34 @@
-﻿@using SealForge.Web.Auth
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using SealForge.Web.Auth
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">SealForge.Web</a>
-    </div>
-</div>
+<MudNavMenu Class="pa-2">
+    <MudText Typo="Typo.overline" Class="px-3 pt-2 pb-1 d-block mud-text-secondary">Navigation</MudText>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+    <MudNavLink Href="/dashboard" Icon="@Icons.Material.Filled.Dashboard" Match="NavLinkMatch.All">Dashboard</MudNavLink>
 
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
-        </div>
+    <AuthorizeView Policy="@AuthConstants.InteractiveUserPolicy">
+        <Authorized>
+            <MudNavLink Href="/sign" Icon="@Icons.Material.Filled.Edit">Sign</MudNavLink>
+            <MudNavLink Href="/requests" Icon="@Icons.Material.Filled.Checklist">Requests</MudNavLink>
+            <MudNavLink Href="/api-docs" Icon="@Icons.Material.Filled.Book">API Docs</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
 
-        <AuthorizeView Policy="@AuthConstants.InteractiveUserPolicy">
-            <Authorized Context="authContext">
-                <div class="nav-item px-3 mt-3">
-                    <span class="nav-link disabled text-muted small text-uppercase">Authenticated</span>
-                </div>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="dashboard">
-                        <span class="bi bi-speedometer2" aria-hidden="true"></span> Dashboard
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="sign">
-                        <span class="bi bi-pencil-square" aria-hidden="true"></span> Sign
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="requests">
-                        <span class="bi bi-list-check" aria-hidden="true"></span> Requests
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="api-docs">
-                        <span class="bi bi-book" aria-hidden="true"></span> API Docs
-                    </NavLink>
-                </div>
+    <MudDivider Class="my-2" />
 
-                <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-                    <Authorized Context="adminContext">
-                        <div class="nav-item px-3 mt-3">
-                            <span class="nav-link disabled text-muted small text-uppercase">Admin</span>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin">
-                                <span class="bi bi-gear-fill" aria-hidden="true"></span> Admin Console
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/users">
-                                <span class="bi bi-people-fill-nav-menu" aria-hidden="true"></span> Users
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/mfa-reset">
-                                <span class="bi bi-shield-lock-fill-nav-menu" aria-hidden="true"></span> MFA Reset
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/ldap-realms">
-                                <span class="bi bi-diagram-3-fill-nav-menu" aria-hidden="true"></span> LDAP Realms
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/api-clients">
-                                <span class="bi bi-key-fill-nav-menu" aria-hidden="true"></span> API Clients
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/signing-assignments">
-                                <span class="bi bi-pencil-fill-nav-menu" aria-hidden="true"></span> Signing Assignments
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/jobs">
-                                <span class="bi bi-list-task-fill-nav-menu" aria-hidden="true"></span> Jobs
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/audit">
-                                <span class="bi bi-journal-text-fill-nav-menu" aria-hidden="true"></span> Audit
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/health">
-                                <span class="bi bi-heart-pulse-fill-nav-menu" aria-hidden="true"></span> Health
-                            </NavLink>
-                        </div>
-                        <div class="nav-item px-3">
-                            <NavLink class="nav-link" href="admin/token-review">
-                                <span class="bi bi-shield-exclamation-fill-nav-menu" aria-hidden="true"></span> Token Review
-                            </NavLink>
-                        </div>
-                    </Authorized>
-                </AuthorizeView>
-            </Authorized>
-        </AuthorizeView>
-    </nav>
-</div>
+    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+        <Authorized>
+            <MudText Typo="Typo.overline" Class="px-3 pt-2 pb-1 d-block mud-text-secondary">Administration</MudText>
+            <MudNavLink Href="/admin" Icon="@Icons.Material.Filled.AdminPanelSettings">Admin Console</MudNavLink>
+            <MudNavLink Href="/admin/users" Icon="@Icons.Material.Filled.Group">Users</MudNavLink>
+            <MudNavLink Href="/admin/api-clients" Icon="@Icons.Material.Filled.Key">API Clients</MudNavLink>
+            <MudNavLink Href="/admin/jobs" Icon="@Icons.Material.Filled.Work">Jobs</MudNavLink>
+            <MudNavLink Href="/admin/audit" Icon="@Icons.Material.Filled.History">Audit</MudNavLink>
+            <MudNavLink Href="/admin/health" Icon="@Icons.Material.Filled.MonitorHeart">Health</MudNavLink>
+            <MudNavLink Href="/admin/token-review" Icon="@Icons.Material.Filled.Shield">Token Review</MudNavLink>
+            <MudNavLink Href="/admin/mfa-reset" Icon="@Icons.Material.Filled.LockReset">MFA Reset</MudNavLink>
+            <MudNavLink Href="/admin/ldap-realms" Icon="@Icons.Material.Filled.AccountTree">LDAP Realms</MudNavLink>
+            <MudNavLink Href="/admin/signing-assignments" Icon="@Icons.Material.Filled.Assignment">Signing</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+</MudNavMenu>

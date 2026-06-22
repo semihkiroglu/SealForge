@@ -4,13 +4,16 @@
     <Found Context="routeData">
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
             <NotAuthorized>
-                <div class="container mt-5">
-                    <div class="alert alert-warning">
-                        <h4>Access Denied</h4>
-                        <p>You are not authorized to access this page. Please log in with an MFA-authenticated admin session.</p>
-                        <a href="/login" class="btn btn-primary">Log In</a>
-                    </div>
-                </div>
+                <MudContainer MaxWidth="MaxWidth.Small" Class="mt-16">
+                    <MudPaper Class="pa-8 text-center" Elevation="3">
+                        <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Large" Color="Color.Warning" />
+                        <MudText Typo="Typo.h4" Class="mt-4">Access Denied</MudText>
+                        <MudText Typo="Typo.body1" Class="mt-2 mb-6">
+                            You are not authorized to access this page. Please log in with an MFA-authenticated admin session.
+                        </MudText>
+                        <MudButton Href="/login" Variant="Variant.Filled" Color="Color.Primary">Log In</MudButton>
+                    </MudPaper>
+                </MudContainer>
             </NotAuthorized>
         </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />

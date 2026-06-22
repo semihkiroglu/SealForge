@@ -7,100 +7,107 @@
 
 <PageTitle>Dashboard — SealForge</PageTitle>
 
-<div class="dashboard-page">
-    <div class="page-header">
-        <h3>Welcome, @DisplayName</h3>
-        <p>Select a surface below to get started.</p>
-    </div>
+<MudText Typo="Typo.h4" GutterBottom="true">Welcome, @DisplayName</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">Select a surface below to get started.</MudText>
 
-    <div class="row mt-4">
-        <div class="col-md-4 mb-3">
-            <div class="dashboard-card">
-                <div class="card-body">
-                    <h5 class="card-title">API Docs</h5>
-                    <p class="card-text">View the in-app API reference for SealForge v1 endpoints.</p>
-                    <a href="/api-docs" class="btn btn-primary">API Docs</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4 mb-3">
-            <div class="dashboard-card">
-                <div class="card-body">
-                    <h5 class="card-title">Sign</h5>
-                    <p class="card-text">Submit signing requests via the API.</p>
-                    <a href="/sign" class="btn btn-primary">Sign</a>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4 mb-3">
-            <div class="dashboard-card">
-                <div class="card-body">
-                    <h5 class="card-title">Requests</h5>
-                    <p class="card-text">View your signing job requests and status.</p>
-                    <a href="/requests" class="btn btn-primary">Requests</a>
-                </div>
-            </div>
-        </div>
-    </div>
+<MudGrid>
+    <MudItem xs="12" sm="6" md="4">
+        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
+            <MudIcon Icon="@Icons.Material.Filled.Book" Size="Size.Large" Color="Color.Primary" Class="mb-3" />
+            <MudText Typo="Typo.h6" GutterBottom="true">API Docs</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                View the in-app API reference for SealForge v1 endpoints.
+            </MudText>
+            <MudButton Href="/api-docs" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
+                View API Docs
+            </MudButton>
+        </MudPaper>
+    </MudItem>
 
-    <div class="row mt-2">
-        <div class="col-md-4 mb-3">
-            <div class="dashboard-card">
-                <div class="card-body">
-                    <h5 class="card-title">Health</h5>
-                    <p class="card-text">
-                        <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-                            <Authorized>
-                                View system health status.
-                            </Authorized>
-                            <NotAuthorized>
-                                System health monitoring is available to administrators.
-                            </NotAuthorized>
-                        </AuthorizeView>
-                    </p>
-                    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-                        <Authorized>
-                            <a href="/admin/health" class="btn btn-outline-info">Health</a>
-                        </Authorized>
-                        <NotAuthorized>
-                            <button class="btn btn-outline-info" disabled>Health (Admin Only)</button>
-                        </NotAuthorized>
-                    </AuthorizeView>
-                </div>
-            </div>
-        </div>
-    </div>
+    <MudItem xs="12" sm="6" md="4">
+        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
+            <MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Large" Color="Color.Primary" Class="mb-3" />
+            <MudText Typo="Typo.h6" GutterBottom="true">Sign</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Submit signing requests via the API.
+            </MudText>
+            <MudButton Href="/sign" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
+                Sign Artifacts
+            </MudButton>
+        </MudPaper>
+    </MudItem>
 
-    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-        <Authorized>
-            <div class="mt-4">
-                <h4>Administration</h4>
-                <div class="row mt-3">
-                    <div class="col-md-3 mb-2">
-                        <a href="/admin" class="btn btn-outline-dark w-100">Admin Console</a>
-                    </div>
-                    <div class="col-md-3 mb-2">
-                        <a href="/admin/users" class="btn btn-outline-dark w-100">Users</a>
-                    </div>
-                    <div class="col-md-3 mb-2">
-                        <a href="/admin/api-clients" class="btn btn-outline-dark w-100">API Clients</a>
-                    </div>
-                    <div class="col-md-3 mb-2">
-                        <a href="/admin/token-review" class="btn btn-outline-dark w-100">Token Review</a>
-                    </div>
-                </div>
-                <div class="row mt-2">
-                    <div class="col-md-3 mb-2">
-                        <a href="/admin/audit" class="btn btn-outline-dark w-100">Audit</a>
-                    </div>
-                    <div class="col-md-3 mb-2">
-                        <a href="/admin/jobs" class="btn btn-outline-dark w-100">Jobs</a>
-                    </div>
-                </div>
-            </div>
-        </Authorized>
-    </AuthorizeView>
-</div>
+    <MudItem xs="12" sm="6" md="4">
+        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
+            <MudIcon Icon="@Icons.Material.Filled.Checklist" Size="Size.Large" Color="Color.Primary" Class="mb-3" />
+            <MudText Typo="Typo.h6" GutterBottom="true">Requests</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                View your signing job requests and status.
+            </MudText>
+            <MudButton Href="/requests" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
+                View Requests
+            </MudButton>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="4">
+        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
+            <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Size="Size.Large" Color="Color.Tertiary" Class="mb-3" />
+            <MudText Typo="Typo.h6" GutterBottom="true">Health</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+                    <Authorized>View system health status.</Authorized>
+                    <NotAuthorized>System health monitoring is available to administrators.</NotAuthorized>
+                </AuthorizeView>
+            </MudText>
+            <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+                <Authorized>
+                    <MudButton Href="/admin/health" Variant="Variant.Outlined" Color="Color.Tertiary" FullWidth="true">
+                        View Health
+                    </MudButton>
+                </Authorized>
+                <NotAuthorized>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" FullWidth="true" Disabled="true">
+                        Health (Admin Only)
+                    </MudButton>
+                </NotAuthorized>
+            </AuthorizeView>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+    <Authorized>
+        <MudDivider Class="my-6" />
+        <MudText Typo="Typo.h5" GutterBottom="true">Administration</MudText>
+        <MudGrid>
+            <MudItem xs="12" sm="6" md="3">
+                <MudButton Href="/admin" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.AdminPanelSettings">Admin Console</MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudButton Href="/admin/users" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.Group">Users</MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudButton Href="/admin/api-clients" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.Key">API Clients</MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudButton Href="/admin/token-review" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.Shield">Token Review</MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudButton Href="/admin/audit" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.History">Audit</MudButton>
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <MudButton Href="/admin/jobs" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
+                           StartIcon="@Icons.Material.Filled.Work">Jobs</MudButton>
+            </MudItem>
+        </MudGrid>
+    </Authorized>
+</AuthorizeView>
 
 @code {
     private string? DisplayName { get; set; }

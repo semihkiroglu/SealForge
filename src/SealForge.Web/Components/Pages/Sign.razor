@@ -5,37 +5,35 @@
 
 <PageTitle>Sign — SealForge</PageTitle>
 
-<div class="dashboard-page">
-    <div class="page-header">
-        <h3>Signing Requests</h3>
-        <p>Submit signing requests via the SealForge API.</p>
-    </div>
+<MudText Typo="Typo.h4" GutterBottom="true">Signing Requests</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
+    Submit signing requests via the SealForge API.
+</MudText>
 
-    <div class="alert alert-info">
-        Signing submission is done via API clients. Use the
-        <code>POST /api/v1/signing-jobs</code> endpoint with your API key.
-    </div>
+<MudAlert Severity="Severity.Info" Class="mb-6">
+    Signing submission is done via API clients. Use the
+    <code>POST /api/v1/signing-jobs</code> endpoint with your API key.
+</MudAlert>
 
-    <h4 class="mt-4">How to Submit a Signing Request</h4>
-    <ol>
-        <li>Obtain an API client key from an administrator.</li>
-        <li>Include the <code>X-Api-Key</code> header in your request.</li>
-        <li>POST the artifact file to <code>/api/v1/signing-jobs</code> with the required metadata.</li>
-        <li>Poll <code>GET /api/v1/signing-jobs/&#123;jobId&#125;</code> for status.</li>
-        <li>Download the signed artifact when status is <code>ReadyForDownload</code>.</li>
-    </ol>
+<MudText Typo="Typo.h5" GutterBottom="true">How to Submit a Signing Request</MudText>
+<MudList>
+    <MudListItem Icon="@Icons.Material.Filled.Numbers">1. Obtain an API client key from an administrator.</MudListItem>
+    <MudListItem Icon="@Icons.Material.Filled.Numbers">2. Include the <code>X-Api-Key</code> header in your request.</MudListItem>
+    <MudListItem Icon="@Icons.Material.Filled.Numbers">3. POST the artifact file to <code>/api/v1/signing-jobs</code> with the required metadata.</MudListItem>
+    <MudListItem Icon="@Icons.Material.Filled.Numbers">4. Poll <code>GET /api/v1/signing-jobs/{jobId}</code> for status.</MudListItem>
+    <MudListItem Icon="@Icons.Material.Filled.Numbers">5. Download the signed artifact when status is <code>ReadyForDownload</code>.</MudListItem>
+</MudList>
 
-    <p>
-        For more details, see the <a href="/api-docs">API Docs</a>.
-    </p>
+<MudText Typo="Typo.body1" Class="mt-4">
+    For more details, see the <MudLink Href="/api-docs">API Docs</MudLink>.
+</MudText>
 
-    <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-        <Authorized>
-            <div class="mt-4">
-                <p>
-                    <a href="/admin/api-clients" class="btn btn-outline-primary">Manage API Clients</a>
-                </p>
-            </div>
-        </Authorized>
-    </AuthorizeView>
-</div>
+<AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+    <Authorized>
+        <div class="mt-6">
+            <MudButton Href="/admin/api-clients" Variant="Variant.Outlined" Color="Color.Primary">
+                Manage API Clients
+            </MudButton>
+        </div>
+    </Authorized>
+</AuthorizeView>

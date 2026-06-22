@@ -1,19 +1,74 @@
 ﻿@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+@using SealForge.Web.Auth
 
-<div class="page">
-    <div class="sidebar sidebar-modern">
-        <NavMenu />
-    </div>
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
+<MudDialogProvider />
+<MudSnackbarProvider />
 
-    <main>
-        <article class="content px-4">
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       OnClick="@((e) => DrawerToggle())" />
+        <MudText Typo="Typo.h6" Class="ml-2">SealForge</MudText>
+        <MudSpacer />
+        <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+            <Authorized>
+                <MudChip Color="Color.Error" Size="Size.Small" Class="mr-2">Admin</MudChip>
+            </Authorized>
+        </AuthorizeView>
+        <MudIconButton Icon="@Icons.Material.Filled.Brightness4" Color="Color.Inherit"
+                       OnClick="@((e) => _isDarkMode = !_isDarkMode)" />
+        <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit"
+                       Href="/logout" Title="Logout" />
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="2">
+        <div class="d-flex flex-column h-100">
+            <NavMenu />
+        </div>
+    </MudDrawer>
+
+    <MudMainContent Class="pa-6 mud-background-gray">
+        <MudContainer MaxWidth="MaxWidth.Large">
             @Body
-        </article>
-    </main>
-</div>
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
 
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode;
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#4f46e5",
+            Secondary = "#6b7280",
+            AppbarBackground = "#ffffff",
+            AppbarText = "#1a1d23",
+            DrawerBackground = "#f8f9fb",
+            DrawerText = "#1a1d23",
+            Background = "#f1f3f5",
+            Surface = "#ffffff",
+        },
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#818cf8",
+            Secondary = "#9ca3af",
+            Background = "#111318",
+            Surface = "#1a1d23",
+            DrawerBackground = "#15171c",
+            AppbarBackground = "#15171c",
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography { FontFamily = new[] { "Inter", "Segoe UI", "Roboto", "sans-serif" } }
+        }
+    };
+
+    private void DrawerToggle()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+}
