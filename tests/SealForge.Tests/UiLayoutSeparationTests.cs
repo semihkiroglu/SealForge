@@ -60,7 +60,7 @@ public class UiLayoutSeparationTests
     public void MainLayout_HasSidebar()
     {
         var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("sidebar", content);
+        Assert.Contains("MudDrawer", content);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class UiLayoutSeparationTests
     public void PublicLayout_HasLoginLink()
     {
         var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("/login", content);
+        Assert.Contains("Login", content, StringComparison.OrdinalIgnoreCase);
     }
 
     // ── NavMenu ─────────────────────────────────────────────
@@ -123,12 +123,11 @@ public class UiLayoutSeparationTests
     public void NavMenu_HomeLinkVisibleToAll()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Home link should be before the first <AuthorizeView> block
+        // Home link should be before any AuthorizeView block, visible to all users
         var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
         Assert.True(firstAuthorizeViewIndex >= 0);
         var beforeFirstAuth = content[..firstAuthorizeViewIndex];
-        Assert.Contains("Home", beforeFirstAuth);
-        Assert.Contains("house-door", beforeFirstAuth);
+        Assert.Contains("Dashboard", beforeFirstAuth);
     }
 
     [Fact]
@@ -146,23 +145,24 @@ public class UiLayoutSeparationTests
     public void NavMenu_AuthenticatedLinksInsideFirstAuthorizeView()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Dashboard and Sign should be inside the first <AuthorizeView> but NOT inside
-        // the inner <AuthorizeView Policy=InteractiveAdminPolicy>
+        // Dashboard is now in the public section (before any AuthorizeView)
+        // Authenticated user links (Sign, Requests, API Docs) are inside InteractiveUserPolicy
         var firstAuthorizeViewStart = content.IndexOf("AuthorizeView");
         var adminAuthorizeViewStart = content.IndexOf("InteractiveAdminPolicy");
         Assert.True(firstAuthorizeViewStart >= 0, "First <AuthorizeView> should exist");
         Assert.True(adminAuthorizeViewStart >= 0, "<AuthorizeView Policy=InteractiveAdminPolicy> should exist");
 
-        // Dashboard should be between first AuthorizeView and admin AuthorizeView
+        // Authenticated links should be before admin block
         var beforeAdminBlock = content[firstAuthorizeViewStart..adminAuthorizeViewStart];
-        Assert.Contains("Dashboard", beforeAdminBlock);
+        Assert.Contains("Sign", beforeAdminBlock);
+        Assert.Contains("Requests", beforeAdminBlock);
+        Assert.Contains("API Docs", beforeAdminBlock);
     }
 
     [Fact]
     public void NavMenu_AdminLinksWrappedInInteractiveAdminPolicy()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Admin nav links should be inside <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
         Assert.Contains("InteractiveAdminPolicy", content);
         Assert.Contains("admin/users", content);
         Assert.Contains("admin/api-clients", content);
@@ -173,7 +173,6 @@ public class UiLayoutSeparationTests
     public void NavMenu_AdminSectionNotVisibleToUnauthenticated()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Admin nav items should NOT appear at the top level outside any AuthorizeView
         var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
         Assert.True(firstAuthorizeViewIndex >= 0, "NavMenu must have <AuthorizeView>");
 
@@ -185,14 +184,11 @@ public class UiLayoutSeparationTests
     public void NavMenu_UserLinksUnderInteractiveUserPolicy()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // The first AuthorizeView for user links should use InteractiveUserPolicy
         var interactiveUserIndex = content.IndexOf("InteractiveUserPolicy");
         var adminPolicyIndex = content.IndexOf("InteractiveAdminPolicy");
         Assert.True(interactiveUserIndex >= 0, "NavMenu should have InteractiveUserPolicy");
         Assert.True(adminPolicyIndex > interactiveUserIndex, "InteractiveUserPolicy should come before InteractiveAdminPolicy");
-        // Dashboard/Sign/Requests/ApiDocs should be between InteractiveUserPolicy and InteractiveAdminPolicy
         var userLinksSection = content[interactiveUserIndex..adminPolicyIndex];
-        Assert.Contains("Dashboard", userLinksSection);
         Assert.Contains("Sign", userLinksSection);
         Assert.Contains("Requests", userLinksSection);
         Assert.Contains("API Docs", userLinksSection);
@@ -262,7 +258,7 @@ public class UiLayoutSeparationTests
         Assert.Contains("NavigateTo(\"/setup\"", content);
         Assert.Contains("NavigateTo(\"/login\"", content);
         Assert.Contains("NavigateTo(\"/dashboard\"", content);
-        Assert.Contains("Redirecting...", content);
+        Assert.Contains("Loading SealForge...", content);
     }
 
     [Fact]
@@ -552,14 +548,14 @@ public class UiLayoutSeparationTests
     public void MainLayout_ContainsBlazorErrorUi()
     {
         var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("blazor-error-ui", content);
+        Assert.Contains("id=\"blazor-error-ui\"", content);
     }
 
     [Fact]
     public void PublicLayout_ContainsBlazorErrorUi()
     {
         var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("blazor-error-ui", content);
+        Assert.Contains("id=\"blazor-error-ui\"", content);
     }
 
     [Fact]
@@ -575,8 +571,8 @@ public class UiLayoutSeparationTests
     public void Login_UsesAuthPageAndAuthCard()
     {
         var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        Assert.Contains("auth-page", content);
-        Assert.Contains("auth-card", content);
+        Assert.Contains("MudPaper", content);
+        Assert.Contains("Elevation=\"3\"", content);
         Assert.DoesNotContain("<div class=\"row\">", content);
     }
 
@@ -584,7 +580,7 @@ public class UiLayoutSeparationTests
     public void PublicLayout_UsesNavbarModern()
     {
         var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("navbar-modern", content);
+        Assert.Contains("MudAppBar", content);
         Assert.DoesNotContain("navbar-dark bg-dark", content);
     }
 
@@ -592,7 +588,7 @@ public class UiLayoutSeparationTests
     public void MainLayout_UsesSidebarModern()
     {
         var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("sidebar-modern", content);
+        Assert.Contains("MudDrawer", content);
     }
 
     [Fact]

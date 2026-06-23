@@ -73,26 +73,26 @@ public class InitialSetupService
     /// - The caller has not exceeded the rate limit
     /// On successful validation, the stored hash is cleared (single-use consumed).
     /// </summary>
-    public bool ValidateAndConsumeSetupCode(string code, string clientIp)
+    public SetupCodeValidationResult ValidateAndConsumeSetupCode(string code, string clientIp)
     {
         if (string.IsNullOrWhiteSpace(code))
-            return false;
+            return SetupCodeValidationResult.InvalidCode;
 
         // Rate-limit check
         if (!IsRateLimitAllowed(clientIp))
-            return false;
+            return SetupCodeValidationResult.RateLimited;
 
         lock (_lock)
         {
             if (_setupCodeHash == null)
-                return false; // No code generated (setup already done or not needed)
+                return SetupCodeValidationResult.NoCodePending;
 
             var attemptedHash = HashCode(code);
 
             if (!string.Equals(_setupCodeHash, attemptedHash, StringComparison.Ordinal))
             {
                 RecordAttempt(clientIp);
-                return false;
+                return SetupCodeValidationResult.InvalidCode;
             }
 
             // Single-use: consume the code
@@ -102,7 +102,7 @@ public class InitialSetupService
             _attempts.TryRemove(clientIp, out _);
 
             _logger.LogInformation("Setup code validated and consumed successfully.");
-            return true;
+            return SetupCodeValidationResult.Success;
         }
     }
 
@@ -111,6 +111,62 @@ public class InitialSetupService
     /// Safe boolean — does not expose the plaintext code.
     /// </summary>
     public bool HasPendingSetupCode => _setupCodeHash != null;
+
+    /// <summary>
+    /// Returns the number of remaining attempts allowed for the given client IP
+    /// within the current rate-limit window.
+    /// </summary>
+    public int GetRemainingAttempts(string clientIp)
+    {
+        if (string.IsNullOrWhiteSpace(clientIp))
+            clientIp = "unknown";
+
+        var now = DateTimeOffset.UtcNow;
+
+        if (_attempts.TryGetValue(clientIp, out var state))
+        {
+            lock (state)
+            {
+                // Purge expired entries
+                state.Attempts.RemoveAll(t => (now - t) > RateLimitWindow);
+                return Math.Max(0, MaxAttemptsPerWindow - state.Attempts.Count);
+            }
+        }
+
+        return MaxAttemptsPerWindow;
+    }
+
+    /// <summary>
+    /// Returns the number of seconds to wait before the rate-limit window resets
+    /// for the given client IP. Returns 0 if not currently rate-limited.
+    /// </summary>
+    public int GetRateLimitWaitSeconds(string clientIp)
+    {
+        if (string.IsNullOrWhiteSpace(clientIp))
+            clientIp = "unknown";
+
+        var now = DateTimeOffset.UtcNow;
+
+        if (_attempts.TryGetValue(clientIp, out var state))
+        {
+            lock (state)
+            {
+                // Purge expired entries first
+                state.Attempts.RemoveAll(t => (now - t) > RateLimitWindow);
+
+                if (state.Attempts.Count >= MaxAttemptsPerWindow && state.Attempts.Count > 0)
+                {
+                    var oldest = state.Attempts.Min();
+                    var elapsed = now - oldest;
+                    var remaining = RateLimitWindow - elapsed;
+                    if (remaining > TimeSpan.Zero)
+                        return (int)Math.Ceiling(remaining.TotalSeconds);
+                }
+            }
+        }
+
+        return 0;
+    }
 
     /// <summary>
     /// Checks whether setup has already been completed by looking up
@@ -344,3 +400,18 @@ public class InitialSetupService
 /// Result of a successful setup completion.
 /// </summary>
 public record SetupCompletionResult(Guid AdminUserId, List<string> RecoveryCodes);
+
+/// <summary>
+/// Result of a setup code validation attempt.
+/// </summary>
+public enum SetupCodeValidationResult
+{
+    /// <summary>The setup code was valid and has been consumed (single-use).</summary>
+    Success,
+    /// <summary>The provided code does not match the generated setup code.</summary>
+    InvalidCode,
+    /// <summary>Too many invalid attempts; rate-limited.</summary>
+    RateLimited,
+    /// <summary>No setup code is pending (setup already completed or not yet generated).</summary>
+    NoCodePending
+}

@@ -18,10 +18,12 @@
 @inject ISecretProtector SecretProtector
 @inject ILogger<Setup> Logger
 
-<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 640px;">
+<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 640px; overflow: visible;">
 
     @* ── Step Indicator ─────────────────────────── *@
-    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex">
+    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ShowResetButton="false" ShowSkip="false" Style="overflow: visible;">
+        <ActionContent />
+        <ChildContent>
         <MudStep Title="🔐 Initial Setup">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Welcome to SealForge. Enter the setup code from the Docker logs to begin.
@@ -117,6 +119,7 @@
                 </MudButton>
             </div>
         </MudStep>
+        </ChildContent>
     </MudStepper>
 </MudPaper>
 
@@ -172,14 +175,32 @@
         {
             var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-            if (SetupService.ValidateAndConsumeSetupCode(SetupCodeInput.Trim(), clientIp))
+            var result = SetupService.ValidateAndConsumeSetupCode(SetupCodeInput.Trim(), clientIp);
+
+            switch (result)
             {
-                _activeIndex = 1;
-                InfoMessage = "Setup code validated. Now create the first admin account.";
-            }
-            else
-            {
-                ErrorMessage = "Invalid setup code or too many attempts. Check the Docker logs for the current code and try again.";
+                case SetupCodeValidationResult.Success:
+                    _activeIndex = 1;
+                    InfoMessage = "Setup code validated. Now create the first admin account.";
+                    break;
+
+                case SetupCodeValidationResult.InvalidCode:
+                    var remaining = SetupService.GetRemainingAttempts(clientIp);
+                    ErrorMessage = remaining > 0
+                        ? $"Invalid setup code. {remaining} attempt{(remaining == 1 ? "" : "s")} remaining."
+                        : "Invalid setup code. No attempts remaining.";
+                    break;
+
+                case SetupCodeValidationResult.RateLimited:
+                    var waitSeconds = SetupService.GetRateLimitWaitSeconds(clientIp);
+                    ErrorMessage = waitSeconds > 0
+                        ? $"Too many attempts. Please wait {waitSeconds} second{(waitSeconds == 1 ? "" : "s")} before trying again."
+                        : "Too many attempts. Please wait before trying again.";
+                    break;
+
+                case SetupCodeValidationResult.NoCodePending:
+                    ErrorMessage = "Setup has already been completed or no setup code has been generated.";
+                    break;
             }
         }
         catch (Exception ex)

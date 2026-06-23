@@ -117,7 +117,7 @@ public class SetupCodeValidationTests
 
         var result = service.ValidateAndConsumeSetupCode(code, "127.0.0.1");
 
-        Assert.True(result);
+        Assert.Equal(SetupCodeValidationResult.Success, result);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class SetupCodeValidationTests
 
         var result = service.ValidateAndConsumeSetupCode("wrong-code", "127.0.0.1");
 
-        Assert.False(result);
+        Assert.Equal(SetupCodeValidationResult.InvalidCode, result);
     }
 
     [Fact]
@@ -137,9 +137,9 @@ public class SetupCodeValidationTests
         var service = CreateSetupService();
         service.GenerateAndLogSetupCode();
 
-        Assert.False(service.ValidateAndConsumeSetupCode("", "127.0.0.1"));
-        Assert.False(service.ValidateAndConsumeSetupCode(null!, "127.0.0.1"));
-        Assert.False(service.ValidateAndConsumeSetupCode("   ", "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.InvalidCode, service.ValidateAndConsumeSetupCode("", "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.InvalidCode, service.ValidateAndConsumeSetupCode(null!, "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.InvalidCode, service.ValidateAndConsumeSetupCode("   ", "127.0.0.1"));
     }
 
     [Fact]
@@ -149,10 +149,10 @@ public class SetupCodeValidationTests
         var code = service.GenerateAndLogSetupCode();
 
         // First use — should succeed
-        Assert.True(service.ValidateAndConsumeSetupCode(code, "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.Success, service.ValidateAndConsumeSetupCode(code, "127.0.0.1"));
 
         // Second use with same code — should fail (single-use)
-        Assert.False(service.ValidateAndConsumeSetupCode(code, "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.NoCodePending, service.ValidateAndConsumeSetupCode(code, "127.0.0.1"));
     }
 
     [Fact]
@@ -162,13 +162,13 @@ public class SetupCodeValidationTests
         var code1 = service.GenerateAndLogSetupCode();
 
         // Consume the first code
-        Assert.True(service.ValidateAndConsumeSetupCode(code1, "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.Success, service.ValidateAndConsumeSetupCode(code1, "127.0.0.1"));
 
         // Generate a new code after consumption
         var code2 = service.GenerateAndLogSetupCode();
 
         // New code should work
-        Assert.True(service.ValidateAndConsumeSetupCode(code2, "127.0.0.1"));
+        Assert.Equal(SetupCodeValidationResult.Success, service.ValidateAndConsumeSetupCode(code2, "127.0.0.1"));
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public class SetupCodeValidationTests
 
         var result = service.ValidateAndConsumeSetupCode("any-code", "127.0.0.1");
 
-        Assert.False(result);
+        Assert.Equal(SetupCodeValidationResult.NoCodePending, result);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public class SetupCodeRateLimitingTests
         for (int i = 0; i < 4; i++)
         {
             var result = service.ValidateAndConsumeSetupCode($"wrong-{i}", "127.0.0.1");
-            Assert.False(result); // Wrong code, but rate limit not hit
+            Assert.Equal(SetupCodeValidationResult.InvalidCode, result); // Wrong code, but rate limit not hit
         }
     }
 
@@ -241,7 +241,7 @@ public class SetupCodeRateLimitingTests
 
         // Now even a valid code should be blocked due to rate limiting
         var result = service.ValidateAndConsumeSetupCode(validCode, "127.0.0.1");
-        Assert.False(result);
+        Assert.Equal(SetupCodeValidationResult.RateLimited, result);
     }
 
     [Fact]
@@ -257,17 +257,12 @@ public class SetupCodeRateLimitingTests
         }
 
         // IP B should still have attempts available
-        // First generate a new code (since we were using IP A's attempts)
-        // Actually, the rate limit is per IP, not global
-
-        // The valid code won't work because IP A is blocked, but let's try
-        // a wrong code from IP B — it should still be allowed (under limit)
         var resultB = service.ValidateAndConsumeSetupCode("wrong-b", "10.0.0.2");
-        Assert.False(resultB); // Wrong code, but NOT rate-limited
+        Assert.Equal(SetupCodeValidationResult.InvalidCode, resultB); // Wrong code, but NOT rate-limited
 
         // Now verify IP A is still blocked
         var resultA = service.ValidateAndConsumeSetupCode("wrong-a-again", "10.0.0.1");
-        Assert.False(resultA); // Either wrong code or rate-limited
+        Assert.Equal(SetupCodeValidationResult.RateLimited, resultA);
     }
 
     [Fact]
@@ -284,7 +279,7 @@ public class SetupCodeRateLimitingTests
 
         // Successful validation should clear rate limit state
         var result = service.ValidateAndConsumeSetupCode(code, "10.0.0.1");
-        Assert.True(result);
+        Assert.Equal(SetupCodeValidationResult.Success, result);
     }
 
     private static InitialSetupService CreateSetupService()
