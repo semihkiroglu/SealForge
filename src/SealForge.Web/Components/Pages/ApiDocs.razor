@@ -25,9 +25,9 @@
     <MudExpansionPanel Text="@("POST /api/v1/signing-jobs")">
         <MudText>Submit a new signing job. Accepts multipart/form-data with the artifact file and metadata.</MudText>
         <MudText Typo="Typo.subtitle1" Class="mt-2"><strong>Request Body</strong></MudText>
-        <MudList Dense="true">
-            <MudListItem><code>artifact</code> — the artifact to sign (binary upload)</MudListItem>
-            <MudListItem><code>clientCorrelationId</code> (optional) — caller-supplied identifier for tracking</MudListItem>
+        <MudList T="string" Dense="true">
+            <MudListItem T="string"><code>artifact</code> — the artifact to sign (binary upload)</MudListItem>
+            <MudListItem T="string"><code>clientCorrelationId</code> (optional) — caller-supplied identifier for tracking</MudListItem>
         </MudList>
         <MudText>Artifact type is detected server-side automatically from the uploaded content.</MudText>
         <MudText Typo="Typo.subtitle1" Class="mt-2"><strong>Response</strong></MudText>

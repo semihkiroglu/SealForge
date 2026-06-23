@@ -12,9 +12,16 @@
 
 <MudGrid>
     <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
-            <MudIcon Icon="@Icons.Material.Filled.Book" Size="Size.Large" Color="Color.Primary" Class="mb-3" />
-            <MudText Typo="Typo.h6" GutterBottom="true">API Docs</MudText>
+        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
+            <div class="d-flex align-center mb-4">
+                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-primary-hover);">
+                    <MudIcon Icon="@Icons.Material.Filled.Book" Size="Size.Medium" Color="Color.Primary" />
+                </MudPaper>
+                <div>
+                    <MudText Typo="Typo.h6">API Docs</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">API Reference — v1</MudText>
+                </div>
+            </div>
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 View the in-app API reference for SealForge v1 endpoints.
             </MudText>
@@ -25,9 +32,16 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
-            <MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Large" Color="Color.Primary" Class="mb-3" />
-            <MudText Typo="Typo.h6" GutterBottom="true">Sign</MudText>
+        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
+            <div class="d-flex align-center mb-4">
+                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-primary-hover);">
+                    <MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Medium" Color="Color.Primary" />
+                </MudPaper>
+                <div>
+                    <MudText Typo="Typo.h6">Sign</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Submit signing requests</MudText>
+                </div>
+            </div>
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 Submit signing requests via the API.
             </MudText>
@@ -38,9 +52,16 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
-            <MudIcon Icon="@Icons.Material.Filled.Checklist" Size="Size.Large" Color="Color.Primary" Class="mb-3" />
-            <MudText Typo="Typo.h6" GutterBottom="true">Requests</MudText>
+        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
+            <div class="d-flex align-center mb-4">
+                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-primary-hover);">
+                    <MudIcon Icon="@Icons.Material.Filled.Checklist" Size="Size.Medium" Color="Color.Primary" />
+                </MudPaper>
+                <div>
+                    <MudText Typo="Typo.h6">Requests</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Track job status</MudText>
+                </div>
+            </div>
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 View your signing job requests and status.
             </MudText>
@@ -51,9 +72,16 @@
     </MudItem>
 
     <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation" Elevation="1">
-            <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Size="Size.Large" Color="Color.Tertiary" Class="mb-3" />
-            <MudText Typo="Typo.h6" GutterBottom="true">Health</MudText>
+        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
+            <div class="d-flex align-center mb-4">
+                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-tertiary-hover);">
+                    <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Size="Size.Medium" Color="Color.Tertiary" />
+                </MudPaper>
+                <div>
+                    <MudText Typo="Typo.h6">Health</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">System status</MudText>
+                </div>
+            </div>
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
                     <Authorized>View system health status.</Authorized>

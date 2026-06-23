@@ -21,11 +21,8 @@
 <MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 640px;">
 
     @* ── Step Indicator ─────────────────────────── *@
-    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false">
-        <MudStepperContent>
-            <TitleContent>
-                <MudText Typo="Typo.h6">🔐 Initial Setup</MudText>
-            </TitleContent>
+    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex">
+        <MudStep Title="🔐 Initial Setup">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Welcome to SealForge. Enter the setup code from the Docker logs to begin.
             </MudText>
@@ -43,12 +40,9 @@
                        Disabled="@IsProcessing" Class="mt-4">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
             </MudButton>
-        </MudStepperContent>
+        </MudStep>
 
-        <MudStepperContent>
-            <TitleContent>
-                <MudText Typo="Typo.h6">👤 Create Admin Account</MudText>
-            </TitleContent>
+        <MudStep Title="👤 Create Admin Account">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Create the first administrative user for SealForge.
             </MudText>
@@ -67,12 +61,9 @@
                        Disabled="@IsProcessing" Class="mt-4">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
             </MudButton>
-        </MudStepperContent>
+        </MudStep>
 
-        <MudStepperContent>
-            <TitleContent>
-                <MudText Typo="Typo.h6">📱 Enroll TOTP</MudText>
-            </TitleContent>
+        <MudStep Title="📱 Enroll TOTP">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Set up two-factor authentication using an authenticator app.
             </MudText>
@@ -101,12 +92,9 @@
                        Disabled="@IsProcessing">
                 @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
             </MudButton>
-        </MudStepperContent>
+        </MudStep>
 
-        <MudStepperContent>
-            <TitleContent>
-                <MudText Typo="Typo.h6">🔑 Recovery Codes</MudText>
-            </TitleContent>
+        <MudStep Title="🔑 Recovery Codes">
             <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
                 ⚠️ These codes will not be shown again. Store them safely.
             </MudAlert>
@@ -128,7 +116,7 @@
                     ✅ Done — Go to Login
                 </MudButton>
             </div>
-        </MudStepperContent>
+        </MudStep>
     </MudStepper>
 </MudPaper>
 
@@ -137,6 +125,7 @@
     private int _activeIndex;
 
     private string? ErrorMessage { get; set; }
+    private string? InfoMessage { get; set; }
     private string? SuccessMessage { get; set; }
     private bool IsProcessing { get; set; }
 

@@ -34,14 +34,14 @@
                     <MudTh>Status</MudTh>
                     <MudTh>Created</MudTh>
                 </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@context.Id</MudText></MudTd>
-                    <MudTd DataLabel="File">@context.FileName</MudTd>
-                    <MudTd DataLabel="Type">@context.ArtifactType</MudTd>
+                <RowTemplate Context="rowContext">
+                    <MudTd DataLabel="Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@rowContext.Id</MudText></MudTd>
+                    <MudTd DataLabel="File">@rowContext.FileName</MudTd>
+                    <MudTd DataLabel="Type">@rowContext.ArtifactType</MudTd>
                     <MudTd DataLabel="Status">
-                        <MudChip Color="@GetStatusColor(context.Status)" Size="Size.Small">@context.Status</MudChip>
+                        <MudChip T="string" Color="@GetStatusColor(rowContext.Status)" Size="Size.Small">@rowContext.Status</MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
+                    <MudTd DataLabel="Created">@rowContext.CreatedAt.ToString("g")</MudTd>
                 </RowTemplate>
             </MudTable>
         }

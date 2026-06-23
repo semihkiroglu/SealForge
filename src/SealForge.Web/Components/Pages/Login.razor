@@ -7,11 +7,16 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 
-<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 440px;">
-    <MudText Typo="Typo.h4" Align="Align.Center" GutterBottom="true">Sign In</MudText>
-    <MudText Typo="Typo.body2" Align="Align.Center" Class="mb-6 mud-text-secondary">
-        Enter your credentials to access SealForge
-    </MudText>
+<MudPaper Class="pa-8 sf-login-card" Elevation="3" Style="width: 100%; max-width: 440px;">
+    <div class="d-flex flex-column align-center mb-6">
+        <MudPaper Class="d-flex align-center justify-center mb-3" Elevation="0" Style="width: 56px; height: 56px; border-radius: 16px; background: var(--mud-palette-primary-hover);">
+            <MudIcon Icon="@Icons.Material.Filled.Shield" Size="Size.Large" Color="Color.Primary" />
+        </MudPaper>
+        <MudText Typo="Typo.h4" Align="Align.Center" GutterBottom="true">SealForge</MudText>
+        <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
+            Sign in to your account
+        </MudText>
+    </div>
 
     @if (!string.IsNullOrEmpty(ErrorMessage))
     {
@@ -34,13 +39,12 @@
         </MudText>
 
         <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
-                   OnClick="LoginWithPassword" Disabled="@IsLoggingIn" Class="mb-4">
+                   OnClick="LoginWithPassword" Disabled="@IsLoggingIn" Class="mb-4 sf-login-btn">
             @(IsLoggingIn ? "Signing in..." : "Sign In")
         </MudButton>
 
-        <MudDivider Class="mb-4">
-            <MudText Typo="Typo.overline">Recovery Access</MudText>
-        </MudDivider>
+        <MudDivider Class="mb-4" />
+        <MudText Typo="Typo.overline" Class="mb-2">Recovery Access</MudText>
 
         <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
                       Margin="Margin.Dense" />
@@ -53,6 +57,17 @@
         </MudText>
     </MudForm>
 </MudPaper>
+
+<style>
+.sf-login-card {
+    border-radius: 16px;
+    backdrop-filter: blur(8px);
+}
+.sf-login-btn {
+    height: 44px;
+    font-weight: 600;
+}
+</style>
 
 @code {
     private string? Username { get; set; }

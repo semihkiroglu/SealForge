@@ -11,11 +11,11 @@
     </MudText>
     <MudPaper Class="pa-4 text-left mb-4" Elevation="0" Style="background: var(--mud-palette-background-gray);">
         <MudText Typo="Typo.body2">This may be because:</MudText>
-        <MudList Dense="true">
-            <MudListItem Icon="@Icons.Material.Filled.Circle">You are not logged in.</MudListItem>
-            <MudListItem Icon="@Icons.Material.Filled.Circle">Your session does not have MFA authentication.</MudListItem>
-            <MudListItem Icon="@Icons.Material.Filled.Circle">Your MFA re-enrollment is required (recovery code was used).</MudListItem>
-            <MudListItem Icon="@Icons.Material.Filled.Circle">Your session has expired.</MudListItem>
+        <MudList T="string" Dense="true">
+            <MudListItem T="string" Icon="@Icons.Material.Filled.Circle">You are not logged in.</MudListItem>
+            <MudListItem T="string" Icon="@Icons.Material.Filled.Circle">Your session does not have MFA authentication.</MudListItem>
+            <MudListItem T="string" Icon="@Icons.Material.Filled.Circle">Your MFA re-enrollment is required (recovery code was used).</MudListItem>
+            <MudListItem T="string" Icon="@Icons.Material.Filled.Circle">Your session has expired.</MudListItem>
         </MudList>
     </MudPaper>
     <MudButton Href="/login" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
