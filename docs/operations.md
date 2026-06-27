@@ -74,7 +74,7 @@ The admin then uses the code at the password reset page to set a new password an
 
 **Security notes:**
 - The plaintext code is only displayed once and is never stored in the database.
-- Only the SHA-256 hash of the code is persisted.
+- Only a cryptographic hash of the code is persisted (using ASP.NET Core PasswordHasher).
 - The code expires after 30 minutes.
 - MFA reset ensures the admin must re-establish MFA enrollment.
 - Unused recovery codes are purged to prevent backdoor access.
