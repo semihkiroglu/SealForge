@@ -9,7 +9,7 @@ public class PasswordResetCode
 {
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
-    /// <summary>Hash of the reset code (ASP.NET Core PasswordHasher).</summary>
+    /// <summary>Hash of the reset code (SHA-256 or PasswordHasher).</summary>
     public string CodeHash { get; private set; } = null!;
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
