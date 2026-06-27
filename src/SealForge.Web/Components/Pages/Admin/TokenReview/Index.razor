@@ -191,6 +191,16 @@ else
                 confirmationPhrase: ConfirmationPhrase,
                 adminUserId: adminAuthResult.AdminUserId!);
 
+            // Centralized audit event — no sensitive details in audit data
+            var auditEvent = new AuditEvent(
+                "TokenReEnable",
+                $"Token/Key re-enabled by admin {adminAuthResult.AdminUserId} — " +
+                $"key instance: {selectedState.KeyInstanceId}, " +
+                $"display: {selectedState.DisplayName}, " +
+                $"MFA-authenticated: {adminAuthResult.IsMfaAuthenticated}, " +
+                $"MFA-fresh: {_isMfaFresh}");
+            Db.AuditEvents.Add(auditEvent);
+
             await Db.SaveChangesAsync();
             Message = $"Token \"{selectedState.DisplayName}\" re-enabled successfully.";
             MessageIsError = false;

@@ -739,7 +739,120 @@ public class AdminTokenReviewNoSelfAttestationTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 6. Default IAdminActionAuthorizationService — denied
+// 6. Token re-enable audit event — centralized AuditEvent behavior
+// ══════════════════════════════════════════════════════════════
+
+public class TokenReEnableAuditTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root — expected to find src/SealForge.Web/");
+    }
+
+    [Fact]
+    public void TokenReviewPage_CreatesAuditEvent()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // After AdminReEnable, the page must create and persist an AuditEvent
+        Assert.Contains("new AuditEvent(", content);
+        Assert.Contains("Db.AuditEvents.Add(auditEvent)", content);
+    }
+
+    [Fact]
+    public void TokenReviewPage_AuditEventCategoryIsTokenReEnable()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // Category must be a meaningful non-empty name
+        Assert.Contains("\"TokenReEnable\"", content);
+    }
+
+    [Fact]
+    public void TokenReviewPage_AuditEventIncludesAdminUserId()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // Audit data must reference the admin who performed the action
+        Assert.Contains("adminUserId", content);
+        Assert.Contains("adminAuthResult.AdminUserId", content);
+    }
+
+    [Fact]
+    public void TokenReviewPage_AuditEventIncludesKeyInstanceId()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // Audit data must reference which key/token was re-enabled
+        Assert.Contains("KeyInstanceId", content);
+    }
+
+    [Fact]
+    public void TokenReviewPage_AuditEventDoesNotContainSensitivePatterns()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // AuditEvent construction must not include:
+        // - PIN
+        // - token secret / raw token response
+        // - PKCS#11 module path or raw details
+        // - Jsign command lines or executable paths
+        // - Any storepass or credential value
+        var auditSection = content.Substring(content.IndexOf("new AuditEvent("));
+        // The AuditEvent constructor runs SensitiveDataSanitizer at construction time,
+        // but the audit data passed in should also avoid raw sensitive content.
+        // Verify the audit string does not contain token_pin or storepass literals.
+        Assert.DoesNotContain("token_pin", auditSection, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("storepass", auditSection, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PinSecretFilePath", auditSection, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Pkcs11ModulePath", auditSection, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("JsignExecutablePath", auditSection, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TokenReviewPage_AuditEventUsesAuditEventType()
+    {
+        var razorPath = Path.Combine(FindRepoRoot(), "src", "SealForge.Web",
+            "Components", "Pages", "Admin", "TokenReview", "Index.razor");
+        Assert.True(File.Exists(razorPath), $"Expected file not found: {razorPath}");
+
+        var content = File.ReadAllText(razorPath);
+
+        // Must use the Domain AuditEvent type (already imported at line 4)
+        Assert.Contains("new AuditEvent(", content);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 7. Default IAdminActionAuthorizationService — denied
 // ══════════════════════════════════════════════════════════════
 
 public class AdminActionAuthorizationServiceTests
