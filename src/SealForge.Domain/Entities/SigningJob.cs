@@ -65,6 +65,9 @@ public class SigningJob
         InputArtifactReference = inputArtifactReference;
     }
 
+    /// <summary>
+    /// Transitions the job from Created to Queued, making it eligible for worker pickup.
+    /// </summary>
     public void Enqueue()
     {
         if (Status != SigningJobStatus.Created)
@@ -73,6 +76,10 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "Enqueued"));
     }
 
+    /// <summary>
+    /// Transitions the job from Queued to Processing. Must only be called after a worker
+    /// acquires a lease on the job.
+    /// </summary>
     public void StartProcessing()
     {
         if (Status != SigningJobStatus.Queued)
@@ -105,6 +112,11 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "Verified"));
     }
 
+    /// <summary>
+    /// Marks the job ReadyForDownload. Enforces: must be in Processing state, and sign,
+    /// timestamp, and verification must all have succeeded. Output artifact reference
+    /// is recorded for download.
+    /// </summary>
     public void MarkReadyForDownload(string outputArtifactReference)
     {
         if (Status != SigningJobStatus.Processing)
@@ -147,6 +159,10 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "VerifyFailed", reason));
     }
 
+    /// <summary>
+    /// Blocks the job due to a soft-locked token/key. Only valid from Queued or Processing states.
+    /// Signing is prevented until the token/key is re-enabled by an admin.
+    /// </summary>
     public void BlockByTokenState()
     {
         if (Status != SigningJobStatus.Queued && Status != SigningJobStatus.Processing)

@@ -74,7 +74,7 @@ SealForge V1 is **single-worker, single-host** and intentionally keeps scope nar
 | Tokens | Single-token; no multi-token or multi-key per job |
 | NuGet | No unpack/inner-sign/repack for `.nupkg` contents |
 | CI plugins | No Jenkins/GitLab/TeamCity-specific endpoints or plugins |
-| SignTool | `osslsigncode` not included; SignTool not relevant (Linux-only worker) |
+| SignTool | Microsoft SignTool excluded (Windows-only tooling; worker is Linux) |
 
 ---
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.0-beta.4 (2026-06-28)
+## Unreleased
 
 ### Security
 - **Centralized `AuditEvent` for token/key re-enable**: Token/key re-enable actions now create a sanitized, centralized `AuditEvent` with category `TokenReEnable`. Audit data includes admin user ID, key instance ID, and MFA freshness status — no sensitive data (PIN, PKCS#11 path, Jsign command line, private key material) is stored.
