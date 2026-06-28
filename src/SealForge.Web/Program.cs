@@ -522,3 +522,5 @@ if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalI
 
 app.Run();
 return 0;
+
+public partial class Program { }
