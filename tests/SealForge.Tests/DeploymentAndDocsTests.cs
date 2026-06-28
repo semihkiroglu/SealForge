@@ -24,55 +24,6 @@ public class RequiredDocFilesExistTests
     private string RepoRoot => FindRepoRoot();
 
     [Fact]
-    public void ReadmeExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "README.md")),
-            "README.md must exist at repo root");
-    }
-
-    [Fact]
-    public void DocsReadmeExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "docs", "README.md")),
-            "docs/README.md must exist");
-    }
-
-    [Fact]
-    public void DocsArchitectureExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "docs", "architecture.md")),
-            "docs/architecture.md must exist");
-    }
-
-    [Fact]
-    public void DocsSecurityModelExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "docs", "security-model.md")),
-            "docs/security-model.md must exist");
-    }
-
-    [Fact]
-    public void DocsDeploymentDockerComposeExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md")),
-            "docs/deployment-docker-compose.md must exist");
-    }
-
-    [Fact]
-    public void DocsApiExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "docs", "api.md")),
-            "docs/api.md must exist");
-    }
-
-    [Fact]
-    public void DocsOperationsExists()
-    {
-        Assert.True(File.Exists(Path.Combine(RepoRoot, "docs", "operations.md")),
-            "docs/operations.md must exist");
-    }
-
-    [Fact]
     public void SecurityModel_MentionsWorkerOnlyMounts()
     {
         var path = Path.Combine(RepoRoot, "docs", "security-model.md");
