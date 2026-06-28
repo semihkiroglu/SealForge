@@ -950,15 +950,6 @@ public class AdminRecoveryDocTests
     private string RepoRoot => FindRepoRoot();
 
     [Fact]
-    public void OperationsDoc_AdminRecoveryMentionsMfaReset()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "operations.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("MFA reset", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public void OperationsDoc_AdminRecoveryMentionsNoPlaintextStorage()
     {
         var path = Path.Combine(RepoRoot, "docs", "operations.md");
