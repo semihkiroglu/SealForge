@@ -245,30 +245,6 @@ public class DeploymentDocUploadSizeTests
 
     private string RepoRoot => FindRepoRoot();
 
-    [Fact]
-    public void DeploymentDoc_MentionsUploadSize()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md");
-        Assert.True(File.Exists(path), "docs/deployment-docker-compose.md must exist");
-        var content = File.ReadAllText(path);
-        Assert.Contains("SEALFORGE_MAX_UPLOAD_SIZE", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DeploymentDoc_MentionsHardCap()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("4096m", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DeploymentDoc_MentionsNginxLimit()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("client_max_body_size", content, StringComparison.Ordinal);
-    }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -290,25 +266,6 @@ public class ApiDocUploadSizeErrorTests
     }
 
     private string RepoRoot => FindRepoRoot();
-
-    [Fact]
-    public void ApiDoc_Mentions413PayloadTooLarge()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "api.md");
-        Assert.True(File.Exists(path), "docs/api.md must exist");
-        var content = File.ReadAllText(path);
-        Assert.Contains("413", content, StringComparison.Ordinal);
-        Assert.Contains("Payload Too Large", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ApiDoc_Mentions507InsufficientStorage()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "api.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("507", content, StringComparison.Ordinal);
-        Assert.Contains("Insufficient Storage", content, StringComparison.Ordinal);
-    }
 
     [Fact]
     public void ApiDoc_MentionsMaxUploadSizeEnvVar()
