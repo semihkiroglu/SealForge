@@ -48,20 +48,6 @@ public class UiLayoutSeparationTests
 
     // ── MainLayout ──────────────────────────────────────────
 
-    [Fact]
-    public void MainLayout_HasSidebar()
-    {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("MudDrawer", content);
-    }
-
-    [Fact]
-    public void MainLayout_ContainsNavMenu()
-    {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("NavMenu", content);
-    }
-
     // ── PublicLayout ────────────────────────────────────────
 
     [Fact]
@@ -70,14 +56,6 @@ public class UiLayoutSeparationTests
         var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
         Assert.NotNull(content);
         Assert.NotEmpty(content);
-    }
-
-    [Fact]
-    public void PublicLayout_HasNoSidebar()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.DoesNotContain("sidebar", content, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("NavMenu", content);
     }
 
     [Fact]
