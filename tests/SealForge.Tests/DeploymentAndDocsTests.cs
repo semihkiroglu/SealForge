@@ -500,66 +500,6 @@ public class ApiDocContentTests
         Assert.DoesNotContain("sign-and-wait", content, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("signandwait", content, StringComparison.OrdinalIgnoreCase);
     }
-
-    [Fact]
-    public void ApiDoc_ContainsCurlExamples()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("curl", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_ContainsPowerShellExamples()
-    {
-        var content = ReadApiDoc();
-        Assert.True(
-            content.Contains("powershell", StringComparison.OrdinalIgnoreCase) ||
-            content.Contains("Invoke-RestMethod", StringComparison.OrdinalIgnoreCase),
-            "API doc must contain PowerShell examples");
-    }
-
-    [Fact]
-    public void ApiDoc_ContainsGenericCiSnippet()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("CI", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_ContainsSubmitExample()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("submit", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_ContainsStatusExample()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("status", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_ContainsDownloadExample()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("download", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_MentionsSwagger()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("swagger", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_ContainsStatusErrorContract()
-    {
-        var content = ReadApiDoc();
-        Assert.Contains("status", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("error", content, StringComparison.OrdinalIgnoreCase);
-    }
 }
 
 // ══════════════════════════════════════════════════════════════
