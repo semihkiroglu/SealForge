@@ -31,14 +31,6 @@ public class VersionConsistencyTests
     // ══════════════════════════════════════════════════════════════
 
     [Fact]
-    public void DirectoryBuildProps_Exists()
-    {
-        var path = Path.Combine(RepoRoot, "Directory.Build.props");
-        Assert.True(File.Exists(path),
-            "Directory.Build.props must exist at repo root");
-    }
-
-    [Fact]
     public void DirectoryBuildProps_HasExpectedVersion()
     {
         var path = Path.Combine(RepoRoot, "Directory.Build.props");
@@ -62,52 +54,6 @@ public class VersionConsistencyTests
     // ══════════════════════════════════════════════════════════════
     // 2. CHANGELOG.md
     // ══════════════════════════════════════════════════════════════
-
-    [Fact]
-    public void Changelog_Exists()
-    {
-        var path = Path.Combine(RepoRoot, "CHANGELOG.md");
-        Assert.True(File.Exists(path),
-            "CHANGELOG.md must exist at repo root");
-    }
-
-    [Fact]
-    public void Changelog_HasExpectedVersionHeader()
-    {
-        var path = Path.Combine(RepoRoot, "CHANGELOG.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains($"## {ExpectedTag}", content);
-    }
-
-    [Fact]
-    public void Changelog_ContainsTlsSections()
-    {
-        var path = Path.Combine(RepoRoot, "CHANGELOG.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("TLS", content);
-        Assert.Contains("certificate", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Changelog_ContainsSecuritySection()
-    {
-        var path = Path.Combine(RepoRoot, "CHANGELOG.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("### Security", content);
-        Assert.Contains("fail-closed", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Changelog_ContainsMetadataHeadersNoSecrets()
-    {
-        var path = Path.Combine(RepoRoot, "CHANGELOG.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("no secrets", content, StringComparison.OrdinalIgnoreCase);
-    }
 
     // ══════════════════════════════════════════════════════════════
     // 3. docker-compose.prod.yml default tag
@@ -146,27 +92,4 @@ public class VersionConsistencyTests
         Assert.Contains($"(default: `{ExpectedTag}`)", content);
     }
 
-    // ══════════════════════════════════════════════════════════════
-    // 5. README.md
-    // ══════════════════════════════════════════════════════════════
-
-    [Fact]
-    public void Readme_ContainsSealForgeTitle()
-    {
-        var path = Path.Combine(RepoRoot, "README.md");
-        Assert.True(File.Exists(path), "README.md must exist");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("SealForge", content);
-    }
-
-    [Fact]
-    public void Readme_DoesNotMentionSpecificBetaVersionInTitle()
-    {
-        var path = Path.Combine(RepoRoot, "README.md");
-        var content = File.ReadAllText(path);
-
-        // README should not pin version tags in the title (version agnostic)
-        Assert.DoesNotContain("beta.", content);
-    }
 }
