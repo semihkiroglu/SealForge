@@ -1,13 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Mime;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 
@@ -21,6 +24,7 @@ public class ApiIntegrationTests : IDisposable
 {
     private readonly WebApplicationFactory<Program> _factory;
     private readonly string _plaintextKey;
+    private readonly string _tempDir;
     private static readonly InMemoryDatabaseRoot _dbRoot = new();
 
     public ApiIntegrationTests()
@@ -42,6 +46,10 @@ public class ApiIntegrationTests : IDisposable
         var hasher = new ApiKeyHasher();
         var hash = hasher.Hash(_plaintextKey);
 
+        // Create a temp directory for artifact storage
+        _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+
         _factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
@@ -60,6 +68,30 @@ public class ApiIntegrationTests : IDisposable
                         services.Remove(rateDesc);
                     services.AddSingleton<IApiClientRateLimiter>(
                         new TestPermissiveRateLimiter());
+
+                    // Override TLS certificate metadata service to allow submission
+                    var tlsDesc = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(ITlsCertificateMetadataService));
+                    if (tlsDesc != null)
+                        services.Remove(tlsDesc);
+                    services.AddSingleton<ITlsCertificateMetadataService>(
+                        new TestTlsCertificateMetadataService());
+
+                    // Override artifact storage with temp-dir-backed implementation
+                    var storageDesc = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(IArtifactStorage));
+                    if (storageDesc != null)
+                        services.Remove(storageDesc);
+                    services.AddSingleton<IArtifactStorage>(
+                        new TestArtifactStorage(_tempDir));
+
+                    // Override artifact type detector to return success for any file
+                    var detectorDesc = services.SingleOrDefault(
+                        d => d.ServiceType == typeof(IArtifactTypeDetector));
+                    if (detectorDesc != null)
+                        services.Remove(detectorDesc);
+                    services.AddSingleton<IArtifactTypeDetector>(
+                        new TestArtifactTypeDetector());
 
                     // Remove retention hosted service
                     var retentionHosted = services
@@ -81,7 +113,12 @@ public class ApiIntegrationTests : IDisposable
         }
     }
 
-    public void Dispose() => _factory?.Dispose();
+    public void Dispose()
+    {
+        _factory?.Dispose();
+        if (Directory.Exists(_tempDir))
+            Directory.Delete(_tempDir, recursive: true);
+    }
 
     [Fact]
     public async Task ApiStatus_WithoutApiKey_ReturnsUnauthorized()
@@ -113,10 +150,99 @@ public class ApiIntegrationTests : IDisposable
         // NotFound (404) for a nonexistent job ID.
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndMultipartArtifact_ReturnsCreatedOrAccepted()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        // Build a multipart form request with a dummy artifact file
+        var artifactBytes = new byte[] { 0x4D, 0x5A }; // MZ header (valid PE)
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("bridge-083-test"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // The endpoint returns 201 Created on successful submission
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        // Verify the signing job was persisted in the database
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var job = db.SigningJobs.SingleOrDefault();
+            Assert.NotNull(job);
+            Assert.Equal("test.exe", job.FileName);
+            Assert.Equal("bridge-083-test", job.ClientCorrelationId);
+            // job.Enqueue() transitions from Created to Queued
+            Assert.Equal(SigningJobStatus.Queued, job.Status);
+        }
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
 {
     public bool IsAllowed(Guid clientId) => true;
     public void Reset(Guid clientId) { }
+}
+
+internal class TestTlsCertificateMetadataService : ITlsCertificateMetadataService
+{
+    public void Observe(TlsCertificateMetadata metadata) { }
+    public TlsCertificateMetadataStatus GetStatus() =>
+        new() { FingerprintChanged = false };
+}
+
+internal class TestArtifactStorage : IArtifactStorage
+{
+    private readonly string _baseDir;
+    private int _counter;
+
+    public TestArtifactStorage(string baseDir) => _baseDir = baseDir;
+
+    public Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken ct = default)
+    {
+        var refId = $"test-ref-{Interlocked.Increment(ref _counter):000}";
+        var targetPath = Path.Combine(_baseDir, refId);
+        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+        using (var fs = File.Create(targetPath))
+            stream.CopyTo(fs);
+        return Task.FromResult(refId);
+    }
+
+    public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken ct = default)
+    {
+        var path = Path.Combine(_baseDir, artifactReference);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Artifact {artifactReference} not found at {path}");
+        return Task.FromResult(path);
+    }
+
+    public Task<long> GetAvailableFreeSpaceAsync(CancellationToken ct = default) =>
+        Task.FromResult(long.MaxValue);
+
+    public Task<string> StoreAsync(string sourcePath, string category, CancellationToken ct = default) =>
+        throw new NotSupportedException("Test storage does not support StoreAsync.");
+
+    public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken ct = default) =>
+        throw new NotSupportedException("Test storage does not support RetrieveAsync.");
+
+    public Task DeleteAsync(string artifactReference, CancellationToken ct = default) =>
+        Task.CompletedTask;
+
+    public Task DeleteInputAsync(string inputPath, CancellationToken ct = default) =>
+        Task.CompletedTask;
+}
+
+internal class TestArtifactTypeDetector : IArtifactTypeDetector
+{
+    public Task<ArtifactTypeDetectionResult> DetectAsync(
+        string fileName, Stream contentStream, CancellationToken ct = default) =>
+        Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
 }
