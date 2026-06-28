@@ -2754,3 +2754,161 @@ public class InteractiveLoginServicePasswordFlowTests
         return totp.ComputeTotp();
     }
 }
+
+// ══════════════════════════════════════════════════════════════
+// 25. Interactive Login Service — recovery code flow tests
+// ══════════════════════════════════════════════════════════════
+
+/// <summary>
+/// Covers the runtime decision logic of InteractiveLoginService.LoginWithRecoveryCodeAsync().
+/// Existing tests cover admin recovery mechanics; these tests cover the interactive
+/// user recovery-code login path (passwordless login with MFA re-enrollment).
+/// </summary>
+public class InteractiveLoginServiceRecoveryCodeFlowTests
+{
+    [Fact]
+    public async Task LoginWithRecoveryCodeAsync_ValidCode_Succeeds()
+    {
+        var (db, codeValue) = CreateSeededDbContextWithRecoveryCode();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var result = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithRecoveryCodeAsync_WrongCode_Fails()
+    {
+        var (db, _) = CreateSeededDbContextWithRecoveryCode();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "wrong-recovery-code");
+
+        Assert.False(result.Success);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithRecoveryCodeAsync_AlreadyUsedCode_Fails()
+    {
+        var (db, codeValue) = CreateSeededDbContextWithRecoveryCode();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // First use — should succeed
+        var firstResult = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
+        Assert.True(firstResult.Success);
+
+        // Re-use the same code — should fail because it is now marked used
+        var secondResult = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
+        Assert.False(secondResult.Success);
+        Assert.Null(secondResult.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithRecoveryCodeAsync_ValidCode_MarksCodeAsUsed()
+    {
+        var (db, codeValue) = CreateSeededDbContextWithRecoveryCode();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var code = db.RecoveryCodes.First();
+        Assert.Null(code.UsedAt); // Not yet used
+
+        await service.LoginWithRecoveryCodeAsync("admin", codeValue);
+
+        Assert.NotNull(code.UsedAt); // Now marked as used
+    }
+
+    [Fact]
+    public async Task LoginWithRecoveryCodeAsync_ValidCode_CreatesAuditEvent()
+    {
+        var (db, codeValue) = CreateSeededDbContextWithRecoveryCode();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var user = db.Users.First(u => u.DisplayName == "Admin User");
+
+        var auditCountBefore = db.AuditEvents.Count();
+
+        var result = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
+
+        Assert.True(result.Success);
+
+        // An audit event must be created on successful recovery code login
+        var auditCountAfter = db.AuditEvents.Count();
+        Assert.Equal(auditCountBefore + 1, auditCountAfter);
+
+        var audit = db.AuditEvents.OrderByDescending(a => a.OccurredAt).First();
+        Assert.Equal("RecoveryCodeLogin", audit.Category);
+
+        // The audit event must reference the user but NOT contain the plaintext recovery code
+        Assert.Contains(user.Id.ToString(), audit.SanitizedData);
+        Assert.DoesNotContain("test-recovery-code-abc", audit.SanitizedData);
+        Assert.DoesNotContain(codeValue, audit.SanitizedData);
+    }
+
+    // ── InMemory DB helpers ────────────────────────────────────
+
+    private static (SealForgeDbContext, string codeValue) CreateSeededDbContextWithRecoveryCode()
+    {
+        var db = CreateSeededDbContext();
+        var user = db.Users.First(u => u.DisplayName == "Admin User");
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var codeValue = "test-recovery-code-abc";
+        var codeHash = hasher.HashPassword(user, codeValue);
+        var recoveryCode = new RecoveryCode(user.Id, codeHash);
+        db.RecoveryCodes.Add(recoveryCode);
+        db.SaveChanges();
+
+        return (db, codeValue);
+    }
+
+    private static SealForgeDbContext CreateSeededDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        var db = new SealForgeDbContext(options);
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "admin-password");
+        var identity = new UserIdentity("admin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        var mfaState = new MfaState(user.Id);
+        var protector = new TestSecretProtector();
+        var plaintextSecret = "JBSWY3DPEHPK3PXP";
+        mfaState.SetProtectedTotpData(protector.Protect(plaintextSecret));
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+}

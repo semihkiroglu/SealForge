@@ -295,6 +295,12 @@ public class InteractiveLoginService
         var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity_);
 
+        // Audit event — no plaintext code
+        var auditEvent = new AuditEvent(
+            "RecoveryCodeLogin",
+            $"Recovery code used for user {user.Id}");
+        _db.AuditEvents.Add(auditEvent);
+
         await _db.SaveChangesAsync();
 
         _logger.LogWarning("Recovery code used for user {UserId} — MFA re-enrollment required", user.Id);
