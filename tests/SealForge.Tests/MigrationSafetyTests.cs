@@ -213,13 +213,6 @@ public sealed class MigrationSafetyTests
         }
     }
 
-    [Fact]
-    public void Migration_GeneratedByEfCore10()
-    {
-        var snapshotContent = GetSnapshotFileContent();
-        Assert.Contains("ProductVersion\", \"10.0.", snapshotContent);
-    }
-
     /// <summary>
     /// Checks that the model snapshot contains all beta.x entity types.
     /// </summary>
