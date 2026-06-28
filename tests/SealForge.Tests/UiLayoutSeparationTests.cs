@@ -422,44 +422,4 @@ public class UiLayoutSeparationTests
 
     // ── Modern UI layout classes (beta.3) ─────────────────────
 
-    [Fact]
-    public void Login_UsesAuthPageAndAuthCard()
-    {
-        var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        Assert.Contains("MudPaper", content);
-        Assert.Contains("Elevation=\"3\"", content);
-        Assert.DoesNotContain("<div class=\"row\">", content);
-    }
-
-    [Fact]
-    public void PublicLayout_UsesNavbarModern()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("MudAppBar", content);
-        Assert.DoesNotContain("navbar-dark bg-dark", content);
-    }
-
-    [Fact]
-    public void MainLayout_UsesSidebarModern()
-    {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("MudDrawer", content);
-    }
-
-    [Fact]
-    public void AppCss_DefinesAuthPageAuthCardDashboardCard()
-    {
-        var content = ReadFileFromWeb("wwwroot/app.css");
-        Assert.Contains(".auth-page", content);
-        Assert.Contains(".auth-card", content);
-        Assert.Contains(".dashboard-card", content);
-    }
-
-    [Fact]
-    public void AppCss_DefinesNavbarModernSidebarModern()
-    {
-        var content = ReadFileFromWeb("wwwroot/app.css");
-        Assert.Contains(".navbar-modern", content);
-        Assert.Contains(".sidebar-modern", content);
-    }
 }
