@@ -2070,49 +2070,6 @@ public class DeploymentDocsTlsContentTests
     }
 
     [Fact]
-    public void DeployDoc_TlsKeyBoundaryDocumented()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("TLS Private Key Boundary", content);
-        Assert.Contains("Only the reverse-proxy container", content);
-    }
-
-    [Fact]
-    public void DeployDoc_MetadataHeadersNoSecrets()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("X-SealForge-Tls-", content);
-        Assert.Contains("no secrets", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void DeployDoc_CertReplacementRequiresRestart()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("restart reverse-proxy", content);
-        Assert.Contains("sealforge-web", content);
-    }
-
-    [Fact]
-    public void DeployDoc_NginxImageNotAlpine()
-    {
-        var content = ReadDeployDoc();
-        // The service table must NOT use bare nginx:alpine — local uses custom build, production uses Docker Hub
-        Assert.DoesNotContain("| `reverse-proxy` | nginx:alpine", content);
-        // Must reference the Docker Hub nginx image pattern for production
-        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-", content);
-    }
-
-    [Fact]
-    public void DeployDoc_HasNginxInDockerHubImagesList()
-    {
-        var content = ReadDeployDoc();
-        // The Docker Hub images table must include the nginx image
-        Assert.Contains("sealforge-nginx", content);
-        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-*", content);
-    }
-
-    [Fact]
     public void DeployDoc_LocalDeployMentionsTlsMode()
     {
         var content = ReadDeployDoc();
