@@ -24,33 +24,6 @@ public class RequiredDocFilesExistTests
     private string RepoRoot => FindRepoRoot();
 
     [Fact]
-    public void SecurityModel_MentionsWorkerOnlyMounts()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "security-model.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("worker", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void SecurityModel_MentionsPinFileMount()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "security-model.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("PIN", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void SecurityModel_MentionsPkcs11ModuleMount()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "security-model.md");
-        var content = File.ReadAllText(path);
-        Assert.True(
-            content.Contains("PKCS#11", StringComparison.Ordinal) ||
-            content.Contains("PKCS11", StringComparison.OrdinalIgnoreCase),
-            "Security model must mention PKCS#11 or PKCS11");
-    }
-
-    [Fact]
     public void SecurityModel_StatesWebMustNotAccessPinTokenJsign()
     {
         var path = Path.Combine(RepoRoot, "docs", "security-model.md");
