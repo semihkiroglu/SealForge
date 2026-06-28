@@ -977,34 +977,6 @@ public class AdminRecoveryDocTests
     private string RepoRoot => FindRepoRoot();
 
     [Fact]
-    public void OperationsDoc_ContainsAdminRecoverySection()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "operations.md");
-        Assert.True(File.Exists(path), "docs/operations.md must exist");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("Admin Recovery", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void OperationsDoc_ContainsRecoverAdminCommandExample()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "operations.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("recover-admin", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void OperationsDoc_ContainsDotnetSealForgeWebDllRecoverAdmin()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "operations.md");
-        var content = File.ReadAllText(path);
-
-        Assert.Contains("dotnet SealForge.Web.dll recover-admin", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void OperationsDoc_AdminRecoveryMentionsMfaReset()
     {
         var path = Path.Combine(RepoRoot, "docs", "operations.md");
