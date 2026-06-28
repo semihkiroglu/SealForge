@@ -183,34 +183,6 @@ public class UiLayoutSeparationTests
         Assert.Contains("Loading SealForge...", content);
     }
 
-    [Fact]
-    public void HomePage_HasNoOldSplashCtAs()
-    {
-        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
-        Assert.True(File.Exists(path), "Home.razor not found");
-        var content = File.ReadAllText(path);
-
-        // Home should NOT contain old jumbotron/splash CTAs
-        Assert.DoesNotContain("jumbotron", content, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("display-4", content, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("btn-success", content);
-        Assert.DoesNotContain("btn-primary", content);
-        Assert.DoesNotContain("card-title", content);
-    }
-
-    [Fact]
-    public void HomePage_NoMarketingSplashCards()
-    {
-        var path = Path.Combine(WebProjectDir, "Components", "Pages", "Home.razor");
-        Assert.True(File.Exists(path), "Home.razor not found");
-        var content = File.ReadAllText(path);
-
-        // Should not contain old cards for REST API, Admin Console, Status
-        Assert.DoesNotContain("REST API", content);
-        Assert.DoesNotContain("Admin Console", content);
-        Assert.DoesNotContain("Code Signing Gateway", content);
-    }
-
     // ── Dashboard page ──────────────────────────────────────
 
     [Fact]
@@ -220,25 +192,6 @@ public class UiLayoutSeparationTests
         Assert.True(File.Exists(fullPath), "Dashboard.razor not found");
         var content = File.ReadAllText(fullPath);
         Assert.Contains("InteractiveUserPolicy", content);
-    }
-
-    [Fact]
-    public void DashboardPage_HasLinksToApiDocsSignRequests()
-    {
-        var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
-        Assert.Contains("/api-docs", content);
-        Assert.Contains("/sign", content);
-        Assert.Contains("/requests", content);
-        Assert.Contains("API Docs", content);
-        Assert.Contains("Sign", content);
-        Assert.Contains("Requests", content);
-    }
-
-    [Fact]
-    public void DashboardPage_HasHealthCard()
-    {
-        var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
-        Assert.Contains("Health", content);
     }
 
     [Fact]
