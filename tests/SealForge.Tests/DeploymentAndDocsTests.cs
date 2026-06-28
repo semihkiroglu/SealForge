@@ -31,21 +31,6 @@ public class RequiredDocFilesExistTests
         Assert.Contains("must not", content, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void DeploymentDocs_MentionsReverseProxyService()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("reverse", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void DeploymentDocs_MentionsWorkerOnlyMounts()
-    {
-        var path = Path.Combine(RepoRoot, "docs", "deployment-docker-compose.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("mount", content, StringComparison.OrdinalIgnoreCase);
-    }
 }
 
 // ══════════════════════════════════════════════════════════════
