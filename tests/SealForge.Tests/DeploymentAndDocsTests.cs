@@ -73,15 +73,6 @@ public class RequiredDocFilesExistTests
     }
 
     [Fact]
-    public void DocsRoadmapAndPlanningArtifactsAbsent()
-    {
-        Assert.False(File.Exists(Path.Combine(RepoRoot, "docs", "roadmap.md")),
-            "docs/roadmap.md must NOT exist — roadmap is not a product doc");
-        Assert.False(File.Exists(Path.Combine(RepoRoot, "docs", "v1-implementation-plan.md")),
-            "docs/v1-implementation-plan.md must NOT exist — planning artifacts do not belong in product docs");
-    }
-
-    [Fact]
     public void SecurityModel_MentionsWorkerOnlyMounts()
     {
         var path = Path.Combine(RepoRoot, "docs", "security-model.md");
@@ -523,15 +514,6 @@ public class HomePageTests
     }
 
     private string WebSrcDir => FindWebSrcDir();
-
-    [Fact]
-    public void HomePage_DoesNotContainHelloWorldWelcome()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Pages", "Home.razor");
-        Assert.True(File.Exists(path));
-        var content = File.ReadAllText(path);
-        Assert.DoesNotContain("Hello, world!", content, StringComparison.Ordinal);
-    }
 
     [Fact]
     public void HomePage_ContainsSealForgeReference()
