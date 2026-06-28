@@ -5,11 +5,16 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using OtpNet;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -2911,4 +2916,195 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
 
         return db;
     }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 26. API key authentication handler tests
+// ══════════════════════════════════════════════════════════════
+
+/// <summary>
+/// Tests the HTTP-level API key authentication handler (ApiKeyAuthenticationHandler).
+/// Covers header parsing, credential validation, access policy, rate limiting, and
+/// IP allowlist enforcement.
+/// </summary>
+public class ApiKeyAuthenticationHandlerTests
+{
+    [Fact]
+    public async Task HandleAuthenticateAsync_ValidApiKeyHeader_Succeeds()
+    {
+        var (handler, _) = CreateHandlerWithDbContext(out var db);
+        var apiKey = "sf_test-valid-key-12345678";
+        var hasher = new TestApiKeyHasher();
+        var hash = hasher.Hash(apiKey);
+
+        var client = new ApiClient("test-client", apiKey[..10], hash);
+        db.ApiClients.Add(client);
+        db.SaveChanges();
+
+        var context = new DefaultHttpContext();
+        context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
+        var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(result.Principal);
+        Assert.Equal(client.Name, result.Principal.FindFirst(ClaimTypes.Name)?.Value);
+        Assert.Equal(client.Id.ToString(), result.Principal.FindFirst(ClaimTypes.NameIdentifier)?.Value);
+        Assert.Equal(AuthConstants.AuthMethodApiKey, result.Principal.FindFirst(AuthConstants.AuthMethodClaim)?.Value);
+    }
+
+    [Fact]
+    public async Task HandleAuthenticateAsync_MissingHeader_ReturnsNoResult()
+    {
+        var (handler, _) = CreateHandlerWithDbContext(out _);
+
+        var context = new DefaultHttpContext();
+        var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.None); // NoResult
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task HandleAuthenticateAsync_InvalidApiKey_Fails()
+    {
+        var (handler, _) = CreateHandlerWithDbContext(out _);
+
+        var context = new DefaultHttpContext();
+        context.Request.Headers["Authorization"] = "Bearer sf_nonexistent-key-00000";
+        var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task HandleAuthenticateAsync_DisabledClient_Fails()
+    {
+        var (handler, _) = CreateHandlerWithDbContext(out var db);
+        var apiKey = "sf_test-disabled-key-12345";
+        var hasher = new TestApiKeyHasher();
+        var hash = hasher.Hash(apiKey);
+
+        var client = new ApiClient("disabled-client", apiKey[..10], hash);
+        client.Disable();
+        db.ApiClients.Add(client);
+        db.SaveChanges();
+
+        var context = new DefaultHttpContext();
+        context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
+        var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task HandleAuthenticateAsync_RateLimitedClient_Fails()
+    {
+        var rateLimiter = new TestInMemoryApiClientRateLimiter(0, 60);
+        var db = CreateEmptyDbContext();
+        var handler = new ApiKeyAuthenticationHandler(
+            new TestOptionsMonitor<ApiKeyAuthenticationOptions>(new ApiKeyAuthenticationOptions()),
+            NullLoggerFactory.Instance,
+            UrlEncoder.Default,
+            db,
+            new TestApiKeyHasher(),
+            new TestApiClientAccessPolicy(),
+            rateLimiter);
+
+        var apiKey = "sf_test-rate-limited-key-123";
+        var hasher = new TestApiKeyHasher();
+        var hash = hasher.Hash(apiKey);
+        var client = new ApiClient("ratelimited-client", apiKey[..10], hash);
+        db.ApiClients.Add(client);
+        db.SaveChanges();
+
+        var context = new DefaultHttpContext();
+        context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
+        var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task HandleAuthenticateAsync_IpNotAllowed_Fails()
+    {
+        var (handler, _) = CreateHandlerWithDbContext(out var db);
+        var apiKey = "sf_test-ip-blocked-key-12345";
+        var hasher = new TestApiKeyHasher();
+        var hash = hasher.Hash(apiKey);
+
+        var client = new ApiClient("ip-blocked-client", apiKey[..10], hash);
+        // Set IpAllowlist via reflection (private set in domain)
+        var ipField = typeof(ApiClient).GetField("<IpAllowlist>k__BackingField",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ipField.SetValue(client, "10.0.0.1");
+        db.ApiClients.Add(client);
+        db.SaveChanges();
+
+        var context = new DefaultHttpContext();
+        context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
+        context.Request.Headers["X-Forwarded-For"] = "10.0.0.99";
+        var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
+        await handler.InitializeAsync(scheme, context);
+
+        var result = await handler.AuthenticateAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Principal);
+    }
+
+    // ── Test helpers ───────────────────────────────────────────
+
+    private static (ApiKeyAuthenticationHandler, SealForgeDbContext) CreateHandlerWithDbContext(out SealForgeDbContext db)
+    {
+        db = CreateEmptyDbContext();
+        var rateLimiter = new TestInMemoryApiClientRateLimiter(1000, 60);
+        var handler = new ApiKeyAuthenticationHandler(
+            new TestOptionsMonitor<ApiKeyAuthenticationOptions>(new ApiKeyAuthenticationOptions()),
+            NullLoggerFactory.Instance,
+            UrlEncoder.Default,
+            db,
+            new TestApiKeyHasher(),
+            new TestApiClientAccessPolicy(),
+            rateLimiter);
+        return (handler, db);
+    }
+
+    private static SealForgeDbContext CreateEmptyDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        return new SealForgeDbContext(options);
+    }
+}
+
+/// <summary>
+/// Simple IOptionsMonitor{T} test implementation.
+/// </summary>
+internal class TestOptionsMonitor<T> : IOptionsMonitor<T> where T : class, new()
+{
+    private readonly T _value;
+    public TestOptionsMonitor(T value) => _value = value;
+    public T CurrentValue => _value;
+    public T Get(string? name) => _value;
+    public IDisposable? OnChange(Action<T, string?> listener) => null;
 }
