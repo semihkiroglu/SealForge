@@ -346,6 +346,26 @@ public class InitialSetupService
         return $"sf-{hex[..4]}-{hex[4..]}";
     }
 
+    /// <summary>
+    /// Produces a hex-encoded SHA-256 hash of the setup code for in-memory comparison.
+    /// </summary>
+    /// <remarks>
+    /// SHA-256 is appropriate here because:
+    /// - The hash is stored ONLY in memory (never persisted to the database).
+    /// - The setup code is single-use (consumed on first successful validation).
+    /// - The hash is cleared from memory immediately upon consumption.
+    /// - The code is regenerated on every service restart (volatile in-memory state).
+    /// - The code has ~192 bits of entropy (24 random bytes).
+    /// - Rate limiting prevents brute-force attacks (5 attempts/min/IP).
+    /// - The comparison uses ordinal (not timing-safe) because the hash is
+    ///   cleared after the first match — there are no subsequent comparisons
+    ///   to leak timing information.
+    /// PasswordHasher would add complexity (requires a User instance) without
+    /// proportional benefit for an ephemeral, never-persisted verification code.
+    /// For persisted password hashes (recovery codes, admin passwords), the
+    /// codebase uses PasswordHasher<User> via AdminPasswordResetService and
+    /// CompleteSetupAsync.
+    /// </remarks>
     private static string HashCode(string code)
     {
         var bytes = Encoding.UTF8.GetBytes(code);

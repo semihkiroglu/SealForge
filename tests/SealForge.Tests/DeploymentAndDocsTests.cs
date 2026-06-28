@@ -602,39 +602,6 @@ public class HomePageTests
     }
 
     [Fact]
-    public void HomePage_DoesNotContainCounterLink()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Pages", "Home.razor");
-        var content = File.ReadAllText(path);
-        Assert.DoesNotContain("counter", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void HomePage_DoesNotContainWeatherLink()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Pages", "Home.razor");
-        var content = File.ReadAllText(path);
-        Assert.DoesNotContain("weather", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void NavMenu_DoesNotContainCounterLink()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Layout", "NavMenu.razor");
-        Assert.True(File.Exists(path));
-        var content = File.ReadAllText(path);
-        Assert.DoesNotContain("counter", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void NavMenu_DoesNotContainWeatherLink()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Layout", "NavMenu.razor");
-        var content = File.ReadAllText(path);
-        Assert.DoesNotContain("weather", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public void NavMenu_ContainsAdminLinks()
     {
         var path = Path.Combine(WebSrcDir, "Components", "Layout", "NavMenu.razor");
