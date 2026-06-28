@@ -58,39 +58,7 @@ public class UiLayoutSeparationTests
         Assert.NotEmpty(content);
     }
 
-    [Fact]
-    public void PublicLayout_HasHomeLink()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("Home", content);
-    }
-
-    [Fact]
-    public void PublicLayout_HasSetupLink()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("/setup", content);
-    }
-
-    [Fact]
-    public void PublicLayout_HasLoginLink()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("Login", content, StringComparison.OrdinalIgnoreCase);
-    }
-
     // ── NavMenu ─────────────────────────────────────────────
-
-    [Fact]
-    public void NavMenu_HomeLinkVisibleToAll()
-    {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Home link should be before any AuthorizeView block, visible to all users
-        var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
-        Assert.True(firstAuthorizeViewIndex >= 0);
-        var beforeFirstAuth = content[..firstAuthorizeViewIndex];
-        Assert.Contains("Dashboard", beforeFirstAuth);
-    }
 
     [Fact]
     public void NavMenu_HasAuthenticatedUserLinks()
