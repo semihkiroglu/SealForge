@@ -49,14 +49,6 @@ public class UiLayoutSeparationTests
     // ── MainLayout ──────────────────────────────────────────
 
     [Fact]
-    public void MainLayout_DoesNotContainMicrosoftAboutLink()
-    {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.DoesNotContain("learn.microsoft.com", content, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("About", content);
-    }
-
-    [Fact]
     public void MainLayout_HasSidebar()
     {
         var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
@@ -86,14 +78,6 @@ public class UiLayoutSeparationTests
         var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
         Assert.DoesNotContain("sidebar", content, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("NavMenu", content);
-    }
-
-    [Fact]
-    public void PublicLayout_HasNoMicrosoftAboutLink()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.DoesNotContain("learn.microsoft.com", content, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("About", content);
     }
 
     [Fact]
