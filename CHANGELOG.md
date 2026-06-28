@@ -11,10 +11,6 @@
 - **Known V1 limitations** centralized in `README.md`.
 - **CHANGELOG, PIN File Guide, and Trust Store Guide** added to README documentation index.
 
-### Internal
-- Beta.3 release tags preserved exactly as-is — no tag rewrite, move, or force-update.
-- Test coverage: 6 new tests for token re-enable audit behavior (`AdminUiAndHealthTests.cs`).
-
 ## v1.0.0-beta.3 (2026-06-18)
 
 ### Added
