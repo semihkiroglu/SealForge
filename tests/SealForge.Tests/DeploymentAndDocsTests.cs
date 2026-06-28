@@ -602,6 +602,32 @@ public class HomePageTests
     }
 
     [Fact]
+    public void CounterPage_DoesNotExist()
+    {
+        var path = Path.Combine(WebSrcDir, "Components", "Pages", "Counter.razor");
+        Assert.False(File.Exists(path), "Counter.razor must not exist — it is a leftover Blazor template.");
+    }
+
+    [Fact]
+    public void WeatherPage_DoesNotExist()
+    {
+        var path = Path.Combine(WebSrcDir, "Components", "Pages", "Weather.razor");
+        Assert.False(File.Exists(path), "Weather.razor must not exist — it is a leftover Blazor template.");
+    }
+
+    [Fact]
+    public void NoCounterOrWeatherRoutesInPages()
+    {
+        var pagesDir = Path.Combine(WebSrcDir, "Components", "Pages");
+        foreach (var file in Directory.EnumerateFiles(pagesDir, "*.razor", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllText(file);
+            Assert.DoesNotContain("@page \"/counter\"", content, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("@page \"/weather\"", content, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
     public void NavMenu_ContainsAdminLinks()
     {
         var path = Path.Combine(WebSrcDir, "Components", "Layout", "NavMenu.razor");

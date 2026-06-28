@@ -89,7 +89,11 @@ public class InitialSetupService
 
             var attemptedHash = HashCode(code);
 
-            if (!string.Equals(_setupCodeHash, attemptedHash, StringComparison.Ordinal))
+            // Fixed-time comparison to prevent timing side-channel leakage.
+            // Convert hex strings to byte spans for constant-time comparison.
+            var storedBytes = Convert.FromHexString(_setupCodeHash);
+            var attemptedBytes = Convert.FromHexString(attemptedHash);
+            if (!CryptographicOperations.FixedTimeEquals(storedBytes, attemptedBytes))
             {
                 RecordAttempt(clientIp);
                 return SetupCodeValidationResult.InvalidCode;
@@ -347,25 +351,12 @@ public class InitialSetupService
     }
 
     /// <summary>
-    /// Produces a hex-encoded SHA-256 hash of the setup code for in-memory comparison.
+    /// Produces a hex-encoded SHA-256 hash for in-memory, single-use setup code
+    /// comparison. The hash is never persisted; the plaintext code is regenerated
+    /// on every restart. Rate limiting (5/min/IP) and ~192-bit entropy (24 random
+    /// bytes) provide adequate brute-force protection for this ephemeral use case.
+    /// Persisted password hashes use <see cref="PasswordHasher{TUser}"/>.
     /// </summary>
-    /// <remarks>
-    /// SHA-256 is appropriate here because:
-    /// - The hash is stored ONLY in memory (never persisted to the database).
-    /// - The setup code is single-use (consumed on first successful validation).
-    /// - The hash is cleared from memory immediately upon consumption.
-    /// - The code is regenerated on every service restart (volatile in-memory state).
-    /// - The code has ~192 bits of entropy (24 random bytes).
-    /// - Rate limiting prevents brute-force attacks (5 attempts/min/IP).
-    /// - The comparison uses ordinal (not timing-safe) because the hash is
-    ///   cleared after the first match — there are no subsequent comparisons
-    ///   to leak timing information.
-    /// PasswordHasher would add complexity (requires a User instance) without
-    /// proportional benefit for an ephemeral, never-persisted verification code.
-    /// For persisted password hashes (recovery codes, admin passwords), the
-    /// codebase uses PasswordHasher<User> via AdminPasswordResetService and
-    /// CompleteSetupAsync.
-    /// </remarks>
     private static string HashCode(string code)
     {
         var bytes = Encoding.UTF8.GetBytes(code);
