@@ -41,9 +41,11 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 ## Web / Admin UI Security
 
 - Mandatory MFA for all interactive users (password + TOTP).
+- **MFA freshness enforcement** for high-risk operations (token/key re-enable): the admin must have completed MFA verification within the last 5 minutes (`AuthConstants.HighRiskActionMfaFreshnessWindow`). Stale MFA sessions are rejected.
 - Admin UI does **not** collect or handle the token PIN.
 - Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration.
 - Token re-enable requires MFA-authenticated admin with correct confirmation phrase.
+- **Audit sanitization**: All `AuditEvent` records pass through `SensitiveDataSanitizer` at construction, stripping patterns matching PINs, secrets, private keys, file contents, request bodies, and command-line secrets (`--storepass`). Sensitive field keys in audit dictionaries are also removed by `AuditEvent.SanitizeFields()`.
 
 ## Docker Compose Security Hardening
 

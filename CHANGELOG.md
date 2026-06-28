@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.0-beta.4 (2026-06-28)
+
+### Security
+- **Centralized `AuditEvent` for token/key re-enable**: Token/key re-enable actions now create a sanitized, centralized `AuditEvent` with category `TokenReEnable`. Audit data includes admin user ID, key instance ID, and MFA freshness status — no sensitive data (PIN, PKCS#11 path, Jsign command line, private key material) is stored.
+- **Token/key re-enable requires fresh MFA**: Re-enable is gated behind MFA freshness verification (5-minute window per `AuthConstants.HighRiskActionMfaFreshnessWindow`).
+
+### Documentation
+- **Admin recovery docs hash wording corrected**: `docs/operations.md` no longer claims raw SHA-256 for password reset code hashing. The docs now correctly reference ASP.NET Core `PasswordHasher` (cryptographic hash with per-entry salt).
+- **Known V1 limitations** centralized in `README.md`.
+- **CHANGELOG, PIN File Guide, and Trust Store Guide** added to README documentation index.
+
+### Internal
+- Beta.3 release tags preserved exactly as-is — no tag rewrite, move, or force-update.
+- Test coverage: 6 new tests for token re-enable audit behavior (`AdminUiAndHealthTests.cs`).
+
 ## v1.0.0-beta.3 (2026-06-18)
 
 ### Added

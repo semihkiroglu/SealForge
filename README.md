@@ -42,6 +42,9 @@ curl -s http://localhost:5000/api/v1/signing-jobs/health
 - [Docker Compose Deployment](docs/deployment-docker-compose.md)
 - [API Reference](docs/api.md)
 - [Operations Guide](docs/operations.md)
+- [PIN File Guide](docs/pin-file-guide.md)
+- [Trust Store Guide](docs/trust-store-guide.md)
+- [Changelog](CHANGELOG.md)
 
 ---
 
@@ -56,6 +59,22 @@ curl -s http://localhost:5000/api/v1/signing-jobs/health
 | API | Submit → poll status → download (async only) |
 | Auth | Password + TOTP MFA, LDAP realms, API keys |
 | Admin UI | Users, MFA reset, LDAP realms, API clients, signing assignments, jobs, audit, token review, health |
+
+### Known V1 Limitations
+
+SealForge V1 is **single-worker, single-host** and intentionally keeps scope narrow:
+
+| Area | Limitation |
+|------|-----------|
+| Malware scanning | NoOpScanner placeholder only — no real AV integration |
+| Worker | Single worker; no multi-worker orchestration |
+| Storage | Local filesystem only — no S3/Azure Blob |
+| TLS | No mTLS between containers |
+| MFA | TOTP only — no FIDO2/WebAuthn/passkey |
+| Tokens | Single-token; no multi-token or multi-key per job |
+| NuGet | No unpack/inner-sign/repack for `.nupkg` contents |
+| CI plugins | No Jenkins/GitLab/TeamCity-specific endpoints or plugins |
+| SignTool | `osslsigncode` not included; SignTool not relevant (Linux-only worker) |
 
 ---
 
