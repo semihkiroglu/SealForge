@@ -2576,3 +2576,181 @@ public class AdminRecoveryCommandTests
         return (db, serviceProvider, logger);
     }
 }
+
+// ══════════════════════════════════════════════════════════════
+// 24. Interactive Login Service — password flow tests
+// ══════════════════════════════════════════════════════════════
+
+/// <summary>
+/// Covers the runtime decision logic of InteractiveLoginService.LoginWithPasswordAsync()
+/// that the existing contract tests exercise only partially or indirectly:
+/// wrong password rejection, disabled user rejection, admin-without-MFA no-admin-claim,
+/// and security stamp propagation.
+/// </summary>
+public class InteractiveLoginServicePasswordFlowTests
+{
+    [Fact]
+    public async Task LoginWithPasswordAsync_WrongPassword_Fails()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var validTotp = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "wrong-password", validTotp);
+
+        Assert.False(result.Success);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithPasswordAsync_DisabledUser_Fails()
+    {
+        // Arrange a user whose account is disabled.
+        var db = CreateSeededDbContext();
+        var user = db.Users.First();
+        // Set the private backing field via reflection (established pattern in this suite)
+        var field = typeof(User).GetField("<Enabled>k__BackingField",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        field.SetValue(user, false);
+        db.SaveChanges();
+
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var validTotp = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
+
+        Assert.False(result.Success);
+        Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithPasswordAsync_AdminWithoutMfa_GetsNoAdminClaim()
+    {
+        // Arrange an admin user with valid password but no MfaState at all.
+        var db = CreateSeededDbContextWithoutMfa();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        // No TOTP code — with no MfaState the service allows the session for enrollment flow.
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password");
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+        // Admin without MFA must NOT get the admin role claim.
+        Assert.False(result.Principal.HasClaim(
+            AuthConstants.AdminRoleClaim,
+            AuthConstants.AdminRoleValue));
+    }
+
+    [Fact]
+    public async Task LoginWithPasswordAsync_BuildsCorrectSecurityStampClaim()
+    {
+        var db = CreateSeededDbContext();
+        var user = db.Users.First();
+        var expectedStamp = user.SecurityStamp;
+
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var service = new InteractiveLoginService(db, policy, protector, logger);
+
+        var validTotp = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+        Assert.Contains(result.Principal.Claims,
+            c => c.Type == AuthConstants.SecurityStampClaim && c.Value == expectedStamp);
+    }
+
+    // ── InMemory DB helpers ────────────────────────────────────
+
+    private static SealForgeDbContext CreateEmptyDbContext()
+    {
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        return new SealForgeDbContext(options);
+    }
+
+    /// <summary>
+    /// Creates a seeded InMemory database with:
+    /// - A Local realm
+    /// - An admin user with password "admin-password" and TOTP secret "JBSWY3DPEHPK3PXP"
+    /// - MFA enrolled
+    /// </summary>
+    private static SealForgeDbContext CreateSeededDbContext()
+    {
+        var db = CreateEmptyDbContext();
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "admin-password");
+        var identity = new UserIdentity("admin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        // Create MFA state with a known TOTP secret
+        var mfaState = new MfaState(user.Id);
+        var protector = new TestSecretProtector();
+        var plaintextSecret = "JBSWY3DPEHPK3PXP";
+        mfaState.SetProtectedTotpData(protector.Protect(plaintextSecret));
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    /// <summary>
+    /// Creates a seeded InMemory database with an admin user but NO MfaState.
+    /// </summary>
+    private static SealForgeDbContext CreateSeededDbContextWithoutMfa()
+    {
+        var db = CreateEmptyDbContext();
+
+        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        db.AuthRealms.Add(localRealm);
+        db.SaveChanges();
+
+        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        var passwordHash = hasher.HashPassword(user, "admin-password");
+        var identity = new UserIdentity("admin", localRealm, passwordHash: passwordHash);
+        user.AddIdentity(identity);
+        db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        // No MfaState created — user has no MFA enrollment.
+        return db;
+    }
+
+    /// <summary>
+    /// Computes a valid TOTP code for the test secret "JBSWY3DPEHPK3PXP".
+    /// </summary>
+    private static string ComputeTotpCode()
+    {
+        var secretBytes = Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
+        var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
+        return totp.ComputeTotp();
+    }
+}
