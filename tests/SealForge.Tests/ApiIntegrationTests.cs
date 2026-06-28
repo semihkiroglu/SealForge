@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -183,6 +184,42 @@ public class ApiIntegrationTests : IDisposable
             // job.Enqueue() transitions from Created to Queued
             Assert.Equal(SigningJobStatus.Queued, job.Status);
         }
+    }
+
+    [Fact]
+    public async Task GetStatus_AfterSubmitWithValidApiKey_ReturnsQueuedJob()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        // 1. Submit a dummy artifact via the real HTTP endpoint
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var corrId = "st-085-" + Guid.NewGuid().ToString("N")[..8];
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent(corrId), "clientCorrelationId");
+
+        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
+
+        // 2. Parse job ID from response body
+        var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(submitBody);
+        var jobId = submitBody.JobId;
+
+        // 3. Query job status via the real HTTP endpoint
+        var statusResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}");
+        Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+
+        // 4. Verify status response matches the submitted job
+        var statusBody = await statusResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(statusBody);
+        Assert.Equal(jobId, statusBody.JobId);
+        Assert.Equal("Queued", statusBody.Status);
     }
 }
 
