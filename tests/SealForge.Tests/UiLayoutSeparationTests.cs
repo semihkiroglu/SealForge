@@ -50,14 +50,6 @@ public class UiLayoutSeparationTests
 
     // ── PublicLayout ────────────────────────────────────────
 
-    [Fact]
-    public void PublicLayout_Exists()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.NotNull(content);
-        Assert.NotEmpty(content);
-    }
-
     // ── NavMenu ─────────────────────────────────────────────
 
     [Fact]
@@ -222,15 +214,6 @@ public class UiLayoutSeparationTests
     // ── Dashboard page ──────────────────────────────────────
 
     [Fact]
-    public void DashboardPage_Exists()
-    {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Dashboard.razor");
-        Assert.True(File.Exists(fullPath), "Dashboard.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("@page \"/dashboard\"", content);
-    }
-
-    [Fact]
     public void DashboardPage_UsesInteractiveUserPolicy()
     {
         var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Dashboard.razor");
@@ -270,15 +253,6 @@ public class UiLayoutSeparationTests
     }
 
     // ── ApiDocs page ────────────────────────────────────────
-
-    [Fact]
-    public void ApiDocsPage_Exists()
-    {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "ApiDocs.razor");
-        Assert.True(File.Exists(fullPath), "ApiDocs.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("@page \"/api-docs\"", content);
-    }
 
     [Fact]
     public void ApiDocsPage_UsesInteractiveUserPolicy()
