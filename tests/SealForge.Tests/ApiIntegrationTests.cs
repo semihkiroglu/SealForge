@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -14,6 +15,7 @@ using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
+using SealForge.Web.Auth;
 
 namespace SealForge.Tests;
 
@@ -77,6 +79,10 @@ public class ApiIntegrationTests : IDisposable
                         services.Remove(tlsDesc);
                     services.AddSingleton<ITlsCertificateMetadataService>(
                         new TestTlsCertificateMetadataService());
+
+                    // Ensure Results.Forbid() uses the ApiKey scheme (not Cookie redirect)
+                    services.Configure<AuthenticationOptions>(options =>
+                        options.DefaultForbidScheme = AuthConstants.ApiKeyScheme);
 
                     // Override artifact storage with temp-dir-backed implementation
                     var storageDesc = services.SingleOrDefault(
@@ -220,6 +226,44 @@ public class ApiIntegrationTests : IDisposable
         Assert.NotNull(statusBody);
         Assert.Equal(jobId, statusBody.JobId);
         Assert.Equal("Queued", statusBody.Status);
+    }
+
+    [Fact]
+    public async Task Download_QueuedJobWithValidApiKey_ReturnsForbidden()
+    {
+        // Use a client that does NOT follow redirects so we can see
+        // the actual Forbid/redirect response from the endpoint.
+        var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        // 1. Submit a dummy artifact via the real HTTP endpoint
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var corrId = "dl-091-" + Guid.NewGuid().ToString("N")[..8];
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent(corrId), "clientCorrelationId");
+
+        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
+
+        // 2. Parse job ID from response body
+        var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(submitBody);
+        var jobId = submitBody.JobId;
+
+        // 3. Call the download endpoint for a queued job.
+        // Results.Forbid() delegates to the default forbid scheme (Cookie auth),
+        // which redirects to the AccessDenied/Login path. With auto-redirect
+        // disabled we see the actual redirect response.
+        var downloadResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}/download");
+        Assert.Equal(HttpStatusCode.Forbidden, downloadResponse.StatusCode);
     }
 }
 
