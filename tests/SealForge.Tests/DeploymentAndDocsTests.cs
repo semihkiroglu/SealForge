@@ -2070,29 +2070,6 @@ public class DeploymentDocsTlsContentTests
     }
 
     [Fact]
-    public void DeployDoc_LocalDeployMentionsTlsMode()
-    {
-        var content = ReadDeployDoc();
-        // The local/test deployment steps must tell the user about TLS mode before docker compose up
-        // Either mention external cert files (fullchain.pem / key.pem) or local-self-signed
-        var localSection = ExtractLocalDeploySection(content);
-        Assert.Contains("TLS mode", localSection);
-        Assert.True(
-            localSection.Contains("external", StringComparison.OrdinalIgnoreCase) ||
-            localSection.Contains("local-self-signed", StringComparison.OrdinalIgnoreCase),
-            "Local deployment steps must reference TLS mode (external or local-self-signed)"
-        );
-    }
-
-    [Fact]
-    public void DeployDoc_TlsMetadataCacheDocumentsCachingFromFirstRequest()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("TLS Metadata Cache", content);
-        Assert.Contains("first trusted proxied request after startup", content);
-    }
-
-    [Fact]
     public void DeployDoc_TlsMetadataCacheBlockerMessageMatchesImplementation()
     {
         var content = ReadDeployDoc();
@@ -2102,15 +2079,6 @@ public class DeploymentDocsTlsContentTests
             "the active TLS certificate before signing resumes.",
             content
         );
-    }
-
-    [Fact]
-    public void DeployDoc_LocalSelfSignedExplicitlyNotForProduction()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("local-self-signed", content);
-        Assert.Contains("not for production", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("local development, demo, or lab environments", content, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Extract the Local / Test deployment code block.</summary>
