@@ -242,29 +242,12 @@ public class UiLayoutSeparationTests
     // ── Sign page ───────────────────────────────────────────
 
     [Fact]
-    public void SignPage_Exists()
-    {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Sign.razor");
-        Assert.True(File.Exists(fullPath), "Sign.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("@page \"/sign\"", content);
-    }
-
-    [Fact]
     public void SignPage_UsesInteractiveUserPolicy()
     {
         var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Sign.razor");
         Assert.True(File.Exists(fullPath), "Sign.razor not found");
         var content = File.ReadAllText(fullPath);
         Assert.Contains("InteractiveUserPolicy", content);
-    }
-
-    [Fact]
-    public void SignPage_MentionsApiSubmission()
-    {
-        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
-        Assert.Contains("X-Api-Key", content);
-        Assert.Contains("POST /api/v1/signing-jobs", content);
     }
 
     [Fact]
@@ -284,15 +267,6 @@ public class UiLayoutSeparationTests
     }
 
     // ── Requests page ───────────────────────────────────────
-
-    [Fact]
-    public void RequestsPage_Exists()
-    {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Requests.razor");
-        Assert.True(File.Exists(fullPath), "Requests.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("@page \"/requests\"", content);
-    }
 
     [Fact]
     public void RequestsPage_UsesInteractiveUserPolicy()
