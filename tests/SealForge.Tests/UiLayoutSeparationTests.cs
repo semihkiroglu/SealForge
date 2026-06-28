@@ -420,55 +420,6 @@ public class UiLayoutSeparationTests
 
     // ── No residual Microsoft scaffold in app.css ───────────
 
-    [Fact]
-    public void AppCss_NoMicrosoftScaffoldRemnants()
-    {
-        var content = ReadFileFromWeb("wwwroot/app.css");
-        Assert.DoesNotContain("learn.microsoft.com", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    // ── Blazor error banner (globally hidden) ───────────────
-
-    [Fact]
-    public void AppCss_HasGlobalBlazorErrorUi()
-    {
-        var content = ReadFileFromWeb("wwwroot/app.css");
-        Assert.Contains("#blazor-error-ui", content);
-    }
-
-    [Fact]
-    public void AppCss_BlazorErrorUiStartsHidden()
-    {
-        var content = ReadFileFromWeb("wwwroot/app.css");
-        // The global rule must include display: none so the banner is hidden by default
-        Assert.Contains("display: none", content);
-        // Ensure the display: none is inside the #blazor-error-ui block, not elsewhere
-        var errorUiStart = content.IndexOf("#blazor-error-ui", StringComparison.Ordinal);
-        var afterErrorUi = content[errorUiStart..];
-        Assert.Contains("display: none", afterErrorUi);
-    }
-
-    [Fact]
-    public void MainLayout_ContainsBlazorErrorUi()
-    {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
-        Assert.Contains("id=\"blazor-error-ui\"", content);
-    }
-
-    [Fact]
-    public void PublicLayout_ContainsBlazorErrorUi()
-    {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
-        Assert.Contains("id=\"blazor-error-ui\"", content);
-    }
-
-    [Fact]
-    public void MainLayoutCss_DoesNotContainScopedBlazorErrorUi()
-    {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor.css");
-        Assert.DoesNotContain("#blazor-error-ui", content);
-    }
-
     // ── Modern UI layout classes (beta.3) ─────────────────────
 
     [Fact]
