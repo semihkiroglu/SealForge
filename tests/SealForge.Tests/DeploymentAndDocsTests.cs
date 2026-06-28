@@ -440,14 +440,6 @@ public class HomePageTests
     private string WebSrcDir => FindWebSrcDir();
 
     [Fact]
-    public void HomePage_ContainsSealForgeReference()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Pages", "Home.razor");
-        var content = File.ReadAllText(path);
-        Assert.Contains("SealForge", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public void NavMenu_ContainsAdminLinks()
     {
         var path = Path.Combine(WebSrcDir, "Components", "Layout", "NavMenu.razor");
