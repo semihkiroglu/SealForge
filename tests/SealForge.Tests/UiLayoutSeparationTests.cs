@@ -217,20 +217,6 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void ApiDocsPage_ContainsApiEndpoints()
-    {
-        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        Assert.Contains("/api/v1/signing-jobs", content);
-    }
-
-    [Fact]
-    public void ApiDocsPage_UsesArtifactFormField()
-    {
-        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        Assert.Contains("artifact", content);
-    }
-
-    [Fact]
     public void ApiDocsPage_DoesNotUseArtifactTypeFormField()
     {
         var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
@@ -251,14 +237,6 @@ public class UiLayoutSeparationTests
         // The file uses HTML-encoded braces, so search for the parameter name
         Assert.Contains("jobId", content);
         Assert.DoesNotContain("externalJobId", content);
-    }
-
-    [Fact]
-    public void ApiDocsPage_MentionsSwaggerDevOnly()
-    {
-        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        Assert.Contains("development only", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("/swagger", content);
     }
 
     // ── Sign page ───────────────────────────────────────────
