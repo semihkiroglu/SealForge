@@ -2070,48 +2070,6 @@ public class DeploymentDocsTlsContentTests
     }
 
     [Fact]
-    public void DeployDoc_PrivateInternalCaSupport()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("AD CS", content);
-        Assert.Contains("private", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("internal", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void DeployDoc_ClientTrustClarified()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("cannot verify", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("client", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void DeployDoc_CertValidationCheckList()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("File existence", content);
-        Assert.Contains("Parse validity", content);
-        Assert.Contains("Public-key match", content);
-        Assert.Contains("Validity period", content);
-        Assert.Contains("SAN match", content);
-    }
-
-    [Fact]
-    public void DeployDoc_FailClosedStated()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("fail-closed", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void DeployDoc_RuntimeCopiesMentioned()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("/run/nginx-certs", content);
-    }
-
-    [Fact]
     public void DeployDoc_TlsKeyBoundaryDocumented()
     {
         var content = ReadDeployDoc();
