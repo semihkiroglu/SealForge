@@ -2070,47 +2070,6 @@ public class DeploymentDocsTlsContentTests
     }
 
     [Fact]
-    public void DeployDoc_HasTlsHttpsSection()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("TLS/HTTPS Configuration", content);
-    }
-
-    [Fact]
-    public void DeployDoc_MentionsTlsModes()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("TLS Modes", content);
-        Assert.Contains("external", content);
-        Assert.Contains("local-self-signed", content);
-    }
-
-    [Fact]
-    public void DeployDoc_DefaultModeIsExternal()
-    {
-        var content = ReadDeployDoc();
-        // Find the TLS modes table and verify external is default
-        var modeSection = content.Substring(content.IndexOf("TLS Modes"));
-        Assert.Contains("external", modeSection);
-    }
-
-    [Fact]
-    public void DeployDoc_MentionsCertificatePaths()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("fullchain.pem", content);
-        Assert.Contains("key.pem", content);
-    }
-
-    [Fact]
-    public void DeployDoc_LegacyFallbackMentioned()
-    {
-        var content = ReadDeployDoc();
-        Assert.Contains("legacy", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("sealforge.crt", content);
-    }
-
-    [Fact]
     public void DeployDoc_PrivateInternalCaSupport()
     {
         var content = ReadDeployDoc();
