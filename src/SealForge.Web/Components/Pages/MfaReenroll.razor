@@ -12,118 +12,111 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ISecretProtector SecretProtector
 
-<h3>MFA Re-Enrollment</h3>
+<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 560px;">
 
-@if (!string.IsNullOrEmpty(Message))
-{
-    <div class="alert @(MessageIsError ? "alert-danger" : "alert-success")">@Message</div>
-}
+    @if (!string.IsNullOrEmpty(Message))
+    {
+        <MudAlert Severity="@(MessageIsError ? Severity.Error : Severity.Success)" Class="mb-4" Dense="true">
+            @Message
+        </MudAlert>
+    }
 
-@if (state == ReenrollState.SetupComplete)
-{
-    <div class="card">
-        <div class="card-header">
-            <h5>Re-Enrollment Successful</h5>
-        </div>
-        <div class="card-body">
-            <p>
-                Your TOTP MFA has been re-enrolled successfully. New recovery codes have been generated.
-            </p>
-            <p>
-                <strong>Save these recovery codes in a secure location.</strong>
-                Each code is single-use and can be used to regain access if you lose your authenticator device.
-            </p>
-            <div class="mb-3">
-                <textarea class="form-control font-monospace" rows="5" readonly>@recoveryCodesDisplay</textarea>
-            </div>
-            <button class="btn btn-primary" @onclick="ProceedToApp">
+    @if (state == ReenrollState.SetupComplete)
+    {
+        <MudText Typo="Typo.h5" GutterBottom="true">Re-Enrollment Successful</MudText>
+        <MudText Class="mb-4">
+            Your TOTP MFA has been re-enrolled successfully. New recovery codes have been generated.
+        </MudText>
+
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            <strong>Save these recovery codes in a secure location.</strong>
+            Each code is single-use and can be used to regain access if you lose your authenticator device.
+        </MudAlert>
+
+        <MudTextField @bind-Value="recoveryCodesDisplay" Label="Recovery Codes"
+                      Variant="Variant.Outlined" Lines="5" ReadOnly="true"
+                      Class="mb-4 font-monospace" />
+
+        <div class="d-flex gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToApp">
                 Continue to Application
-            </button>
-            <button class="btn btn-outline-secondary" @onclick="CopyRecoveryCodes">
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="CopyRecoveryCodes">
                 Copy Recovery Codes
-            </button>
+            </MudButton>
         </div>
-    </div>
-}
-else if (state == ReenrollState.Verifying)
-{
-    <div class="card">
-        <div class="card-header">
-            <h5>Step 2: Verify TOTP Code</h5>
-        </div>
-        <div class="card-body">
-            <p>
-                Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator),
-                or manually enter the secret key.
-            </p>
+    }
+    else if (state == ReenrollState.Verifying)
+    {
+        <MudText Typo="Typo.h5" GutterBottom="true">Step 2: Verify TOTP Code</MudText>
+        <MudText Class="mb-4 mud-text-secondary">
+            Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator),
+            or manually enter the secret key.
+        </MudText>
 
-            <div class="mb-3 text-center">
-                @if (!string.IsNullOrEmpty(qrCodeUri))
-                {
-                    <div class="mb-2">
-                        <img src="@qrCodeUri" alt="TOTP QR Code" style="width: 200px; height: 200px;"
-                             onerror="this.style.display='none'" />
-                    </div>
-                }
-                <div class="mb-2">
-                    <strong>Secret key:</strong>
-                    <code class="user-select-all">@plaintextSecret</code>
-                </div>
-                <button class="btn btn-sm btn-outline-secondary" @onclick="CopySecret">
-                    Copy Secret
-                </button>
+        @if (!string.IsNullOrEmpty(qrCodeUri))
+        {
+            <div class="text-center mb-4">
+                <img src="@qrCodeUri" alt="TOTP QR Code" style="width: 200px; height: 200px;"
+                     onerror="this.style.display='none'" />
             </div>
+        }
 
-            <p>Enter the 6-digit code from your authenticator app to verify:</p>
-            <div class="mb-3">
-                <input type="text" class="form-control" maxlength="6"
-                       @bind="verificationCode"
-                       placeholder="000000"
-                       disabled="@isVerifying" />
-            </div>
-            <button class="btn btn-primary" @onclick="VerifyCode" disabled="@isVerifying">
+        <MudPaper Class="pa-3 mb-4" Elevation="0" Style="background: var(--mud-palette-background-gray);">
+            <MudText><strong>Secret key:</strong></MudText>
+            <MudText Class="font-monospace user-select-all">@plaintextSecret</MudText>
+        </MudPaper>
+
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Secondary"
+                   OnClick="CopySecret" Class="mb-4">
+            Copy Secret
+        </MudButton>
+
+        <MudText Class="mb-3">Enter the 6-digit code from your authenticator app to verify:</MudText>
+
+        <MudTextField @bind-Value="verificationCode" Label="Verification Code"
+                      Variant="Variant.Outlined" MaxLength="6"
+                      Placeholder="000000" Disabled="@isVerifying" Class="mb-4" />
+
+        <div class="d-flex gap-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       OnClick="VerifyCode" Disabled="@isVerifying">
                 @(isVerifying ? "Verifying..." : "Verify & Complete")
-            </button>
-            <button class="btn btn-secondary ms-2" @onclick="RestartSetup">
+            </MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="RestartSetup">
                 Start Over
-            </button>
+            </MudButton>
         </div>
-    </div>
-}
-else if (state == ReenrollState.SettingUp)
-{
-    <div class="card">
-        <div class="card-header">
-            <h5>Step 1: Set Up Authenticator App</h5>
-        </div>
-        <div class="card-body">
-            <div class="alert alert-info">
-                <p>
-                    MFA re-enrollment is required for your account. This typically happens after using a recovery code
-                    or after an administrator resets your MFA.
-                </p>
-                <p>
-                    You will need an authenticator app that supports TOTP (time-based one-time passwords).
-                </p>
-            </div>
-            <button class="btn btn-primary" @onclick="BeginSetup">
-                Begin Setup
-            </button>
-        </div>
-    </div>
-}
-else
-{
-    <div class="card">
-        <div class="card-header">
-            <h5>Access Restricted</h5>
-        </div>
-        <div class="card-body">
-            <p>You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.</p>
-            <button class="btn btn-secondary" @onclick="Logout">Log Out and Return to Login</button>
-        </div>
-    </div>
-}
+    }
+    else if (state == ReenrollState.SettingUp)
+    {
+        <MudText Typo="Typo.h5" GutterBottom="true">Step 1: Set Up Authenticator App</MudText>
+
+        <MudAlert Severity="Severity.Info" Class="mb-4">
+            <MudText>
+                MFA re-enrollment is required for your account. This typically happens after using a recovery code
+                or after an administrator resets your MFA.
+            </MudText>
+            <MudText Class="mt-2">
+                You will need an authenticator app that supports TOTP (time-based one-time passwords).
+            </MudText>
+        </MudAlert>
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BeginSetup">
+            Begin Setup
+        </MudButton>
+    }
+    else
+    {
+        <MudText Typo="Typo.h5" GutterBottom="true">Access Restricted</MudText>
+        <MudText Class="mb-4">
+            You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.
+        </MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout">
+            Log Out and Return to Login
+        </MudButton>
+    }
+</MudPaper>
 
 @code {
     private enum ReenrollState { Checking, SettingUp, Verifying, SetupComplete }
@@ -161,36 +154,30 @@ else
         var mfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
         if (mfaState == null)
         {
-            // No MFA state — user needs enrollment (possibly never enrolled)
             state = ReenrollState.SettingUp;
             return;
         }
 
-        // Check if re-enrollment is required
         if (mfaState.ResetRequired || mfaState.RecoveryCodeReenrollRequired || !mfaState.Enrolled)
         {
             state = ReenrollState.SettingUp;
             return;
         }
 
-        // User already has valid MFA — redirect to home
         SetMessage("Your MFA is already configured and active.", false);
         state = ReenrollState.SetupComplete;
     }
 
     private async Task BeginSetup()
     {
-        // Generate a new TOTP secret (random 20 bytes = 32 base32 chars)
         var secretBytes = new byte[20];
         System.Security.Cryptography.RandomNumberGenerator.Fill(secretBytes);
         generatedSecret = OtpNet.Base32Encoding.ToString(secretBytes);
         plaintextSecret = generatedSecret;
 
-        // Get user info for the QR code
         var httpContext = HttpContextAccessor.HttpContext;
         var displayName = httpContext?.User.FindFirst(AuthConstants.DisplayNameClaim)?.Value ?? "User";
 
-        // Build otpauth URI for QR code
         var issuer = Uri.EscapeDataString("SealForge");
         var accountName = Uri.EscapeDataString(displayName);
         qrCodeUri = $"otpauth://totp/{issuer}:{accountName}?secret={plaintextSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
@@ -218,7 +205,6 @@ else
 
         try
         {
-            // Validate the TOTP code against the generated secret
             var secretBytes = OtpNet.Base32Encoding.ToBytes(generatedSecret);
             var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
             long timeWindowUsed;
@@ -229,7 +215,6 @@ else
                 return;
             }
 
-            // Code is valid — complete enrollment
             var httpContext = HttpContextAccessor.HttpContext;
             var userIdStr = httpContext?.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
             if (string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
@@ -239,7 +224,6 @@ else
                 return;
             }
 
-            // Get or create MFA state
             var mfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
             if (mfaState == null)
             {
@@ -247,21 +231,15 @@ else
                 Db.MfaStates.Add(mfaState);
             }
 
-            // Protect the TOTP secret
             var protectedData = SecretProtector.Protect(generatedSecret);
-
-            // Mark enrolled: clears ResetRequired, sets Enrolled=true
             mfaState.MarkEnrolled(protectedData);
-            // Clear any recovery-code-reenroll flag
             mfaState.ClearRecoveryCodeReenrollRequired();
 
-            // Regenerate recovery codes (invalidate old ones, create new ones)
             var oldCodes = await Db.RecoveryCodes
                 .Where(rc => rc.UserId == userId)
                 .ToListAsync();
             Db.RecoveryCodes.RemoveRange(oldCodes);
 
-            // Use PasswordHasher for recovery code hashing (same as login service)
             var user = await Db.Users.FindAsync(userId);
             var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
 
@@ -279,7 +257,6 @@ else
             }
             Db.RecoveryCodes.AddRange(codeEntities);
 
-            // Record audit event
             var auditEvent = new AuditEvent(
                 "MfaReenroll",
                 $"User {userId} completed MFA re-enrollment with new TOTP and recovery codes");
@@ -287,7 +264,6 @@ else
 
             await Db.SaveChangesAsync();
 
-            // Display recovery codes
             recoveryCodesDisplay = string.Join(Environment.NewLine, newCodes);
             state = ReenrollState.SetupComplete;
             SetMessage("MFA re-enrollment completed successfully!", false);
@@ -304,8 +280,6 @@ else
 
     private async Task CopyRecoveryCodes()
     {
-        // The recovery codes are displayed in a textarea — user can copy manually
-        // This is a UX helper that complements the textarea
         SetMessage("Recovery codes displayed above. Copy and store them securely.", false);
         await Task.CompletedTask;
     }
@@ -328,7 +302,6 @@ else
 
     private async Task ProceedToApp()
     {
-        // Redirect to home — the user now has a valid MFA session
         Navigation.NavigateTo("/", forceLoad: true);
         await Task.CompletedTask;
     }
