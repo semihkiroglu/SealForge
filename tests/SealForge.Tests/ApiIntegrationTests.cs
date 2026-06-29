@@ -356,6 +356,20 @@ public class ApiIntegrationTests : IDisposable
         // Request without API key is rejected at the auth middleware
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Download_WithInvalidApiKey_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", "sf_" + new string('z', 62));
+
+        var unknownJobId = Guid.NewGuid();
+        var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
+
+        // Invalid API key is rejected at the auth middleware
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
