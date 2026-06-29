@@ -7,6 +7,18 @@ SealForge exposes a REST API for submitting signing jobs, checking job status, a
 **Base URL**: `https://your-sealforge-host/api/v1`  
 **API Documentation**: Interactive Swagger UI available at `/swagger` when running in development mode.
 
+## Authentication
+
+All API requests require an API key sent via the `Authorization` header using the Bearer scheme:
+
+```http
+Authorization: Bearer <api-key>
+```
+
+API keys are managed through the Admin UI and authenticated via their hashed value. There is no X-Api-Key header support, fallback, or legacy compatibility path. Requests without a valid Bearer token receive a `401 Unauthorized` response.
+
+**Important**: The API key is not the same as a user password. API keys are long-lived credentials intended for automated CI/CD clients. User passwords are used only for interactive Admin UI login, which also requires TOTP MFA.
+
 ## API Flow
 
 ```
@@ -56,18 +68,23 @@ build-123
 **curl**:
 ```bash
 curl -X POST https://sealforge.example.com/api/v1/signing-jobs \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
   -F "artifact=@my-app.exe" \
   -F "clientCorrelationId=build-123"
 ```
 
 **PowerShell**:
 ```powershell
+$headers = @{
+    Authorization = "Bearer $env:SEALFORGE_API_KEY"
+}
 $form = @{
     artifact = Get-Item -Path ".\my-app.exe"
     clientCorrelationId = "build-123"
 }
 Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
   -Method Post `
+  -Headers $headers `
   -Form $form
 ```
 
@@ -93,12 +110,15 @@ GET /api/v1/signing-jobs/{jobId}
 
 **curl**:
 ```bash
-curl -s https://sealforge.example.com/api/v1/signing-jobs/abc123def456... | jq .
+curl -s https://sealforge.example.com/api/v1/signing-jobs/abc123def456... \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq .
 ```
 
 **PowerShell**:
 ```powershell
-Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123def456..."
+$headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
+Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123def456..." `
+  -Headers $headers
 ```
 
 **Response** `200 OK`:
@@ -161,12 +181,15 @@ GET /api/v1/signing-jobs/{jobId}/download
 **curl**:
 ```bash
 curl -o my-app-signed.exe \
-  https://sealforge.example.com/api/v1/signing-jobs/abc123def456.../download
+  https://sealforge.example.com/api/v1/signing-jobs/abc123def456.../download \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 
 **PowerShell**:
 ```powershell
+$headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
 Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123def456.../download" `
+  -Headers $headers `
   -OutFile "my-app-signed.exe"
 ```
 
