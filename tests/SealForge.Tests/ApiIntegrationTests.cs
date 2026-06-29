@@ -389,6 +389,26 @@ public class ApiIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithInvalidApiKey_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", "sf_" + new string('z', 62));
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("inv-submit-113"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
