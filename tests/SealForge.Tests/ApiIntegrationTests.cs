@@ -445,6 +445,24 @@ public class ApiIntegrationTests : IDisposable
         // Zero-byte artifact is a validation error
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndNonMultipartRequest_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var jsonContent = new StringContent(
+            "{\"test\": true}",
+            System.Text.Encoding.UTF8,
+            "application/json");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", jsonContent);
+
+        // Non-multipart request is rejected before any artifact processing
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
