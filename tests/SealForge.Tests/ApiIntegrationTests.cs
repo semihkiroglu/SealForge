@@ -949,6 +949,36 @@ public class ApiIntegrationTests : IDisposable
         // Valid Bearer takes precedence; invalid X-Api-Key does not override
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithWrongAuthSchemeAndValidXApiKey_ReturnsCreated()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/signing-jobs");
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Basic", Convert.ToBase64String(
+                System.Text.Encoding.UTF8.GetBytes("test:test")));
+        request.Headers.Add("X-Api-Key", _plaintextKey);
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("wrong-scheme-fallback-156"), "clientCorrelationId");
+
+        request.Content = formContent;
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        // Wrong scheme falls through to X-Api-Key
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var body = await response.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(body);
+        Assert.NotEqual(Guid.Empty, body.JobId);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
