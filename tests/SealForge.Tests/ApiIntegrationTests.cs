@@ -327,6 +327,22 @@ public class ApiIntegrationTests : IDisposable
             Assert.Equal(SigningJobStatus.Processing, job.Status);
         }
     }
+
+    [Fact]
+    public async Task Download_WithValidApiKey_ReturnsNotFoundForUnknownJob()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        // Generate a random unknown job ID — no submission needed
+        var unknownJobId = Guid.NewGuid();
+        var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
+
+        // Authenticated request reaches the protected endpoint and returns
+        // NotFound (404) for a nonexistent job ID.
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
