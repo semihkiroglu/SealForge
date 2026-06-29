@@ -31,6 +31,7 @@ public class ApiIntegrationTests : IDisposable
     private readonly WebApplicationFactory<Program> _factory;
     private readonly string _plaintextKey;
     private readonly string _disabledPlaintextKey;
+    private readonly string _expiredPlaintextKey;
     private readonly string _tempDir;
     private readonly SqliteConnection _sqliteConnection;
     private readonly DbContextOptions<SealForgeDbContext> _sqliteOptions;
@@ -62,6 +63,11 @@ public class ApiIntegrationTests : IDisposable
         _disabledPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var disabledPrefix = _disabledPlaintextKey[..10];
         var disabledHash = hasher.Hash(_disabledPlaintextKey);
+
+        // Generate a third API key for an expired client test
+        _expiredPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var expiredPrefix = _expiredPlaintextKey[..10];
+        var expiredHash = hasher.Hash(_expiredPlaintextKey);
 
         // Create a temp directory for artifact storage
         _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
@@ -145,6 +151,14 @@ public class ApiIntegrationTests : IDisposable
             var disabledClient = new ApiClient("disabled-test-client", disabledPrefix, disabledHash);
             disabledClient.Disable();
             db.ApiClients.Add(disabledClient);
+
+            // Seed an expired client for the expired-key test.
+            // ExpiresAt has a private setter; reflection is needed since the
+            // ApiClient constructor does not accept an expiry parameter.
+            var expiredClient = new ApiClient("expired-test-client", expiredPrefix, expiredHash);
+            typeof(ApiClient).GetProperty("ExpiresAt")
+                ?.SetValue(expiredClient, DateTimeOffset.UtcNow.AddDays(-1));
+            db.ApiClients.Add(expiredClient);
             db.SaveChanges();
         }
     }
@@ -566,6 +580,27 @@ public class ApiIntegrationTests : IDisposable
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
 
         // Disabled API key is rejected by access policy before any endpoint logic
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithExpiredApiKey_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _expiredPlaintextKey);
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("expired-key-128"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // Expired API key is rejected by access policy before any endpoint logic
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }
