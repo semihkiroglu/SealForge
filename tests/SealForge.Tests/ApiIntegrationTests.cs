@@ -836,6 +836,29 @@ public class ApiIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithMalformedXApiKeyHeader_ReturnsUnauthorized()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/signing-jobs");
+        request.Headers.Add("X-Api-Key", "invalid_" + Guid.NewGuid().ToString("N"));
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("malformed-xapikey-145"), "clientCorrelationId");
+
+        request.Content = formContent;
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        // Missing sf_ prefix is rejected by authentication handler
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
