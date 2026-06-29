@@ -979,6 +979,22 @@ public class ApiIntegrationTests : IDisposable
         Assert.NotNull(body);
         Assert.NotEqual(Guid.Empty, body.JobId);
     }
+
+    [Fact]
+    public async Task ApiStatus_WithWrongAuthSchemeAndValidXApiKey_ReturnsNotFoundForUnknownJob()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get,
+            "/api/v1/signing-jobs/" + Guid.NewGuid());
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Basic", Convert.ToBase64String(
+                System.Text.Encoding.UTF8.GetBytes("test:test")));
+        request.Headers.Add("X-Api-Key", _plaintextKey);
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
