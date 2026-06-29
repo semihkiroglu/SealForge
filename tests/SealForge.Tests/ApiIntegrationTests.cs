@@ -885,6 +885,22 @@ public class ApiIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task ApiStatus_WithInvalidBearerAndValidXApiKey_ReturnsUnauthorized()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get,
+            "/api/v1/signing-jobs/" + Guid.NewGuid());
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", "sf_" + new string('z', 62));
+        request.Headers.Add("X-Api-Key", _plaintextKey);
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        // Bearer takes precedence — invalid Bearer fails even with valid X-Api-Key
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
