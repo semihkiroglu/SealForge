@@ -723,6 +723,21 @@ public class ApiIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Download_WithWrongAuthScheme_ReturnsUnauthorized()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get,
+            "/api/v1/signing-jobs/" + Guid.NewGuid() + "/download");
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Basic", Convert.ToBase64String(
+                System.Text.Encoding.UTF8.GetBytes("test:test")));
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter

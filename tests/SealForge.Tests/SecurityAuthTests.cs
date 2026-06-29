@@ -2930,7 +2930,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
 public class ApiKeyAuthenticationHandlerTests
 {
     [Fact]
-    public async Task HandleAuthenticateAsync_ValidApiKeyHeader_Succeeds()
+    public async Task HandleAuthenticateAsync_WithAuthorizationBearerApiKey_Succeeds()
     {
         var (handler, _) = CreateHandlerWithDbContext(out var db);
         var apiKey = "sf_test-valid-key-12345678";
