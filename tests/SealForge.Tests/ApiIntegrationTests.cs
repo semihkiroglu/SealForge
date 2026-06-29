@@ -755,6 +755,35 @@ public class ApiIntegrationTests : IDisposable
         // Bearer takes precedence — invalid Bearer fails even with valid X-Api-Key
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidBearerAndInvalidXApiKey_ReturnsCreated()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/signing-jobs");
+        request.Headers.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        request.Headers.Add("X-Api-Key", "sf_" + new string('z', 62));
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("valid-bearer-invalid-xapikey-138"), "clientCorrelationId");
+
+        request.Content = formContent;
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        // Valid Bearer takes precedence; invalid X-Api-Key does not override
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var body = await response.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(body);
+        Assert.NotEqual(Guid.Empty, body.JobId);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
