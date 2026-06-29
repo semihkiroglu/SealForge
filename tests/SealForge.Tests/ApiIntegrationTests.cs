@@ -409,6 +409,22 @@ public class ApiIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndMissingArtifact_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent("missing-artifact-115"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // Missing artifact field is a validation error
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
