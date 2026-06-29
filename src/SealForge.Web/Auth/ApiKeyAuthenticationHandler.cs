@@ -12,7 +12,7 @@ namespace SealForge.Web.Auth;
 
 /// <summary>
 /// Custom authentication handler that validates API keys via
-/// <c>Authorization: Bearer &lt;api-key&gt;</c> or <c>X-Api-Key</c> header.
+/// <c>Authorization: Bearer &lt;api-key&gt;</c>.
 /// Uses the existing <see cref="IApiKeyHasher"/>, <see cref="IApiClientAccessPolicy"/>,
 /// and <see cref="IApiClientRateLimiter"/> to validate credentials.
 /// API clients NEVER receive admin claims — they are only authenticated for non-admin use.
@@ -49,12 +49,6 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
         if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             apiKey = authHeader["Bearer ".Length..].Trim();
-        }
-
-        // Fall back to X-Api-Key header
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            apiKey = Request.Headers["X-Api-Key"].FirstOrDefault()?.Trim();
         }
 
         if (string.IsNullOrEmpty(apiKey))

@@ -18,7 +18,7 @@
 <MudText Typo="Typo.h5" GutterBottom="true">How to Submit a Signing Request</MudText>
 <MudList T="string">
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">1. Obtain an API client key from an administrator.</MudListItem>
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">2. Include the <code>X-Api-Key</code> header in your request.</MudListItem>
+    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">2. Include the <code>Authorization: Bearer &lt;your-api-key&gt;</code> header in your request.</MudListItem>
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">3. POST the artifact file to <code>/api/v1/signing-jobs</code> with the required metadata.</MudListItem>
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">4. Poll <code>GET /api/v1/signing-jobs/{jobId}</code> for status.</MudListItem>
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">5. Download the signed artifact when status is <code>ReadyForDownload</code>.</MudListItem>
