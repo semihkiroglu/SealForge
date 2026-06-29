@@ -425,6 +425,26 @@ public class ApiIntegrationTests : IDisposable
         // Missing artifact field is a validation error
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndEmptyArtifact_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var emptyContent = new ByteArrayContent(Array.Empty<byte>());
+        emptyContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(emptyContent, "artifact", "empty.exe");
+        formContent.Add(new StringContent("empty-artifact-118"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // Zero-byte artifact is a validation error
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
