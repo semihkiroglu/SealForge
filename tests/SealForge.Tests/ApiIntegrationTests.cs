@@ -30,6 +30,7 @@ public class ApiIntegrationTests : IDisposable
 {
     private readonly WebApplicationFactory<Program> _factory;
     private readonly string _plaintextKey;
+    private readonly string _disabledPlaintextKey;
     private readonly string _tempDir;
     private readonly SqliteConnection _sqliteConnection;
     private readonly DbContextOptions<SealForgeDbContext> _sqliteOptions;
@@ -56,6 +57,11 @@ public class ApiIntegrationTests : IDisposable
         // handler's validation matches. TestApiKeyHasher uses a different salt.
         var hasher = new ApiKeyHasher();
         var hash = hasher.Hash(_plaintextKey);
+
+        // Generate a second API key for a disabled client test
+        _disabledPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var disabledPrefix = _disabledPlaintextKey[..10];
+        var disabledHash = hasher.Hash(_disabledPlaintextKey);
 
         // Create a temp directory for artifact storage
         _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
@@ -134,6 +140,11 @@ public class ApiIntegrationTests : IDisposable
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             db.Database.EnsureCreated();
             db.ApiClients.Add(new ApiClient("integration-test-client", prefix, hash));
+
+            // Seed a disabled client for the disabled-key test
+            var disabledClient = new ApiClient("disabled-test-client", disabledPrefix, disabledHash);
+            disabledClient.Disable();
+            db.ApiClients.Add(disabledClient);
             db.SaveChanges();
         }
     }
@@ -535,6 +546,27 @@ public class ApiIntegrationTests : IDisposable
 
         // Content mismatch detection maps to 400 BadRequest
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithDisabledApiKey_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _disabledPlaintextKey);
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("disabled-key-126"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // Disabled API key is rejected by access policy before any endpoint logic
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }
 
