@@ -810,6 +810,19 @@ public class ApiIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task ApiStatus_WithInvalidXApiKeyHeader_ReturnsUnauthorized()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get,
+            "/api/v1/signing-jobs/" + Guid.NewGuid());
+        request.Headers.Add("X-Api-Key", "sf_" + new string('z', 62));
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
