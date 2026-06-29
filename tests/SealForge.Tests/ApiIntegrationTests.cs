@@ -463,6 +463,28 @@ public class ApiIntegrationTests : IDisposable
         // Non-multipart request is rejected before any artifact processing
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndNoClientCorrelationId_ReturnsCreated()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        // Submit without clientCorrelationId — field is optional
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+
+        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
+        var body = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(body);
+        Assert.NotEqual(Guid.Empty, body.JobId);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
