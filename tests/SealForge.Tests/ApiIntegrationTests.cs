@@ -343,6 +343,19 @@ public class ApiIntegrationTests : IDisposable
         // NotFound (404) for a nonexistent job ID.
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Download_WithoutApiKey_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        // No Authorization header — no API key
+
+        var unknownJobId = Guid.NewGuid();
+        var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
+
+        // Request without API key is rejected at the auth middleware
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
