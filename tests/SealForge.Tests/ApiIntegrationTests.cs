@@ -485,6 +485,32 @@ public class ApiIntegrationTests : IDisposable
         Assert.NotNull(body);
         Assert.NotEqual(Guid.Empty, body.JobId);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndUnsupportedArtifact_ReturnsUnsupportedMediaType()
+    {
+        // Configure the test detector to fail artifact type detection
+        var detector = (TestArtifactTypeDetector)_factory.Services
+            .GetRequiredService<IArtifactTypeDetector>();
+        detector.FailWithUnsupported = true;
+
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }; // JPEG-like header
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "unknown.xyz");
+        formContent.Add(new StringContent("unsupported-121"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // Unsupported type detection maps to 415 UnsupportedMediaType
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
@@ -543,7 +569,15 @@ internal class TestArtifactStorage : IArtifactStorage
 
 internal class TestArtifactTypeDetector : IArtifactTypeDetector
 {
+    public bool FailWithUnsupported { get; set; }
+
     public Task<ArtifactTypeDetectionResult> DetectAsync(
-        string fileName, Stream contentStream, CancellationToken ct = default) =>
-        Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+        string fileName, Stream contentStream, CancellationToken ct = default)
+    {
+        if (FailWithUnsupported)
+            return Task.FromResult(
+                ArtifactTypeDetectionResult.Unsupported(
+                    "Test: unsupported artifact type"));
+        return Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+    }
 }
