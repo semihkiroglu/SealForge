@@ -511,6 +511,31 @@ public class ApiIntegrationTests : IDisposable
         // Unsupported type detection maps to 415 UnsupportedMediaType
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithValidApiKeyAndContentMismatch_ReturnsBadRequest()
+    {
+        var detector = (TestArtifactTypeDetector)_factory.Services
+            .GetRequiredService<IArtifactTypeDetector>();
+        detector.FailWithContentMismatch = true;
+
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "mismatch.bin");
+        formContent.Add(new StringContent("mismatch-123"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // Content mismatch detection maps to 400 BadRequest
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
@@ -570,10 +595,15 @@ internal class TestArtifactStorage : IArtifactStorage
 internal class TestArtifactTypeDetector : IArtifactTypeDetector
 {
     public bool FailWithUnsupported { get; set; }
+    public bool FailWithContentMismatch { get; set; }
 
     public Task<ArtifactTypeDetectionResult> DetectAsync(
         string fileName, Stream contentStream, CancellationToken ct = default)
     {
+        if (FailWithContentMismatch)
+            return Task.FromResult(
+                ArtifactTypeDetectionResult.ContentMismatch(
+                    "Test: content mismatch"));
         if (FailWithUnsupported)
             return Task.FromResult(
                 ArtifactTypeDetectionResult.Unsupported(
