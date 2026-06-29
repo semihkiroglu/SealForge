@@ -859,6 +859,19 @@ public class ApiIntegrationTests : IDisposable
         // Missing sf_ prefix is rejected by authentication handler
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    [Fact]
+    public async Task ApiStatus_WithMalformedXApiKeyHeader_ReturnsUnauthorized()
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get,
+            "/api/v1/signing-jobs/" + Guid.NewGuid());
+        request.Headers.Add("X-Api-Key", "invalid_" + Guid.NewGuid().ToString("N"));
+
+        var client = _factory.CreateClient();
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }
 
 internal class TestPermissiveRateLimiter : IApiClientRateLimiter
