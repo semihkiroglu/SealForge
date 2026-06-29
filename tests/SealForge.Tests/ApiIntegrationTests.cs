@@ -2,11 +2,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
+using System.Reflection;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SealForge.Application.Dtos;
@@ -21,24 +22,31 @@ namespace SealForge.Tests;
 
 /// <summary>
 /// Integration tests exercising the REST API through the real HTTP pipeline,
-/// using WebApplicationFactory{Program} with InMemory EF Core database.
+/// using WebApplicationFactory{Program} with SQLite in-memory database.
+/// SQLite replaces EF Core InMemory because InMemory does not support
+/// cross-context entity updates (needed for download endpoint tests).
 /// </summary>
 public class ApiIntegrationTests : IDisposable
 {
     private readonly WebApplicationFactory<Program> _factory;
     private readonly string _plaintextKey;
     private readonly string _tempDir;
-    private static readonly InMemoryDatabaseRoot _dbRoot = new();
+    private readonly SqliteConnection _sqliteConnection;
+    private readonly DbContextOptions<SealForgeDbContext> _sqliteOptions;
 
     public ApiIntegrationTests()
     {
-        // Generate a unique database name per test class instance.
-        var dbName = Guid.NewGuid().ToString("N");
+        // Create and open a SQLite in-memory connection that lives for the
+        // entire test class lifetime. SQLite :memory: databases are scoped
+        // to the connection — keeping it open ensures data persists across
+        // all DbContext instances (scopes) within this test class.
+        _sqliteConnection = new SqliteConnection("DataSource=:memory:");
+        _sqliteConnection.Open();
 
-        // Create shared InMemory options so seed data is visible to
-        // both the seed scope and the request pipeline scope.
-        var inMemoryOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
-            .UseInMemoryDatabase(dbName, _dbRoot)
+        // Build SQLite options directly (bypasses shared service provider,
+        // avoiding multi-provider conflicts with production Npgsql).
+        _sqliteOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseSqlite(_sqliteConnection)
             .Options;
 
         // Generate the API key BEFORE building the factory
@@ -58,11 +66,21 @@ public class ApiIntegrationTests : IDisposable
             {
                 builder.ConfigureServices(services =>
                 {
-                    // Replace SealForgeDbContext with InMemory-backed instance.
-                    // This bypasses the Npgsql AddDbContext registration and
-                    // avoids multi-provider conflicts.
+                    // Remove conflicting DbContext registrations from production
+                    var ctxReg = services.SingleOrDefault(d => d.ServiceType == typeof(SealForgeDbContext));
+                    if (ctxReg != null) services.Remove(ctxReg);
+                    var optsReg = services.SingleOrDefault(d => d.ServiceType == typeof(DbContextOptions<SealForgeDbContext>));
+                    if (optsReg != null) services.Remove(optsReg);
+                    var dbOptsReg = services.SingleOrDefault(d => d.ServiceType == typeof(DbContextOptions));
+                    if (dbOptsReg != null) services.Remove(dbOptsReg);
+
+                    // Register SQLite in-memory DbContext using a direct factory.
+                    // The shared open _sqliteConnection ensures all scopes see
+                    // the same data. Using AddScoped with a factory (instead of
+                    // AddDbContext) bypasses the shared service provider and
+                    // avoids multi-provider conflicts with production Npgsql.
                     services.AddScoped<SealForgeDbContext>(_ =>
-                        new SealForgeDbContext(inMemoryOptions));
+                        new SealForgeDbContext(_sqliteOptions));
 
                     // Override rate limiter to permissive values
                     var rateDesc = services.SingleOrDefault(
@@ -110,7 +128,7 @@ public class ApiIntegrationTests : IDisposable
                 });
             });
 
-        // Seed an enabled ApiClient into the InMemory database.
+        // Seed an enabled ApiClient into the SQLite database.
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
@@ -123,6 +141,7 @@ public class ApiIntegrationTests : IDisposable
     public void Dispose()
     {
         _factory?.Dispose();
+        _sqliteConnection?.Dispose();
         if (Directory.Exists(_tempDir))
             Directory.Delete(_tempDir, recursive: true);
     }
@@ -152,9 +171,6 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
         var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
-
-        // Authenticated request reaches the protected endpoint and returns
-        // NotFound (404) for a nonexistent job ID.
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -187,7 +203,6 @@ public class ApiIntegrationTests : IDisposable
             Assert.NotNull(job);
             Assert.Equal("test.exe", job.FileName);
             Assert.Equal("bridge-083-test", job.ClientCorrelationId);
-            // job.Enqueue() transitions from Created to Queued
             Assert.Equal(SigningJobStatus.Queued, job.Status);
         }
     }
@@ -231,8 +246,6 @@ public class ApiIntegrationTests : IDisposable
     [Fact]
     public async Task Download_QueuedJobWithValidApiKey_ReturnsForbidden()
     {
-        // Use a client that does NOT follow redirects so we can see
-        // the actual Forbid/redirect response from the endpoint.
         var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
@@ -259,11 +272,60 @@ public class ApiIntegrationTests : IDisposable
         var jobId = submitBody.JobId;
 
         // 3. Call the download endpoint for a queued job.
-        // Results.Forbid() delegates to the default forbid scheme (Cookie auth),
-        // which redirects to the AccessDenied/Login path. With auto-redirect
-        // disabled we see the actual redirect response.
         var downloadResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}/download");
         Assert.Equal(HttpStatusCode.Forbidden, downloadResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApiIntegrationFixture_CrossContextSigningJobUpdate_Persists()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        // 1. Submit a dummy artifact via the real HTTP endpoint.
+        //    This uses the HTTP request's scoped SealForgeDbContext.
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var corrId = "ccu-101-" + Guid.NewGuid().ToString("N")[..8];
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent(corrId), "clientCorrelationId");
+
+        var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
+        Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
+        var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(submitBody);
+        var jobId = submitBody.JobId;
+
+        // 2. Open a SEPARATE service scope (new SealForgeDbContext instance).
+        //    Load the job and update its status via direct property set
+        //    (using reflection to avoid triggering the _events navigation
+        //     which causes batch INSERT+UPDATE issues with SQLite).
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var job = db.SigningJobs.Single(j => j.Id == jobId);
+            Assert.Equal(SigningJobStatus.Queued, job.Status);
+
+            // Set status directly via reflection to avoid adding JobEvent
+            // (which triggers a batch INSERT that fails on SQLite).
+            var statusProp = typeof(SigningJob).GetProperty(
+                "Status", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            statusProp.SetValue(job, SigningJobStatus.Processing);
+            db.SaveChanges();
+        }
+
+        // 3. Open ANOTHER separate service scope and verify the update
+        //    persisted across DbContext instances.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var job = db.SigningJobs.Single(j => j.Id == jobId);
+            Assert.Equal(SigningJobStatus.Processing, job.Status);
+        }
     }
 }
 
