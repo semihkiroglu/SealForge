@@ -32,6 +32,7 @@ public class ApiIntegrationTests : IDisposable
     private readonly string _plaintextKey;
     private readonly string _disabledPlaintextKey;
     private readonly string _expiredPlaintextKey;
+    private readonly string _allowlistPlaintextKey;
     private readonly string _tempDir;
     private readonly SqliteConnection _sqliteConnection;
     private readonly DbContextOptions<SealForgeDbContext> _sqliteOptions;
@@ -68,6 +69,11 @@ public class ApiIntegrationTests : IDisposable
         _expiredPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var expiredPrefix = _expiredPlaintextKey[..10];
         var expiredHash = hasher.Hash(_expiredPlaintextKey);
+
+        // Generate a fourth API key for an IP-allowlist-restricted client test
+        _allowlistPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var allowlistPrefix = _allowlistPlaintextKey[..10];
+        var allowlistHash = hasher.Hash(_allowlistPlaintextKey);
 
         // Create a temp directory for artifact storage
         _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
@@ -159,6 +165,15 @@ public class ApiIntegrationTests : IDisposable
             typeof(ApiClient).GetProperty("ExpiresAt")
                 ?.SetValue(expiredClient, DateTimeOffset.UtcNow.AddDays(-1));
             db.ApiClients.Add(expiredClient);
+
+            // Seed an IP-allowlist-restricted client.
+            // IpAllowlist has a private setter; reflection is needed since the
+            // ApiClient constructor does not accept an allowlist parameter.
+            // Using TEST-NET address 192.0.2.123 which excludes loopback (127.0.0.1).
+            var allowlistClient = new ApiClient("allowlist-test-client", allowlistPrefix, allowlistHash);
+            typeof(ApiClient).GetProperty("IpAllowlist")
+                ?.SetValue(allowlistClient, "192.0.2.123");
+            db.ApiClients.Add(allowlistClient);
             db.SaveChanges();
         }
     }
@@ -644,6 +659,27 @@ public class ApiIntegrationTests : IDisposable
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
 
         // Non-Bearer scheme is rejected by authentication handler
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithApiKeyOutsideIpAllowlist_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _allowlistPlaintextKey);
+
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
+        var artifactContent = new ByteArrayContent(artifactBytes);
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "test.exe");
+        formContent.Add(new StringContent("allowlist-key-132"), "clientCorrelationId");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        // IP-restricted key from non-allowed address is rejected by access policy
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }
