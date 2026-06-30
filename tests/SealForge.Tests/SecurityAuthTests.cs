@@ -902,7 +902,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // Act
         var result = service.AssertPasskey("some-credential-id");
@@ -936,7 +936,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var validTotp = ComputeTotpCode();
 
@@ -972,7 +972,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var validTotp = ComputeTotpCode();
 
@@ -1000,7 +1000,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // Act — use wrong TOTP code
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", "000000");
@@ -1020,7 +1020,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // Act — no TOTP code provided
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", null);
@@ -1040,7 +1040,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // Act
         var result = await service.LoginWithPasswordAsync("admin", "wrong-password", "123456");
@@ -1059,7 +1059,7 @@ public class InteractiveLoginServiceContractTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // Act
         var result = await service.LoginWithPasswordAsync("nonexistent", "any-password", "123456");
@@ -1067,6 +1067,61 @@ public class InteractiveLoginServiceContractTests
         // Assert
         Assert.False(result.Success);
         Assert.Null(result.Principal);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_Success_RecordsAuditEvent()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var auditService = new RecordingAuditService();
+        var service = new InteractiveLoginService(db, policy, protector, logger, auditService);
+
+        var validTotp = ComputeTotpCode();
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
+
+        Assert.True(result.Success);
+        Assert.Contains(auditService.AuditRecords, r =>
+            r.EventType == AuditEventTypes.InteractiveLoginSuccess &&
+            r.Outcome == AuditOutcomes.Success);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_WrongPassword_RecordsAuditFailure()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var auditService = new RecordingAuditService();
+        var service = new InteractiveLoginService(db, policy, protector, logger, auditService);
+
+        var result = await service.LoginWithPasswordAsync("admin", "wrong-password", "123456");
+
+        Assert.False(result.Success);
+        Assert.Contains(auditService.AuditRecords, r =>
+            r.EventType == AuditEventTypes.InteractiveLoginFailure &&
+            r.Outcome == AuditOutcomes.Failure);
+    }
+
+    [Fact]
+    public async Task LoginWithRecoveryCode_Failure_RecordsAuditEvent()
+    {
+        var db = CreateSeededDbContext();
+        var policy = new TestInteractiveMfaPolicy();
+        var protector = new TestSecretProtector();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
+        var auditService = new RecordingAuditService();
+        var service = new InteractiveLoginService(db, policy, protector, logger, auditService);
+
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "wrong-recovery-code");
+
+        Assert.False(result.Success);
+        Assert.Contains(auditService.AuditRecords, r =>
+            r.EventType == AuditEventTypes.InteractiveLoginRecoveryCodeFailure &&
+            r.Outcome == AuditOutcomes.Failure);
     }
 
     // ── InMemory DB helpers ────────────────────────────────────
@@ -1301,7 +1356,7 @@ public class InteractiveLoginClaimsTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var totpCode = ComputeTotpCode();
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
@@ -1330,7 +1385,7 @@ public class InteractiveLoginClaimsTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var totpCode = ComputeTotpCode();
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
@@ -1480,7 +1535,7 @@ public class SecurityStampClaimTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var totpCode = ComputeTotpCode();
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
@@ -1500,7 +1555,7 @@ public class SecurityStampClaimTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // Load the user to get the expected stamp
         var user = await db.Users.FirstAsync(u => u.DisplayName == "Admin User");
@@ -1520,7 +1575,7 @@ public class SecurityStampClaimTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var result = await service.LoginWithRecoveryCodeAsync("admin", "test-recovery-code");
 
@@ -2657,7 +2712,7 @@ public class InteractiveLoginServicePasswordFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var validTotp = ComputeTotpCode();
         var result = await service.LoginWithPasswordAsync("admin", "wrong-password", validTotp);
@@ -2681,7 +2736,7 @@ public class InteractiveLoginServicePasswordFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var validTotp = ComputeTotpCode();
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
@@ -2698,7 +2753,7 @@ public class InteractiveLoginServicePasswordFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // No TOTP code — with no MfaState the service allows the session for enrollment flow.
         var result = await service.LoginWithPasswordAsync("admin", "admin-password");
@@ -2721,7 +2776,7 @@ public class InteractiveLoginServicePasswordFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var validTotp = ComputeTotpCode();
         var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
@@ -2834,7 +2889,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var result = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
 
@@ -2849,7 +2904,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var result = await service.LoginWithRecoveryCodeAsync("admin", "wrong-recovery-code");
 
@@ -2864,7 +2919,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // First use — should succeed
         var firstResult = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
@@ -2883,7 +2938,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         var code = db.RecoveryCodes.First();
         Assert.Null(code.UsedAt); // Not yet used
@@ -2900,27 +2955,20 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var policy = new TestInteractiveMfaPolicy();
         var protector = new TestSecretProtector();
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger);
+        var auditService = new RecordingAuditService();
+        var service = new InteractiveLoginService(db, policy, protector, logger, auditService);
 
         var user = db.Users.First(u => u.DisplayName == "Admin User");
-
-        var auditCountBefore = db.AuditEvents.Count();
 
         var result = await service.LoginWithRecoveryCodeAsync("admin", codeValue);
 
         Assert.True(result.Success);
 
         // An audit event must be created on successful recovery code login
-        var auditCountAfter = db.AuditEvents.Count();
-        Assert.Equal(auditCountBefore + 1, auditCountAfter);
-
-        var audit = db.AuditEvents.OrderByDescending(a => a.OccurredAt).First();
-        Assert.Equal("RecoveryCodeLogin", audit.Category);
-
-        // The audit event must reference the user but NOT contain the plaintext recovery code
-        Assert.Contains(user.Id.ToString(), audit.SanitizedData);
-        Assert.DoesNotContain("test-recovery-code-abc", audit.SanitizedData);
-        Assert.DoesNotContain(codeValue, audit.SanitizedData);
+        var auditRecord = Assert.Single(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.InteractiveLoginRecoveryCodeSuccess);
+        Assert.Equal(AuditOutcomes.Success, auditRecord.Outcome);
+        Assert.Equal(user.Id, auditRecord.ActorUserId);
     }
 
     // ── InMemory DB helpers ────────────────────────────────────

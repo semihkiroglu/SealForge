@@ -51,6 +51,10 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - Admin MFA reset is audited via IAuditService; stale-MFA denials are recorded as `MfaResetDenied` with denial reason.
 - Admin high-risk actions denied due to stale MFA are audited as `PasswordResetCodeGeneratedDenied`.
 - Artifact retention sweeps are audited with system-level `RetentionSweepStarted`/`RetentionSweepCompleted` events carrying deletion/expiry/stale counts; sweep failures are recorded as `RetentionSweepFailed`.
+- Interactive password login success and failure are audited as `InteractiveLoginSuccess`/`InteractiveLoginFailure` with reason metadata.
+- TOTP validation failures and missing TOTP are audited as `InteractiveLoginTofpFailure`.
+- Recovery code login success and failure are audited as `InteractiveLoginRecoveryCodeSuccess`/`InteractiveLoginRecoveryCodeFailure`.
+- MFA enrollment/re-enrollment success and verification failures are audited as `MfaEnrollmentSuccess`/`MfaEnrollmentFailure`.
 
 ## Web / Admin UI Security
 

@@ -64,6 +64,13 @@ public static class AuditEventTypes
     public const string RetentionSweepFailed = "RetentionSweepFailed";
     public const string MfaResetDenied = "MfaResetDenied";
     public const string MfaResetSucceeded = "MfaResetSucceeded";
+    public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";
+    public const string InteractiveLoginFailure = "InteractiveLoginFailure";
+    public const string InteractiveLoginTofpFailure = "InteractiveLoginTofpFailure";
+    public const string InteractiveLoginRecoveryCodeSuccess = "InteractiveLoginRecoveryCodeSuccess";
+    public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
+    public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
+    public const string MfaEnrollmentFailure = "MfaEnrollmentFailure";
 }
 
 public static class AuditOutcomes

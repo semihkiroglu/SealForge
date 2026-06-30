@@ -35,6 +35,9 @@ public record PasskeyAssertionResult(bool Success, string? FailureReason);
 /// Password hashing uses ASP.NET Core <see cref="PasswordHasher{TUser}"/>.
 /// TOTP secrets are stored encrypted at rest via <see cref="ISecretProtector"/>.
 /// Recovery codes are hashed and stored in the <see cref="RecoveryCode"/> table.
+///
+/// All login outcomes (success, failure, TOTP failure, denied) are audited via
+/// <see cref="IAuditService"/> with secret-free metadata.
 /// </summary>
 public class InteractiveLoginService
 {
@@ -43,18 +46,21 @@ public class InteractiveLoginService
     private readonly IInteractiveMfaPolicy _mfaPolicy;
     private readonly ISecretProtector _secretProtector;
     private readonly ILogger<InteractiveLoginService> _logger;
+    private readonly IAuditService _auditService;
 
     public InteractiveLoginService(
         SealForgeDbContext db,
         IInteractiveMfaPolicy mfaPolicy,
         ISecretProtector secretProtector,
-        ILogger<InteractiveLoginService> logger)
+        ILogger<InteractiveLoginService> logger,
+        IAuditService auditService)
     {
         _db = db;
         _passwordHasher = new PasswordHasher<User>();
         _mfaPolicy = mfaPolicy;
         _secretProtector = secretProtector;
         _logger = logger;
+        _auditService = auditService;
     }
 
     /// <summary>
@@ -88,24 +94,28 @@ public class InteractiveLoginService
 
         if (identity == null)
         {
+            await AuditLoginFailure(null, "UserNotFoundOrDisabled", "Invalid username or password");
             return Failure("Invalid username or password");
         }
 
         // Validate password hash using ASP.NET Core PasswordHasher
         if (string.IsNullOrEmpty(identity.PasswordHash))
         {
+            await AuditLoginFailure(identity.UserId, "NoPasswordHash", "Invalid username or password");
             return Failure("Invalid username or password");
         }
 
         var user = await _db.Users.FindAsync(identity.UserId);
         if (user == null || !user.Enabled)
         {
+            await AuditLoginFailure(identity.UserId, "UserDisabled", "User account is disabled");
             return Failure("User account is disabled");
         }
 
         var passwordResult = _passwordHasher.VerifyHashedPassword(user, identity.PasswordHash, password);
         if (passwordResult == PasswordVerificationResult.Failed)
         {
+            await AuditLoginFailure(user.Id, "InvalidPassword", "Invalid username or password");
             return Failure("Invalid username or password");
         }
 
@@ -119,6 +129,7 @@ public class InteractiveLoginService
             var mfaResult = _mfaPolicy.CanProceed(mfaState);
             if (!mfaResult.Allowed)
             {
+                await AuditTofpFailure(user.Id, "MfaPolicyDenied", mfaResult.Reason);
                 return Failure(mfaResult.Reason);
             }
 
@@ -127,11 +138,13 @@ public class InteractiveLoginService
             {
                 if (string.IsNullOrWhiteSpace(totpCode))
                 {
+                    await AuditTofpFailure(user.Id, "TofpMissing", "TOTP code is required");
                     return Failure("TOTP code is required");
                 }
 
                 if (!ValidateTotpCode(mfaState, totpCode))
                 {
+                    await AuditTofpFailure(user.Id, "InvalidTofp", "Invalid TOTP code");
                     return Failure("Invalid TOTP code");
                 }
             }
@@ -182,6 +195,19 @@ public class InteractiveLoginService
         var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity_);
 
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.InteractiveLoginSuccess,
+            AuditOutcomes.Success,
+            "User",
+            ActorUserId: user.Id,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["MfaEnrolled"] = isMfaEnrolledAndValid,
+                ["IsAdmin"] = user.IsAdmin
+            }),
+            CancellationToken.None);
+
         _logger.LogInformation(
             "Interactive login success for user {UserId} (Admin: {IsAdmin}, MFA: {MfaEnrolled})",
             user.Id, user.IsAdmin, isMfaEnrolledAndValid);
@@ -223,11 +249,33 @@ public class InteractiveLoginService
         var user = await _db.Users.FindAsync(identity.UserId);
         if (user == null || !user.Enabled)
         {
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                "InteractiveLogin",
+                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
+                AuditOutcomes.Failure,
+                "User",
+                ActorUserId: user?.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["Reason"] = "UserDisabled"
+                }),
+                CancellationToken.None);
             return Failure("User account is disabled");
         }
 
         if (string.IsNullOrWhiteSpace(recoveryCode))
         {
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                "InteractiveLogin",
+                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
+                AuditOutcomes.Failure,
+                "User",
+                ActorUserId: user.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["Reason"] = "RecoveryCodeMissing"
+                }),
+                CancellationToken.None);
             return Failure("Recovery code is required");
         }
 
@@ -238,6 +286,17 @@ public class InteractiveLoginService
 
         if (storedCodes.Count == 0)
         {
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                "InteractiveLogin",
+                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
+                AuditOutcomes.Failure,
+                "User",
+                ActorUserId: user.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["Reason"] = "NoValidRecoveryCodes"
+                }),
+                CancellationToken.None);
             return Failure("No valid recovery codes available — contact an administrator");
         }
 
@@ -256,6 +315,17 @@ public class InteractiveLoginService
         if (matchedCode == null)
         {
             _logger.LogWarning("Invalid recovery code attempt for user {UserId}", user.Id);
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                "InteractiveLogin",
+                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
+                AuditOutcomes.Failure,
+                "User",
+                ActorUserId: user.Id,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["Reason"] = "InvalidRecoveryCode"
+                }),
+                CancellationToken.None);
             return Failure("Invalid recovery code");
         }
 
@@ -295,11 +365,17 @@ public class InteractiveLoginService
         var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity_);
 
-        // Audit event — no plaintext code
-        var auditEvent = new AuditEvent(
-            "RecoveryCodeLogin",
-            $"Recovery code used for user {user.Id}");
-        _db.AuditEvents.Add(auditEvent);
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.InteractiveLoginRecoveryCodeSuccess,
+            AuditOutcomes.Success,
+            "User",
+            ActorUserId: user.Id,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["RecoveryCodeUsed"] = true
+            }),
+            CancellationToken.None);
 
         await _db.SaveChangesAsync();
 
@@ -367,6 +443,38 @@ public class InteractiveLoginService
             ExpiresUtc = DateTimeOffset.UtcNow.Add(AuthConstants.SessionAbsoluteLifetime),
             AllowRefresh = false,
         };
+    }
+
+    private async Task AuditLoginFailure(Guid? userId, string reason, string failureMessage)
+    {
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.InteractiveLoginFailure,
+            AuditOutcomes.Failure,
+            "User",
+            ActorUserId: userId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["Reason"] = reason,
+                ["FailureMessage"] = failureMessage
+            }),
+            CancellationToken.None);
+    }
+
+    private async Task AuditTofpFailure(Guid userId, string reason, string failureMessage)
+    {
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.InteractiveLoginTofpFailure,
+            AuditOutcomes.Failure,
+            "User",
+            ActorUserId: userId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["Reason"] = reason,
+                ["FailureMessage"] = failureMessage
+            }),
+            CancellationToken.None);
     }
 
     private static InteractiveLoginResult Failure(string reason)

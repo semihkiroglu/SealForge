@@ -3,11 +3,13 @@
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Authentication.Cookies
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Interfaces
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
 @using SealForge.Domain.Entities
 @using SealForge.Web.Auth
 @inject SealForgeDbContext Db
+@inject IAuditService AuditService
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ISecretProtector SecretProtector
@@ -211,6 +213,16 @@
             if (!totp.VerifyTotp(verificationCode, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 1, future: 1)))
             {
                 SetMessage("Invalid code. Please try again or generate a new secret.", true);
+                await AuditService.RecordAuditAsync(new AuditRecord(
+                    "MfaEnrollment",
+                    AuditEventTypes.MfaEnrollmentFailure,
+                    AuditOutcomes.Failure,
+                    "User",
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["Reason"] = "InvalidTofpVerification"
+                    }),
+                    CancellationToken.None);
                 isVerifying = false;
                 return;
             }
@@ -263,6 +275,18 @@
             Db.AuditEvents.Add(auditEvent);
 
             await Db.SaveChangesAsync();
+
+            await AuditService.RecordAuditAsync(new AuditRecord(
+                "MfaEnrollment",
+                AuditEventTypes.MfaEnrollmentSuccess,
+                AuditOutcomes.Success,
+                "User",
+                ActorUserId: userId,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["RecoveryCodesGenerated"] = newCodes.Count
+                }),
+                CancellationToken.None);
 
             recoveryCodesDisplay = string.Join(Environment.NewLine, newCodes);
             state = ReenrollState.SetupComplete;
