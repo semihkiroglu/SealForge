@@ -1,4 +1,5 @@
 @page "/admin/users"
+@using SealForge.Application.Interfaces
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
@@ -7,6 +8,7 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject IAuditService AuditService
 @inject AdminPasswordResetService PasswordResetService
 @inject InteractiveMfaFreshnessService MfaFreshness
 @inject IHttpContextAccessor HttpContextAccessor
@@ -119,6 +121,17 @@ else
         {
             StatusMessage = $"MFA session is stale. Password reset code generation requires MFA verified within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes. Sign out and sign in again, then retry.";
             StatusMessageIsError = true;
+            await AuditService.RecordAuditAsync(new AuditRecord(
+                "AdminPasswordReset",
+                AuditEventTypes.PasswordResetCodeGeneratedDenied,
+                AuditOutcomes.Denied,
+                "Admin",
+                ActorUserId: GetAdminUserId(),
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["TargetUserId"] = userId
+                }),
+                CancellationToken.None);
             return;
         }
 

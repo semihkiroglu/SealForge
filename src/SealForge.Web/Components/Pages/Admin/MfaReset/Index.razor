@@ -1,4 +1,5 @@
 @page "/admin/mfa-reset"
+@using SealForge.Application.Interfaces
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
@@ -8,6 +9,7 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject IAuditService AuditService
 @inject InteractiveMfaFreshnessService MfaFreshness
 @inject IHttpContextAccessor HttpContextAccessor
 @inject NavigationManager Navigation
@@ -254,6 +256,18 @@ else
                 if (!totp.VerifyTotp(totpCodeInput, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 1, future: 1)))
                 {
                     SetStatus("Invalid TOTP code — please try again.", true);
+                    await AuditService.RecordAuditAsync(new AuditRecord(
+                        "MfaReset",
+                        AuditEventTypes.MfaResetDenied,
+                        AuditOutcomes.Denied,
+                        "Admin",
+                        ActorUserId: adminUserId,
+                        Metadata: new Dictionary<string, object?>
+                        {
+                            ["TargetUserId"] = resetUserId,
+                            ["Reason"] = "InvalidTOTP"
+                        }),
+                        CancellationToken.None);
                     return;
                 }
             }
@@ -299,11 +313,18 @@ else
             targetUser.RotateSecurityStamp();
         }
 
-        // Record audit event
-        var auditEvent = new AuditEvent(
+        // Record audit event via IAuditService
+        await AuditService.RecordAuditAsync(new AuditRecord(
             "MfaReset",
-            $"Admin user {adminUserIdClaim} reset MFA for user {resetUserId}");
-        Db.AuditEvents.Add(auditEvent);
+            AuditEventTypes.MfaResetSucceeded,
+            AuditOutcomes.Success,
+            "Admin",
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = resetUserId
+            }),
+            CancellationToken.None);
 
         await Db.SaveChangesAsync();
 

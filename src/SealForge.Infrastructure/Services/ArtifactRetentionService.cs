@@ -17,6 +17,8 @@ namespace SealForge.Infrastructure.Services;
 ///   - ReadyForDownload past ArtifactExpiresAt: marked Expired, artifacts deleted.
 /// When debug retention is enabled (RuntimeConfiguration key "artifacts.debug_retention"
 /// set to "true"), the sweep does nothing — artifacts are preserved.
+/// 
+/// IAuditService is resolved from a scope because this service is registered as singleton.
 /// </summary>
 public class ArtifactRetentionService : BackgroundService, IArtifactRetentionService
 {
@@ -52,6 +54,25 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error during retention sweep.");
+                try
+                {
+                    using var scope = _serviceProvider.CreateScope();
+                    var auditService = scope.ServiceProvider.GetRequiredService<IAuditService>();
+                    await auditService.RecordAuditAsync(new AuditRecord(
+                        "ArtifactRetention",
+                        AuditEventTypes.RetentionSweepFailed,
+                        AuditOutcomes.Failure,
+                        "System",
+                        Metadata: new Dictionary<string, object?>
+                        {
+                            ["ErrorMessage"] = ex.Message.Length > 200 ? ex.Message[..200] : ex.Message
+                        }),
+                        CancellationToken.None);
+                }
+                catch
+                {
+                    // Audit failure must not block the sweep loop
+                }
             }
 
             await Task.Delay(SweepInterval, stoppingToken);
@@ -66,6 +87,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         using var scope = _serviceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var storage = scope.ServiceProvider.GetRequiredService<IArtifactStorage>();
+        var auditService = scope.ServiceProvider.GetRequiredService<IAuditService>();
 
         // Check debug retention flag
         if (await IsDebugRetentionEnabledAsync(dbContext, cancellationToken))
@@ -75,6 +97,16 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         }
 
         var now = DateTimeOffset.UtcNow;
+        var deletedCount = 0;
+        var expiredCount = 0;
+        var staleCount = 0;
+
+        await auditService.RecordAuditAsync(new AuditRecord(
+            "ArtifactRetention",
+            AuditEventTypes.RetentionSweepStarted,
+            AuditOutcomes.Started,
+            "System"),
+            cancellationToken);
 
         // 1. Failed / Cancelled / BlockedByTokenState — delete output artifacts
         var terminalStatuses = new[]
@@ -94,6 +126,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             foreach (var job in jobs)
             {
                 await DeleteOutputAsync(storage, job, cancellationToken);
+                deletedCount++;
             }
         }
 
@@ -114,6 +147,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             // Explicitly track the new JobEvent for EF InMemory compatibility
             dbContext.Add(job.Events.Last());
             await DeleteOutputAsync(storage, job, cancellationToken);
+            expiredCount++;
         }
 
         if (dbContext.ChangeTracker.HasChanges())
@@ -135,10 +169,24 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             job.Expire();
             dbContext.Add(job.Events.Last());
             await DeleteOutputAsync(storage, job, cancellationToken);
+            staleCount++;
         }
 
         if (dbContext.ChangeTracker.HasChanges())
             await dbContext.SaveChangesAsync(cancellationToken);
+
+        await auditService.RecordAuditAsync(new AuditRecord(
+            "ArtifactRetention",
+            AuditEventTypes.RetentionSweepCompleted,
+            AuditOutcomes.Success,
+            "System",
+            Metadata: new Dictionary<string, object?>
+            {
+                ["DeletedCount"] = deletedCount,
+                ["ExpiredCount"] = expiredCount,
+                ["StaleNeverDownloadedCount"] = staleCount
+            }),
+            cancellationToken);
     }
 
     private static async Task DeleteOutputAsync(

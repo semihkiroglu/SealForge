@@ -1190,6 +1190,55 @@ public class RetentionCleanupTests
         return context;
     }
 
+    [Fact]
+    public async Task RetentionSweep_CreatesAuditEventsWithCounts()
+    {
+        // Arrange
+        var auditService = new RecordingAuditService();
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage, auditService);
+
+        // Add a failed job with output
+        var job = new SigningJob("ret-audit", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        job.GetType().GetProperty("OutputArtifactReference")!
+            .SetValue(job, "output/fake-ref");
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        // Act
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        // Assert
+        Assert.Contains(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.RetentionSweepStarted && r.Outcome == AuditOutcomes.Started);
+        Assert.Contains(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.RetentionSweepCompleted && r.Outcome == AuditOutcomes.Success);
+        var completed = Assert.Single(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.RetentionSweepCompleted);
+        Assert.NotNull(completed.Metadata);
+        Assert.Contains(completed.Metadata!, kv =>
+            kv.Key == "DeletedCount" && kv.Value is int dc && dc >= 1);
+    }
+
+    private static ArtifactRetentionService CreateRetentionService(
+        SealForgeDbContext context,
+        FakeArtifactStorage storage,
+        RecordingAuditService auditService)
+    {
+        var serviceProvider = new ServiceCollection()
+            .AddSingleton<IArtifactStorage>(storage)
+            .AddSingleton(context)
+            .AddScoped<IAuditService>(_ => auditService)
+            .BuildServiceProvider();
+        var logger = new FakeLogger<ArtifactRetentionService>();
+        return new ArtifactRetentionService(serviceProvider, logger);
+    }
+
     private static ArtifactRetentionService CreateRetentionService(
         SealForgeDbContext context,
         FakeArtifactStorage storage)
@@ -1197,6 +1246,7 @@ public class RetentionCleanupTests
         var serviceProvider = new ServiceCollection()
             .AddSingleton<IArtifactStorage>(storage)
             .AddSingleton(context)
+            .AddScoped<IAuditService>(_ => new RecordingAuditService())
             .BuildServiceProvider();
 
         var logger = new FakeLogger<ArtifactRetentionService>();

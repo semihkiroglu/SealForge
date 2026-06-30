@@ -47,6 +47,10 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - `GET /api/v1/signing-jobs/{jobId}` polling is recorded as access activity, not skipped.
 - Access events include endpoint, method, status, source IP, request id, API client id when authenticated, job id, and client correlation id when available.
 - Audit/access records must not contain API keys, passwords, token PINs, TOTP secrets, recovery codes, setup codes, LDAP bind secrets, request bodies, private keys, or artifact contents.
+- Admin password reset code generation (by admin) and consumption (by user) are audited with structured audit records.
+- Admin MFA reset is audited via IAuditService; stale-MFA denials are recorded as `MfaResetDenied` with denial reason.
+- Admin high-risk actions denied due to stale MFA are audited as `PasswordResetCodeGeneratedDenied`.
+- Artifact retention sweeps are audited with system-level `RetentionSweepStarted`/`RetentionSweepCompleted` events carrying deletion/expiry/stale counts; sweep failures are recorded as `RetentionSweepFailed`.
 
 ## Web / Admin UI Security
 

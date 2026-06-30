@@ -2121,7 +2121,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var result = await service.GenerateResetCodeAsync(adminId, targetUserId);
 
@@ -2143,7 +2143,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var result = await service.GenerateResetCodeAsync(adminId, targetUserId);
 
@@ -2158,7 +2158,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
         var originalStamp = (await db.Users.FindAsync(targetUserId))!.SecurityStamp;
@@ -2191,7 +2191,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
 
@@ -2213,7 +2213,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
 
@@ -2233,7 +2233,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         await service.GenerateResetCodeAsync(adminId, targetUserId);
 
@@ -2249,7 +2249,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
 
@@ -2270,7 +2270,7 @@ public class AdminPasswordResetServiceTests
         db.Users.Add(ldapOnlyUser);
         await db.SaveChangesAsync();
 
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.GenerateResetCodeAsync(adminId, ldapOnlyUser.Id));
@@ -2284,7 +2284,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var result1 = await service.GenerateResetCodeAsync(adminId, targetUserId);
         var result2 = await service.GenerateResetCodeAsync(adminId, targetUserId);
@@ -2298,7 +2298,7 @@ public class AdminPasswordResetServiceTests
         var db = CreateSeededDbContextForReset();
         var adminId = db.Users.First(u => u.IsAdmin).Id;
         var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
-        var service = new AdminPasswordResetService(db);
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
 
         var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
         await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewSecurePassword123!");
@@ -2310,6 +2310,27 @@ public class AdminPasswordResetServiceTests
         Assert.NotEmpty(auditEvents);
         Assert.Contains(auditEvents, a =>
             a.SanitizedData.Contains(targetUserId.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GenerateResetCode_CreatesAuditEvent()
+    {
+        var db = CreateSeededDbContextForReset();
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var auditService = new RecordingAuditService();
+        var service = new AdminPasswordResetService(db, auditService);
+
+        await service.GenerateResetCodeAsync(adminId, targetUserId);
+
+        Assert.Contains(auditService.AuditRecords, r =>
+            r.EventType == AuditEventTypes.PasswordResetCodeGenerated &&
+            r.Outcome == AuditOutcomes.Success &&
+            r.ActorUserId == adminId);
+        Assert.Contains(auditService.AuditRecords, r =>
+            r.Metadata != null &&
+            r.Metadata.TryGetValue("TargetUserId", out var tid) &&
+            tid is Guid guid && guid == targetUserId);
     }
 
     [Fact]
@@ -2589,6 +2610,7 @@ public class AdminRecoveryCommandTests
         var services = new ServiceCollection();
         services.AddSingleton(db);
         services.AddScoped<AdminPasswordResetService>();
+        services.AddScoped<IAuditService>(_ => new RecordingAuditService());
         services.AddLogging();
 
         var serviceProvider = services.BuildServiceProvider();

@@ -1,3 +1,4 @@
+using SealForge.Application.Interfaces;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -26,15 +27,17 @@ public class AdminPasswordResetService
 {
     private readonly SealForgeDbContext _db;
     private readonly PasswordHasher<User> _passwordHasher;
+    private readonly IAuditService _auditService;
 
     private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(30);
     private const int CodeByteLength = 32; // 256 bits -> hex string of 64 chars
     private const int MinPasswordLength = 12;
 
-    public AdminPasswordResetService(SealForgeDbContext db)
+    public AdminPasswordResetService(SealForgeDbContext db, IAuditService auditService)
     {
         _db = db;
         _passwordHasher = new PasswordHasher<User>();
+        _auditService = auditService;
     }
 
     /// <summary>
@@ -88,6 +91,19 @@ public class AdminPasswordResetService
 
         _db.PasswordResetCodes.Add(resetCode);
         await _db.SaveChangesAsync();
+
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "AdminPasswordReset",
+            AuditEventTypes.PasswordResetCodeGenerated,
+            AuditOutcomes.Success,
+            "Admin",
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = targetUserId,
+                ["Purpose"] = purpose ?? "password_reset"
+            }),
+            CancellationToken.None);
 
         return new GenerateResetCodeResult(plaintextCode, resetCode);
     }

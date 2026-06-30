@@ -57,6 +57,13 @@ public static class AuditEventTypes
     public const string SigningPipelineCompleted = "SigningPipelineCompleted";
     public const string TokenSoftLock = "TokenSoftLock";
     public const string JobBlockedByTokenState = "JobBlockedByTokenState";
+    public const string PasswordResetCodeGenerated = "PasswordResetCodeGenerated";
+    public const string PasswordResetCodeGeneratedDenied = "PasswordResetCodeGeneratedDenied";
+    public const string RetentionSweepStarted = "RetentionSweepStarted";
+    public const string RetentionSweepCompleted = "RetentionSweepCompleted";
+    public const string RetentionSweepFailed = "RetentionSweepFailed";
+    public const string MfaResetDenied = "MfaResetDenied";
+    public const string MfaResetSucceeded = "MfaResetSucceeded";
 }
 
 public static class AuditOutcomes
