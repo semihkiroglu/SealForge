@@ -129,7 +129,7 @@ public class InteractiveLoginService
             var mfaResult = _mfaPolicy.CanProceed(mfaState);
             if (!mfaResult.Allowed)
             {
-                await AuditTofpFailure(user.Id, "MfaPolicyDenied", mfaResult.Reason);
+                await AuditTotpFailure(user.Id, "MfaPolicyDenied", mfaResult.Reason);
                 return Failure(mfaResult.Reason);
             }
 
@@ -138,13 +138,13 @@ public class InteractiveLoginService
             {
                 if (string.IsNullOrWhiteSpace(totpCode))
                 {
-                    await AuditTofpFailure(user.Id, "TofpMissing", "TOTP code is required");
+                    await AuditTotpFailure(user.Id, "TotpMissing", "TOTP code is required");
                     return Failure("TOTP code is required");
                 }
 
                 if (!ValidateTotpCode(mfaState, totpCode))
                 {
-                    await AuditTofpFailure(user.Id, "InvalidTofp", "Invalid TOTP code");
+                    await AuditTotpFailure(user.Id, "InvalidTotp", "Invalid TOTP code");
                     return Failure("Invalid TOTP code");
                 }
             }
@@ -461,11 +461,11 @@ public class InteractiveLoginService
             CancellationToken.None);
     }
 
-    private async Task AuditTofpFailure(Guid userId, string reason, string failureMessage)
+    private async Task AuditTotpFailure(Guid userId, string reason, string failureMessage)
     {
         await _auditService.RecordAuditAsync(new AuditRecord(
             "InteractiveLogin",
-            AuditEventTypes.InteractiveLoginTofpFailure,
+            AuditEventTypes.InteractiveLoginTotpFailure,
             AuditOutcomes.Failure,
             "User",
             ActorUserId: userId,

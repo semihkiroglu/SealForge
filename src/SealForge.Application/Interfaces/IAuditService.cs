@@ -66,7 +66,7 @@ public static class AuditEventTypes
     public const string MfaResetSucceeded = "MfaResetSucceeded";
     public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";
     public const string InteractiveLoginFailure = "InteractiveLoginFailure";
-    public const string InteractiveLoginTofpFailure = "InteractiveLoginTofpFailure";
+    public const string InteractiveLoginTotpFailure = "InteractiveLoginTotpFailure";
     public const string InteractiveLoginRecoveryCodeSuccess = "InteractiveLoginRecoveryCodeSuccess";
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
