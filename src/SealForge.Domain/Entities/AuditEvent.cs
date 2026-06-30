@@ -15,16 +15,59 @@ public partial class AuditEvent
 
     public Guid Id { get; private set; }
     public string Category { get; private set; } = null!;
+    public string? EventType { get; private set; }
+    public string? Outcome { get; private set; }
+    public string? ActorType { get; private set; }
+    public Guid? ActorUserId { get; private set; }
+    public Guid? ActorApiClientId { get; private set; }
+    public string? SourceIp { get; private set; }
+    public string? Endpoint { get; private set; }
+    public string? HttpMethod { get; private set; }
+    public int? HttpStatus { get; private set; }
+    public Guid? JobId { get; private set; }
+    public string? ClientCorrelationId { get; private set; }
+    public string? RequestId { get; private set; }
     public string SanitizedData { get; private set; } = null!;
     public DateTimeOffset OccurredAt { get; private set; }
 
     private AuditEvent() { } // EF Core
 
     public AuditEvent(string category, string initialData)
+        : this(category, eventType: category, outcome: null, actorType: null, data: initialData)
+    {
+    }
+
+    public AuditEvent(
+        string category,
+        string? eventType = null,
+        string? outcome = null,
+        string? actorType = null,
+        Guid? actorUserId = null,
+        Guid? actorApiClientId = null,
+        string? sourceIp = null,
+        string? endpoint = null,
+        string? httpMethod = null,
+        int? httpStatus = null,
+        Guid? jobId = null,
+        string? clientCorrelationId = null,
+        string? requestId = null,
+        string? data = null)
     {
         Id = Guid.NewGuid();
         Category = category;
-        SanitizedData = StripProhibitedContent(initialData);
+        EventType = eventType;
+        Outcome = outcome;
+        ActorType = actorType;
+        ActorUserId = actorUserId;
+        ActorApiClientId = actorApiClientId;
+        SourceIp = SensitiveDataSanitizer.SanitizeNullable(sourceIp);
+        Endpoint = SensitiveDataSanitizer.SanitizeNullable(endpoint);
+        HttpMethod = SensitiveDataSanitizer.SanitizeNullable(httpMethod);
+        HttpStatus = httpStatus;
+        JobId = jobId;
+        ClientCorrelationId = SensitiveDataSanitizer.SanitizeNullable(clientCorrelationId);
+        RequestId = SensitiveDataSanitizer.SanitizeNullable(requestId);
+        SanitizedData = StripProhibitedContent(data ?? string.Empty);
         OccurredAt = DateTimeOffset.UtcNow;
     }
 
@@ -60,11 +103,12 @@ public partial class AuditEvent
             return data;
 
         // Delegate to the shared sanitizer for value-level patterns
-        // (pin=xxx, secret=xxx, privateKey=xxx, fileContent=xxx,
+        // (password/api keys/recovery/setup/TOTP/bind/token secrets,
+        //  pin=xxx, secret=xxx, privateKey=xxx, fileContent=xxx,
         //  requestBody=xxx, --storepass xxx)
         return SensitiveDataSanitizer.Sanitize(data);
     }
 
-    [GeneratedRegex(@"^(pin|secret|privateKey|fileContent|requestBody)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|pin|secret|privateKey|fileContent|requestBody)$", RegexOptions.IgnoreCase)]
     private static partial Regex ProhibitedFieldRegex();
 }

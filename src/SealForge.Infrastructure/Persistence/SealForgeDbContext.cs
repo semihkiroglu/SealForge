@@ -22,6 +22,7 @@ public class SealForgeDbContext : DbContext
     public DbSet<ApiClient> ApiClients => Set<ApiClient>();
     public DbSet<SigningAssignment> SigningAssignments => Set<SigningAssignment>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<AccessEvent> AccessEvents => Set<AccessEvent>();
     public DbSet<MfaState> MfaStates => Set<MfaState>();
     public DbSet<RuntimeConfiguration> RuntimeConfigurations => Set<RuntimeConfiguration>();
     public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();

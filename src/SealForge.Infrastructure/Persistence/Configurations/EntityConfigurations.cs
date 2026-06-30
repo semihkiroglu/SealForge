@@ -154,7 +154,43 @@ public class AuditEventConfiguration : IEntityTypeConfiguration<AuditEvent>
         builder.ToTable("audit_events");
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Category).HasMaxLength(100).IsRequired();
+        builder.Property(e => e.EventType).HasMaxLength(100);
+        builder.Property(e => e.Outcome).HasMaxLength(50);
+        builder.Property(e => e.ActorType).HasMaxLength(50);
+        builder.Property(e => e.SourceIp).HasMaxLength(100);
+        builder.Property(e => e.Endpoint).HasMaxLength(500);
+        builder.Property(e => e.HttpMethod).HasMaxLength(20);
+        builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
+        builder.Property(e => e.RequestId).HasMaxLength(255);
         builder.Property(e => e.SanitizedData).HasColumnType("text").IsRequired();
+        builder.HasIndex(e => e.OccurredAt);
+        builder.HasIndex(e => e.EventType);
+        builder.HasIndex(e => e.ActorApiClientId);
+        builder.HasIndex(e => e.ActorUserId);
+        builder.HasIndex(e => e.JobId);
+    }
+}
+
+public class AccessEventConfiguration : IEntityTypeConfiguration<AccessEvent>
+{
+    public void Configure(EntityTypeBuilder<AccessEvent> builder)
+    {
+        builder.ToTable("access_events");
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.EventType).HasMaxLength(100).IsRequired();
+        builder.Property(e => e.Outcome).HasMaxLength(50).IsRequired();
+        builder.Property(e => e.ActorType).HasMaxLength(50).IsRequired();
+        builder.Property(e => e.SourceIp).HasMaxLength(100);
+        builder.Property(e => e.Endpoint).HasMaxLength(500);
+        builder.Property(e => e.HttpMethod).HasMaxLength(20);
+        builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
+        builder.Property(e => e.RequestId).HasMaxLength(255);
+        builder.Property(e => e.SanitizedData).HasColumnType("text").IsRequired();
+        builder.HasIndex(e => e.OccurredAt);
+        builder.HasIndex(e => e.EventType);
+        builder.HasIndex(e => e.ActorApiClientId);
+        builder.HasIndex(e => e.ActorUserId);
+        builder.HasIndex(e => e.JobId);
     }
 }
 

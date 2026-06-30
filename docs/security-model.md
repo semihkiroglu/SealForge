@@ -36,7 +36,16 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 
 - No synchronous `sign-and-wait` endpoint.
 - Status responses must not include `downloadAvailable` or `downloadUrl` convenience fields.
-- API clients authenticate via hashed API keys with IP allowlist support.
+- API clients authenticate via `Authorization: Bearer <api-key>` only.
+- API key authentication success/failure, malformed or missing Bearer credentials, rate-limit rejection, and IP allowlist rejection are recorded as access events.
+
+## Audit and Access Events
+
+- Security audit events are stored in PostgreSQL `audit_events`.
+- High-volume API/access activity is stored separately in PostgreSQL `access_events`.
+- `GET /api/v1/signing-jobs/{jobId}` polling is recorded as access activity, not skipped.
+- Access events include endpoint, method, status, source IP, request id, API client id when authenticated, job id, and client correlation id when available.
+- Audit/access records must not contain API keys, passwords, token PINs, TOTP secrets, recovery codes, setup codes, LDAP bind secrets, request bodies, private keys, or artifact contents.
 
 ## Web / Admin UI Security
 
@@ -45,7 +54,7 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - Admin UI does **not** collect or handle the token PIN.
 - Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration.
 - Token re-enable requires MFA-authenticated admin with correct confirmation phrase.
-- **Audit sanitization**: All `AuditEvent` records pass through `SensitiveDataSanitizer` at construction, stripping patterns matching PINs, secrets, private keys, file contents, request bodies, and command-line secrets (`--storepass`). Sensitive field keys in audit dictionaries are also removed by `AuditEvent.SanitizeFields()`.
+- **Audit sanitization**: All `AuditEvent` records pass through `SensitiveDataSanitizer` at construction, stripping patterns matching API keys, passwords, token PINs, TOTP secrets, LDAP bind secrets, recovery/setup/reset codes, private keys, file contents, request bodies, and command-line secrets (`--storepass`). Sensitive field keys in audit dictionaries are also removed by `AuditEvent.SanitizeFields()`.
 
 ## Docker Compose Security Hardening
 

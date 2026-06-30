@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -23,6 +24,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
     private readonly IApiKeyHasher _hasher;
     private readonly IApiClientAccessPolicy _accessPolicy;
     private readonly IApiClientRateLimiter _rateLimiter;
+    private readonly IAuditService _auditService;
 
     public ApiKeyAuthenticationHandler(
         IOptionsMonitor<ApiKeyAuthenticationOptions> options,
@@ -31,20 +33,22 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
         SealForgeDbContext db,
         IApiKeyHasher hasher,
         IApiClientAccessPolicy accessPolicy,
-        IApiClientRateLimiter rateLimiter)
+        IApiClientRateLimiter rateLimiter,
+        IAuditService auditService)
         : base(options, logger, encoder)
     {
         _db = db;
         _hasher = hasher;
         _accessPolicy = accessPolicy;
         _rateLimiter = rateLimiter;
+        _auditService = auditService;
     }
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         string? apiKey = null;
 
-        // Try Authorization: Bearer <key>
+        // Try Authorization: Bearer ***
         var authHeader = Request.Headers.Authorization.ToString();
         if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
@@ -53,12 +57,18 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
         if (string.IsNullOrEmpty(apiKey))
         {
+            await RecordAuthenticationAccessAsync(
+                AuditOutcomes.Failure,
+                401,
+                null,
+                string.IsNullOrEmpty(authHeader) ? "Missing Authorization Bearer header" : "Malformed Authorization Bearer header");
             return AuthenticateResult.NoResult();
         }
 
         // The key format is "sf_<hex>" — extract the prefix for lookup
         if (!apiKey.StartsWith("sf_", StringComparison.OrdinalIgnoreCase) || apiKey.Length < 10)
         {
+            await RecordAuthenticationAccessAsync(AuditOutcomes.Failure, 401, null, "Invalid API key format");
             return AuthenticateResult.Fail("Invalid API key format");
         }
 
@@ -82,12 +92,14 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
         if (matchedClient == null)
         {
+            await RecordAuthenticationAccessAsync(AuditOutcomes.Failure, 401, null, "Invalid API key");
             return AuthenticateResult.Fail("Invalid API key");
         }
 
         // Apply rate limiting
         if (!_rateLimiter.IsAllowed(matchedClient.Id))
         {
+            await RecordAuthenticationAccessAsync(AuditOutcomes.RateLimited, 401, matchedClient.Id, "Rate limit exceeded");
             return AuthenticateResult.Fail("Rate limit exceeded");
         }
 
@@ -99,6 +111,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
         var accessResult = _accessPolicy.ValidateAccess(matchedClient, requiredScope: string.Empty, remoteIp, isAdminEndpoint: false);
         if (!accessResult.IsAllowed)
         {
+            await RecordAuthenticationAccessAsync(AuditOutcomes.Denied, 401, matchedClient.Id, accessResult.Reason);
             return AuthenticateResult.Fail(accessResult.Reason);
         }
 
@@ -125,7 +138,28 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, Scheme.Name);
 
+        await RecordAuthenticationAccessAsync(AuditOutcomes.Success, 200, matchedClient.Id, "API key authenticated");
+
         return AuthenticateResult.Success(ticket);
+    }
+
+    private async Task RecordAuthenticationAccessAsync(string outcome, int httpStatus, Guid? apiClientId, string reason)
+    {
+        var sourceIp = ResolveRemoteIp();
+        await _auditService.RecordAccessAsync(new AccessRecord(
+            AuditEventTypes.ApiAuthentication,
+            outcome,
+            apiClientId.HasValue ? AuditActorTypes.ApiClient : AuditActorTypes.Anonymous,
+            ActorApiClientId: apiClientId,
+            SourceIp: sourceIp,
+            Endpoint: Request.Path.Value,
+            HttpMethod: Request.Method,
+            HttpStatus: httpStatus,
+            RequestId: Activity.Current?.Id ?? Context.TraceIdentifier,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["reason"] = reason
+            }));
     }
 
     private string ResolveRemoteIp()

@@ -93,7 +93,8 @@ Client                  SealForge Web                 Worker                Post
 | Key access | PKCS#11 | Hardware token support |
 | Queue | PostgreSQL | No extra infrastructure; single DB |
 | Storage | Local filesystem (volume) | Simple; no external S3 dependency |
-| Auth | Password + TOTP | Standard MFA; no external IdP required |
+| Auth | Realm-based authentication + mandatory TOTP | Local realm in V1; MFA required for all interactive users |
+| Audit/access | PostgreSQL audit_events + access_events | Security audit remains low-volume; API/status polling is recorded separately as access activity |
 | API | REST (async only) | No synchronous sign-and-wait |
 
 ## Out of Scope (V1)

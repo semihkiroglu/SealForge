@@ -54,12 +54,18 @@ public class InitialSetupService
             _setupCodeHash = HashCode(plaintext);
             _codeGeneratedAt = DateTimeOffset.UtcNow;
 
+            Console.WriteLine();
+            Console.WriteLine(new string('=', 64));
+            Console.WriteLine("  SEALFORGE INITIAL SETUP CODE");
+            Console.WriteLine(new string('=', 64));
+            Console.WriteLine($"  Code: {plaintext}");
+            Console.WriteLine("  Use this one-time code to complete first setup.");
+            Console.WriteLine("  It is printed to stdout only and is not written to ILogger or audit.");
+            Console.WriteLine(new string('=', 64));
+            Console.WriteLine();
+
             _logger.LogWarning(
-                "=== INITIAL SETUP CODE ===");
-            _logger.LogWarning(
-                "=== {SetupCode} ===", plaintext);
-            _logger.LogWarning(
-                "=== This code is required for first-time setup. Single-use only. ===");
+                "Initial setup code generated and printed to container stdout. Complete setup promptly.");
 
             return plaintext;
         }

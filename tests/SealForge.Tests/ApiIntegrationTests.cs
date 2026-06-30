@@ -202,6 +202,13 @@ public class ApiIntegrationTests : IDisposable
             new AuthenticationHeaderValue("Bearer", "sf_" + new string('z', 62));
         var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Contains(db.AccessEvents, e =>
+            e.EventType == AuditEventTypes.ApiAuthentication &&
+            e.Outcome == AuditOutcomes.Failure &&
+            e.HttpStatus == 401);
     }
 
     [Fact]
@@ -244,6 +251,15 @@ public class ApiIntegrationTests : IDisposable
             Assert.Equal("test.exe", job.FileName);
             Assert.Equal("bridge-083-test", job.ClientCorrelationId);
             Assert.Equal(SigningJobStatus.Queued, job.Status);
+
+            Assert.Contains(db.AccessEvents, e =>
+                e.EventType == AuditEventTypes.ApiAuthentication &&
+                e.Outcome == AuditOutcomes.Success);
+            Assert.Contains(db.AccessEvents, e =>
+                e.EventType == AuditEventTypes.JobSubmit &&
+                e.Outcome == AuditOutcomes.Success &&
+                e.JobId == job.Id &&
+                e.ClientCorrelationId == "bridge-083-test");
         }
     }
 
@@ -281,6 +297,14 @@ public class ApiIntegrationTests : IDisposable
         Assert.NotNull(statusBody);
         Assert.Equal(jobId, statusBody.JobId);
         Assert.Equal("Queued", statusBody.Status);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Contains(db.AccessEvents, e =>
+            e.EventType == AuditEventTypes.JobStatus &&
+            e.Outcome == AuditOutcomes.Success &&
+            e.JobId == jobId &&
+            e.ClientCorrelationId == corrId);
     }
 
     [Fact]
@@ -314,6 +338,14 @@ public class ApiIntegrationTests : IDisposable
         // 3. Call the download endpoint for a queued job.
         var downloadResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}/download");
         Assert.Equal(HttpStatusCode.Forbidden, downloadResponse.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Contains(db.AccessEvents, e =>
+            e.EventType == AuditEventTypes.ArtifactDownload &&
+            e.Outcome == AuditOutcomes.Denied &&
+            e.JobId == jobId &&
+            e.ClientCorrelationId == corrId);
     }
 
     [Fact]

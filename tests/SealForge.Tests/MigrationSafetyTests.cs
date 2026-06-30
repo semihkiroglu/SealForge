@@ -37,6 +37,7 @@ public sealed class MigrationSafetyTests
     private static readonly string[] RequiredV1BetaTables =
     [
         "password_reset_codes",
+        "access_events",
     ];
 
     // Prohibited column/field name patterns that must NOT appear in the migration schema.
@@ -67,6 +68,7 @@ public sealed class MigrationSafetyTests
     // All entity and value-object types that must be tracked in the model snapshot
     private static readonly string[] RequiredEntityTypes =
     [
+        "SealForge.Domain.Entities.AccessEvent",
         "SealForge.Domain.Entities.ApiClient",
         "SealForge.Domain.Entities.AuditEvent",
         "SealForge.Domain.Entities.AuthRealm",
@@ -250,6 +252,23 @@ public sealed class MigrationSafetyTests
 
         // Should also drop the table in Down
         AssertTableDropped(migrationContent, "password_reset_codes");
+    }
+
+    [Fact]
+    public void AuditFoundationMigration_CreatesAccessEventsTable()
+    {
+        var repoRoot = FindRepositoryRoot();
+        var migrationsDir = Path.Combine(repoRoot, MigrationDirectory);
+        var migrationFiles = Directory.GetFiles(migrationsDir, "*AddAuditFoundationAccessEvents.cs")
+            .Where(f => !f.Contains("Designer"))
+            .ToList();
+
+        Assert.NotEmpty(migrationFiles);
+
+        var migrationContent = File.ReadAllText(migrationFiles[0]);
+        AssertTableCreated(migrationContent, "access_events");
+        AssertTableDropped(migrationContent, "access_events");
+        Assert.Contains("trg_access_events_append_only", migrationContent);
     }
 
     // ───────────────────────────────────────────────────────────────────

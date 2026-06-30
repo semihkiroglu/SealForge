@@ -394,6 +394,48 @@ public class AuditEventSanitizationTests
         Assert.True(sanitized.ContainsKey("safeField"));
         Assert.Equal("keep-me", sanitized["safeField"]);
     }
+
+    [Theory]
+    [InlineData("password")]
+    [InlineData("apiKey")]
+    [InlineData("api_key")]
+    [InlineData("recoveryCode")]
+    [InlineData("setupCode")]
+    [InlineData("totpSecret")]
+    [InlineData("bindSecret")]
+    [InlineData("plaintextCode")]
+    [InlineData("tokenPin")]
+    public void AuditEvent_Sanitize_RejectsExpandedSensitiveFieldNames(string fieldName)
+    {
+        var raw = new Dictionary<string, object?>
+        {
+            [fieldName] = "value-to-remove",
+            ["safeField"] = "keep-me"
+        };
+
+        var sanitized = AuditEvent.SanitizeFields(raw);
+
+        Assert.False(sanitized.ContainsKey(fieldName));
+        Assert.True(sanitized.ContainsKey("safeField"));
+    }
+
+    [Theory]
+    [InlineData("password=value-to-remove")]
+    [InlineData("apiKey=value-to-remove")]
+    [InlineData("api_key=value-to-remove")]
+    [InlineData("recoveryCode=value-to-remove")]
+    [InlineData("setupCode=value-to-remove")]
+    [InlineData("totpSecret=value-to-remove")]
+    [InlineData("bindSecret=value-to-remove")]
+    [InlineData("plaintextCode=value-to-remove")]
+    [InlineData("tokenPin=value-to-remove")]
+    public void AuditEvent_Sanitize_StripsExpandedSensitiveValues(string payload)
+    {
+        var audit = new AuditEvent("test", payload);
+
+        Assert.DoesNotContain("value-to-remove", audit.SanitizedData);
+        Assert.Contains("[REDACTED]", audit.SanitizedData);
+    }
 }
 
 // ──────────────────────────────────────────────────────────────

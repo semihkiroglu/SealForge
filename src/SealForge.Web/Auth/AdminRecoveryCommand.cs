@@ -204,16 +204,12 @@ public static class AdminRecoveryCommand
 
             await db.SaveChangesAsync();
 
-            // ── Output the code to console and logs ──────────────────
+            // ── Output the code to explicit operator stdout only ──────
             const int codeValidityMinutes = 30;
 
-            logger.LogWarning("=== ADMIN RECOVERY CODE ===");
-            logger.LogWarning("=== {AdminRecoveryCode} ===", codeResult.PlaintextCode);
             logger.LogWarning(
-                "=== Valid for {Minutes} minutes. Use it at the password reset page to set a new password. ===",
-                codeValidityMinutes);
-            logger.LogWarning(
-                "=== MFA has been reset. After password reset, the admin must re-enroll MFA. ===");
+                "Admin recovery code generated and printed to operator stdout only for '{Email}'.",
+                targetAdmin.Email);
 
             Console.WriteLine();
             Console.WriteLine(new string('=', 60));

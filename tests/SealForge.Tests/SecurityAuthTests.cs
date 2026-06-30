@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -20,6 +21,7 @@ using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
+using SealForge.Infrastructure.Services;
 using SealForge.Web.Auth;
 using SealForge.Web.Services;
 
@@ -2453,6 +2455,21 @@ public class AdminRecoveryCommandTests
     }
 
     [Fact]
+    public async Task RecoverAdmin_DoesNotWritePlaintextCodeToLoggerOrAudit()
+    {
+        var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
+        var args = new[] { "recover-admin" };
+
+        await AdminRecoveryCommand.RunAsync(args, provider, logger);
+
+        var combinedLogs = string.Join("\n", logger.Messages);
+        Assert.DoesNotMatch(new Regex(@"\b[0-9a-f]{64}\b", RegexOptions.IgnoreCase), combinedLogs);
+
+        var auditText = string.Join("\n", db.AuditEvents.Select(a => a.SanitizedData));
+        Assert.DoesNotMatch(new Regex(@"\b[0-9a-f]{64}\b", RegexOptions.IgnoreCase), auditText);
+    }
+
+    [Fact]
     public async Task RecoverAdmin_RotatesSecurityStamp()
     {
         var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
@@ -2516,7 +2533,7 @@ public class AdminRecoveryCommandTests
     /// AdminRecoveryCommand testing.
     /// </summary>
     private static (SealForgeDbContext db, IServiceProvider provider,
-        ILogger logger) CreateRecoveryTestEnvironment(
+        CapturingLogger logger) CreateRecoveryTestEnvironment(
         int adminCount,
         bool withMfa = false)
     {
@@ -2575,10 +2592,27 @@ public class AdminRecoveryCommandTests
         services.AddLogging();
 
         var serviceProvider = services.BuildServiceProvider();
-        var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
-        var logger = loggerFactory.CreateLogger("AdminRecoveryCommandTests");
+        var logger = new CapturingLogger();
 
         return (db, serviceProvider, logger);
+    }
+}
+
+internal sealed class CapturingLogger : ILogger
+{
+    public List<string> Messages { get; } = new();
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        LogLevel logLevel,
+        EventId eventId,
+        TState state,
+        Exception? exception,
+        Func<TState, Exception?, string> formatter)
+    {
+        Messages.Add(formatter(state, exception));
     }
 }
 
@@ -2953,12 +2987,17 @@ public class ApiKeyAuthenticationHandlerTests
         Assert.Equal(client.Name, result.Principal.FindFirst(ClaimTypes.Name)?.Value);
         Assert.Equal(client.Id.ToString(), result.Principal.FindFirst(ClaimTypes.NameIdentifier)?.Value);
         Assert.Equal(AuthConstants.AuthMethodApiKey, result.Principal.FindFirst(AuthConstants.AuthMethodClaim)?.Value);
+
+        var accessEvent = Assert.Single(db.AccessEvents);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, accessEvent.EventType);
+        Assert.Equal(AuditOutcomes.Success, accessEvent.Outcome);
+        Assert.Equal(client.Id, accessEvent.ActorApiClientId);
     }
 
     [Fact]
     public async Task HandleAuthenticateAsync_MissingHeader_ReturnsNoResult()
     {
-        var (handler, _) = CreateHandlerWithDbContext(out _);
+        var (handler, _) = CreateHandlerWithDbContext(out var db);
 
         var context = new DefaultHttpContext();
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
@@ -2969,12 +3008,18 @@ public class ApiKeyAuthenticationHandlerTests
         Assert.False(result.Succeeded);
         Assert.True(result.None); // NoResult
         Assert.Null(result.Principal);
+
+        var accessEvent = Assert.Single(db.AccessEvents);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, accessEvent.EventType);
+        Assert.Equal(AuditOutcomes.Failure, accessEvent.Outcome);
+        Assert.Equal(AuditActorTypes.Anonymous, accessEvent.ActorType);
+        Assert.Equal(401, accessEvent.HttpStatus);
     }
 
     [Fact]
     public async Task HandleAuthenticateAsync_InvalidApiKey_Fails()
     {
-        var (handler, _) = CreateHandlerWithDbContext(out _);
+        var (handler, _) = CreateHandlerWithDbContext(out var db);
 
         var context = new DefaultHttpContext();
         context.Request.Headers["Authorization"] = "Bearer sf_nonexistent-key-00000";
@@ -2985,6 +3030,11 @@ public class ApiKeyAuthenticationHandlerTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Principal);
+
+        var accessEvent = Assert.Single(db.AccessEvents);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, accessEvent.EventType);
+        Assert.Equal(AuditOutcomes.Failure, accessEvent.Outcome);
+        Assert.Equal(401, accessEvent.HttpStatus);
     }
 
     [Fact]
@@ -3009,6 +3059,12 @@ public class ApiKeyAuthenticationHandlerTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Principal);
+
+        var accessEvent = Assert.Single(db.AccessEvents);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, accessEvent.EventType);
+        Assert.Equal(AuditOutcomes.Denied, accessEvent.Outcome);
+        Assert.Equal(client.Id, accessEvent.ActorApiClientId);
+        Assert.Equal(401, accessEvent.HttpStatus);
     }
 
     [Fact]
@@ -3023,7 +3079,8 @@ public class ApiKeyAuthenticationHandlerTests
             db,
             new TestApiKeyHasher(),
             new TestApiClientAccessPolicy(),
-            rateLimiter);
+            rateLimiter,
+            new DefaultAuditService(db));
 
         var apiKey = "sf_test-rate-limited-key-123";
         var hasher = new TestApiKeyHasher();
@@ -3041,6 +3098,12 @@ public class ApiKeyAuthenticationHandlerTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Principal);
+
+        var accessEvent = Assert.Single(db.AccessEvents);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, accessEvent.EventType);
+        Assert.Equal(AuditOutcomes.RateLimited, accessEvent.Outcome);
+        Assert.Equal(client.Id, accessEvent.ActorApiClientId);
+        Assert.Equal(401, accessEvent.HttpStatus);
     }
 
     [Fact]
@@ -3069,6 +3132,13 @@ public class ApiKeyAuthenticationHandlerTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Principal);
+
+        var accessEvent = Assert.Single(db.AccessEvents);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, accessEvent.EventType);
+        Assert.Equal(AuditOutcomes.Denied, accessEvent.Outcome);
+        Assert.Equal(client.Id, accessEvent.ActorApiClientId);
+        Assert.Equal("10.0.0.99", accessEvent.SourceIp);
+        Assert.Equal(401, accessEvent.HttpStatus);
     }
 
     // ── Test helpers ───────────────────────────────────────────
@@ -3084,7 +3154,8 @@ public class ApiKeyAuthenticationHandlerTests
             db,
             new TestApiKeyHasher(),
             new TestApiClientAccessPolicy(),
-            rateLimiter);
+            rateLimiter,
+            new DefaultAuditService(db));
         return (handler, db);
     }
 

@@ -4,9 +4,10 @@ namespace SealForge.Domain.Security;
 
 /// <summary>
 /// Shared sanitizer for sensitive data patterns across the domain.
-/// Prevents PINs, secrets, private keys, file contents, request bodies,
-/// and command-line secrets (e.g., --storepass) from being persisted in
-/// audit logs, job events, or failure reasons.
+/// Prevents passwords, API keys, recovery/setup codes, TOTP/bind/token secrets,
+/// PINs, private keys, file contents, request bodies, and command-line secrets
+/// (e.g., --storepass) from being persisted in audit logs, job events, or
+/// failure reasons.
 /// </summary>
 public static partial class SensitiveDataSanitizer
 {
@@ -35,7 +36,7 @@ public static partial class SensitiveDataSanitizer
     }
 
     [GeneratedRegex(
-        @"\b(pin|secret|privateKey|fileContent|requestBody)[=:]\s*\S+|--storepass[= ]\s*\S+",
+        @"""?(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|pin|secret|privateKey|fileContent|requestBody)""?\s*[=:]\s*""?[^""\s,;}\]]+""?|--storepass[= ]\s*\S+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex SensitivePatternRegex();
 }

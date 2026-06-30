@@ -1,0 +1,69 @@
+namespace SealForge.Application.Interfaces;
+
+/// <summary>
+/// Centralized audit/access writer. Implementations must sanitize metadata before persistence.
+/// </summary>
+public interface IAuditService
+{
+    Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default);
+    Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default);
+}
+
+public sealed record AuditRecord(
+    string Category,
+    string EventType,
+    string Outcome,
+    string ActorType,
+    Guid? ActorUserId = null,
+    Guid? ActorApiClientId = null,
+    string? SourceIp = null,
+    string? Endpoint = null,
+    string? HttpMethod = null,
+    int? HttpStatus = null,
+    Guid? JobId = null,
+    string? ClientCorrelationId = null,
+    string? RequestId = null,
+    IReadOnlyDictionary<string, object?>? Metadata = null);
+
+public sealed record AccessRecord(
+    string EventType,
+    string Outcome,
+    string ActorType,
+    Guid? ActorUserId = null,
+    Guid? ActorApiClientId = null,
+    string? SourceIp = null,
+    string? Endpoint = null,
+    string? HttpMethod = null,
+    int? HttpStatus = null,
+    Guid? JobId = null,
+    string? ClientCorrelationId = null,
+    string? RequestId = null,
+    IReadOnlyDictionary<string, object?>? Metadata = null);
+
+public static class AuditEventTypes
+{
+    public const string ApiAuthentication = "ApiAuthentication";
+    public const string ApiAccess = "ApiAccess";
+    public const string JobSubmit = "JobSubmit";
+    public const string JobStatus = "JobStatus";
+    public const string ArtifactDownload = "ArtifactDownload";
+}
+
+public static class AuditOutcomes
+{
+    public const string Success = "Success";
+    public const string Failure = "Failure";
+    public const string Denied = "Denied";
+    public const string NotFound = "NotFound";
+    public const string RateLimited = "RateLimited";
+}
+
+public static class AuditActorTypes
+{
+    public const string Anonymous = "Anonymous";
+    public const string ApiClient = "ApiClient";
+    public const string User = "User";
+    public const string AdminUser = "AdminUser";
+    public const string Worker = "Worker";
+    public const string System = "System";
+}

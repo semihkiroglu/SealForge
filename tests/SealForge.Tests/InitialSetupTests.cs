@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OtpNet;
 using SealForge.Domain.Entities;
@@ -93,6 +94,18 @@ public class SetupCodeGenerationTests
         // The hash is stored in a private field — verify by checking the
         // plaintext code is not trivially the hash
         Assert.DoesNotContain("SHA", code, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void GenerateSetupCode_PlaintextNotWrittenToLogger()
+    {
+        var logger = new CapturingLogger<InitialSetupService>();
+        var service = new InitialSetupService(logger, new TestSecretProtector());
+
+        var code = service.GenerateAndLogSetupCode();
+
+        var combinedLogs = string.Join("\n", logger.Messages);
+        Assert.DoesNotContain(code, combinedLogs, StringComparison.Ordinal);
     }
 
     private static InitialSetupService CreateSetupService()
@@ -744,5 +757,23 @@ public class SetupPageGuardTests
         return webAssembly.GetTypes()
             .FirstOrDefault(t => t.FullName != null &&
                 t.FullName.Equals("SealForge.Web.Components.Pages.Setup", StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+internal sealed class CapturingLogger<T> : ILogger<T>
+{
+    public List<string> Messages { get; } = new();
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        LogLevel logLevel,
+        EventId eventId,
+        TState state,
+        Exception? exception,
+        Func<TState, Exception?, string> formatter)
+    {
+        Messages.Add(formatter(state, exception));
     }
 }

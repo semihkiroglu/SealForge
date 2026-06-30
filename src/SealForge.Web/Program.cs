@@ -18,6 +18,7 @@ using SealForge.Web.Auth;
 using SealForge.Web.Components;
 using SealForge.Web.Middleware;
 using SealForge.Web.Services;
+using System.Diagnostics;
 using System.Net;
 using System.Security.Claims;
 
@@ -44,6 +45,7 @@ builder.Services.AddDbContext<SealForgeDbContext>(options =>
         builder.Configuration.GetConnectionString("SealForgeDb") ??
         "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"));
 
+builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
@@ -338,12 +340,56 @@ app.MapRazorComponents<App>()
 // Requires API key authentication
 // ─────────────────────────────────────────────────────────────────
 
+static Guid? GetApiClientId(ClaimsPrincipal principal)
+{
+    var value = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    return Guid.TryParse(value, out var id) ? id : null;
+}
+
+static string ResolveSourceIp(HttpContext context)
+{
+    var forwardedFor = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(forwardedFor))
+        return forwardedFor.Split(',')[0].Trim();
+
+    return context.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+}
+
+static async Task RecordApiAccessAsync(
+    IAuditService auditService,
+    HttpContext httpContext,
+    string eventType,
+    string outcome,
+    int httpStatus,
+    Guid? jobId = null,
+    string? clientCorrelationId = null,
+    IReadOnlyDictionary<string, object?>? metadata = null,
+    CancellationToken cancellationToken = default)
+{
+    var apiClientId = GetApiClientId(httpContext.User);
+    await auditService.RecordAccessAsync(new AccessRecord(
+        eventType,
+        outcome,
+        apiClientId.HasValue ? AuditActorTypes.ApiClient : AuditActorTypes.Anonymous,
+        ActorApiClientId: apiClientId,
+        SourceIp: ResolveSourceIp(httpContext),
+        Endpoint: httpContext.Request.Path.Value,
+        HttpMethod: httpContext.Request.Method,
+        HttpStatus: httpStatus,
+        JobId: jobId,
+        ClientCorrelationId: clientCorrelationId,
+        RequestId: Activity.Current?.Id ?? httpContext.TraceIdentifier,
+        Metadata: metadata), cancellationToken);
+}
+
 var v1Api = app.MapGroup("/api/v1")
     .RequireAuthorization(AuthConstants.ApiClientPolicy);
 
 // POST /api/v1/signing-jobs — submit a new signing job via multipart form
 v1Api.MapPost("/signing-jobs", async (
     HttpRequest request,
+    HttpContext httpContext,
+    IAuditService auditService,
     SealForgeDbContext db,
     IArtifactStorage storage,
     IArtifactTypeDetector detector,
@@ -356,23 +402,39 @@ v1Api.MapPost("/signing-jobs", async (
     var tlsStatus = tlsMetadata.GetStatus();
     if (tlsStatus.FingerprintChanged)
     {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 503,
+            metadata: new Dictionary<string, object?> { ["reason"] = "TLS fingerprint blocker active" }, cancellationToken: ct);
         return Results.Json(
             new { error = tlsStatus.BlockerMessage },
             statusCode: 503);
     }
     if (!request.HasFormContentType)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Expected multipart/form-data" }, cancellationToken: ct);
         return Results.BadRequest(new { error = "Expected multipart/form-data." });
+    }
 
     var form = await request.ReadFormAsync(ct);
     var file = form.Files["artifact"];
     var clientCorrelationId = form["clientCorrelationId"].FirstOrDefault();
 
     if (file == null || file.Length == 0)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Artifact file is required" }, cancellationToken: ct);
         return Results.BadRequest(new { error = "Artifact file is required." });
+    }
 
     // ── Upload Size Enforcement ─────────────────────────────
     if (file.Length > maxUploadSizeBytes)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 413,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Artifact exceeds maximum upload size", ["artifactLength"] = file.Length }, cancellationToken: ct);
         return Results.Json(new { error = $"Artifact size ({file.Length:N0} bytes) exceeds the configured maximum upload size ({maxUploadSizeBytes:N0} bytes)." }, statusCode: 413);
+    }
 
     // ── Storage Capacity Check ──────────────────────────────
     // v1 rule: require at least 2 * uploaded artifact size + 64 MiB available
@@ -380,7 +442,12 @@ v1Api.MapPost("/signing-jobs", async (
     var requiredCapacity = (file.Length * 2) + overheadBytes;
     var availableSpace = await storage.GetAvailableFreeSpaceAsync(ct);
     if (availableSpace < requiredCapacity)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 507,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Insufficient storage capacity", ["artifactLength"] = file.Length }, cancellationToken: ct);
         return Results.Json(new { error = "Insufficient storage capacity to process this artifact." }, statusCode: 507);
+    }
 
     // Store the uploaded input artifact first
     await using var uploadStream = file.OpenReadStream();
@@ -398,6 +465,10 @@ v1Api.MapPost("/signing-jobs", async (
         {
             // Detection failed — clean up stored file and return appropriate error
             await storage.DeleteAsync(inputArtifactReference, ct);
+            var statusCode = detection.ErrorKind == DetectionErrorKind.UnsupportedType ? 415 : 400;
+            await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, statusCode,
+                clientCorrelationId: clientCorrelationId,
+                metadata: new Dictionary<string, object?> { ["reason"] = detection.ErrorKind.ToString(), ["fileName"] = file.FileName }, cancellationToken: ct);
             return detection.ErrorKind switch
             {
                 DetectionErrorKind.UnsupportedType => Results.Json(new { error = detection.ErrorDetail }, statusCode: 415),
@@ -417,16 +488,25 @@ v1Api.MapPost("/signing-jobs", async (
     catch (FileNotFoundException)
     {
         await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 500,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Stored artifact not found" }, cancellationToken: CancellationToken.None);
         return Results.Problem("Stored artifact could not be found for type detection.");
     }
     catch (DirectoryNotFoundException)
     {
         await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 500,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Stored artifact directory not found" }, cancellationToken: CancellationToken.None);
         return Results.Problem("Stored artifact could not be found for type detection.");
     }
     catch (Exception)
     {
         await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 500,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Unexpected artifact processing error" }, cancellationToken: CancellationToken.None);
         return Results.Problem("An unexpected error occurred while processing the artifact.");
     }
 
@@ -452,6 +532,15 @@ v1Api.MapPost("/signing-jobs", async (
         null,
         null);
 
+    await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Success, 201,
+        jobId: job.Id,
+        clientCorrelationId: job.ClientCorrelationId,
+        metadata: new Dictionary<string, object?>
+        {
+            ["fileName"] = job.FileName,
+            ["artifactType"] = job.ArtifactType.ToString()
+        }, cancellationToken: ct);
+
     return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);
 })
 .WithName("SubmitSigningJob");
@@ -459,12 +548,19 @@ v1Api.MapPost("/signing-jobs", async (
 // GET /api/v1/signing-jobs/{jobId} — get job status
 v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
     Guid jobId,
+    HttpContext httpContext,
+    IAuditService auditService,
     SealForgeDbContext db,
     CancellationToken ct) =>
 {
     var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
     if (job == null)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobStatus, AuditOutcomes.NotFound, 404,
+            jobId: jobId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing job not found" }, cancellationToken: ct);
         return Results.NotFound(new { error = "Signing job not found." });
+    }
 
     var response = new SigningJobStatusResponse(
         job.Id,
@@ -476,6 +572,11 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
         job.CompletedAt,
         job.FailureReason);
 
+    await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobStatus, AuditOutcomes.Success, 200,
+        jobId: job.Id,
+        clientCorrelationId: job.ClientCorrelationId,
+        metadata: new Dictionary<string, object?> { ["status"] = job.Status.ToString() }, cancellationToken: ct);
+
     return Results.Ok(response);
 })
 .WithName("GetSigningJobStatus");
@@ -483,6 +584,8 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
 // GET /api/v1/signing-jobs/{jobId}/download — download signed artifact
 v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
     Guid jobId,
+    HttpContext httpContext,
+    IAuditService auditService,
     SealForgeDbContext db,
     DownloadGate downloadGate,
     IArtifactStorage storage,
@@ -490,20 +593,42 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 {
     var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
     if (job == null)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.NotFound, 404,
+            jobId: jobId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing job not found" }, cancellationToken: ct);
         return Results.NotFound(new { error = "Signing job not found." });
+    }
 
     var gateResult = downloadGate.CanDownload(job.Status);
     if (!gateResult.IsAllowed)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.Denied, 403,
+            jobId: job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["status"] = job.Status.ToString(), ["reason"] = "Download gate denied" }, cancellationToken: ct);
         return Results.Forbid();
+    }
 
     if (string.IsNullOrEmpty(job.OutputArtifactReference))
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.NotFound, 404,
+            jobId: job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["status"] = job.Status.ToString(), ["reason"] = "Output artifact not available" }, cancellationToken: ct);
         return Results.NotFound(new { error = "Artifact not available." });
+    }
 
     var stream = await storage.RetrieveAsync(job.OutputArtifactReference, ct);
 
     // Track download — sets short post-download TTL for artifact cleanup
     job.MarkDownloaded(TimeSpan.FromMinutes(30));
     await db.SaveChangesAsync(ct);
+
+    await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.Success, 200,
+        jobId: job.Id,
+        clientCorrelationId: job.ClientCorrelationId,
+        metadata: new Dictionary<string, object?> { ["fileName"] = job.FileName }, cancellationToken: ct);
 
     return Results.File(stream, "application/octet-stream", job.FileName);
 })

@@ -27,9 +27,11 @@ When starting the web container, verify:
 ## Logging
 
 - Application logs are written to stdout/stderr (Docker-friendly).
-- Audit logs are stored in PostgreSQL (append-only).
-- Logs must not contain: PIN, private keys, artifact content, or full request bodies.
-- Correlation via `jobId` and optional `clientCorrelationId`.
+- Audit events are stored in PostgreSQL `audit_events` (append-only).
+- High-volume API/access events are stored in PostgreSQL `access_events` (append-only).
+- Logs, audit events, and access events must not contain: API keys, passwords, setup codes, recovery codes, TOTP secrets, LDAP bind secrets, token PIN, private keys, artifact content, or full request bodies.
+- Correlation via `jobId`, request id, and optional `clientCorrelationId`.
+- Bootstrap exception: the initial setup code may be printed directly to container stdout once during first setup. It must not be written through `ILogger` or audit/access records.
 
 ## Backup
 
@@ -64,16 +66,17 @@ If multiple local admins exist, the command lists them and requires `--user` to 
 
 What the command does:
 1. Generates a high-entropy, single-use, short-lived (30 min) password reset code.
-2. Prints the plaintext code to console and logs (only shown once).
-3. Marks MFA reset required — the admin must re-enroll MFA after password reset.
-4. Deletes all unused recovery codes for that admin.
-5. Rotates the security stamp, invalidating any existing sessions.
-6. Creates an audit event (no plaintext stored in DB/audit).
+2. Prints the plaintext code only to the explicit operator command stdout (only shown once).
+3. Does not write the plaintext code through `ILogger`, audit events, access events, or the database.
+4. Marks MFA reset required — the admin must re-enroll MFA after password reset.
+5. Deletes all unused recovery codes for that admin.
+6. Rotates the security stamp, invalidating any existing sessions.
+7. Creates an audit event with secret-free metadata only.
 
 The admin then uses the code at the password reset page to set a new password and re-enroll MFA.
 
 **Security notes:**
-- The plaintext code is only displayed once and is never stored in the database.
+- The plaintext code is only displayed once and is never stored in the database, audit events, access events, or normal application logs.
 - Only a cryptographic hash of the code is persisted (using ASP.NET Core PasswordHasher).
 - The code expires after 30 minutes.
 - MFA reset ensures the admin must re-establish MFA enrollment.
