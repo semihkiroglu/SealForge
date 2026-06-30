@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,60 +16,56 @@ using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
+using Testcontainers.PostgreSql;
 
 namespace SealForge.Tests;
 
 /// <summary>
 /// Integration tests exercising the REST API through the real HTTP pipeline,
-/// using WebApplicationFactory{Program} with SQLite in-memory database.
-/// SQLite replaces EF Core InMemory because InMemory does not support
-/// cross-context entity updates (needed for download endpoint tests).
+/// using WebApplicationFactory{Program} with PostgreSQL Testcontainers.
+/// 
+/// Requires Docker. Full verification is NOT VALID without Docker.
 /// </summary>
-public class ApiIntegrationTests : IDisposable
+public class ApiIntegrationTests : IAsyncLifetime
 {
-    private readonly WebApplicationFactory<Program> _factory;
-    private readonly string _plaintextKey;
-    private readonly string _disabledPlaintextKey;
-    private readonly string _expiredPlaintextKey;
-    private readonly string _allowlistPlaintextKey;
-    private readonly string _tempDir;
-    private readonly SqliteConnection _sqliteConnection;
-    private readonly DbContextOptions<SealForgeDbContext> _sqliteOptions;
+    private readonly PostgreSqlContainer _container;
+    private WebApplicationFactory<Program> _factory = null!;
+    private string _plaintextKey = null!;
+    private string _disabledPlaintextKey = null!;
+    private string _expiredPlaintextKey = null!;
+    private string _allowlistPlaintextKey = null!;
+    private string _tempDir = null!;
 
     public ApiIntegrationTests()
     {
-        // Create and open a SQLite in-memory connection that lives for the
-        // entire test class lifetime. SQLite :memory: databases are scoped
-        // to the connection — keeping it open ensures data persists across
-        // all DbContext instances (scopes) within this test class.
-        _sqliteConnection = new SqliteConnection("DataSource=:memory:");
-        _sqliteConnection.Open();
+        _container = PostgreSqlFixture.CreateContainer();
+    }
 
-        // Build SQLite options directly (bypasses shared service provider,
-        // avoiding multi-provider conflicts with production Npgsql).
-        _sqliteOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
-            .UseSqlite(_sqliteConnection)
+    public async Task InitializeAsync()
+    {
+        // Start PostgreSQL container
+        await _container.StartAsync();
+        var connectionString = _container.GetConnectionString();
+
+        // Build PostgreSQL options
+        var dbOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseNpgsql(connectionString)
             .Options;
 
-        // Generate the API key BEFORE building the factory
+        // Generate the API keys BEFORE building the factory
         _plaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var prefix = _plaintextKey[..10];
-        // Use production ApiKeyHasher (HMACSHA256 with production salt) so the
-        // handler's validation matches. TestApiKeyHasher uses a different salt.
         var hasher = new ApiKeyHasher();
         var hash = hasher.Hash(_plaintextKey);
 
-        // Generate a second API key for a disabled client test
         _disabledPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var disabledPrefix = _disabledPlaintextKey[..10];
         var disabledHash = hasher.Hash(_disabledPlaintextKey);
 
-        // Generate a third API key for an expired client test
         _expiredPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var expiredPrefix = _expiredPlaintextKey[..10];
         var expiredHash = hasher.Hash(_expiredPlaintextKey);
 
-        // Generate a fourth API key for an IP-allowlist-restricted client test
         _allowlistPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var allowlistPrefix = _allowlistPlaintextKey[..10];
         var allowlistHash = hasher.Hash(_allowlistPlaintextKey);
@@ -92,13 +87,9 @@ public class ApiIntegrationTests : IDisposable
                     var dbOptsReg = services.SingleOrDefault(d => d.ServiceType == typeof(DbContextOptions));
                     if (dbOptsReg != null) services.Remove(dbOptsReg);
 
-                    // Register SQLite in-memory DbContext using a direct factory.
-                    // The shared open _sqliteConnection ensures all scopes see
-                    // the same data. Using AddScoped with a factory (instead of
-                    // AddDbContext) bypasses the shared service provider and
-                    // avoids multi-provider conflicts with production Npgsql.
+                    // Register PostgreSQL DbContext using a direct factory
                     services.AddScoped<SealForgeDbContext>(_ =>
-                        new SealForgeDbContext(_sqliteOptions));
+                        new SealForgeDbContext(dbOptions));
 
                     // Override rate limiter to permissive values
                     var rateDesc = services.SingleOrDefault(
@@ -146,30 +137,22 @@ public class ApiIntegrationTests : IDisposable
                 });
             });
 
-        // Seed an enabled ApiClient into the SQLite database.
+        // Seed ApiClient data into the PostgreSQL database
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             db.Database.EnsureCreated();
             db.ApiClients.Add(new ApiClient("integration-test-client", prefix, hash));
 
-            // Seed a disabled client for the disabled-key test
             var disabledClient = new ApiClient("disabled-test-client", disabledPrefix, disabledHash);
             disabledClient.Disable();
             db.ApiClients.Add(disabledClient);
 
-            // Seed an expired client for the expired-key test.
-            // ExpiresAt has a private setter; reflection is needed since the
-            // ApiClient constructor does not accept an expiry parameter.
             var expiredClient = new ApiClient("expired-test-client", expiredPrefix, expiredHash);
             typeof(ApiClient).GetProperty("ExpiresAt")
                 ?.SetValue(expiredClient, DateTimeOffset.UtcNow.AddDays(-1));
             db.ApiClients.Add(expiredClient);
 
-            // Seed an IP-allowlist-restricted client.
-            // IpAllowlist has a private setter; reflection is needed since the
-            // ApiClient constructor does not accept an allowlist parameter.
-            // Using TEST-NET address 192.0.2.123 which excludes loopback (127.0.0.1).
             var allowlistClient = new ApiClient("allowlist-test-client", allowlistPrefix, allowlistHash);
             typeof(ApiClient).GetProperty("IpAllowlist")
                 ?.SetValue(allowlistClient, "192.0.2.123");
@@ -178,10 +161,10 @@ public class ApiIntegrationTests : IDisposable
         }
     }
 
-    public void Dispose()
+    public async Task DisposeAsync()
     {
         _factory?.Dispose();
-        _sqliteConnection?.Dispose();
+        await _container.DisposeAsync();
         if (Directory.Exists(_tempDir))
             Directory.Delete(_tempDir, recursive: true);
     }
@@ -228,8 +211,7 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        // Build a multipart form request with a dummy artifact file
-        var artifactBytes = new byte[] { 0x4D, 0x5A }; // MZ header (valid PE)
+        var artifactBytes = new byte[] { 0x4D, 0x5A };
         var artifactContent = new ByteArrayContent(artifactBytes);
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
@@ -238,11 +220,8 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("bridge-083-test"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // The endpoint returns 201 Created on successful submission
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
-        // Verify the signing job was persisted in the database
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
@@ -270,7 +249,6 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        // 1. Submit a dummy artifact via the real HTTP endpoint
         var artifactBytes = new byte[] { 0x4D, 0x5A };
         var artifactContent = new ByteArrayContent(artifactBytes);
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -283,16 +261,13 @@ public class ApiIntegrationTests : IDisposable
         var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
 
-        // 2. Parse job ID from response body
         var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(submitBody);
         var jobId = submitBody.JobId;
 
-        // 3. Query job status via the real HTTP endpoint
         var statusResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}");
         Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
 
-        // 4. Verify status response matches the submitted job
         var statusBody = await statusResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(statusBody);
         Assert.Equal(jobId, statusBody.JobId);
@@ -317,7 +292,6 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        // 1. Submit a dummy artifact via the real HTTP endpoint
         var artifactBytes = new byte[] { 0x4D, 0x5A };
         var artifactContent = new ByteArrayContent(artifactBytes);
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -330,12 +304,10 @@ public class ApiIntegrationTests : IDisposable
         var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
         Assert.Equal(HttpStatusCode.Created, submitResponse.StatusCode);
 
-        // 2. Parse job ID from response body
         var submitBody = await submitResponse.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
         Assert.NotNull(submitBody);
         var jobId = submitBody.JobId;
 
-        // 3. Call the download endpoint for a queued job.
         var downloadResponse = await client.GetAsync($"/api/v1/signing-jobs/{jobId}/download");
         Assert.Equal(HttpStatusCode.Forbidden, downloadResponse.StatusCode);
 
@@ -355,8 +327,6 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        // 1. Submit a dummy artifact via the real HTTP endpoint.
-        //    This uses the HTTP request's scoped SealForgeDbContext.
         var artifactBytes = new byte[] { 0x4D, 0x5A };
         var artifactContent = new ByteArrayContent(artifactBytes);
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -372,10 +342,6 @@ public class ApiIntegrationTests : IDisposable
         Assert.NotNull(submitBody);
         var jobId = submitBody.JobId;
 
-        // 2. Open a SEPARATE service scope (new SealForgeDbContext instance).
-        //    Load the job and update its status via direct property set
-        //    (using reflection to avoid triggering the _events navigation
-        //     which causes batch INSERT+UPDATE issues with SQLite).
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
@@ -383,15 +349,12 @@ public class ApiIntegrationTests : IDisposable
             Assert.Equal(SigningJobStatus.Queued, job.Status);
 
             // Set status directly via reflection to avoid adding JobEvent
-            // (which triggers a batch INSERT that fails on SQLite).
             var statusProp = typeof(SigningJob).GetProperty(
                 "Status", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
             statusProp.SetValue(job, SigningJobStatus.Processing);
             db.SaveChanges();
         }
 
-        // 3. Open ANOTHER separate service scope and verify the update
-        //    persisted across DbContext instances.
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
@@ -407,12 +370,8 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        // Generate a random unknown job ID — no submission needed
         var unknownJobId = Guid.NewGuid();
         var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
-
-        // Authenticated request reaches the protected endpoint and returns
-        // NotFound (404) for a nonexistent job ID.
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -420,12 +379,8 @@ public class ApiIntegrationTests : IDisposable
     public async Task Download_WithoutApiKey_ReturnsUnauthorized()
     {
         var client = _factory.CreateClient();
-        // No Authorization header — no API key
-
         var unknownJobId = Guid.NewGuid();
         var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
-
-        // Request without API key is rejected at the auth middleware
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -438,8 +393,6 @@ public class ApiIntegrationTests : IDisposable
 
         var unknownJobId = Guid.NewGuid();
         var response = await client.GetAsync($"/api/v1/signing-jobs/{unknownJobId}/download");
-
-        // Invalid API key is rejected at the auth middleware
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -447,7 +400,6 @@ public class ApiIntegrationTests : IDisposable
     public async Task SubmitSigningJob_WithoutApiKey_ReturnsUnauthorized()
     {
         var client = _factory.CreateClient();
-        // No Authorization header
 
         var artifactBytes = new byte[] { 0x4D, 0x5A };
         var artifactContent = new ByteArrayContent(artifactBytes);
@@ -458,7 +410,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("unauth-submit-112"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -478,7 +429,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("inv-submit-113"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -493,8 +443,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("missing-artifact-115"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Missing artifact field is a validation error
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -513,8 +461,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("empty-artifact-118"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Zero-byte artifact is a validation error
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -531,8 +477,6 @@ public class ApiIntegrationTests : IDisposable
             "application/json");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", jsonContent);
-
-        // Non-multipart request is rejected before any artifact processing
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -543,7 +487,6 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        // Submit without clientCorrelationId — field is optional
         var artifactBytes = new byte[] { 0x4D, 0x5A };
         var artifactContent = new ByteArrayContent(artifactBytes);
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -561,7 +504,6 @@ public class ApiIntegrationTests : IDisposable
     [Fact]
     public async Task SubmitSigningJob_WithValidApiKeyAndUnsupportedArtifact_ReturnsUnsupportedMediaType()
     {
-        // Configure the test detector to fail artifact type detection
         var detector = (TestArtifactTypeDetector)_factory.Services
             .GetRequiredService<IArtifactTypeDetector>();
         detector.FailWithUnsupported = true;
@@ -570,7 +512,7 @@ public class ApiIntegrationTests : IDisposable
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
-        var artifactBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }; // JPEG-like header
+        var artifactBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
         var artifactContent = new ByteArrayContent(artifactBytes);
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
@@ -579,8 +521,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("unsupported-121"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Unsupported type detection maps to 415 UnsupportedMediaType
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
 
@@ -604,8 +544,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("mismatch-123"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Content mismatch detection maps to 400 BadRequest
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -625,8 +563,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("disabled-key-126"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Disabled API key is rejected by access policy before any endpoint logic
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -646,8 +582,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("expired-key-128"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Expired API key is rejected by access policy before any endpoint logic
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -667,8 +601,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("malformed-key-130"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Missing sf_ prefix is rejected by authentication handler
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -689,8 +621,6 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("wrong-scheme-131"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // Non-Bearer scheme is rejected by authentication handler
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -710,12 +640,8 @@ public class ApiIntegrationTests : IDisposable
         formContent.Add(new StringContent("allowlist-key-132"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
-
-        // IP-restricted key from non-allowed address is rejected by access policy
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
-
-
 
     [Fact]
     public async Task ApiStatus_WithMalformedBearerPrefix_ReturnsUnauthorized()
@@ -725,7 +651,6 @@ public class ApiIntegrationTests : IDisposable
             new AuthenticationHeaderValue("Bearer", "invalid_" + Guid.NewGuid().ToString("N"));
 
         var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
-
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -737,7 +662,6 @@ public class ApiIntegrationTests : IDisposable
             new AuthenticationHeaderValue("Bearer", "invalid_" + Guid.NewGuid().ToString("N"));
 
         var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid() + "/download");
-
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -752,7 +676,6 @@ public class ApiIntegrationTests : IDisposable
 
         var client = _factory.CreateClient();
         var response = await client.SendAsync(request);
-
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -767,7 +690,6 @@ public class ApiIntegrationTests : IDisposable
 
         var client = _factory.CreateClient();
         var response = await client.SendAsync(request);
-
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }
