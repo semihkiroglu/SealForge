@@ -1,3 +1,5 @@
+using SealForge.Domain.Security;
+
 namespace SealForge.Domain.Entities;
 
 /// <summary>
@@ -82,8 +84,9 @@ public class KeyAccessState
         // Common patterns: "CKR_*", "PKCS#11 * error", numeric codes
         // Keep only the first sentence/general description
         var firstSentence = message.Split(['.', ':', ';'], StringSplitOptions.RemoveEmptyEntries)[0].Trim();
-        return firstSentence.Length > 120
+        var summary = firstSentence.Length > 120
             ? firstSentence[..117] + "..."
             : firstSentence;
+        return SensitiveDataSanitizer.Sanitize(summary);
     }
 }

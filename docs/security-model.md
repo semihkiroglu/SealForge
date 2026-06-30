@@ -42,6 +42,7 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 ## Audit and Access Events
 
 - Security audit events are stored in PostgreSQL `audit_events`.
+- Worker signing lifecycle events are audited for signing attempt start, sign/timestamp/verify success or failure, final ready-for-download completion, token soft-lock, and jobs blocked by token/key state.
 - High-volume API/access activity is stored separately in PostgreSQL `access_events`.
 - `GET /api/v1/signing-jobs/{jobId}` polling is recorded as access activity, not skipped.
 - Access events include endpoint, method, status, source IP, request id, API client id when authenticated, job id, and client correlation id when available.

@@ -1,6 +1,7 @@
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
+using SealForge.Domain.Security;
 
 namespace SealForge.Application.Services;
 
@@ -12,12 +13,31 @@ namespace SealForge.Application.Services;
 /// </summary>
 public class SigningJobProcessor
 {
+    private const string AuditCategory = "SigningLifecycle";
+    private const string TokenAuditCategory = "TokenState";
+
     private readonly IArtifactScanner _scanner;
     private readonly IKeyAccessProvider _keyAccessProvider;
     private readonly ISigningTool _signingTool;
     private readonly IVerificationTool _verificationTool;
     private readonly IArtifactStorage _storage;
     private readonly KeySelector _keySelector;
+    private readonly IAuditService _auditService;
+
+    /// <summary>
+    /// Creates a processor with the given key selector and a no-op audit writer.
+    /// Use the audit-enabled overload in production DI.
+    /// </summary>
+    public SigningJobProcessor(
+        IArtifactScanner scanner,
+        IKeyAccessProvider keyAccessProvider,
+        ISigningTool signingTool,
+        IVerificationTool verificationTool,
+        IArtifactStorage storage,
+        KeySelector keySelector)
+        : this(scanner, keyAccessProvider, signingTool, verificationTool, storage, keySelector, NullAuditService.Instance)
+    {
+    }
 
     /// <summary>
     /// Creates a processor with the given key selector.
@@ -28,7 +48,8 @@ public class SigningJobProcessor
         ISigningTool signingTool,
         IVerificationTool verificationTool,
         IArtifactStorage storage,
-        KeySelector keySelector)
+        KeySelector keySelector,
+        IAuditService auditService)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _keyAccessProvider = keyAccessProvider ?? throw new ArgumentNullException(nameof(keyAccessProvider));
@@ -36,6 +57,7 @@ public class SigningJobProcessor
         _verificationTool = verificationTool ?? throw new ArgumentNullException(nameof(verificationTool));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _keySelector = keySelector ?? throw new ArgumentNullException(nameof(keySelector));
+        _auditService = auditService ?? throw new ArgumentNullException(nameof(auditService));
     }
 
     /// <summary>
@@ -47,6 +69,13 @@ public class SigningJobProcessor
         KeyAccessState keyAccessState,
         CancellationToken cancellationToken)
     {
+        await RecordSigningAuditAsync(
+            job,
+            AuditEventTypes.SigningAttempt,
+            AuditOutcomes.Started,
+            "ProcessingStarted",
+            cancellationToken: cancellationToken);
+
         // Resolve the processing file path from the neutral input artifact reference
         string processingPath;
         try
@@ -56,7 +85,15 @@ public class SigningJobProcessor
         }
         catch (Exception ex)
         {
-            job.RecordSignFailure($"Unable to resolve input artifact for processing: {ex.Message}");
+            var message = $"Unable to resolve input artifact for processing: {ex.Message}";
+            job.RecordSignFailure(message);
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.SigningFailed,
+                AuditOutcomes.Failure,
+                "PrepareForProcessing",
+                message,
+                cancellationToken);
             return job.Status;
         }
 
@@ -68,7 +105,15 @@ public class SigningJobProcessor
             // If scanner reports Infected, fail immediately
             if (scanResult.Status == ScannerStatus.Infected)
             {
-                job.RecordSignFailure($"Artifact scan failed: {scanResult.Message}");
+                var message = $"Artifact scan failed: {scanResult.Message}";
+                job.RecordSignFailure(message);
+                await RecordSigningAuditAsync(
+                    job,
+                    AuditEventTypes.SigningFailed,
+                    AuditOutcomes.Failure,
+                    "ArtifactScan",
+                    message,
+                    cancellationToken);
                 return job.Status;
             }
             // Skipped or Clean are both acceptable — proceed
@@ -80,8 +125,25 @@ public class SigningJobProcessor
             if (!keyResult.Success)
             {
                 // Soft-lock the key access state — no automatic retry
-                keyAccessState.SoftLock(keyResult.Message ?? "Key access error");
+                var message = keyResult.Message ?? "Key access error";
+                keyAccessState.SoftLock(message);
                 job.BlockByTokenState();
+                await RecordTokenAuditAsync(
+                    job,
+                    keyAccessState,
+                    AuditEventTypes.TokenSoftLock,
+                    AuditOutcomes.Failure,
+                    "KeyAccess",
+                    message,
+                    cancellationToken);
+                await RecordTokenAuditAsync(
+                    job,
+                    keyAccessState,
+                    AuditEventTypes.JobBlockedByTokenState,
+                    AuditOutcomes.Blocked,
+                    "KeyAccess",
+                    keyAccessState.SanitizedSummary,
+                    cancellationToken);
                 return job.Status;
             }
 
@@ -89,38 +151,86 @@ public class SigningJobProcessor
             var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, cancellationToken);
             if (!signResult.Success)
             {
-                job.RecordSignFailure(signResult.Message ?? "Signing failed");
+                var message = signResult.Message ?? "Signing failed";
+                job.RecordSignFailure(message);
+                await RecordSigningAuditAsync(
+                    job,
+                    AuditEventTypes.SigningFailed,
+                    AuditOutcomes.Failure,
+                    "Sign",
+                    message,
+                    cancellationToken);
                 // Clean up failed artifacts
                 await CleanupFailedArtifacts(job, cancellationToken);
                 return job.Status;
             }
             job.RecordSignSuccess();
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.SigningSucceeded,
+                AuditOutcomes.Success,
+                "Sign",
+                cancellationToken: cancellationToken);
 
             // 4. Timestamp (mandatory — no skip flag)
             var timestampResult = await _signingTool.TimestampAsync(processingPath, cancellationToken);
             if (!timestampResult.Success)
             {
-                job.RecordTimestampFailure(timestampResult.Message ?? "Timestamping failed");
+                var message = timestampResult.Message ?? "Timestamping failed";
+                job.RecordTimestampFailure(message);
+                await RecordSigningAuditAsync(
+                    job,
+                    AuditEventTypes.TimestampFailed,
+                    AuditOutcomes.Failure,
+                    "Timestamp",
+                    message,
+                    cancellationToken);
                 await CleanupFailedArtifacts(job, cancellationToken);
                 return job.Status;
             }
             job.RecordTimestampSuccess();
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.TimestampSucceeded,
+                AuditOutcomes.Success,
+                "Timestamp",
+                cancellationToken: cancellationToken);
 
             // 5. Verify
             var verifyResult = await _verificationTool.VerifyAsync(processingPath, cancellationToken);
             if (!verifyResult.IsSigned)
             {
-                job.RecordVerifyFailure(verifyResult.Message ?? "Verification failed");
+                var message = verifyResult.Message ?? "Verification failed";
+                job.RecordVerifyFailure(message);
+                await RecordSigningAuditAsync(
+                    job,
+                    AuditEventTypes.VerificationFailed,
+                    AuditOutcomes.Failure,
+                    "Verify",
+                    message,
+                    cancellationToken);
                 await CleanupFailedArtifacts(job, cancellationToken);
                 return job.Status;
             }
             job.RecordVerifySuccess();
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.VerificationSucceeded,
+                AuditOutcomes.Success,
+                "Verify",
+                cancellationToken: cancellationToken);
 
             // 6. Store the signed output
             var artifactReference = await _storage.StoreAsync(processingPath, "output", cancellationToken);
 
             // 7. Mark ready for download
             job.MarkReadyForDownload(artifactReference);
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.SigningPipelineCompleted,
+                AuditOutcomes.Success,
+                "ReadyForDownload",
+                cancellationToken: cancellationToken);
 
             // 8. Delete input file after successful completion
             await _storage.DeleteInputAsync(processingPath, cancellationToken);
@@ -130,10 +240,98 @@ public class SigningJobProcessor
         catch (Exception ex)
         {
             // Unexpected error — fail the job
-            job.RecordSignFailure($"Unexpected processing error: {ex.Message}");
+            var message = $"Unexpected processing error: {ex.Message}";
+            job.RecordSignFailure(message);
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.SigningFailed,
+                AuditOutcomes.Failure,
+                "UnexpectedProcessingError",
+                message,
+                CancellationToken.None);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
         }
+    }
+
+    private async Task RecordSigningAuditAsync(
+        SigningJob job,
+        string eventType,
+        string outcome,
+        string stage,
+        string? message = null,
+        CancellationToken cancellationToken = default)
+    {
+        var metadata = BuildBaseMetadata(job, stage, message);
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            AuditCategory,
+            eventType,
+            outcome,
+            AuditActorTypes.Worker,
+            JobId: job.Id,
+            ClientCorrelationId: job.ClientCorrelationId,
+            Metadata: metadata), cancellationToken);
+    }
+
+    private async Task RecordTokenAuditAsync(
+        SigningJob job,
+        KeyAccessState keyAccessState,
+        string eventType,
+        string outcome,
+        string stage,
+        string? message,
+        CancellationToken cancellationToken)
+    {
+        var metadata = BuildBaseMetadata(job, stage, message);
+        metadata["keyInstanceId"] = keyAccessState.KeyInstanceId;
+        metadata["keyDisplayName"] = keyAccessState.DisplayName;
+        metadata["locked"] = keyAccessState.IsLocked;
+        metadata["lockedAt"] = keyAccessState.LockedAt;
+        metadata["sanitizedSummary"] = keyAccessState.SanitizedSummary;
+
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            TokenAuditCategory,
+            eventType,
+            outcome,
+            AuditActorTypes.Worker,
+            JobId: job.Id,
+            ClientCorrelationId: job.ClientCorrelationId,
+            Metadata: metadata), cancellationToken);
+    }
+
+    private static Dictionary<string, object?> BuildBaseMetadata(SigningJob job, string stage, string? message)
+    {
+        var metadata = new Dictionary<string, object?>
+        {
+            ["stage"] = stage,
+            ["status"] = job.Status.ToString(),
+            ["artifactType"] = job.ArtifactType.ToString(),
+            ["externalJobId"] = job.ExternalJobId
+        };
+
+        var safeMessage = SanitizeAuditMessage(message);
+        if (!string.IsNullOrWhiteSpace(safeMessage))
+        {
+            metadata["message"] = safeMessage;
+        }
+
+        return metadata;
+    }
+
+    private static string? SanitizeAuditMessage(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return null;
+
+        var sanitized = SensitiveDataSanitizer.Sanitize(message).Trim();
+        var lineBreak = sanitized.IndexOfAny(['\r', '\n']);
+        if (lineBreak >= 0)
+            sanitized = sanitized[..lineBreak];
+
+        const int maxLength = 240;
+        return sanitized.Length > maxLength
+            ? sanitized[..maxLength] + "..."
+            : sanitized;
     }
 
     private async Task CleanupFailedArtifacts(SigningJob job, CancellationToken cancellationToken)
@@ -150,5 +348,16 @@ public class SigningJobProcessor
         {
             // Best-effort cleanup
         }
+    }
+
+    private sealed class NullAuditService : IAuditService
+    {
+        public static readonly NullAuditService Instance = new();
+
+        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 }

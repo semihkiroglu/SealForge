@@ -30,6 +30,7 @@ When starting the web container, verify:
 - Audit events are stored in PostgreSQL `audit_events` (append-only).
 - High-volume API/access events are stored in PostgreSQL `access_events` (append-only).
 - Logs, audit events, and access events must not contain: API keys, passwords, setup codes, recovery codes, TOTP secrets, LDAP bind secrets, token PIN, private keys, artifact content, or full request bodies.
+- Worker signing attempts, sign/timestamp/verify outcomes, token soft-lock, and jobs blocked by token/key state are recorded as `audit_events` with secret-free metadata.
 - Correlation via `jobId`, request id, and optional `clientCorrelationId`.
 - Bootstrap exception: the initial setup code may be printed directly to container stdout once during first setup. It must not be written through `ILogger` or audit/access records.
 

@@ -23,6 +23,7 @@ if (!string.IsNullOrEmpty(connectionString))
 
 // ── Queue ────────────────────────────────────────────────────
 builder.Services.AddTransient<SigningJobQueueService>();
+builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 
 // ── Processor ────────────────────────────────────────────────
 builder.Services.AddTransient<SigningJobProcessor>();

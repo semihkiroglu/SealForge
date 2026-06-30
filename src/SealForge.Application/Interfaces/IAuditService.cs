@@ -47,13 +47,25 @@ public static class AuditEventTypes
     public const string JobSubmit = "JobSubmit";
     public const string JobStatus = "JobStatus";
     public const string ArtifactDownload = "ArtifactDownload";
+    public const string SigningAttempt = "SigningAttempt";
+    public const string SigningSucceeded = "SigningSucceeded";
+    public const string SigningFailed = "SigningFailed";
+    public const string TimestampSucceeded = "TimestampSucceeded";
+    public const string TimestampFailed = "TimestampFailed";
+    public const string VerificationSucceeded = "VerificationSucceeded";
+    public const string VerificationFailed = "VerificationFailed";
+    public const string SigningPipelineCompleted = "SigningPipelineCompleted";
+    public const string TokenSoftLock = "TokenSoftLock";
+    public const string JobBlockedByTokenState = "JobBlockedByTokenState";
 }
 
 public static class AuditOutcomes
 {
+    public const string Started = "Started";
     public const string Success = "Success";
     public const string Failure = "Failure";
     public const string Denied = "Denied";
+    public const string Blocked = "Blocked";
     public const string NotFound = "NotFound";
     public const string RateLimited = "RateLimited";
 }

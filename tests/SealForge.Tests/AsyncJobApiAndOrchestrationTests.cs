@@ -158,6 +158,50 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
+    public async Task ProcessJob_WhenPipelineSucceeds_CreatesSigningLifecycleAuditEvents()
+    {
+        // Arrange
+        var job = new SigningJob("ext-audit-success", "test.exe", ArtifactType.Exe, "corr-success");
+        job.SetInputArtifactReference("input/fake-audit-success");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-audit-success", "Audit Success Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-audit-success"), audit);
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.ReadyForDownload, result);
+        Assert.Equal(
+            new[]
+            {
+                AuditEventTypes.SigningAttempt,
+                AuditEventTypes.SigningSucceeded,
+                AuditEventTypes.TimestampSucceeded,
+                AuditEventTypes.VerificationSucceeded,
+                AuditEventTypes.SigningPipelineCompleted
+            },
+            audit.AuditRecords.Select(r => r.EventType));
+        Assert.All(audit.AuditRecords, record =>
+        {
+            Assert.Equal("SigningLifecycle", record.Category);
+            Assert.Equal(AuditActorTypes.Worker, record.ActorType);
+            Assert.Equal(job.Id, record.JobId);
+            Assert.Equal("corr-success", record.ClientCorrelationId);
+        });
+    }
+
+    [Fact]
     public async Task ProcessJob_WhenTimestampFails_MarksFailedAndNotDownloadable()
     {
         // Arrange
@@ -184,6 +228,78 @@ public class SigningJobProcessorTests
         Assert.Equal(SigningJobStatus.Failed, job.Status);
         Assert.False(job.IsDownloadable);
         Assert.Null(job.OutputArtifactReference);
+    }
+
+    [Fact]
+    public async Task ProcessJob_WhenSigningFails_CreatesSigningFailureAuditEvent()
+    {
+        // Arrange
+        var job = new SigningJob("ext-audit-sign-fail", "test.exe", ArtifactType.Exe, "corr-sign-fail");
+        job.SetInputArtifactReference("input/fake-audit-sign-fail");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: false, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-audit-sign-fail", "Audit Sign Failure Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-audit-sign-fail"), audit);
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.Failed, result);
+        var signingFailure = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.SigningFailed);
+        Assert.Equal("SigningLifecycle", signingFailure.Category);
+        Assert.Equal(AuditOutcomes.Failure, signingFailure.Outcome);
+        Assert.Equal(job.Id, signingFailure.JobId);
+        Assert.DoesNotContain(audit.AuditRecords, r =>
+            r.EventType == AuditEventTypes.TimestampSucceeded ||
+            r.EventType == AuditEventTypes.VerificationSucceeded ||
+            r.EventType == AuditEventTypes.SigningPipelineCompleted);
+    }
+
+    [Fact]
+    public async Task ProcessJob_WhenTimestampFails_CreatesTimestampFailureAuditEvent()
+    {
+        // Arrange
+        var job = new SigningJob("ext-audit-timestamp", "test.dll", ArtifactType.Dll, "corr-timestamp");
+        job.SetInputArtifactReference("input/fake-audit-timestamp");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: false);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-audit-timestamp", "Audit Timestamp Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-audit-timestamp"), audit);
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Contains(audit.AuditRecords, r =>
+            r.EventType == AuditEventTypes.SigningSucceeded && r.Outcome == AuditOutcomes.Success);
+        var timestampFailure = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.TimestampFailed);
+        Assert.Equal(AuditOutcomes.Failure, timestampFailure.Outcome);
+        Assert.Equal(job.Id, timestampFailure.JobId);
+        Assert.DoesNotContain(audit.AuditRecords, r =>
+            r.EventType == AuditEventTypes.VerificationSucceeded ||
+            r.EventType == AuditEventTypes.SigningPipelineCompleted);
     }
 
     [Fact]
@@ -216,6 +332,39 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
+    public async Task ProcessJob_WhenVerifyFails_CreatesVerificationFailureAuditEvent()
+    {
+        // Arrange
+        var job = new SigningJob("ext-audit-verify", "test.msi", ArtifactType.Msi, "corr-verify");
+        job.SetInputArtifactReference("input/fake-audit-verify");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: false);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-audit-verify", "Audit Verify Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-audit-verify"), audit);
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Contains(audit.AuditRecords, r =>
+            r.EventType == AuditEventTypes.TimestampSucceeded && r.Outcome == AuditOutcomes.Success);
+        var verificationFailure = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.VerificationFailed);
+        Assert.Equal(AuditOutcomes.Failure, verificationFailure.Outcome);
+        Assert.Equal("corr-verify", verificationFailure.ClientCorrelationId);
+    }
+
+    [Fact]
     public async Task ProcessJob_KeyAccessError_SoftLocksKeyAccessState()
     {
         // Arrange
@@ -243,6 +392,49 @@ public class SigningJobProcessorTests
         Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
         // Verify the job is blocked, not automatically retried
         Assert.Equal(SigningJobStatus.BlockedByTokenState, job.Status);
+    }
+
+    [Fact]
+    public async Task ProcessJob_KeyAccessError_CreatesTokenSoftLockAndBlockedAuditEvents()
+    {
+        // Arrange
+        var job = new SigningJob("ext-audit-token", "test.exe", ArtifactType.Exe, "corr-token");
+        job.SetInputArtifactReference("input/fake-audit-token");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new FakeKeyAccessProvider(
+            success: false,
+            errorMessage: "PKCS#11 tokenPin=fake-test-pin session error: CKR_PIN_LOCKED");
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-audit-token", "Audit Token Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-audit-token"), audit);
+
+        // Act
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        Assert.True(keyAccessState.IsLocked);
+        var tokenSoftLock = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.TokenSoftLock);
+        var blocked = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.JobBlockedByTokenState);
+        Assert.Equal("TokenState", tokenSoftLock.Category);
+        Assert.Equal("TokenState", blocked.Category);
+        Assert.Equal(AuditOutcomes.Failure, tokenSoftLock.Outcome);
+        Assert.Equal(AuditOutcomes.Blocked, blocked.Outcome);
+        Assert.Equal(job.Id, tokenSoftLock.JobId);
+        Assert.Equal("corr-token", blocked.ClientCorrelationId);
+        var combinedMetadata = string.Join(" ", audit.AuditRecords
+            .SelectMany(r => r.Metadata?.Values.Select(v => v?.ToString()) ?? Array.Empty<string?>()));
+        Assert.DoesNotContain("fake-test-pin", combinedMetadata);
     }
 
     [Fact]
@@ -1070,6 +1262,24 @@ public class DownloadTrackingTests
         job.SetArtifactExpiry(DateTimeOffset.UtcNow.AddMinutes(-5));
         job.Expire();
         Assert.False(job.IsDownloadable);
+    }
+}
+
+internal sealed class RecordingAuditService : IAuditService
+{
+    public List<AuditRecord> AuditRecords { get; } = new();
+    public List<AccessRecord> AccessRecords { get; } = new();
+
+    public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+    {
+        AuditRecords.Add(record);
+        return Task.CompletedTask;
+    }
+
+    public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+    {
+        AccessRecords.Add(record);
+        return Task.CompletedTask;
     }
 }
 

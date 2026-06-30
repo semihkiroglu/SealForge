@@ -48,6 +48,15 @@ public class WorkerServiceRegistrationTests
     }
 
     [Fact]
+    public void WorkerProgram_RegistersAuditService()
+    {
+        var services = BuildWorkerServiceCollection();
+        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IAuditService));
+        Assert.NotNull(descriptor);
+        Assert.Equal(typeof(DefaultAuditService), descriptor!.ImplementationType);
+    }
+
+    [Fact]
     public void WorkerProgram_RegistersNoOpScannerAsIArtifactScanner()
     {
         var services = BuildWorkerServiceCollection();
@@ -137,6 +146,7 @@ public class WorkerServiceRegistrationTests
 
         // Register queue
         services.AddTransient<SigningJobQueueService>();
+        services.AddScoped<IAuditService, DefaultAuditService>();
 
         // Register processor
         services.AddTransient<SigningJobProcessor>();
