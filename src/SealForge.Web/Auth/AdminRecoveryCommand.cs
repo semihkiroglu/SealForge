@@ -16,7 +16,9 @@ namespace SealForge.Web.Auth;
 ///
 /// Generates a one-time password reset code, marks MFA reset required,
 /// deletes existing recovery codes, rotates the security stamp, and
-/// prints the code to console/logs. No plaintext is stored in the DB.
+/// prints the code to explicit operator stdout only. The plaintext code is
+/// never written through ILogger, audit events, access events, or the database;
+/// only a cryptographic hash is persisted.
 /// </summary>
 public static class AdminRecoveryCommand
 {
