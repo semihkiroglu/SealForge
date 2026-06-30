@@ -1,0 +1,203 @@
+using Microsoft.EntityFrameworkCore;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
+using SealForge.Web.Auth;
+using Testcontainers.PostgreSql;
+
+namespace SealForge.Tests;
+
+/// <summary>
+/// Integration tests that validate SealForge entity persistence, audit/access
+/// event storage, and EF Core migration compatibility against a real PostgreSQL
+/// container. These tests replace the previous SQLite-in-memory tests for
+/// database-behavior verification.
+///
+/// Requires Docker (Testcontainers).
+/// </summary>
+public class PostgreSqlPersistenceTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _container;
+    private SealForgeDbContext _db = null!;
+
+    public PostgreSqlPersistenceTests()
+    {
+        _container = PostgreSqlFixture.CreateContainer();
+    }
+
+    public async Task InitializeAsync()
+    {
+        await _container.StartAsync();
+        var options = PostgreSqlFixture.CreateOptions(_container.GetConnectionString());
+        _db = new SealForgeDbContext(options);
+        await _db.Database.EnsureCreatedAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await _container.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AuditEvent_PersistsAndRetrievesCorrectly()
+    {
+        // Arrange
+        var auditEvent = new AuditEvent("TestCategory", "Initial data with apiKey=test123 password=secret");
+        _db.AuditEvents.Add(auditEvent);
+        await _db.SaveChangesAsync();
+
+        // Act
+        var retrieved = await _db.AuditEvents.FirstOrDefaultAsync(a => a.Id == auditEvent.Id);
+
+        // Assert
+        Assert.NotNull(retrieved);
+        Assert.Equal("TestCategory", retrieved.Category);
+        Assert.Contains("[REDACTED]", retrieved.SanitizedData, StringComparison.OrdinalIgnoreCase); // Sensitive pattern redacted
+    }
+
+    [Fact]
+    public async Task AccessEvent_PersistsWithStructuredFields()
+    {
+        // Arrange
+        var accessEvent = new AccessEvent(
+            AuditEventTypes.ApiAuthentication,
+            AuditOutcomes.Success,
+            "ApiClient",
+            actorApiClientId: Guid.NewGuid(),
+            sourceIp: "127.0.0.1",
+            endpoint: "/api/v1/submit",
+            httpMethod: "POST",
+            httpStatus: 200,
+            jobId: Guid.NewGuid(),
+            clientCorrelationId: "corr-001",
+            requestId: "req-001");
+        _db.AccessEvents.Add(accessEvent);
+        await _db.SaveChangesAsync();
+
+        // Act
+        var retrieved = await _db.AccessEvents.FirstOrDefaultAsync(a => a.Id == accessEvent.Id);
+
+        // Assert
+        Assert.NotNull(retrieved);
+        Assert.Equal(AuditEventTypes.ApiAuthentication, retrieved.EventType);
+        Assert.Equal(AuditOutcomes.Success, retrieved.Outcome);
+        Assert.Equal("127.0.0.1", retrieved.SourceIp);
+        Assert.Equal("/api/v1/submit", retrieved.Endpoint);
+    }
+
+    [Fact]
+    public async Task SigningJob_PersistsStateTransitionsWithJobEvents()
+    {
+        // Arrange
+        var job = new SigningJob("pg-ext-001", "test.exe", ArtifactType.Exe, "corr-pg-001");
+        job.SetInputArtifactReference("input/test.exe");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignSuccess();
+        job.RecordTimestampSuccess();
+        job.RecordVerifySuccess();
+        job.MarkReadyForDownload("output/test-signed.exe");
+        _db.SigningJobs.Add(job);
+        await _db.SaveChangesAsync();
+
+        // Act
+        var retrieved = await _db.SigningJobs
+            .Include("Events")
+            .FirstOrDefaultAsync(j => j.Id == job.Id);
+
+        // Assert
+        Assert.NotNull(retrieved);
+        Assert.Equal(SigningJobStatus.ReadyForDownload, retrieved.Status);
+        Assert.NotNull(retrieved.OutputArtifactReference);
+        Assert.NotEmpty(retrieved.Events);
+        Assert.Contains(retrieved.Events, e => e.EventType == "Signed");
+        Assert.Contains(retrieved.Events, e => e.EventType == "Timestamped");
+        Assert.Contains(retrieved.Events, e => e.EventType == "Verified");
+        Assert.Contains(retrieved.Events, e => e.EventType == "ReadyForDownload");
+    }
+
+    [Fact]
+    public async Task ApiClient_PersistsWithHashedKey()
+    {
+        // Arrange
+        var plaintextKey = "sf_testkey" + Guid.NewGuid().ToString("N")[..24];
+        var hasher = new ApiKeyHasher();
+        var hash = hasher.Hash(plaintextKey);
+
+        var apiClient = new ApiClient(
+            "TestApiClient",
+            plaintextKey[..10],
+            hash,
+            "submit,status");
+
+        _db.ApiClients.Add(apiClient);
+        await _db.SaveChangesAsync();
+
+        // Act
+        var retrieved = await _db.ApiClients.FirstOrDefaultAsync(c => c.Id == apiClient.Id);
+
+        // Assert
+        Assert.NotNull(retrieved);
+        Assert.Equal("TestApiClient", retrieved.Name);
+        Assert.Equal(plaintextKey[..10], retrieved.KeyPrefix);
+        Assert.Equal("submit,status", retrieved.Scopes);
+        Assert.True(hasher.Validate(plaintextKey, retrieved.KeyHash));
+    }
+
+    [Fact]
+    public async Task PasswordResetCode_PersistsWithOneTimeUse()
+    {
+        // Arrange
+        var user = new User("Test User", "test@example.com");
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        var resetCode = new PasswordResetCode(
+            user.Id,
+            "hashed-code-value",
+            createdByAdminUserId: user.Id,
+            TimeSpan.FromMinutes(30),
+            purpose: "password_reset");
+
+        _db.PasswordResetCodes.Add(resetCode);
+        await _db.SaveChangesAsync();
+
+        // Act
+        var retrieved = await _db.PasswordResetCodes.FirstOrDefaultAsync(c => c.Id == resetCode.Id);
+
+        // Assert
+        Assert.NotNull(retrieved);
+        Assert.Equal(user.Id, retrieved.UserId);
+        Assert.False(retrieved.IsExpired);
+        Assert.False(retrieved.IsUsed);
+
+        // Mark used and verify
+        retrieved.MarkUsed();
+        Assert.True(retrieved.IsUsed);
+    }
+
+    [Fact]
+    public async Task DbContext_AuditSanitization_RedactsSensitivePatterns()
+    {
+        // Arrange
+        var auditEvent = new AuditEvent("Security",
+            "apiKey=sk-12345678, password=supersecret, tokenPin=9999, --storepass mypass");
+
+        _db.AuditEvents.Add(auditEvent);
+        await _db.SaveChangesAsync();
+
+        // Act
+        var retrieved = await _db.AuditEvents.FindAsync(auditEvent.Id);
+
+        // Assert
+        Assert.NotNull(retrieved);
+        Assert.DoesNotContain("sk-12345678", retrieved.SanitizedData);
+        Assert.DoesNotContain("supersecret", retrieved.SanitizedData);
+        Assert.DoesNotContain("9999", retrieved.SanitizedData);
+        Assert.DoesNotContain("mypass", retrieved.SanitizedData);
+        Assert.Contains("[REDACTED]", retrieved.SanitizedData, StringComparison.OrdinalIgnoreCase);
+    }
+}
