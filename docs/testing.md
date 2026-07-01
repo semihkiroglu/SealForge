@@ -104,12 +104,10 @@ Secrets are scoped only to the publish job — no other workflow has access.
 
 ## CI Status
 
-No CI/test workflow exists yet. The only workflow is `docker-hub-publish.yml`.
+Full test validation runs via `.github/workflows/test.yml`:
+- **Name:** `Test (full Docker-backed validation)` — use this as a required status
+  check in branch protection rules.
+- **Triggers:** `push`, `pull_request`, and `workflow_call` (reused by publish).
 
-Recommended next step: Create `.github/workflows/test.yml` that:
-- Runs on push to any branch and pull requests
-- Uses `ubuntu-latest` with Docker
-- Runs `dotnet restore`, `dotnet build`, `dotnet test`
-- Fails the run if Docker is unavailable (no silent skip)
-- Is a required status check before merging
-- Blocks Docker Hub publish on test success
+Docker Hub publish (`.github/workflows/docker-hub-publish.yml`) **depends on test
+success** via `needs: test`. Images are not pushed unless full tests pass.

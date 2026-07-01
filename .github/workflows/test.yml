@@ -1,0 +1,50 @@
+# SealForge — Full verification test workflow
+#
+# Runs the complete test suite against PostgreSQL Testcontainers.
+# Docker is required. Failure to run PostgreSQL-backed tests is a
+# hard failure — no silent skipping.
+#
+# This is the release-grade validation gate. All PRs and pushes
+# must pass this workflow.
+
+name: Test (full Docker-backed validation)
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: dotnet test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify Docker availability
+        run: |
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error ::Docker is not available. Full verification cannot run."
+            exit 1
+          fi
+          echo "Docker available — full verification will run."
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore
+
+      - name: Test
+        run: dotnet test --no-build

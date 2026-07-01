@@ -32,14 +32,24 @@ on:
     tags:
       - 'v*.*.*'
 
-env:
-  DOCKERHUB_REPOSITORY: semihkiroglu/sealforge
+permissions:
+  contents: read
 
 jobs:
+  test:
+    name: Run full tests
+    uses: ./.github/workflows/test.yml
+
   build-and-push:
     name: Build & push (${{ matrix.image.name }})
+    needs: test
     runs-on: ubuntu-latest
     if: github.repository_owner == 'semihkiroglu'
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DOCKERHUB_REPOSITORY: semihkiroglu/sealforge
     strategy:
       matrix:
         image:
