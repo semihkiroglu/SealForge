@@ -11,6 +11,7 @@ Welcome to the SealForge documentation. This is the internal code signing gatewa
 - **[Operations Guide](operations.md)** — Day-2 operations, health checks, and troubleshooting
 - **[PIN File Guide](pin-file-guide.md)** — Token PIN creation, permissions, and mounting
 - **[Trust Store Guide](trust-store-guide.md)** — CA trust certificate provisioning and import
+- **[Testing](testing.md)** — Test policy, full verification, and Docker requirements
 
 ## Quick Links
 
