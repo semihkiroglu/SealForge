@@ -133,3 +133,36 @@ done
 
 echo ""
 echo "=== ALL TESTS PASSED ==="
+
+# ── SoftHSM override tests ──────────────────────────────────
+echo ""
+echo "=== Test 8: docker-compose.softhsm.yml exists ==="
+if [ -f docker-compose.softhsm.yml ]; then
+    echo "PASS: SoftHSM override compose file exists"
+else
+    echo "FAIL: docker-compose.softhsm.yml missing"
+    exit 1
+fi
+
+echo ""
+echo "=== Test 9: SoftHSM override preserves worker service ==="
+SOFTHSM_CONFIG=$(docker compose -f docker-compose.yml -f docker-compose.softhsm.yml config)
+if echo "$SOFTHSM_CONFIG" | grep -qE '^\s+sealforge-worker-jsign:'; then
+    echo "PASS: SoftHSM override has sealforge-worker-jsign service"
+else
+    echo "FAIL: sealforge-worker-jsign service missing in SoftHSM override"
+    exit 1
+fi
+
+echo ""
+echo "=== Test 10: SoftHSM override uses softHSM PKCS#11 module ==="
+WORKER_SOFTHSM_BLOCK=$(echo "$SOFTHSM_CONFIG" | awk '/^  sealforge-worker-jsign:/{flag=1; next} flag && /^  [a-z].*:$/{flag=0} flag')
+if echo "$WORKER_SOFTHSM_BLOCK" | grep -q 'softhsm'; then
+    echo "PASS: SoftHSM override references softhsm paths"
+else
+    echo "FAIL: SoftHSM override missing softhsm references"
+    exit 1
+fi
+
+echo ""
+echo "=== ALL TESTS PASSED (including SoftHSM override) ==="
