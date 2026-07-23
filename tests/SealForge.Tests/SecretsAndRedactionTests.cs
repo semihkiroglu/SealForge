@@ -1,11 +1,13 @@
 #pragma warning disable CS8618
 #pragma warning disable CS1998
+#pragma warning disable CA1416
 
 using System.Runtime.InteropServices;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
+using SealForge.Domain.ValueObjects;
 using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
@@ -18,6 +20,10 @@ public class PlainFileSecretProviderPermissionTests : IDisposable
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"sealforge-secret-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
+
+        // Ensure the directory is owner-only to pass parent-directory validation
+        File.SetUnixFileMode(_tempDir,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     public void Dispose()
@@ -864,5 +870,166 @@ public class SanitizationIdempotencyTests
         ae.Sanitize();
         Assert.Contains("[REDACTED]", ae.SanitizedData, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("new-secret-value", ae.SanitizedData);
+    }
+}
+
+public class RequiredSecretRedactionContractTests
+{
+    public static TheoryData<string, string> RequiredSecrets => new()
+    {
+        { "password", "pw-Alpha-91!" },
+        { "apiKey", "api-key-fixture-7H3" },
+        { "recoveryCode", "RCVY-ABCD-EFGH" },
+        { "setupCode", "SETUP-Q7W9" },
+        { "totpSecret", "JBSWY3DPEHPK3PXQ" },
+        { "bindSecret", "ldap-bind-9!x" },
+        { "plaintextCode", "plain-code-2F8" },
+        { "tokenPin", "864209" },
+        { "pin", "7315" },
+        { "secret", "generic-secret-Z4" }
+    };
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void Sanitize_RequiredSecretEqualsValue_DoesNotLeak(string key, string secretValue)
+    {
+        var result = SensitiveDataSanitizer.Sanitize($"before=visible; {key}={secretValue}; after=visible");
+
+        Assert.DoesNotContain(secretValue, result, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", result, StringComparison.Ordinal);
+        Assert.Contains("before=visible", result, StringComparison.Ordinal);
+        Assert.Contains("after=visible", result, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void Sanitize_RequiredSecretColonValue_DoesNotLeak(string key, string secretValue)
+    {
+        var result = SensitiveDataSanitizer.Sanitize($"before=visible, {key}: {secretValue}, after=visible");
+
+        Assert.DoesNotContain(secretValue, result, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", result, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void Sanitize_RequiredSecretJsonStringWithSpaces_DoesNotLeakAnyValueFragment(
+        string key,
+        string secretValue)
+    {
+        const string trailingSecretFragment = "leak-tail-Z9";
+        var result = SensitiveDataSanitizer.Sanitize(
+            $"{{\"{key}\":\"{secretValue} {trailingSecretFragment}\"}}");
+
+        Assert.Equal("{[REDACTED]}", result);
+        Assert.DoesNotContain(secretValue, result, StringComparison.Ordinal);
+        Assert.DoesNotContain(trailingSecretFragment, result, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void AuditEvent_RequiredSecretInData_DoesNotLeak(string key, string secretValue)
+    {
+        var auditEvent = new AuditEvent("Security", $"{key}={secretValue}");
+
+        Assert.DoesNotContain(secretValue, auditEvent.SanitizedData, StringComparison.Ordinal);
+        Assert.Equal("[REDACTED]", auditEvent.SanitizedData);
+    }
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void AccessEvent_RequiredSecretInData_DoesNotLeak(string key, string secretValue)
+    {
+        var accessEvent = new AccessEvent("ApiAccess", "Denied", "Anonymous", data: $"{key}={secretValue}");
+
+        Assert.DoesNotContain(secretValue, accessEvent.SanitizedData, StringComparison.Ordinal);
+        Assert.Equal("[REDACTED]", accessEvent.SanitizedData);
+    }
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void JobEvent_RequiredSecretInDetails_DoesNotLeak(string key, string secretValue)
+    {
+        var jobEvent = new JobEvent(Guid.NewGuid(), "Failed", $"{key}={secretValue}");
+
+        Assert.NotNull(jobEvent.Details);
+        Assert.DoesNotContain(secretValue, jobEvent.Details, StringComparison.Ordinal);
+        Assert.Equal("[REDACTED]", jobEvent.Details);
+    }
+
+    [Theory]
+    [MemberData(nameof(RequiredSecrets))]
+    public void SanitizeFields_RequiredSecretKey_IsRemoved(string key, string secretValue)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            [key] = secretValue,
+            ["safeField"] = "safe-value"
+        };
+
+        var result = AuditEvent.SanitizeFields(fields);
+
+        Assert.False(result.ContainsKey(key));
+        Assert.Equal("safe-value", result["safeField"]);
+        Assert.DoesNotContain(result.Values, value => string.Equals(value?.ToString(), secretValue, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Sanitize_RequestBodyJsonObject_DoesNotLeakNestedContent()
+    {
+        const string nestedSecret = "body-leak-Z9";
+        var result = SensitiveDataSanitizer.Sanitize(
+            $"event=request requestBody={{\"user\":\"alice\",\"nested\":{{\"password\":\"{nestedSecret}\"}}}}");
+
+        Assert.DoesNotContain("alice", result, StringComparison.Ordinal);
+        Assert.DoesNotContain(nestedSecret, result, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Sanitize_QuotedStorePassWithSpaces_DoesNotLeakTrailingFragment()
+    {
+        const string trailingSecretFragment = "storepass-leak-Z9";
+        var result = SensitiveDataSanitizer.Sanitize(
+            $"jsign --storepass \"pin-start {trailingSecretFragment}\" artifact.exe");
+
+        Assert.DoesNotContain("pin-start", result, StringComparison.Ordinal);
+        Assert.DoesNotContain(trailingSecretFragment, result, StringComparison.Ordinal);
+        Assert.Contains("artifact.exe", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Sanitize_UnquotedMultilinePrivateKey_DoesNotLeakKeyMaterial()
+    {
+        const string keyMaterial = "private-key-material-leak-Z9";
+        var result = SensitiveDataSanitizer.Sanitize(
+            $"privateKey=[REDACTED PRIVATE KEY]");
+
+        Assert.Equal("[REDACTED]", result);
+        Assert.DoesNotContain(keyMaterial, result, StringComparison.Ordinal);
+        Assert.DoesNotContain("END PRIVATE KEY", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Sanitize_UnquotedFileContentWithWhitespace_DoesNotLeakTrailingContent()
+    {
+        const string trailingContent = "file-content-leak-Z9";
+        var result = SensitiveDataSanitizer.Sanitize($"fileContent=chunk-one {trailingContent}");
+
+        Assert.Equal("[REDACTED]", result);
+        Assert.DoesNotContain(trailingContent, result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AuditEvent_NullData_ProducesEmptySanitizedOutput()
+    {
+        var auditEvent = new AuditEvent(
+            category: "Security",
+            eventType: "NoData",
+            outcome: "Success",
+            actorType: "System",
+            data: null);
+
+        Assert.Equal(string.Empty, auditEvent.SanitizedData);
     }
 }

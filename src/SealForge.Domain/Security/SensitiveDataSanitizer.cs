@@ -35,8 +35,11 @@ public static partial class SensitiveDataSanitizer
         return SensitivePatternRegex().Replace(input, "[REDACTED]");
     }
 
+    // Structured/blob fields are fail-closed: nested JSON, PEM, and file content have
+    // no safe regex delimiter, so redact everything from that key to the end. Other
+    // quoted values retain safe suffix text.
     [GeneratedRegex(
-        @"""?(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|token_pin|pin|secret|privateKey|fileContent|requestBody)""?\s*[=:]\s*""?[^""\s,;}\]]+""?|--storepass[= ]\s*\S+",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+        @"(?:""?(?:requestBody|privateKey|fileContent)""?\s*[=:]\s*.*)|(?:""?(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|token_pin|pin|secret)""?\s*[=:]\s*(?:""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|[^\s,;}\]]+))|(?:--storepass(?:=|\s+)\s*(?:""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|\S+))",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.Singleline)]
     private static partial Regex SensitivePatternRegex();
 }
