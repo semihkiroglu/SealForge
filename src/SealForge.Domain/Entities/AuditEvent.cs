@@ -109,6 +109,6 @@ public partial class AuditEvent
         return SensitiveDataSanitizer.Sanitize(data);
     }
 
-    [GeneratedRegex(@"^(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|pin|secret|privateKey|fileContent|requestBody)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|token_pin|pin|secret|privateKey|fileContent|requestBody)$", RegexOptions.IgnoreCase)]
     private static partial Regex ProhibitedFieldRegex();
 }

@@ -556,7 +556,7 @@ public class AuditEventSanitizeFieldsTests
         Assert.False(result.ContainsKey("apiKey"));
         Assert.True(result.ContainsKey("safe_field"));
         var removedCount = new[] { "api_key", "apiKey", "token_pin" }.Count(k => !result.ContainsKey(k));
-        Assert.True(removedCount >= 2, $"Expected >=2 removed, got {removedCount}");
+        Assert.True(removedCount == 3, $"Expected 3 removed, got {removedCount}");
     }
 
     [Fact]
