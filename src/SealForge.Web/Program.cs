@@ -64,6 +64,10 @@ builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
+builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
+// LDAP is an explicit integration seam. The default provider fails closed;
+// deployments that enable LDAP must replace it with a configured provider.
+builder.Services.AddScoped<ILdapAuthenticator, UnavailableLdapAuthenticator>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
@@ -280,7 +284,8 @@ using (var scope = app.Services.CreateScope())
     try
     {
         db.Database.Migrate();
-        app.Logger.LogInformation("Database migrations applied successfully");
+        await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
+        app.Logger.LogInformation("Database migrations applied and local authentication realm verified");
     }
     catch (Exception ex)
     {

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace SealForge.Domain.Entities;
 
 /// <summary>
@@ -17,16 +19,33 @@ public class UserIdentity
     public bool Enabled { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>Whether this identity is backed by an LDAP realm.</summary>
+    [NotMapped]
+    public bool IsLdap => AuthRealm?.IsLdap == true;
+
     // Navigation properties
     public AuthRealm? AuthRealm { get; private set; }
 
     private UserIdentity() { } // EF Core
 
     /// <summary>
-    /// Creates a new user identity for a local (password-based) realm.
+    /// Creates a new user identity for the built-in local (password-based) realm.
+    /// A password hash can never be attached to an LDAP realm.
     /// </summary>
     public UserIdentity(string username, AuthRealm authRealm, string passwordHash)
     {
+        if (string.IsNullOrWhiteSpace(username))
+            throw new ArgumentException("Identity username is required.", nameof(username));
+
+        if (authRealm is null)
+            throw new ArgumentNullException(nameof(authRealm));
+
+        if (!authRealm.IsLocal)
+            throw new ArgumentException("Password identities require the built-in local realm.", nameof(authRealm));
+
+        if (string.IsNullOrWhiteSpace(passwordHash))
+            throw new ArgumentException("Password hash is required for a local identity.", nameof(passwordHash));
+
         Id = Guid.NewGuid();
         Username = username;
         AuthRealmId = authRealm.Id;
@@ -37,9 +56,23 @@ public class UserIdentity
 
     /// <summary>
     /// Creates a new user identity for an LDAP realm. LDAP password must never be stored.
+    /// The identity must be created explicitly for an existing SealForge user; this
+    /// constructor does not perform provisioning or account merging.
     /// </summary>
     public UserIdentity(string username, AuthRealm authRealm, string distinguishedName, bool isLdap)
     {
+        if (string.IsNullOrWhiteSpace(username))
+            throw new ArgumentException("Identity username is required.", nameof(username));
+
+        if (authRealm is null)
+            throw new ArgumentNullException(nameof(authRealm));
+
+        if (!isLdap)
+            throw new ArgumentException("The LDAP identity constructor requires isLdap=true.", nameof(isLdap));
+
+        if (!authRealm.IsLdap)
+            throw new ArgumentException("LDAP identities require an LDAP realm.", nameof(authRealm));
+
         Id = Guid.NewGuid();
         Username = username;
         AuthRealmId = authRealm.Id;
@@ -48,4 +81,6 @@ public class UserIdentity
         PasswordHash = null; // LDAP password never stored
         CreatedAt = DateTimeOffset.UtcNow;
     }
+
+    public void SetEnabled(bool enabled) => Enabled = enabled;
 }
