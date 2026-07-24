@@ -11,6 +11,11 @@ public interface ISigningTool
     Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default);
 }
 
-public record SigningResult(string FilePath, bool Success, string? Message = null);
+public record SigningResult(
+    string FilePath,
+    bool Success,
+    string? Message = null,
+    string? CertificateThumbprint = null,
+    string? TimestampUrl = null);
 
 public record TimestampResult(string FilePath, bool Success, string? Message = null);

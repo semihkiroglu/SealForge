@@ -168,7 +168,11 @@ public class SigningJobProcessorTests
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
         var keyAccess = new FakeKeyAccessProvider(success: true);
-        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var signingTool = new FakeSigningTool(
+            success: true,
+            timestampSucceeded: true,
+            certificateThumbprint: "ABC123DEF456",
+            timestampUrl: "http://tsa.example.com");
         var verificationTool = new FakeVerificationTool(isSigned: true);
         var storage = new FakeArtifactStorage();
         var keyAccessState = new KeyAccessState("key-audit-success", "Audit Success Key");
@@ -199,6 +203,17 @@ public class SigningJobProcessorTests
             Assert.Equal(job.Id, record.JobId);
             Assert.Equal("corr-success", record.ClientCorrelationId);
         });
+
+        // Verify certificate evidence metadata on SigningPipelineCompleted
+        var completed = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.SigningPipelineCompleted);
+        Assert.NotNull(completed.Metadata);
+        Assert.Contains(completed.Metadata, kv =>
+            kv.Key == "certificateThumbprint" && kv.Value is string tp && tp == "ABC123DEF456");
+        Assert.Contains(completed.Metadata, kv =>
+            kv.Key == "timestampUrl" && kv.Value is string tu && tu == "http://tsa.example.com");
+        Assert.Contains(completed.Metadata, kv =>
+            kv.Key == "fileHash" && kv.Value is string fh && fh.Length == 64);
     }
 
     [Fact]
@@ -1378,17 +1393,21 @@ internal class FakeSigningTool : ISigningTool
 {
     private readonly bool _success;
     private readonly bool _timestampSucceeded;
+    private readonly string? _certificateThumbprint;
+    private readonly string? _timestampUrl;
 
     public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
-    public FakeSigningTool(bool success, bool timestampSucceeded)
+    public FakeSigningTool(bool success, bool timestampSucceeded, string? certificateThumbprint = null, string? timestampUrl = null)
     {
         _success = success;
         _timestampSucceeded = timestampSucceeded;
+        _certificateThumbprint = certificateThumbprint;
+        _timestampUrl = timestampUrl;
     }
 
     public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
-        => Task.FromResult(new SigningResult(filePath, _success));
+        => Task.FromResult(new SigningResult(filePath, _success, CertificateThumbprint: _certificateThumbprint, TimestampUrl: _timestampUrl));
 
     public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
         => Task.FromResult(new TimestampResult(filePath, _timestampSucceeded));
@@ -1429,8 +1448,10 @@ internal class FakeArtifactStorage : IArtifactStorage
 
     public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
-        var path = $"/tmp/fake-processing/{Guid.NewGuid()}_{Path.GetFileName(artifactReference)}";
+        var path = Path.GetTempFileName();
         PreparedPaths.Add(path);
+        // Write some content so SHA256 computation succeeds
+        File.WriteAllText(path, "fake-signed-content-" + Guid.NewGuid());
         return Task.FromResult(path);
     }
 
