@@ -1,53 +1,203 @@
 @page "/admin/audit"
+@using System.Globalization
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Services
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject NavigationManager Navigation
 
 <h3>Admin — Audit Log</h3>
 
-@if (events is null)
+<div class="card mb-4">
+    <div class="card-body">
+        <h5 class="card-title">Export Audit Log</h5>
+        <div class="row g-3 align-items-end">
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="audit-from">From (UTC)</label>
+                <input id="audit-from" class="form-control" type="date" @bind="fromDate" @bind:format="yyyy-MM-dd" />
+            </div>
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="audit-to">To (UTC)</label>
+                <input id="audit-to" class="form-control" type="date" @bind="toDate" @bind:format="yyyy-MM-dd" />
+            </div>
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="audit-event-type">Event type</label>
+                <select id="audit-event-type" class="form-select" @bind="eventTypeFilter">
+                    <option value="">All event types</option>
+                    @foreach (var eventType in eventTypes)
+                    {
+                        <option value="@eventType">@eventType</option>
+                    }
+                </select>
+            </div>
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="audit-outcome">Outcome</label>
+                <select id="audit-outcome" class="form-select" @bind="outcomeFilter">
+                    <option value="">All outcomes</option>
+                    <option value="Success">Success</option>
+                    <option value="Failure">Failure</option>
+                </select>
+            </div>
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="audit-format">Export format</label>
+                <select id="audit-format" class="form-select" @bind="exportFormat">
+                    <option value="csv">CSV</option>
+                    <option value="json">JSON</option>
+                </select>
+            </div>
+        </div>
+        <div class="mt-3 d-flex flex-wrap gap-2">
+            <button class="btn btn-secondary" type="button" @onclick="LoadEventsAsync" disabled="@isLoading">
+                Apply filters
+            </button>
+            <button class="btn btn-primary" type="button" @onclick="ExportAuditLog" disabled="@isLoading">
+                Export Audit Log
+            </button>
+        </div>
+        <p class="text-muted small mt-2 mb-0">
+            Export is limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) records.
+            Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
+        </p>
+        @if (!string.IsNullOrWhiteSpace(validationMessage))
+        {
+            <div class="alert alert-warning mt-3 mb-0" role="alert">@validationMessage</div>
+        }
+    </div>
+</div>
+
+@if (events is null || isLoading)
 {
     <p><em>Loading...</em></p>
 }
 else if (!events.Any())
 {
-    <p>No audit events recorded.</p>
+    <p>No audit events recorded for the selected filters.</p>
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Time</th>
-                <th>Category</th>
-                <th>Sanitized Data</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var evt in events)
-            {
+    <p class="text-muted">Showing the latest @events.Count.ToString("N0", CultureInfo.InvariantCulture) matching records.</p>
+    <div class="table-responsive">
+        <table class="table table-striped">
+            <thead>
                 <tr>
-                    <td>@evt.OccurredAt.ToString("g")</td>
-                    <td><span class="badge bg-secondary">@evt.Category</span></td>
-                    <td><code>@evt.SanitizedData</code></td>
+                    <th>Time (UTC)</th>
+                    <th>Event type</th>
+                    <th>Outcome</th>
+                    <th>Actor</th>
+                    <th>Sanitized Data</th>
                 </tr>
-            }
-        </tbody>
-    </table>
+            </thead>
+            <tbody>
+                @foreach (var evt in events)
+                {
+                    <tr>
+                        <td>@evt.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</td>
+                        <td>@(evt.EventType ?? evt.Category)</td>
+                        <td>@evt.Outcome</td>
+                        <td>@evt.ActorType</td>
+                        <td><code>@evt.SanitizedData</code></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }
 
 @code {
+    private const int DisplayLimit = 200;
+
     private List<AuditEvent>? events;
+    private List<string> eventTypes = new();
+    private DateTime? fromDate;
+    private DateTime? toDate;
+    private string eventTypeFilter = string.Empty;
+    private string outcomeFilter = string.Empty;
+    private string exportFormat = "csv";
+    private string? validationMessage;
+    private bool isLoading;
 
     protected override async Task OnInitializedAsync()
     {
-        events = await Db.AuditEvents
-            .OrderByDescending(e => e.OccurredAt)
-            .Take(200)
+        eventTypes = await Db.AuditEvents
+            .AsNoTracking()
+            .Where(e => e.EventType != null && e.EventType != string.Empty)
+            .Select(e => e.EventType!)
+            .Distinct()
+            .OrderBy(e => e)
             .ToListAsync();
+
+        await LoadEventsAsync();
     }
+
+    private async Task LoadEventsAsync()
+    {
+        validationMessage = null;
+        if (!TryGetDateRange(out var fromUtc, out var toUtc))
+            return;
+
+        isLoading = true;
+        try
+        {
+            var query = Db.AuditEvents.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(eventTypeFilter))
+                query = query.Where(e => e.EventType == eventTypeFilter);
+            if (!string.IsNullOrWhiteSpace(outcomeFilter))
+                query = query.Where(e => e.Outcome == outcomeFilter);
+            if (fromUtc.HasValue)
+                query = query.Where(e => e.OccurredAt >= fromUtc.Value);
+            if (toUtc.HasValue)
+                query = query.Where(e => e.OccurredAt < toUtc.Value);
+
+            events = await query
+                .OrderByDescending(e => e.OccurredAt)
+                .ThenByDescending(e => e.Id)
+                .Take(DisplayLimit)
+                .ToListAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ExportAuditLog()
+    {
+        if (!TryGetDateRange(out _, out _))
+            return;
+
+        Navigation.NavigateTo(BuildExportUrl(exportFormat), forceLoad: true);
+    }
+
+    private bool TryGetDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
+    {
+        fromUtc = null;
+        toUtc = null;
+
+        if (fromDate.HasValue)
+        {
+            var from = DateOnly.FromDateTime(fromDate.Value);
+            fromUtc = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        }
+
+        if (toDate.HasValue)
+        {
+            var to = DateOnly.FromDateTime(toDate.Value);
+            toUtc = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        }
+
+        if (fromUtc.HasValue && toUtc.HasValue && fromUtc.Value >= toUtc.Value)
+        {
+            validationMessage = "From date cannot be later than To date.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private string BuildExportUrl(string format)
+        => AuditLogExportUrlBuilder.Build(format, fromDate, toDate, eventTypeFilter, outcomeFilter);
 }
