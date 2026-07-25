@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using SealForge.Application.Dtos;
+using SealForge.Application.HealthChecks;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
 using SealForge.Application.Services;
@@ -13,6 +15,7 @@ using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Services;
+using SealForge.Infrastructure.Services.HealthChecks;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
 using SealForge.Web.Components;
@@ -38,17 +41,49 @@ builder.Services.Configure<FormOptions>(options =>
 {
     options.MultipartBodyLengthLimit = maxUploadSizeBytes;
 });
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-SealForge-Antiforgery";
+});
 
 // Add services to the container.
+var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealForgeDb") ??
+    "Host=localhost;Database=sealforge;Username=postgres;Password=postgres";
+
 builder.Services.AddDbContext<SealForgeDbContext>(options =>
-    options.UseNpgsql(
-        builder.Configuration.GetConnectionString("SealForgeDb") ??
-        "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"));
+    options.UseNpgsql(sealForgeConnectionString));
+
+// PostgreSQL backup/restore runs in the Web container through the native
+// postgresql-client tools. The password is passed to the child process via
+// PGPASSWORD by PostgreSqlBackupRestoreService, never as an argument.
+builder.Services.AddSingleton(new PostgreSqlBackupRestoreOptions
+{
+    ConnectionString = sealForgeConnectionString,
+    PgDumpPath = builder.Configuration["PostgreSqlBackupRestore:PgDumpPath"] ?? "pg_dump",
+    PgRestorePath = builder.Configuration["PostgreSqlBackupRestore:PgRestorePath"] ?? "pg_restore",
+    CommandTimeoutSeconds = builder.Configuration.GetValue(
+        "PostgreSqlBackupRestore:CommandTimeoutSeconds", 1800),
+    TemporaryDirectory = builder.Configuration["PostgreSqlBackupRestore:TemporaryDirectory"]
+        ?? Path.Combine(Path.GetTempPath(), "sealforge-backups"),
+    MaxRestoreBytes = builder.Configuration.GetValue(
+        "PostgreSqlBackupRestore:MaxRestoreBytes", 4L * 1024 * 1024 * 1024)
+});
+builder.Services.AddSingleton<IExternalProcessRunner, ExternalProcessRunner>();
+builder.Services.AddScoped<IPostgreSqlLogicalBackupWriter, NpgsqlLogicalBackupWriter>();
+builder.Services.AddScoped<PostgreSqlBackupRestoreService>();
+builder.Services.AddSingleton<MaintenanceModeService>();
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
+
+// ── Health Checks ────────────────────────────────────────────────
+builder.Services.AddScoped<IHealthCheckService, HealthCheckService>();
+builder.Services.AddScoped<IHealthCheck, PostgresHealthCheck>();
+builder.Services.AddScoped<IHealthCheck, WorkerLivenessHealthCheck>();
+builder.Services.AddScoped<IHealthCheck, DiskSpaceHealthCheck>();
+builder.Services.AddScoped<IHealthCheck, TlsCertificateHealthCheck>();
 
 // Singleton: TLS certificate metadata caching from trusted proxy headers
 builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMetadataService>();
@@ -326,6 +361,7 @@ app.UseAntiforgery();
 // ── Authentication & Authorization Middleware ────────────────────
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<MaintenanceModeMiddleware>();
 
 // ─────────────────────────────────────────────────────────────────
 // V1 Blazor Admin UI — component routing with per-page auth
@@ -344,6 +380,26 @@ static Guid? GetApiClientId(ClaimsPrincipal principal)
 {
     var value = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
     return Guid.TryParse(value, out var id) ? id : null;
+}
+
+static Guid? GetInteractiveAdminUserId(ClaimsPrincipal principal)
+{
+    var value = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+    return Guid.TryParse(value, out var id) ? id : null;
+}
+
+static async Task RecordBackupAuditSafelyAsync(
+    IAuditService auditService,
+    AuditRecord record)
+{
+    try
+    {
+        await auditService.RecordAuditAsync(record, CancellationToken.None);
+    }
+    catch
+    {
+        // A database backup/restore result must not be changed by audit persistence.
+    }
 }
 
 static string ResolveSourceIp(HttpContext context)
@@ -633,6 +689,239 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
     return Results.File(stream, "application/octet-stream", job.FileName);
 })
 .WithName("DownloadSignedArtifact");
+
+// GET /admin/backup/download — create a temporary PostgreSQL custom dump
+// and stream it directly to the authenticated admin browser.
+app.MapGet("/admin/backup/download", async (
+    HttpContext httpContext,
+    PostgreSqlBackupRestoreService backupRestoreService,
+    IAuditService auditService,
+    CancellationToken ct) =>
+{
+    PostgreSqlBackupArtifact? artifact = null;
+    try
+    {
+        artifact = await backupRestoreService.CreateBackupAsync(ct);
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupCreated,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User),
+            Metadata: new Dictionary<string, object?>
+            {
+                ["fileName"] = artifact.FileName,
+                ["fileSize"] = artifact.Length
+            }));
+
+        var stream = artifact.OpenReadStream();
+        httpContext.Response.OnCompleted(async () => await artifact.DisposeAsync());
+        return Results.File(stream, "application/octet-stream", artifact.FileName);
+    }
+    catch (PostgreSqlBackupRestoreTimeoutException ex)
+    {
+        if (artifact is not null)
+            await artifact.DisposeAsync();
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User),
+            Metadata: new Dictionary<string, object?> { ["timedOut"] = true }));
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status504GatewayTimeout);
+    }
+    catch (PostgreSqlBackupRestoreException ex)
+    {
+        if (artifact is not null)
+            await artifact.DisposeAsync();
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User),
+            Metadata: new Dictionary<string, object?> { ["timedOut"] = false }));
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Exception)
+    {
+        if (artifact is not null)
+            await artifact.DisposeAsync();
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User)));
+        return Results.Problem(
+            "PostgreSQL backup could not be created.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("CreatePostgreSqlBackup");
+
+// POST /admin/restore — upload a custom-format PostgreSQL dump and restore it
+// while the rest of the application is in maintenance mode.
+app.MapPost("/admin/restore", async (
+    HttpRequest request,
+    HttpContext httpContext,
+    IAntiforgery antiforgery,
+    PostgreSqlBackupRestoreService backupRestoreService,
+    MaintenanceModeService maintenanceMode,
+    IAuditService auditService,
+    CancellationToken ct) =>
+{
+    try
+    {
+        await antiforgery.ValidateRequestAsync(httpContext);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.BadRequest(new { error = "The restore request could not be verified." });
+    }
+
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { error = "Expected a multipart/form-data restore upload." });
+
+    var form = await request.ReadFormAsync(ct);
+    var restoreFile = form.Files["restoreFile"];
+    if (restoreFile is null || restoreFile.Length == 0)
+        return Results.BadRequest(new { error = "A non-empty .dump restore file is required." });
+
+    if (!string.Equals(Path.GetExtension(restoreFile.FileName), ".dump", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { error = "Only custom-format .dump restore files are accepted." });
+
+    if (restoreFile.Length > backupRestoreService.Options.MaxRestoreBytes)
+    {
+        return Results.Json(
+            new { error = "The restore file exceeds the configured maximum size." },
+            statusCode: StatusCodes.Status413PayloadTooLarge);
+    }
+
+    IDisposable? maintenanceLease = null;
+    var restoreAuditStarted = false;
+    var restoreAuditRecorded = false;
+    var adminUserId = GetInteractiveAdminUserId(httpContext.User);
+
+    try
+    {
+        maintenanceLease = maintenanceMode.Enter("PostgreSQL restore");
+        restoreAuditStarted = true;
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlRestoreStarted,
+            AuditOutcomes.Started,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["fileName"] = restoreFile.FileName,
+                ["fileSize"] = restoreFile.Length
+            }));
+
+        await using var input = restoreFile.OpenReadStream();
+        var result = await backupRestoreService.RestoreAsync(input, restoreFile.FileName, ct);
+        if (result.Succeeded)
+        {
+            await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+                "PostgreSqlBackupRestore",
+                AuditEventTypes.PostgreSqlRestoreSucceeded,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId));
+            restoreAuditRecorded = true;
+            return Results.Ok(new { message = "PostgreSQL restore completed successfully." });
+        }
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlRestoreFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["timedOut"] = result.TimedOut
+            }));
+        restoreAuditRecorded = true;
+
+        return Results.Json(
+            new { error = result.ErrorMessage ?? "PostgreSQL restore failed." },
+            statusCode: result.TimedOut
+                ? StatusCodes.Status504GatewayTimeout
+                : StatusCodes.Status422UnprocessableEntity);
+    }
+    catch (InvalidOperationException) when (maintenanceLease is null)
+    {
+        return Results.Conflict(new { error = "A maintenance operation is already in progress." });
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch
+    {
+        if (restoreAuditStarted && !restoreAuditRecorded)
+        {
+            await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+                "PostgreSqlBackupRestore",
+                AuditEventTypes.PostgreSqlRestoreFailed,
+                AuditOutcomes.Failure,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId));
+        }
+
+        return Results.Problem(
+            "PostgreSQL restore could not be completed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        maintenanceLease?.Dispose();
+    }
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("RestorePostgreSqlBackup");
+
+// ── Health Check Endpoints ────────────────────────────────────────
+
+// GET /health — public minimal health check for load balancers,
+// container orchestrators, and external monitoring tools.
+// Does NOT expose component details or warning information.
+// Returns 200 for healthy/degraded, 503 for unhealthy.
+app.MapGet("/health", async (
+    IHealthCheckService healthCheckService,
+    CancellationToken ct) =>
+{
+    var report = await healthCheckService.CheckAllAsync(ct);
+    var statusCode = report.Status == HealthCheckStatus.Unhealthy
+        ? StatusCodes.Status503ServiceUnavailable
+        : StatusCodes.Status200OK;
+    return Results.Json(new
+    {
+        status = report.Status.ToString().ToLowerInvariant(),
+        timestamp = report.Timestamp
+    }, statusCode: statusCode);
+})
+.WithName("PublicHealthCheck");
+
+// GET /admin/health/status — admin-only detailed health check with
+// component-level results. Requires InteractiveAdminPolicy (cookie + MFA + admin).
+// Returns full component array for diagnostic use.
+app.MapGet("/admin/health/status", async (
+    IHealthCheckService healthCheckService,
+    CancellationToken ct) =>
+{
+    var report = await healthCheckService.CheckAllAsync(ct);
+    return Results.Ok(report);
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("AdminHealthCheckStatus");
 
 // ── Command-mode: recover-admin ──────────────────────────────────
 // If the first argument is "recover-admin", run in command mode and exit
