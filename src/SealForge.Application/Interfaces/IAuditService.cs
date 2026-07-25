@@ -71,6 +71,8 @@ public static class AuditEventTypes
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
     public const string MfaEnrollmentFailure = "MfaEnrollmentFailure";
+    public const string SessionTimeout = "SessionTimeout";
+    public const string IdleExpiry = "IdleExpiry";
 }
 
 public static class AuditOutcomes

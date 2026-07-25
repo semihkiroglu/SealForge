@@ -55,6 +55,8 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - TOTP validation failures and missing TOTP are audited as `InteractiveLoginTotpFailure`.
 - Recovery code login success and failure are audited as `InteractiveLoginRecoveryCodeSuccess`/`InteractiveLoginRecoveryCodeFailure`.
 - MFA enrollment/re-enrollment success and verification failures are audited as `MfaEnrollmentSuccess`/`MfaEnrollmentFailure`.
+- Interactive sessions enforce a 15-minute idle timeout and a 60-minute absolute lifetime; persistent login and sliding expiration are disabled.
+- Absolute session expiry is audited as `SessionTimeout`; idle expiry is audited as `IdleExpiry`, with only the safe user ID and expiry reason in metadata.
 
 ## Web / Admin UI Security
 
