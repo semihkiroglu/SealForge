@@ -70,8 +70,31 @@ public class User
         _identities.Add(identity);
     }
 
+    public void Enable()
+    {
+        SetEnabled(true);
+    }
+
+    public void Disable()
+    {
+        SetEnabled(false);
+    }
+
+    private void SetEnabled(bool enabled)
+    {
+        if (Enabled == enabled)
+            return;
+
+        Enabled = enabled;
+        RotateSecurityStamp();
+    }
+
     public void SetIsAdmin(bool isAdmin)
     {
+        if (IsAdmin == isAdmin)
+            return;
+
         IsAdmin = isAdmin;
+        RotateSecurityStamp();
     }
 }

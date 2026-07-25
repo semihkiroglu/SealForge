@@ -654,26 +654,27 @@ public class AdminActionAuthorizationServiceExtendedTests
     }
 
     [Fact]
-    public async Task DefaultService_InteractiveUserWithoutMfa_IsAdminButNotMfa()
+    public async Task DefaultService_InteractiveUserWithoutAdminRole_Denied()
     {
         var provider = new InteractiveNoMfaAuthStateProvider();
         var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
         var result = await service.GetCurrentAsync();
-        // Service always returns IsAdmin=true for any interactive user
-        Assert.True(result.IsAdmin);
+        // Interactive user without admin role claim is denied
+        Assert.False(result.IsAdmin);
         Assert.False(result.IsMfaAuthenticated);
-        Assert.NotNull(result.AdminUserId);
+        Assert.Null(result.AdminUserId);
     }
 
     [Fact]
-    public async Task DefaultService_InteractiveUserWithMfa_IsAdminAndMfa()
+    public async Task DefaultService_InteractiveUserWithMfaButNoAdminRole_Denied()
     {
         var provider = new InteractiveMfaAuthStateProvider();
         var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
         var result = await service.GetCurrentAsync();
-        Assert.True(result.IsAdmin);
-        Assert.True(result.IsMfaAuthenticated);
-        Assert.NotNull(result.AdminUserId);
+        // MFA alone without admin role claim is not sufficient
+        Assert.False(result.IsAdmin);
+        Assert.False(result.IsMfaAuthenticated);
+        Assert.Null(result.AdminUserId);
     }
 
     [Fact]
@@ -688,14 +689,15 @@ public class AdminActionAuthorizationServiceExtendedTests
     }
 
     [Fact]
-    public async Task DefaultService_MissingDisplayName_StillReturnsAdminUserId()
+    public async Task DefaultService_InteractiveMfaUserWithoutAdminRole_Denied()
     {
         var provider = new InteractiveMfaMinimalAuthStateProvider();
         var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
         var result = await service.GetCurrentAsync();
-        Assert.True(result.IsAdmin);
-        Assert.True(result.IsMfaAuthenticated);
-        Assert.NotNull(result.AdminUserId);
+        // Minimal MFA user without admin role claim is denied
+        Assert.False(result.IsAdmin);
+        Assert.False(result.IsMfaAuthenticated);
+        Assert.Null(result.AdminUserId);
     }
 }
 

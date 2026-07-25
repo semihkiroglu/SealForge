@@ -9,12 +9,14 @@ public class AdminActionAuthorization
 {
     public bool IsAdmin { get; init; }
     public bool IsMfaAuthenticated { get; init; }
+    public bool IsMfaFresh { get; init; }
     public string? AdminUserId { get; init; }
 
     public static AdminActionAuthorization Denied { get; } = new()
     {
         IsAdmin = false,
         IsMfaAuthenticated = false,
+        IsMfaFresh = false,
         AdminUserId = null
     };
 }
