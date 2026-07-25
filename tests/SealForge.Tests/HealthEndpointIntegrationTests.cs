@@ -1,23 +1,14 @@
 #pragma warning disable CS8618
 
 using System.Net;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using SealForge.Application.HealthChecks;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
-using SealForge.Web.Auth;
 
 namespace SealForge.Tests;
 
@@ -84,66 +75,6 @@ public class HealthEndpointIntegrationTests
     }
 
     [Fact]
-    public async Task AdminHealthEndpoint_Unauthenticated_ReturnsRedirect()
-    {
-        using var factory = CreateFactory();
-        using var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/admin/health/status");
-
-        // Unauthenticated: should redirect to login (302) or return 401
-        Assert.True(
-            response.StatusCode == HttpStatusCode.Redirect ||
-            response.StatusCode == HttpStatusCode.Unauthorized,
-            $"Expected 302 or 401, got {response.StatusCode}");
-    }
-
-    [Fact]
-    public async Task AdminHealthEndpoint_AuthenticatedAdmin_ReturnsFullReport()
-    {
-        using var factory = CreateFactory();
-        using var client = CreateAuthenticatedClient(factory);
-
-        var response = await client.GetAsync("/admin/health/status");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-
-        var body = await response.Content.ReadAsStringAsync();
-        var json = JsonNode.Parse(body)!;
-
-        // Admin endpoint MUST include full report
-        Assert.NotNull(json["status"]);
-        Assert.NotNull(json["timestamp"]);
-        Assert.NotNull(json["totalDurationMs"]);
-        Assert.NotNull(json["components"]);
-
-        var components = json["components"]!.AsArray();
-        Assert.NotNull(components);
-        Assert.NotEmpty(components);
-    }
-
-    [Fact]
-    public async Task AdminHealthEndpoint_ReturnsComponentsWithRequiredFields()
-    {
-        using var factory = CreateFactory();
-        using var client = CreateAuthenticatedClient(factory);
-
-        var response = await client.GetAsync("/admin/health/status");
-        var body = await response.Content.ReadAsStringAsync();
-        var json = JsonNode.Parse(body)!;
-
-        var components = json["components"]!.AsArray();
-        foreach (var component in components)
-        {
-            Assert.NotNull(component!["name"]);
-            Assert.NotNull(component["status"]);
-            Assert.NotNull(component["durationMs"]);
-            Assert.NotNull(component["description"]);
-            // Data field is optional (JsonIgnore WhenWritingNull)
-        }
-    }
-
-    [Fact]
     public async Task PublicHealthEndpoint_ResponseContentType_IsJson()
     {
         using var factory = CreateFactory();
@@ -187,33 +118,8 @@ public class HealthEndpointIntegrationTests
                     // Stub audit service (avoids DB write dependency)
                     services.RemoveAll<IAuditService>();
                     services.AddSingleton<IAuditService, StubAuditService>();
-
-                    // Add test auth handler for admin endpoint
-                    services.AddAuthentication(TestAdminAuthHandler.SchemeName)
-                        .AddScheme<AuthenticationSchemeOptions, TestAdminAuthHandler>(
-                            TestAdminAuthHandler.SchemeName, _ => { });
-                    services.PostConfigure<AuthorizationOptions>(options =>
-                    {
-                        options.AddPolicy(AuthConstants.InteractiveAdminPolicy, policy =>
-                        {
-                            policy.AuthenticationSchemes.Clear();
-                            policy.AuthenticationSchemes.Add(TestAdminAuthHandler.SchemeName);
-                            policy.RequireAuthenticatedUser();
-                            policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive);
-                            policy.RequireClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue);
-                            policy.RequireClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
-                            policy.RequireRole("InteractiveUser");
-                        });
-                    });
                 });
             });
-    }
-
-    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add(TestAdminAuthHandler.TestAuthHeader, "1");
-        return client;
     }
 
     // ── Stub implementations ──────────────────────────────────────
@@ -258,40 +164,5 @@ public class HealthEndpointIntegrationTests
     {
         public Task RecordAuditAsync(AuditRecord record, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAccessAsync(AccessRecord record, CancellationToken ct = default) => Task.CompletedTask;
-    }
-
-    private sealed class TestAdminAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
-    {
-        public const string SchemeName = "HealthEndpointTestAuth";
-        public const string TestAuthHeader = "X-Test-Admin-Auth";
-
-        public TestAdminAuthHandler(
-            IOptionsMonitor<AuthenticationSchemeOptions> options,
-            ILoggerFactory logger,
-            UrlEncoder encoder)
-            : base(options, logger, encoder)
-        {
-        }
-
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            // Only authenticate when the test header is present — otherwise return NoResult
-            // so the request flows as unauthenticated.
-            if (!Request.Headers.TryGetValue(TestAuthHeader, out _))
-                return Task.FromResult(AuthenticateResult.NoResult());
-
-            var claims = new[]
-            {
-                new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
-                new Claim(AuthConstants.AdminUserIdClaim, "00000000-0000-0000-0000-000000000001"),
-                new Claim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
-                new Claim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
-                new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
-                new Claim(ClaimTypes.Role, "InteractiveUser")
-            };
-            var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
-            return Task.FromResult(AuthenticateResult.Success(
-                new AuthenticationTicket(principal, SchemeName)));
-        }
     }
 }

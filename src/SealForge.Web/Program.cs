@@ -910,19 +910,6 @@ app.MapGet("/health", async (
 })
 .WithName("PublicHealthCheck");
 
-// GET /admin/health/status — admin-only detailed health check with
-// component-level results. Requires InteractiveAdminPolicy (cookie + MFA + admin).
-// Returns full component array for diagnostic use.
-app.MapGet("/admin/health/status", async (
-    IHealthCheckService healthCheckService,
-    CancellationToken ct) =>
-{
-    var report = await healthCheckService.CheckAllAsync(ct);
-    return Results.Ok(report);
-})
-.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
-.WithName("AdminHealthCheckStatus");
-
 // ── Command-mode: recover-admin ──────────────────────────────────
 // If the first argument is "recover-admin", run in command mode and exit
 // without starting the web server.
