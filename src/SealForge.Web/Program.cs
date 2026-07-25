@@ -12,6 +12,7 @@ using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
+using SealForge.Infrastructure.Logging;
 using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
@@ -23,6 +24,9 @@ using System.Net;
 using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Emit one structured JSON object per log entry for container/SIEM ingestion.
+builder.Logging.AddSealForgeJsonConsole();
 
 // ── Upload Size Configuration ────────────────────────────────
 // Parse SEALFORGE_MAX_UPLOAD_SIZE; fail startup if invalid or over-cap.
@@ -233,6 +237,9 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo("/var/lib/sealforge/dataprotection-keys"));
 
 var app = builder.Build();
+
+// Establish the correlation scope before any request-processing middleware.
+app.UseMiddleware<CorrelationIdMiddleware>();
 
 // ── TLS Metadata Middleware ───────────────────────────────────
 // Reads X-SealForge-Tls-* headers from trusted reverse proxy
