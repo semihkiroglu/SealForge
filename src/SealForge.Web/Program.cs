@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
@@ -16,6 +18,7 @@ using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
 using SealForge.Web.Components;
+using SealForge.Web.HealthChecks;
 using SealForge.Web.Middleware;
 using SealForge.Web.Services;
 using System.Diagnostics;
@@ -23,6 +26,11 @@ using System.Net;
 using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var artifactStoragePath = builder.Configuration["HealthChecks:ArtifactStoragePath"]
+    ?? Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
+var dataProtectionKeysPath = builder.Configuration["HealthChecks:DataProtectionKeysPath"]
+    ?? "/var/lib/sealforge/dataprotection-keys";
 
 // ── Upload Size Configuration ────────────────────────────────
 // Parse SEALFORGE_MAX_UPLOAD_SIZE; fail startup if invalid or over-cap.
@@ -44,6 +52,20 @@ builder.Services.AddDbContext<SealForgeDbContext>(options =>
     options.UseNpgsql(
         builder.Configuration.GetConnectionString("SealForgeDb") ??
         "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"));
+
+builder.Services.Configure<DiskSpaceHealthCheckOptions>(options =>
+{
+    options.ArtifactStoragePath = artifactStoragePath;
+    options.DataProtectionKeysPath = dataProtectionKeysPath;
+    options.DegradedUsageThreshold = builder.Configuration.GetValue(
+        "HealthChecks:DiskDegradedUsageThreshold", 0.90d);
+});
+builder.Services.AddSingleton<IDiskSpaceProbe, DriveInfoDiskSpaceProbe>();
+builder.Services.AddHealthChecks()
+    .AddCheck<NpgsqlHealthCheck>("postgres", failureStatus: HealthStatus.Unhealthy)
+    .AddCheck<WorkerLivenessHealthCheck>("worker", failureStatus: HealthStatus.Degraded)
+    .AddCheck<DiskSpaceHealthCheck>("disk-space", failureStatus: HealthStatus.Degraded)
+    .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded);
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<DownloadGate>();
@@ -222,7 +244,7 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.AddScoped<IArtifactTypeDetector, ArtifactTypeDetector>();
 builder.Services.AddScoped<IArtifactStorage>(sp =>
-    new LocalArtifactStorage(Path.Combine(Directory.GetCurrentDirectory(), "artifacts")));
+    new LocalArtifactStorage(artifactStoragePath));
 
 // HttpContext accessor for login pages
 builder.Services.AddHttpContextAccessor();
@@ -230,7 +252,7 @@ builder.Services.AddHttpContextAccessor();
 // DataProtection key persistence (avoid ephemeral key warning on every restart)
 builder.Services.AddDataProtection()
     .SetApplicationName("SealForge")
-    .PersistKeysToFileSystem(new DirectoryInfo("/var/lib/sealforge/dataprotection-keys"));
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
 var app = builder.Build();
 
@@ -326,6 +348,37 @@ app.UseAntiforgery();
 // ── Authentication & Authorization Middleware ────────────────────
 app.UseAuthentication();
 app.UseAuthorization();
+
+// ── Detailed dependency health endpoint ─────────────────────────
+// Public endpoint for Docker/orchestrator probes. Admin/security warnings
+// remain available at /admin/health and are intentionally separate.
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-store";
+
+        var components = report.Entries
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => new
+            {
+                name = entry.Key,
+                status = entry.Value.Status.ToString(),
+                duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
+                description = entry.Value.Description,
+                data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
+            })
+            .ToArray();
+
+        await context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString(),
+            duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
+            components
+        });
+    }
+});
 
 // ─────────────────────────────────────────────────────────────────
 // V1 Blazor Admin UI — component routing with per-page auth

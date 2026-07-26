@@ -1,0 +1,135 @@
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
+
+namespace SealForge.Web.HealthChecks;
+
+/// <summary>Configuration for the storage volumes covered by the health check.</summary>
+public sealed class DiskSpaceHealthCheckOptions
+{
+    public string ArtifactStoragePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
+    public string DataProtectionKeysPath { get; set; } = "/var/lib/sealforge/dataprotection-keys";
+    public double DegradedUsageThreshold { get; set; } = 0.90d;
+}
+
+public sealed record DiskSpaceSnapshot(long TotalBytes, long AvailableBytes)
+{
+    public double UsedFraction => TotalBytes <= 0
+        ? 1d
+        : Math.Clamp(1d - (double)AvailableBytes / TotalBytes, 0d, 1d);
+}
+
+/// <summary>Provides disk capacity information and is replaceable in unit tests.</summary>
+public interface IDiskSpaceProbe
+{
+    DiskSpaceSnapshot GetSnapshot(string path);
+}
+
+public sealed class DriveInfoDiskSpaceProbe : IDiskSpaceProbe
+{
+    public DiskSpaceSnapshot GetSnapshot(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("Disk path boş olamaz.", nameof(path));
+
+        var fullPath = Path.GetFullPath(path);
+        var existingPath = fullPath;
+        while (!Directory.Exists(existingPath) && !File.Exists(existingPath))
+        {
+            var parent = Directory.GetParent(existingPath);
+            if (parent is null)
+                throw new IOException($"Disk yolu çözümlenemedi: {path}");
+            existingPath = parent.FullName;
+        }
+
+        var drive = new DriveInfo(existingPath);
+        if (!drive.IsReady)
+            throw new IOException($"Disk hazır değil: {existingPath}");
+
+        return new DiskSpaceSnapshot(drive.TotalSize, drive.AvailableFreeSpace);
+    }
+}
+
+/// <summary>
+/// Checks both artifact storage and DataProtection key storage. Reaching 90%
+/// usage is degraded; inability to inspect a volume is unhealthy.
+/// </summary>
+public sealed class DiskSpaceHealthCheck : IHealthCheck
+{
+    private readonly DiskSpaceHealthCheckOptions _options;
+    private readonly IDiskSpaceProbe _probe;
+
+    public DiskSpaceHealthCheck(
+        IOptions<DiskSpaceHealthCheckOptions> options,
+        IDiskSpaceProbe probe)
+    {
+        _options = options.Value;
+        _probe = probe;
+    }
+
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var volumes = new Dictionary<string, object>();
+        var unavailableVolumes = new List<string>();
+        var degraded = false;
+
+        foreach (var (name, path) in new[]
+        {
+            ("artifactStorage", _options.ArtifactStoragePath),
+            ("dataProtectionKeys", _options.DataProtectionKeysPath)
+        })
+        {
+            try
+            {
+                var snapshot = _probe.GetSnapshot(path);
+                var usedFraction = snapshot.UsedFraction;
+                degraded |= usedFraction >= _options.DegradedUsageThreshold;
+                volumes[name] = new Dictionary<string, object>
+                {
+                    ["path"] = path,
+                    ["totalBytes"] = snapshot.TotalBytes,
+                    ["availableBytes"] = snapshot.AvailableBytes,
+                    ["usedPercentage"] = Math.Round(usedFraction * 100d, 2)
+                };
+            }
+            catch (Exception exception)
+            {
+                unavailableVolumes.Add(name);
+                volumes[name] = new Dictionary<string, object>
+                {
+                    ["path"] = path,
+                    ["errorType"] = exception.GetType().Name
+                };
+            }
+        }
+
+        var data = new Dictionary<string, object>
+        {
+            ["thresholdPercentage"] = Math.Round(_options.DegradedUsageThreshold * 100d, 2),
+            ["volumes"] = volumes
+        };
+
+        HealthCheckResult result;
+        if (unavailableVolumes.Count > 0)
+        {
+            result = HealthCheckResult.Unhealthy(
+                $"Disk kapasitesi kontrol edilemedi: {string.Join(", ", unavailableVolumes)}.",
+                data: data);
+        }
+        else if (degraded)
+        {
+            result = HealthCheckResult.Degraded(
+                $"Disk kullanımı %{_options.DegradedUsageThreshold * 100:0} eşiğine ulaştı veya aştı.",
+                data: data);
+        }
+        else
+        {
+            result = HealthCheckResult.Healthy(
+                "Artifact ve DataProtection disklerinde yeterli alan var.",
+                data: data);
+        }
+
+        return Task.FromResult(result);
+    }
+}
