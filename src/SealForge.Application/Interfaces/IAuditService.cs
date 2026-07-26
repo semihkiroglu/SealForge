@@ -69,6 +69,8 @@ public static class AuditEventTypes
     public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";
     public const string InteractiveLoginFailure = "InteractiveLoginFailure";
     public const string InteractiveLoginTotpFailure = "InteractiveLoginTotpFailure";
+    public const string LoginRateLimitTriggered = "LoginRateLimitTriggered";
+    public const string LoginRateLimitUnlocked = "LoginRateLimitUnlocked";
     public const string InteractiveLoginRecoveryCodeSuccess = "InteractiveLoginRecoveryCodeSuccess";
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
