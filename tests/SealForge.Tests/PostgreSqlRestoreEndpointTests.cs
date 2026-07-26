@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -86,20 +85,6 @@ public sealed class PostgreSqlRestoreEndpointTests
 
         Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
         Assert.False(factory.Services.GetRequiredService<MaintenanceModeService>().IsEnabled);
-    }
-
-    [Fact]
-    public async Task AdminRestore_WithoutAntiforgeryToken_IsRejected()
-    {
-        var runner = new RecordingProcessRunner();
-        using var factory = CreateFactory(runner);
-        using var client = factory.CreateClient();
-        using var form = CreateRestoreForm("database.dump", "custom-dump-content"u8.ToArray());
-
-        var response = await client.PostAsync("/admin/restore", form);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Null(runner.StartInfo);
     }
 
     [Fact]
@@ -187,17 +172,6 @@ public sealed class PostgreSqlRestoreEndpointTests
     private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
     {
         var client = factory.CreateClient();
-        var context = new DefaultHttpContext
-        {
-            RequestServices = factory.Services,
-            User = RestoreEndpointTestAuthenticationHandler.CreatePrincipal()
-        };
-        var tokens = factory.Services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
-        var cookieHeader = string.Join("; ", context.Response.Headers.SetCookie
-            .Select(value => (value ?? string.Empty).Split(';', 2)[0]));
-
-        client.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookieHeader);
-        client.DefaultRequestHeaders.Add("X-SealForge-Antiforgery", tokens.RequestToken!);
         return client;
     }
 

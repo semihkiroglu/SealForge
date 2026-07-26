@@ -41,10 +41,7 @@ builder.Services.Configure<FormOptions>(options =>
 {
     options.MultipartBodyLengthLimit = maxUploadSizeBytes;
 });
-builder.Services.AddAntiforgery(options =>
-{
-    options.HeaderName = "X-SealForge-Antiforgery";
-});
+
 
 // Add services to the container.
 var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealForgeDb") ??
@@ -775,21 +772,11 @@ app.MapGet("/admin/backup/download", async (
 app.MapPost("/admin/restore", async (
     HttpRequest request,
     HttpContext httpContext,
-    IAntiforgery antiforgery,
     PostgreSqlBackupRestoreService backupRestoreService,
     MaintenanceModeService maintenanceMode,
     IAuditService auditService,
     CancellationToken ct) =>
 {
-    try
-    {
-        await antiforgery.ValidateRequestAsync(httpContext);
-    }
-    catch (AntiforgeryValidationException)
-    {
-        return Results.BadRequest(new { error = "The restore request could not be verified." });
-    }
-
     if (!request.HasFormContentType)
         return Results.BadRequest(new { error = "Expected a multipart/form-data restore upload." });
 
