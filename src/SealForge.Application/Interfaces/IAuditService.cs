@@ -73,7 +73,6 @@ public static class AuditEventTypes
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
     public const string MfaEnrollmentFailure = "MfaEnrollmentFailure";
-<<<<<<< HEAD
     public const string PostgreSqlBackupCreated = "PostgreSqlBackupCreated";
     public const string PostgreSqlBackupFailed = "PostgreSqlBackupFailed";
     public const string PostgreSqlRestoreStarted = "PostgreSqlRestoreStarted";

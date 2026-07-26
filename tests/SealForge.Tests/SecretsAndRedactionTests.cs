@@ -1,5 +1,6 @@
 #pragma warning disable CS8618
 #pragma warning disable CS1998
+#pragma warning disable CA1416 // Validate platform compatibility — SetUnixFileMode is guarded by [UnixFact]
 
 using System.Runtime.InteropServices;
 using SealForge.Application.Interfaces;
