@@ -45,9 +45,6 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     if: github.repository_owner == 'semihkiroglu'
-    permissions:
-      contents: read
-      packages: write
     env:
       DOCKERHUB_REPOSITORY: semihkiroglu/sealforge
     strategy:
