@@ -208,10 +208,12 @@
 
         try
         {
+            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
             var result = await LoginService.LoginWithRecoveryCodeAsync(
                 SelectedRealmId,
                 Username,
-                RecoveryCode);
+                RecoveryCode,
+                clientIp: clientIp);
 
             if (!result.Success)
             {
