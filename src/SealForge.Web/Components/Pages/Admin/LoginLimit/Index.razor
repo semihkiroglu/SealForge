@@ -1,0 +1,96 @@
+@page "/admin/rate-limits"
+@using Microsoft.AspNetCore.Authorization
+@using SealForge.Application.Interfaces
+@using SealForge.Web.Auth
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject IInteractiveLoginRateLimiter RateLimiter
+
+<h3>Admin — Rate Limits</h3>
+
+@if (!string.IsNullOrEmpty(StatusMessage))
+{
+    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+        @StatusMessage
+    </div>
+}
+
+@if (entries is null)
+{
+    <p><em>Loading...</em></p>
+}
+else if (entries.Count == 0)
+{
+    <p>No IPs or users are currently blocked.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Key</th>
+                <th>Type</th>
+                <th>Failures</th>
+                <th>Blocked Until</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var entry in entries)
+            {
+                <tr>
+                    <td><code>@entry.Key</code></td>
+                    <td>
+                        <span class="badge @(entry.Type == BlockedEntryType.Ip ? "bg-primary" : "bg-secondary")">
+                            @entry.Type
+                        </span>
+                    </td>
+                    <td>@entry.FailureCount</td>
+                    <td>@entry.BlockedUntil.ToString("g")</td>
+                    <td>
+                        <button class="btn btn-sm btn-warning"
+                                @onclick="() => UnlockAsync(entry.Type, entry.Key)">
+                            Unlock
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button class="btn btn-outline-secondary btn-sm mt-2"
+            @onclick="RefreshAsync">
+        Refresh
+    </button>
+}
+
+@code {
+    private List<BlockedEntry>? entries;
+    private string? StatusMessage;
+    private bool StatusMessageIsError;
+
+    protected override void OnInitialized()
+    {
+        entries = RateLimiter.GetAllBlockedEntries()
+            .OrderByDescending(e => e.BlockedUntil)
+            .ToList();
+    }
+
+    private async Task UnlockAsync(BlockedEntryType type, string key)
+    {
+        StatusMessage = null;
+
+        RateLimiter.Unlock(key, type);
+        await RefreshAsync();
+
+        StatusMessage = $"Unlocked {type}: {key}";
+        StatusMessageIsError = false;
+    }
+
+    private async Task RefreshAsync()
+    {
+        entries = RateLimiter.GetAllBlockedEntries()
+            .OrderByDescending(e => e.BlockedUntil)
+            .ToList();
+        await Task.CompletedTask;
+    }
+}
