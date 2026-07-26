@@ -491,3 +491,6 @@ $RECYCLE.BIN/
 
 # Hermes kanban worktrees
 .worktrees/
+
+# Graphify output artifacts
+/graphify-out

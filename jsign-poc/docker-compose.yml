@@ -1,0 +1,43 @@
+version: "3.9"
+
+services:
+  jsign-poc:
+    build: .
+    image: jsign-poc:latest
+    container_name: jsign-poc
+    hostname: jsign-poc
+    working_dir: /work
+    volumes:
+      # Test files directory (place your .exe/.dll/.msi/.nupkg here)
+      - ./test-files:/work/test-files
+      # pcscd socket sharing (alternative to running pcscd in container)
+      - /run/pcscd:/run/pcscd
+    devices:
+      # Map the specific eToken USB device
+      - /dev/bus/usb/001/004:/dev/bus/usb/001/004
+    # Group add for USB access
+    group_add:
+      - "46"  # plugdev
+    # Capabilities needed for PC/SC
+    cap_add:
+      - SYS_RAWIO
+    stdin_open: true
+    tty: true
+    # Do NOT auto-remove so we can inspect logs
+    # Entrypoint handles the flow; override with bash for debugging:
+    # docker compose run jsign-poc bash
+
+  # Fallback privileged profile — use if device mapping fails
+  jsign-poc-privileged:
+    build: .
+    image: jsign-poc:latest
+    container_name: jsign-poc-priv
+    hostname: jsign-poc-priv
+    working_dir: /work
+    profiles:
+      - privileged
+    volumes:
+      - ./test-files:/work/test-files
+    privileged: true
+    stdin_open: true
+    tty: true
