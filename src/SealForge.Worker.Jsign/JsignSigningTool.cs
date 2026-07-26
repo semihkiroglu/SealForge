@@ -119,7 +119,11 @@ public class JsignSigningTool : ISigningTool
             // Sign succeeded with timestamp URL configured
             _lastSignSucceededWithTimestampUrl = !string.IsNullOrEmpty(_options.TimestampUrl);
 
-            return new SigningResult(filePath, true);
+            return new SigningResult(
+                filePath,
+                true,
+                CertificateThumbprint: _options.CertificateThumbprint,
+                TimestampUrl: _options.TimestampUrl);
         }
         catch (OperationCanceledException)
         {

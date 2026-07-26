@@ -21,4 +21,10 @@ public class RuntimeConfiguration
         Description = description;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
+
+    public void SetValue(string value)
+    {
+        Value = value;
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
 }

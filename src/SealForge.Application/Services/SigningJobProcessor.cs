@@ -1,3 +1,5 @@
+using System.IO;
+using System.Security.Cryptography;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
@@ -225,12 +227,24 @@ public class SigningJobProcessor
 
             // 7. Mark ready for download
             job.MarkReadyForDownload(artifactReference);
-            await RecordSigningAuditAsync(
-                job,
+
+            // Compute file hash for audit evidence (SHA256 of final signed artifact)
+            var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
+
+            // Record completion with certificate evidence
+            var evidenceMetadata = BuildBaseMetadata(job, "ReadyForDownload", null);
+            evidenceMetadata["certificateThumbprint"] = signResult.CertificateThumbprint;
+            evidenceMetadata["fileHash"] = fileHash;
+            evidenceMetadata["timestampUrl"] = signResult.TimestampUrl;
+
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                AuditCategory,
                 AuditEventTypes.SigningPipelineCompleted,
                 AuditOutcomes.Success,
-                "ReadyForDownload",
-                cancellationToken: cancellationToken);
+                AuditActorTypes.Worker,
+                JobId: job.Id,
+                ClientCorrelationId: job.ClientCorrelationId,
+                Metadata: evidenceMetadata), cancellationToken);
 
             // 8. Delete input file after successful completion
             await _storage.DeleteInputAsync(processingPath, cancellationToken);
@@ -348,6 +362,13 @@ public class SigningJobProcessor
         {
             // Best-effort cleanup
         }
+    }
+
+    private static async Task<string> ComputeSha256HashAsync(string filePath, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(filePath);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexStringLower(hash);
     }
 
     private sealed class NullAuditService : IAuditService

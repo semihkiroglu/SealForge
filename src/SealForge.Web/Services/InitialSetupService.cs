@@ -195,7 +195,7 @@ public class InitialSetupService
     public static async Task<bool> HasInteractiveAdminAsync(SealForgeDbContext db)
     {
         var localRealm = await db.AuthRealms
-            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName);
         if (localRealm == null)
             return false;
 
@@ -233,7 +233,7 @@ public class InitialSetupService
     {
         // Ensure the local realm exists
         var localRealm = await db.AuthRealms
-                           .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local")
+                           .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName)
                        ?? throw new InvalidOperationException("Local auth realm not found — has the database been initialized?");
 
         // Guard: verify setup is still required (idempotency guard)
@@ -315,10 +315,8 @@ public class InitialSetupService
         }
         else
         {
-            // Should not happen after our check, but handle idempotently
-            // by setting the value via reflection since the entity uses private setters
-            var valueProp = typeof(RuntimeConfiguration).GetProperty("Value")!;
-            valueProp.SetValue(existingCompleted, "true");
+            // Should not happen after our check, but handle idempotently.
+            existingCompleted.SetValue("true");
         }
 
         // 5. Audit setup completion (no secrets/codes in audit)

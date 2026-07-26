@@ -62,15 +62,36 @@ public static class AuditEventTypes
     public const string RetentionSweepStarted = "RetentionSweepStarted";
     public const string RetentionSweepCompleted = "RetentionSweepCompleted";
     public const string RetentionSweepFailed = "RetentionSweepFailed";
+    public const string InputCleanupStarted = "InputCleanupStarted";
+    public const string InputCleanupCompleted = "InputCleanupCompleted";
     public const string MfaResetDenied = "MfaResetDenied";
     public const string MfaResetSucceeded = "MfaResetSucceeded";
     public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";
     public const string InteractiveLoginFailure = "InteractiveLoginFailure";
     public const string InteractiveLoginTotpFailure = "InteractiveLoginTotpFailure";
+    public const string LoginRateLimitTriggered = "LoginRateLimitTriggered";
+    public const string LoginRateLimitUnlocked = "LoginRateLimitUnlocked";
     public const string InteractiveLoginRecoveryCodeSuccess = "InteractiveLoginRecoveryCodeSuccess";
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
     public const string MfaEnrollmentFailure = "MfaEnrollmentFailure";
+    public const string PostgreSqlBackupCreated = "PostgreSqlBackupCreated";
+    public const string PostgreSqlBackupFailed = "PostgreSqlBackupFailed";
+    public const string PostgreSqlRestoreStarted = "PostgreSqlRestoreStarted";
+    public const string PostgreSqlRestoreSucceeded = "PostgreSqlRestoreSucceeded";
+    public const string PostgreSqlRestoreFailed = "PostgreSqlRestoreFailed";
+    public const string UserEnabled = "UserEnabled";
+    public const string UserDisabled = "UserDisabled";
+    public const string UserAdminRoleGranted = "UserAdminRoleGranted";
+    public const string UserAdminRoleRevoked = "UserAdminRoleRevoked";
+    public const string SigningAssignmentCreated = "SigningAssignmentCreated";
+    public const string SigningAssignmentUpdated = "SigningAssignmentUpdated";
+    public const string ApiClientCreated = "ApiClientCreated";
+    public const string ApiClientEnabled = "ApiClientEnabled";
+    public const string ApiClientDisabled = "ApiClientDisabled";
+    public const string ApiClientKeyRotated = "ApiClientKeyRotated";
+    public const string SessionTimeout = "SessionTimeout";
+    public const string IdleExpiry = "IdleExpiry";
 }
 
 public static class AuditOutcomes

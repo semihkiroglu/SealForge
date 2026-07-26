@@ -23,4 +23,28 @@ public class SigningAssignment
         Name = name;
         CreatedAt = DateTimeOffset.UtcNow;
     }
+
+    public void Configure(
+        string name,
+        Guid? userId,
+        Guid? apiClientId,
+        string? certificateThumbprint,
+        bool enabled)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Assignment name is required.", nameof(name));
+
+        var hasUser = userId.HasValue && userId.Value != Guid.Empty;
+        var hasApiClient = apiClientId.HasValue && apiClientId.Value != Guid.Empty;
+        if (hasUser == hasApiClient)
+            throw new ArgumentException("Exactly one user or API client must be assigned.");
+
+        Name = name.Trim();
+        UserId = hasUser ? userId : null;
+        ApiClientId = hasApiClient ? apiClientId : null;
+        CertificateThumbprint = string.IsNullOrWhiteSpace(certificateThumbprint)
+            ? null
+            : certificateThumbprint.Trim();
+        Enabled = enabled;
+    }
 }

@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -14,6 +16,7 @@ using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
+using SealForge.Infrastructure.Logging;
 using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
@@ -22,8 +25,10 @@ using SealForge.Web.HealthChecks;
 using SealForge.Web.Middleware;
 using SealForge.Web.Services;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Security.Claims;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +36,9 @@ var artifactStoragePath = builder.Configuration["HealthChecks:ArtifactStoragePat
     ?? Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
 var dataProtectionKeysPath = builder.Configuration["HealthChecks:DataProtectionKeysPath"]
     ?? "/var/lib/sealforge/dataprotection-keys";
+
+// Emit one structured JSON object per log entry for container/SIEM ingestion.
+builder.Logging.AddSealForgeJsonConsole();
 
 // ── Upload Size Configuration ────────────────────────────────
 // Parse SEALFORGE_MAX_UPLOAD_SIZE; fail startup if invalid or over-cap.
@@ -47,11 +55,33 @@ builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = maxUploadSizeBytes;
 });
 
+
 // Add services to the container.
+var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealForgeDb") ??
+    "Host=localhost;Database=sealforge;Username=postgres;Password=postgres";
+
 builder.Services.AddDbContext<SealForgeDbContext>(options =>
-    options.UseNpgsql(
-        builder.Configuration.GetConnectionString("SealForgeDb") ??
-        "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"));
+    options.UseNpgsql(sealForgeConnectionString));
+
+// PostgreSQL backup/restore runs in the Web container through the native
+// postgresql-client tools. The password is passed to the child process via
+// PGPASSWORD by PostgreSqlBackupRestoreService, never as an argument.
+builder.Services.AddSingleton(new PostgreSqlBackupRestoreOptions
+{
+    ConnectionString = sealForgeConnectionString,
+    PgDumpPath = builder.Configuration["PostgreSqlBackupRestore:PgDumpPath"] ?? "pg_dump",
+    PgRestorePath = builder.Configuration["PostgreSqlBackupRestore:PgRestorePath"] ?? "pg_restore",
+    CommandTimeoutSeconds = builder.Configuration.GetValue(
+        "PostgreSqlBackupRestore:CommandTimeoutSeconds", 1800),
+    TemporaryDirectory = builder.Configuration["PostgreSqlBackupRestore:TemporaryDirectory"]
+        ?? Path.Combine(Path.GetTempPath(), "sealforge-backups"),
+    MaxRestoreBytes = builder.Configuration.GetValue(
+        "PostgreSqlBackupRestore:MaxRestoreBytes", 4L * 1024 * 1024 * 1024)
+});
+builder.Services.AddSingleton<IExternalProcessRunner, ExternalProcessRunner>();
+builder.Services.AddScoped<IPostgreSqlLogicalBackupWriter, NpgsqlLogicalBackupWriter>();
+builder.Services.AddScoped<PostgreSqlBackupRestoreService>();
+builder.Services.AddSingleton<MaintenanceModeService>();
 
 builder.Services.Configure<DiskSpaceHealthCheckOptions>(options =>
 {
@@ -68,9 +98,11 @@ builder.Services.AddHealthChecks()
     .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded);
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
+builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
+
 
 // Singleton: TLS certificate metadata caching from trusted proxy headers
 builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMetadataService>();
@@ -85,11 +117,21 @@ builder.Services.AddScoped<IApiKeyCredentialService, ApiKeyCredentialService>();
 builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
+builder.Services.AddSingleton<IInteractiveLoginRateLimiter>(_ =>
+    new InMemoryInteractiveLoginRateLimiter(
+        maxFailures: 5,
+        failureWindowSeconds: 300,
+        blockDurationSeconds: 900));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
+builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
+// LDAP is an explicit integration seam. The default provider fails closed;
+// deployments that enable LDAP must replace it with a configured provider.
+builder.Services.AddScoped<ILdapAuthenticator, UnavailableLdapAuthenticator>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
 builder.Services.AddScoped<SecurityStampValidator>();
+builder.Services.AddScoped<SessionManagementService>();
 builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
@@ -101,6 +143,11 @@ builder.Services.AddSingleton<ISecretProtector>(sp =>
 
 // Register the admin action auth service BEFORE auth middleware so it's available
 builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionAuthorizationService>();
+
+// Admin management services for user enable/disable/role and signing assignment CRUD
+builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
+builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
+builder.Services.AddScoped<AdminApiClientService>();
 
 // ── Authentication ───────────────────────────────────────────────
 builder.Services
@@ -131,37 +178,19 @@ builder.Services
                 var now = DateTimeOffset.UtcNow;
                 var principal = context.Principal;
 
-                if (principal == null)
+                var sessionManagement = context.HttpContext.RequestServices
+                    .GetRequiredService<SessionManagementService>();
+                var sessionResult = await sessionManagement.ValidateAsync(
+                    principal,
+                    now,
+                    context.HttpContext.RequestAborted);
+                if (!sessionResult.IsValid)
                 {
                     context.RejectPrincipal();
                     return;
                 }
 
-                // Check session creation time for absolute lifetime
-                var sessionCreatedAtStr = principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
-                if (string.IsNullOrWhiteSpace(sessionCreatedAtStr) ||
-                    !DateTimeOffset.TryParse(sessionCreatedAtStr, out var sessionCreatedAt))
-                {
-                    context.RejectPrincipal();
-                    return;
-                }
-
-                if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
-                {
-                    context.RejectPrincipal();
-                    return;
-                }
-
-                // Check last activity time for idle timeout
-                var lastActivityAtStr = principal.FindFirst(AuthConstants.LastActivityAtClaim)?.Value;
-                if (string.IsNullOrWhiteSpace(lastActivityAtStr) ||
-                    !DateTimeOffset.TryParse(lastActivityAtStr, out var lastActivityAt))
-                {
-                    context.RejectPrincipal();
-                    return;
-                }
-
-                if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
+                if (principal is null)
                 {
                     context.RejectPrincipal();
                     return;
@@ -180,16 +209,8 @@ builder.Services
 
                 // Update last activity timestamp and renew the cookie
                 // (claims mutation requires re-issuing the ticket)
-                var identity = principal.Identity as ClaimsIdentity;
-                if (identity != null)
+                if (SessionManagementService.RefreshLastActivityClaim(principal, now))
                 {
-                    // Remove old last_activity_at
-                    var oldClaim = identity.FindFirst(AuthConstants.LastActivityAtClaim);
-                    if (oldClaim != null)
-                    {
-                        identity.RemoveClaim(oldClaim);
-                    }
-                    identity.AddClaim(new Claim(AuthConstants.LastActivityAtClaim, now.ToString("O")));
                     context.ShouldRenew = true;
                 }
             }
@@ -256,6 +277,9 @@ builder.Services.AddDataProtection()
 
 var app = builder.Build();
 
+// Establish the correlation scope before any request-processing middleware.
+app.UseMiddleware<CorrelationIdMiddleware>();
+
 // ── TLS Metadata Middleware ───────────────────────────────────
 // Reads X-SealForge-Tls-* headers from trusted reverse proxy
 // requests and caches certificate metadata for health display
@@ -296,42 +320,47 @@ forwardedHeadersOptions.KnownProxies.Add(IPAddress.IPv6Loopback);
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // ── Auto-migrate database on startup ────────────────────────────
-using (var scope = app.Services.CreateScope())
+// Skip DB operations in IntegrationTest environment (WebApplicationFactory tests).
+if (!app.Environment.IsEnvironment("IntegrationTest"))
 {
-    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-    try
+    using (var scope = app.Services.CreateScope())
     {
-        db.Database.Migrate();
-        app.Logger.LogInformation("Database migrations applied successfully");
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        try
+        {
+            db.Database.Migrate();
+            await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
+            app.Logger.LogInformation("Database migrations applied and local authentication realm verified");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
+        }
     }
-    catch (Exception ex)
-    {
-        app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
-    }
-}
 
-// ── Initial Setup Check ───────────────────────────────────────────
-// If setup is required (SetupCompleted != true AND no admin exists),
-// generate a setup code and print it to the logs.
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-    var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
-    try
+    // ── Initial Setup Check ───────────────────────────────────────────
+    // If setup is required (SetupCompleted != true AND no admin exists),
+    // generate a setup code and print it to the logs.
+    using (var scope = app.Services.CreateScope())
     {
-        if (await InitialSetupService.IsSetupRequiredAsync(db))
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
+        try
         {
-            setupService.GenerateAndLogSetupCode();
-            app.Logger.LogWarning("Initial Setup is required — setup code has been generated and printed above.");
+            if (await InitialSetupService.IsSetupRequiredAsync(db))
+            {
+                setupService.GenerateAndLogSetupCode();
+                app.Logger.LogWarning("Initial Setup is required — setup code has been generated and printed above.");
+            }
+            else
+            {
+                app.Logger.LogInformation("Initial Setup is not required — skipping setup code generation.");
+            }
         }
-        else
+        catch (Exception ex)
         {
-            app.Logger.LogInformation("Initial Setup is not required — skipping setup code generation.");
+            app.Logger.LogWarning(ex, "Failed to check initial setup status — setup code may not be available.");
         }
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogWarning(ex, "Failed to check initial setup status — setup code may not be available.");
     }
 }
 
@@ -348,10 +377,13 @@ app.UseAntiforgery();
 // ── Authentication & Authorization Middleware ────────────────────
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<MaintenanceModeMiddleware>();
 
 // ── Detailed dependency health endpoint ─────────────────────────
 // Public endpoint for Docker/orchestrator probes. Admin/security warnings
 // remain available at /admin/health and are intentionally separate.
+// Default ASP.NET Core HealthChecks format: status (string), totalDuration
+// (TimeSpan), entries (map of component → { status, description, duration, data }).
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
     ResponseWriter = async (context, report) =>
@@ -399,6 +431,26 @@ static Guid? GetApiClientId(ClaimsPrincipal principal)
     return Guid.TryParse(value, out var id) ? id : null;
 }
 
+static Guid? GetInteractiveAdminUserId(ClaimsPrincipal principal)
+{
+    var value = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+    return Guid.TryParse(value, out var id) ? id : null;
+}
+
+static async Task RecordBackupAuditSafelyAsync(
+    IAuditService auditService,
+    AuditRecord record)
+{
+    try
+    {
+        await auditService.RecordAuditAsync(record, CancellationToken.None);
+    }
+    catch
+    {
+        // A database backup/restore result must not be changed by audit persistence.
+    }
+}
+
 static string ResolveSourceIp(HttpContext context)
 {
     var forwardedFor = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
@@ -434,6 +486,65 @@ static async Task RecordApiAccessAsync(
         RequestId: Activity.Current?.Id ?? httpContext.TraceIdentifier,
         Metadata: metadata), cancellationToken);
 }
+
+// Admin audit export. The endpoint is separate from the interactive page so the
+// browser can download the response directly without sending a 10,000-row
+// payload through the Blazor circuit.
+app.MapGet("/admin/audit/export", async (
+    HttpRequest request,
+    HttpResponse response,
+    SealForgeDbContext db,
+    CancellationToken ct) =>
+{
+    var startDate = request.Query["startDate"].ToString();
+    var endDate = request.Query["endDate"].ToString();
+
+    // Keep legacy from/to callers compatible while exposing the documented
+    // startDate/endDate REST contract.
+    if (string.IsNullOrWhiteSpace(startDate))
+        startDate = request.Query["from"].ToString();
+    if (string.IsNullOrWhiteSpace(endDate))
+        endDate = request.Query["to"].ToString();
+
+    if (!AuditLogExportQuery.TryParse(
+            request.Query["format"].ToString(),
+            startDate,
+            endDate,
+            request.Query["eventType"].ToString(),
+            request.Query["outcome"].ToString(),
+            request.Query["limit"].ToString(),
+            request.Query["offset"].ToString(),
+            out var exportQuery,
+            out var validationError))
+    {
+        return Results.BadRequest(new { error = validationError });
+    }
+
+    var validatedQuery = exportQuery!;
+    var auditEvents = await validatedQuery
+        .ApplyTo(db.AuditEvents.AsNoTracking())
+        // Defense in depth: no future query change may exceed the hard export cap.
+        .Take(AuditLogExportFormatter.MaxExportRecords)
+        .ToListAsync(ct);
+
+    var content = validatedQuery.Format == "csv"
+        ? AuditLogExportFormatter.ToCsv(auditEvents)
+        : AuditLogExportFormatter.ToJson(auditEvents);
+    var contentType = validatedQuery.Format == "csv"
+        ? "text/csv; charset=utf-8"
+        : "application/json; charset=utf-8";
+    var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+
+    response.Headers.CacheControl = "no-store";
+    response.Headers["X-Content-Type-Options"] = "nosniff";
+    response.Headers["X-Audit-Export-Limit"] = validatedQuery.Limit.ToString(CultureInfo.InvariantCulture);
+    response.Headers["X-Audit-Export-Offset"] = validatedQuery.Offset.ToString(CultureInfo.InvariantCulture);
+    response.Headers["X-Audit-Export-Returned"] = auditEvents.Count.ToString(CultureInfo.InvariantCulture);
+    return Results.File(
+        Encoding.UTF8.GetBytes(content),
+        contentType,
+        $"audit-log-{timestamp}.{validatedQuery.Format}");
+}).RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
 
 var v1Api = app.MapGroup("/api/v1")
     .RequireAuthorization(AuthConstants.ApiClientPolicy);
@@ -687,6 +798,243 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 })
 .WithName("DownloadSignedArtifact");
 
+// GET /admin/backup/download — create a temporary PostgreSQL custom dump
+// and stream it directly to the authenticated admin browser.
+app.MapGet("/admin/backup/download", async (
+    HttpContext httpContext,
+    PostgreSqlBackupRestoreService backupRestoreService,
+    IAuditService auditService,
+    CancellationToken ct) =>
+{
+    PostgreSqlBackupArtifact? artifact = null;
+    try
+    {
+        artifact = await backupRestoreService.CreateBackupAsync(ct);
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupCreated,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User),
+            Metadata: new Dictionary<string, object?>
+            {
+                ["fileName"] = artifact.FileName,
+                ["fileSize"] = artifact.Length
+            }));
+
+        var stream = artifact.OpenReadStream();
+        httpContext.Response.OnCompleted(async () => await artifact.DisposeAsync());
+        return Results.File(stream, "application/octet-stream", artifact.FileName);
+    }
+    catch (PostgreSqlBackupRestoreTimeoutException ex)
+    {
+        if (artifact is not null)
+            await artifact.DisposeAsync();
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User),
+            Metadata: new Dictionary<string, object?> { ["timedOut"] = true }));
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status504GatewayTimeout);
+    }
+    catch (PostgreSqlBackupRestoreException ex)
+    {
+        if (artifact is not null)
+            await artifact.DisposeAsync();
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User),
+            Metadata: new Dictionary<string, object?> { ["timedOut"] = false }));
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Exception)
+    {
+        if (artifact is not null)
+            await artifact.DisposeAsync();
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlBackupFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: GetInteractiveAdminUserId(httpContext.User)));
+        return Results.Problem(
+            "PostgreSQL backup could not be created.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("CreatePostgreSqlBackup");
+
+// POST /admin/restore — upload a custom-format PostgreSQL dump and restore it
+// while the rest of the application is in maintenance mode.
+app.MapPost("/admin/restore", async (
+    HttpRequest request,
+    HttpContext httpContext,
+    PostgreSqlBackupRestoreService backupRestoreService,
+    MaintenanceModeService maintenanceMode,
+    IAuditService auditService,
+    CancellationToken ct) =>
+{
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { error = "Expected a multipart/form-data restore upload." });
+
+    var form = await request.ReadFormAsync(ct);
+    var restoreFile = form.Files["restoreFile"];
+    if (restoreFile is null || restoreFile.Length == 0)
+        return Results.BadRequest(new { error = "A non-empty .dump restore file is required." });
+
+    if (!string.Equals(Path.GetExtension(restoreFile.FileName), ".dump", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { error = "Only custom-format .dump restore files are accepted." });
+
+    if (restoreFile.Length > backupRestoreService.Options.MaxRestoreBytes)
+    {
+        return Results.Json(
+            new { error = "The restore file exceeds the configured maximum size." },
+            statusCode: StatusCodes.Status413PayloadTooLarge);
+    }
+
+    IDisposable? maintenanceLease = null;
+    var restoreAuditStarted = false;
+    var restoreAuditRecorded = false;
+    var adminUserId = GetInteractiveAdminUserId(httpContext.User);
+
+    try
+    {
+        maintenanceLease = maintenanceMode.Enter("PostgreSQL restore");
+        restoreAuditStarted = true;
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlRestoreStarted,
+            AuditOutcomes.Started,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["fileName"] = restoreFile.FileName,
+                ["fileSize"] = restoreFile.Length
+            }));
+
+        await using var input = restoreFile.OpenReadStream();
+        var result = await backupRestoreService.RestoreAsync(input, restoreFile.FileName, ct);
+        if (result.Succeeded)
+        {
+            await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+                "PostgreSqlBackupRestore",
+                AuditEventTypes.PostgreSqlRestoreSucceeded,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId));
+            restoreAuditRecorded = true;
+            return Results.Ok(new { message = "PostgreSQL restore completed successfully." });
+        }
+
+        await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+            "PostgreSqlBackupRestore",
+            AuditEventTypes.PostgreSqlRestoreFailed,
+            AuditOutcomes.Failure,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["timedOut"] = result.TimedOut
+            }));
+        restoreAuditRecorded = true;
+
+        return Results.Json(
+            new { error = result.ErrorMessage ?? "PostgreSQL restore failed." },
+            statusCode: result.TimedOut
+                ? StatusCodes.Status504GatewayTimeout
+                : StatusCodes.Status422UnprocessableEntity);
+    }
+    catch (InvalidOperationException) when (maintenanceLease is null)
+    {
+        return Results.Conflict(new { error = "A maintenance operation is already in progress." });
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch
+    {
+        if (restoreAuditStarted && !restoreAuditRecorded)
+        {
+            await RecordBackupAuditSafelyAsync(auditService, new AuditRecord(
+                "PostgreSqlBackupRestore",
+                AuditEventTypes.PostgreSqlRestoreFailed,
+                AuditOutcomes.Failure,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId));
+        }
+
+        return Results.Problem(
+            "PostgreSQL restore could not be completed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        maintenanceLease?.Dispose();
+    }
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("RestorePostgreSqlBackup");
+
+// ── Rate Limit Admin Endpoints ────────────────────────────────────
+// GET /admin/rate-limits — returns list of blocked IPs and active user locks.
+app.MapGet("/admin/rate-limits", (IInteractiveLoginRateLimiter rateLimiter) =>
+{
+    var entries = rateLimiter.GetAllBlockedEntries()
+        .Select(e => new
+        {
+            key = e.Key,
+            type = e.Type.ToString(),
+            blockedUntil = e.BlockedUntil,
+            failureCount = e.FailureCount
+        })
+        .OrderByDescending(e => e.blockedUntil)
+        .ToList();
+
+    return Results.Ok(new { entries });
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("GetRateLimits");
+
+// POST /admin/rate-limits/unlock — manually unlock a blocked IP or username.
+app.MapPost("/admin/rate-limits/unlock", async (
+    HttpRequest request,
+    IInteractiveLoginRateLimiter rateLimiter) =>
+{
+    UnlockRequest? body;
+    try
+    {
+        body = await request.ReadFromJsonAsync<UnlockRequest>();
+    }
+    catch
+    {
+        return Results.BadRequest(new { error = "Invalid JSON body. Expected {\"type\": \"ip\"|\"username\", \"value\": \"...\"}." });
+    }
+
+    if (body is null || string.IsNullOrWhiteSpace(body.Value))
+        return Results.BadRequest(new { error = "Both 'type' and 'value' are required." });
+
+    if (!Enum.TryParse<BlockedEntryType>(body.Type, ignoreCase: true, out var entryType))
+        return Results.BadRequest(new { error = "Type must be 'ip' or 'username'." });
+
+    rateLimiter.Unlock(body.Value, entryType);
+
+    return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("UnlockRateLimit");
+
+// ── Health Check Endpoints ────────────────────────────────────────
 // ── Command-mode: recover-admin ──────────────────────────────────
 // If the first argument is "recover-admin", run in command mode and exit
 // without starting the web server.
@@ -700,5 +1048,12 @@ if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalI
 
 app.Run();
 return 0;
+
+/// <summary>Request body for the admin rate-limit unlock endpoint.</summary>
+internal sealed record UnlockRequest
+{
+    public string Type { get; init; } = string.Empty;
+    public string Value { get; init; } = string.Empty;
+}
 
 public partial class Program { }

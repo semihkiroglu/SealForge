@@ -37,6 +37,24 @@ public class ApiClient
         Enabled = false;
     }
 
+    /// <summary>Enables this API client.</summary>
+    public void Enable()
+    {
+        Enabled = true;
+    }
+
+    /// <summary>Sets the expiry date for this API client. Pass null to remove expiry.</summary>
+    public void SetExpiry(DateTimeOffset? expiresAt)
+    {
+        ExpiresAt = expiresAt;
+    }
+
+    /// <summary>Sets the IP allowlist for this API client. Pass null to clear.</summary>
+    public void SetIpAllowlist(string? ipAllowlist)
+    {
+        IpAllowlist = ipAllowlist;
+    }
+
     /// <summary>Returns true if the client has not expired, or has no expiry set.</summary>
     public bool IsExpired()
     {

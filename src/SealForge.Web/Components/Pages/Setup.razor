@@ -12,11 +12,13 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @inject InitialSetupService SetupService
+@inject InitialSetupRestoreService RestoreService
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ISecretProtector SecretProtector
 @inject ILogger<Setup> Logger
+@inject IJSRuntime JS
 
 <MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 640px; overflow: visible;">
 
@@ -42,6 +44,43 @@
                        Disabled="@IsProcessing" Class="mt-4">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
             </MudButton>
+
+            <MudDivider Class="my-6" />
+            <MudText Typo="Typo.h6" Class="mb-2">Restore from Backup</MudText>
+            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+                Continue from a PostgreSQL .sql backup instead of creating a new admin account.
+            </MudText>
+            <InputFile id="@BackupInputId"
+                       OnChange="SelectBackup"
+                       accept=".sql"
+                       disabled="@IsProcessing"
+                       class="setup-backup-file-input" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="OpenBackupPickerAsync"
+                       Disabled="@IsProcessing" aria-controls="@BackupInputId">
+                Restore from Backup
+            </MudButton>
+            @if (IsRestoreMode)
+            {
+                @if (SelectedBackup is not null)
+                {
+                    <MudText Typo="Typo.caption" Class="mt-2">
+                        Selected: @SelectedBackup.Name (@SelectedBackup.Size bytes)
+                    </MudText>
+                }
+                @if (!string.IsNullOrEmpty(RestoreErrorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-3" Dense="true">@RestoreErrorMessage</MudAlert>
+                }
+                <div class="d-flex gap-2 mt-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="RestoreBackupAsync"
+                               Disabled="@(IsProcessing || SelectedBackup is null)">
+                        @(IsProcessing ? "Restoring..." : "Restore Selected Backup")
+                    </MudButton>
+                    <MudButton Variant="Variant.Text" OnClick="ReturnToFreshSetup" Disabled="@IsProcessing">
+                        Start from Scratch
+                    </MudButton>
+                </div>
+            }
         </MudStep>
 
         <MudStep Title="👤 Create Admin Account">
@@ -124,6 +163,7 @@
 </MudPaper>
 
 @code {
+    private const string BackupInputId = "setup-backup-file";
     private MudStepper? _stepper;
     private int _activeIndex;
 
@@ -141,6 +181,9 @@
     private string TotpSecret { get; set; } = "";
     private string? TotpCodeInput { get; set; }
     private List<string> RecoveryCodesList { get; set; } = new();
+    private bool IsRestoreMode { get; set; }
+    private IBrowserFile? SelectedBackup { get; set; }
+    private string? RestoreErrorMessage { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -156,6 +199,89 @@
         }
 
         InfoMessage = "A setup code has been printed to the Docker logs. Check the container logs to retrieve it.";
+    }
+
+    private async Task OpenBackupPickerAsync()
+    {
+        IsRestoreMode = true;
+        RestoreErrorMessage = null;
+        InfoMessage = "Select a PostgreSQL .sql backup file to restore.";
+        await JS.InvokeVoidAsync("sealForge.openFilePicker", BackupInputId);
+    }
+
+    private void SelectBackup(InputFileChangeEventArgs args)
+    {
+        IsRestoreMode = true;
+        SelectedBackup = args.File;
+        var validation = RestoreService.ValidateBackupFile(SelectedBackup.Name, SelectedBackup.Size);
+        RestoreErrorMessage = validation.IsValid ? null : validation.ErrorMessage;
+    }
+
+    private void ReturnToFreshSetup()
+    {
+        IsRestoreMode = false;
+        SelectedBackup = null;
+        RestoreErrorMessage = null;
+        InfoMessage = "A setup code has been printed to the Docker logs. Check the container logs to retrieve it.";
+    }
+
+    private async Task RestoreBackupAsync()
+    {
+        ErrorMessage = null;
+        InfoMessage = null;
+        RestoreErrorMessage = null;
+
+        var backup = SelectedBackup;
+        if (backup is null)
+        {
+            RestoreErrorMessage = "Please select a PostgreSQL backup file.";
+            return;
+        }
+
+        var validation = RestoreService.ValidateBackupFile(backup.Name, backup.Size);
+        if (!validation.IsValid)
+        {
+            RestoreErrorMessage = validation.ErrorMessage;
+            return;
+        }
+
+        IsProcessing = true;
+        try
+        {
+            await using var stream = backup.OpenReadStream(RestoreService.MaxBackupSizeBytes);
+            var result = await RestoreService.RestoreAsync(
+                Db,
+                stream,
+                backup.Name,
+                backup.Size);
+
+            if (!result.Succeeded)
+            {
+                RestoreErrorMessage = result.ErrorMessage
+                    ?? "The backup could not be restored. You can start from scratch instead.";
+                return;
+            }
+
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (IOException ex)
+        {
+            Logger.LogWarning(ex, "The initial setup backup upload could not be read.");
+            RestoreErrorMessage = "The backup file could not be read. You can start from scratch instead.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error restoring the initial setup backup.");
+            RestoreErrorMessage = "The backup restore failed unexpectedly. You can start from scratch instead.";
+        }
+        finally
+        {
+            IsProcessing = false;
+        }
     }
 
     private async Task ValidateCodeAsync()
@@ -251,7 +377,7 @@
         try
         {
             var localRealm = await Db.AuthRealms
-                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName);
 
             if (localRealm != null)
             {

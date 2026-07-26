@@ -488,4 +488,8 @@ $RECYCLE.BIN/
 
 # Local deployment secrets
 /secrets/
+# Hermes kanban worktrees
 .worktrees/
+
+# Graphify output artifacts
+/graphify-out

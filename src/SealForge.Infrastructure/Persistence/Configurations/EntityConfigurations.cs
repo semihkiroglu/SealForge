@@ -70,6 +70,13 @@ public class AuthRealmConfiguration : IEntityTypeConfiguration<AuthRealm>
         builder.Property(e => e.Name).HasMaxLength(100).IsRequired();
         builder.HasIndex(e => e.Name).IsUnique();
         builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
+        builder.Property(e => e.LoginEnabled)
+            // Keep the existing V1 database column while exposing the contract's
+            // LoginEnabled terminology in the domain/UI.
+            .HasColumnName("ShowOnLogin");
+        builder.Ignore(e => e.ShowOnLogin);
+        builder.Ignore(e => e.IsLocal);
+        builder.Ignore(e => e.IsLdap);
         builder.Property(e => e.LdapServer).HasMaxLength(255);
         builder.Property(e => e.LdapBindDn).HasMaxLength(500);
         builder.Property(e => e.LdapBindSecret).HasMaxLength(2000);

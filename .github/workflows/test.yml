@@ -40,11 +40,41 @@ jobs:
           fi
           echo "Docker available — full verification will run."
 
+      - name: NuGet cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
       - name: Restore
         run: dotnet restore
 
       - name: Build
         run: dotnet build --no-restore
+
+      - name: Setup SoftHSM + Signing Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq softhsm2 opensc osslsigncode zip
+          # Java 17+ (Jsign requirement)
+          sudo apt-get install -y -qq openjdk-17-jre-headless
+          # Download Jsign
+          sudo mkdir -p /opt
+          sudo curl -fsSL -o /opt/jsign.jar https://github.com/ebourg/jsign/releases/download/7.5/jsign-7.5.jar
+          echo "SoftHSM + Jsign tools installed"
+
+      - name: Init SoftHSM token
+        run: |
+          chmod +x tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh
+          eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh)"
+          echo "SoftHSM token initialized: $TOKEN_LABEL"
+
+      - name: SoftHSM Smoke Test (E2E)
+        run: |
+          chmod +x tests/ci/smoke-test-softhsm.sh
+          bash tests/ci/smoke-test-softhsm.sh
 
       - name: Test
         run: dotnet test --no-build

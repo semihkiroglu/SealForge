@@ -168,7 +168,11 @@ public class SigningJobProcessorTests
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
         var keyAccess = new FakeKeyAccessProvider(success: true);
-        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var signingTool = new FakeSigningTool(
+            success: true,
+            timestampSucceeded: true,
+            certificateThumbprint: "ABC123DEF456",
+            timestampUrl: "http://tsa.example.com");
         var verificationTool = new FakeVerificationTool(isSigned: true);
         var storage = new FakeArtifactStorage();
         var keyAccessState = new KeyAccessState("key-audit-success", "Audit Success Key");
@@ -199,6 +203,17 @@ public class SigningJobProcessorTests
             Assert.Equal(job.Id, record.JobId);
             Assert.Equal("corr-success", record.ClientCorrelationId);
         });
+
+        // Verify certificate evidence metadata on SigningPipelineCompleted
+        var completed = Assert.Single(audit.AuditRecords,
+            r => r.EventType == AuditEventTypes.SigningPipelineCompleted);
+        Assert.NotNull(completed.Metadata);
+        Assert.Contains(completed.Metadata, kv =>
+            kv.Key == "certificateThumbprint" && kv.Value is string tp && tp == "ABC123DEF456");
+        Assert.Contains(completed.Metadata, kv =>
+            kv.Key == "timestampUrl" && kv.Value is string tu && tu == "http://tsa.example.com");
+        Assert.Contains(completed.Metadata, kv =>
+            kv.Key == "fileHash" && kv.Value is string fh && fh.Length == 64);
     }
 
     [Fact]
@@ -1225,6 +1240,163 @@ public class RetentionCleanupTests
             kv.Key == "DeletedCount" && kv.Value is int dc && dc >= 1);
     }
 
+    [Fact]
+    public async Task RetentionSweep_DeletesInputForFailedJobsAfterTtl()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-in-1", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/failed-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        // Simulate job completed 25 hours ago (past 24h TTL)
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("input/failed-ref", storage.DeletedReferences);
+        Assert.Null(job.InputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DeletesInputForCancelledJobsAfterTtl()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-in-2", "test.dll", ArtifactType.Dll);
+        job.SetInputArtifactReference("input/cancelled-ref");
+        job.Enqueue();
+        job.Cancel();
+        // Simulate job completed 25 hours ago (past 24h TTL)
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains("input/cancelled-ref", storage.DeletedReferences);
+        Assert.Null(job.InputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_DoesNotDeleteInputForFailedJobsWithinTtl()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        var job = new SigningJob("ret-in-3", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/fresh-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        // Job just completed (within 24h TTL)
+        // CompletedAt defaults to UtcNow via Fail(), so it's within TTL
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.DoesNotContain("input/fresh-ref", storage.DeletedReferences);
+        Assert.NotNull(job.InputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_CreatesInputCleanupAuditEvents()
+    {
+        var auditService = new RecordingAuditService();
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage, auditService);
+
+        var job = new SigningJob("ret-in-audit", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/audit-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        // Completed 25 hours ago
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Contains(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.InputCleanupStarted && r.Outcome == AuditOutcomes.Started);
+        Assert.Contains(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.InputCleanupCompleted && r.Outcome == AuditOutcomes.Success);
+        var inputCompleted = Assert.Single(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.InputCleanupCompleted);
+        Assert.NotNull(inputCompleted.Metadata);
+        Assert.Contains(inputCompleted.Metadata!, kv =>
+            kv.Key == "InputCleanedCount" && kv.Value is int ic && ic >= 1);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_InputCleanupBlockedByDebugRetention()
+    {
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage);
+
+        context.RuntimeConfigurations.Add(
+            new RuntimeConfiguration("artifacts.debug_retention", "true"));
+        await context.SaveChangesAsync();
+
+        var job = new SigningJob("ret-in-debug", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/debug-input-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        Assert.Empty(storage.DeletedReferences);
+        Assert.NotNull(job.InputArtifactReference);
+    }
+
+    [Fact]
+    public async Task RetentionSweep_IncludesInputCleanedCountInCompletionMetadata()
+    {
+        var auditService = new RecordingAuditService();
+        await using var context = await CreateRetentionDbContext();
+        var storage = new FakeArtifactStorage();
+        var service = CreateRetentionService(context, storage, auditService);
+
+        // Add a failed job with input past TTL
+        var job = new SigningJob("ret-in-meta", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/meta-ref");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordSignFailure("Test failure");
+        typeof(SigningJob).GetProperty("CompletedAt")!
+            .SetValue(job, DateTimeOffset.UtcNow.AddHours(-25));
+        context.SigningJobs.Add(job);
+        await context.SaveChangesAsync();
+
+        await service.RunRetentionSweepAsync(CancellationToken.None);
+
+        var completed = Assert.Single(auditService.AuditRecords,
+            r => r.EventType == AuditEventTypes.RetentionSweepCompleted);
+        Assert.NotNull(completed.Metadata);
+        Assert.Contains(completed.Metadata!, kv =>
+            kv.Key == "InputCleanedCount" && kv.Value is int ic && ic >= 1);
+    }
+
     private static ArtifactRetentionService CreateRetentionService(
         SealForgeDbContext context,
         FakeArtifactStorage storage,
@@ -1378,17 +1550,21 @@ internal class FakeSigningTool : ISigningTool
 {
     private readonly bool _success;
     private readonly bool _timestampSucceeded;
+    private readonly string? _certificateThumbprint;
+    private readonly string? _timestampUrl;
 
     public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
-    public FakeSigningTool(bool success, bool timestampSucceeded)
+    public FakeSigningTool(bool success, bool timestampSucceeded, string? certificateThumbprint = null, string? timestampUrl = null)
     {
         _success = success;
         _timestampSucceeded = timestampSucceeded;
+        _certificateThumbprint = certificateThumbprint;
+        _timestampUrl = timestampUrl;
     }
 
     public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
-        => Task.FromResult(new SigningResult(filePath, _success));
+        => Task.FromResult(new SigningResult(filePath, _success, CertificateThumbprint: _certificateThumbprint, TimestampUrl: _timestampUrl));
 
     public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
         => Task.FromResult(new TimestampResult(filePath, _timestampSucceeded));
@@ -1429,8 +1605,10 @@ internal class FakeArtifactStorage : IArtifactStorage
 
     public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
     {
-        var path = $"/tmp/fake-processing/{Guid.NewGuid()}_{Path.GetFileName(artifactReference)}";
+        var path = Path.GetTempFileName();
         PreparedPaths.Add(path);
+        // Write some content so SHA256 computation succeeds
+        File.WriteAllText(path, "fake-signed-content-" + Guid.NewGuid());
         return Task.FromResult(path);
     }
 

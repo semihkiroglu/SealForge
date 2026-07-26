@@ -51,6 +51,7 @@ When starting the web container, verify:
 - Logs, audit events, and access events must not contain: API keys, passwords, setup codes, recovery codes, TOTP secrets, LDAP bind secrets, token PIN, private keys, artifact content, or full request bodies.
 - Worker signing attempts, sign/timestamp/verify outcomes, token soft-lock, and jobs blocked by token/key state are recorded as `audit_events` with secret-free metadata.
 - Admin password reset code generation, admin MFA reset, and artifact retention sweeps are recorded as `audit_events` with structured metadata.
+- Interactive session absolute expiry and idle expiry are recorded as `SessionTimeout` and `IdleExpiry` audit events with safe metadata.
 - Correlation via `jobId`, request id, and optional `clientCorrelationId`.
 - Bootstrap exception: the initial setup code may be printed directly to container stdout once during first setup. It must not be written through `ILogger` or audit/access records.
 

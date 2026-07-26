@@ -39,6 +39,17 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - API clients authenticate via `Authorization: Bearer <api-key>` only.
 - API key authentication success/failure, malformed or missing Bearer credentials, rate-limit rejection, and IP allowlist rejection are recorded as access events.
 
+## Realm-Based Interactive Authentication
+
+- Interactive authentication is selected per `AuthRealm` record; there is no global local/LDAP mode switch.
+- The built-in `local` realm is created/verified during startup and must remain enabled and visible on the login screen.
+- The login page lists only realms where both `Enabled` and `LoginEnabled` are true. The selected realm ID is passed to the server and is revalidated before authentication.
+- Local identities authenticate with an ASP.NET Core password hash. LDAP identities are explicit records linked to an existing SealForge user and carry a distinguished name, never a directory password.
+- LDAP login requires the existing user and identity to be enabled, then delegates the bind to `ILdapAuthenticator`. The default provider fails closed when LDAP is unavailable; no local-password fallback is attempted.
+- LDAP users are not auto-provisioned, and local/LDAP identities are never merged by username or email. LDAP group membership is not converted into SealForge roles; authorization remains owned by the local `User` record.
+- Password login for every realm requires an enrolled and valid TOTP code. LDAP recovery-code login is rejected in V1 so recovery cannot bypass LDAP availability checks.
+- Realm ID and name are included in successful interactive-session claims and audit metadata. LDAP bind settings/secrets are never sent to the login UI.
+
 ## Audit and Access Events
 
 - Security audit events are stored in PostgreSQL `audit_events`.
@@ -55,6 +66,8 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - TOTP validation failures and missing TOTP are audited as `InteractiveLoginTotpFailure`.
 - Recovery code login success and failure are audited as `InteractiveLoginRecoveryCodeSuccess`/`InteractiveLoginRecoveryCodeFailure`.
 - MFA enrollment/re-enrollment success and verification failures are audited as `MfaEnrollmentSuccess`/`MfaEnrollmentFailure`.
+- Interactive sessions enforce a 15-minute idle timeout and a 60-minute absolute lifetime; persistent login and sliding expiration are disabled.
+- Absolute session expiry is audited as `SessionTimeout`; idle expiry is audited as `IdleExpiry`, with only the safe user ID and expiry reason in metadata.
 
 ## Web / Admin UI Security
 

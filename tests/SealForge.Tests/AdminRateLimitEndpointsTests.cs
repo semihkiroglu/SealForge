@@ -1,0 +1,384 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SealForge.Application.Interfaces;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Auth;
+
+namespace SealForge.Tests;
+
+/// <summary>
+/// Integration tests for GET /admin/rate-limits and POST /admin/rate-limits/unlock.
+/// Verifies listing, unlocking, auth enforcement, and input validation.
+/// </summary>
+public sealed class AdminRateLimitEndpointsTests
+{
+    private const string IpUnderBlock = "203.0.113.42";
+    private const string UsernameUnderBlock = "locked-user";
+
+    [Fact]
+    public async Task GetRateLimits_WithBlockedEntries_ReturnsList()
+    {
+        using var factory = CreateFactory();
+        PrePopulateBlock(factory);
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.GetAsync("/admin/rate-limits");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<RateLimitsResponse>();
+        Assert.NotNull(body);
+        Assert.NotEmpty(body!.Entries);
+        Assert.Contains(body.Entries, e => e.Key == IpUnderBlock);
+        Assert.Contains(body.Entries, e => e.Key == UsernameUnderBlock);
+    }
+
+    [Fact]
+    public async Task GetRateLimits_NoBlockedEntries_ReturnsEmptyList()
+    {
+        using var factory = CreateFactory();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.GetAsync("/admin/rate-limits");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<RateLimitsResponse>();
+        Assert.NotNull(body);
+        Assert.Empty(body!.Entries);
+    }
+
+    [Fact]
+    public async Task GetRateLimits_Unauthenticated_ReturnsUnauthorized()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/admin/rate-limits");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostUnlock_ValidIp_ReturnsOkAndUnblocks()
+    {
+        using var factory = CreateFactory();
+        PrePopulateBlock(factory);
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip",
+            value = IpUnderBlock
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        // Verify that the IP is now unblocked.
+        var rateLimiter = factory.Services.GetRequiredService<IInteractiveLoginRateLimiter>();
+        Assert.Equal(TimeSpan.Zero, rateLimiter.GetRemainingIpBlockTime(IpUnderBlock));
+    }
+
+    [Fact]
+    public async Task PostUnlock_ValidUsername_ReturnsOkAndUnblocks()
+    {
+        using var factory = CreateFactory();
+        PrePopulateBlock(factory);
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "username",
+            value = UsernameUnderBlock
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var rateLimiter = factory.Services.GetRequiredService<IInteractiveLoginRateLimiter>();
+        Assert.Equal(TimeSpan.Zero, rateLimiter.GetRemainingUsernameBlockTime(UsernameUnderBlock));
+    }
+
+    [Fact]
+    public async Task PostUnlock_InvalidJson_ReturnsBadRequest()
+    {
+        using var factory = CreateFactory();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var content = new StringContent("not json", System.Text.Encoding.UTF8, "application/json");
+        var response = await client.PostAsync("/admin/rate-limits/unlock", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostUnlock_MissingType_ReturnsBadRequest()
+    {
+        using var factory = CreateFactory();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            value = "203.0.113.42"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostUnlock_MissingValue_ReturnsBadRequest()
+    {
+        using var factory = CreateFactory();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostUnlock_InvalidType_ReturnsBadRequest()
+    {
+        using var factory = CreateFactory();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "invalid",
+            value = "203.0.113.42"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostUnlock_Unauthenticated_ReturnsUnauthorized()
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip",
+            value = "203.0.113.42"
+        });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostUnlock_NonAdmin_ReturnsForbidden()
+    {
+        using var factory = CreateFactory(nonAdmin: true);
+        using var client = CreateNonAdminClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip",
+            value = "203.0.113.42"
+        });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    private static void PrePopulateBlock(WebApplicationFactory<Program> factory)
+    {
+        var rateLimiter = factory.Services.GetRequiredService<IInteractiveLoginRateLimiter>();
+        // Block an IP (5 failures needed, default threshold)
+        for (int i = 0; i < 5; i++)
+            rateLimiter.IncrementIpFailure(IpUnderBlock);
+
+        // Block a username (5 failures needed)
+        for (int i = 0; i < 5; i++)
+            rateLimiter.IncrementUsernameFailure(UsernameUnderBlock);
+    }
+
+    private static WebApplicationFactory<Program> CreateFactory(bool nonAdmin = false)
+    {
+        return new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureServices(services =>
+                {
+                    // Remove DataProtection persistence to avoid /var/lib/sealforge access errors.
+                    services.RemoveAll<IDataProtectionProvider>();
+                    foreach (var d in services
+                        .Where(s => s.ServiceType.Namespace != null &&
+                                    s.ServiceType.Namespace.StartsWith("Microsoft.AspNetCore.DataProtection"))
+                        .ToList())
+                    {
+                        services.Remove(d);
+                    }
+                    services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+
+                    // Remove all EF Core provider extensions (Npgsql) before switching to InMemory.
+                    var efExtensions = services
+                        .Where(d => d.ServiceType.FullName != null &&
+                                    d.ServiceType.FullName.Contains("DbContextOptionsExtension"))
+                        .ToList();
+                    foreach (var ext in efExtensions)
+                        services.Remove(ext);
+
+                    services.RemoveAll<SealForgeDbContext>();
+                    services.RemoveAll<DbContextOptions<SealForgeDbContext>>();
+                    services.RemoveAll<DbContextOptions>();
+                    services.AddDbContext<SealForgeDbContext>(options =>
+                        options.UseInMemoryDatabase($"rate-limit-admin-{Guid.NewGuid():N}"));
+
+                    services.RemoveAll<IAuditService>();
+                    services.AddSingleton<IAuditService, NoOpAuditService>();
+
+                    var scheme = nonAdmin ? NonAdminTestAuthHandler.SchemeName : AdminTestAuthHandler.SchemeName;
+                    var handlerType = nonAdmin ? typeof(NonAdminTestAuthHandler) : typeof(AdminTestAuthHandler);
+                    services.AddAuthentication(scheme)
+                        .AddScheme<AuthenticationSchemeOptions, AdminTestAuthHandler>(AdminTestAuthHandler.SchemeName, _ => { })
+                        .AddScheme<AuthenticationSchemeOptions, NonAdminTestAuthHandler>(NonAdminTestAuthHandler.SchemeName, _ => { });
+
+                    services.PostConfigure<AuthorizationOptions>(options =>
+                    {
+                        options.AddPolicy(AuthConstants.InteractiveAdminPolicy, policy =>
+                        {
+                            policy.AuthenticationSchemes.Clear();
+                            policy.AuthenticationSchemes.Add(scheme);
+                            policy.RequireAuthenticatedUser();
+                            policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive);
+                            policy.RequireClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue);
+                            policy.RequireClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+                            policy.RequireRole("InteractiveUser");
+                        });
+                    });
+                });
+            });
+    }
+
+    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(AdminTestAuthHandler.HeaderName, "1");
+        var context = new DefaultHttpContext
+        {
+            RequestServices = factory.Services,
+            User = AdminTestAuthHandler.CreatePrincipal()
+        };
+        var antiforgery = factory.Services.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>();
+        var tokens = antiforgery.GetAndStoreTokens(context);
+        var cookieHeader = string.Join("; ", context.Response.Headers.SetCookie
+            .Select(value => (value ?? string.Empty).Split(';', 2)[0]));
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookieHeader);
+        client.DefaultRequestHeaders.Add("X-SealForge-Antiforgery", tokens.RequestToken!);
+        return client;
+    }
+
+    private static HttpClient CreateNonAdminClient(WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(NonAdminTestAuthHandler.HeaderName, "1");
+        var context = new DefaultHttpContext
+        {
+            RequestServices = factory.Services,
+            User = NonAdminTestAuthHandler.CreatePrincipal()
+        };
+        var antiforgery = factory.Services.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>();
+        var tokens = antiforgery.GetAndStoreTokens(context);
+        var cookieHeader = string.Join("; ", context.Response.Headers.SetCookie
+            .Select(value => (value ?? string.Empty).Split(';', 2)[0]));
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookieHeader);
+        client.DefaultRequestHeaders.Add("X-SealForge-Antiforgery", tokens.RequestToken!);
+        return client;
+    }
+
+    private sealed class AdminTestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
+    {
+        public const string SchemeName = "AdminRateLimitTest";
+        public const string HeaderName = "X-Test-Admin-Auth";
+
+        public AdminTestAuthHandler(
+            IOptionsMonitor<AuthenticationSchemeOptions> options,
+            ILoggerFactory logger,
+            UrlEncoder encoder)
+            : base(options, logger, encoder)
+        {
+        }
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (!Request.Headers.ContainsKey(HeaderName))
+                return Task.FromResult(AuthenticateResult.NoResult());
+
+            return Task.FromResult(AuthenticateResult.Success(
+                new AuthenticationTicket(CreatePrincipal(), SchemeName)));
+        }
+
+        public static ClaimsPrincipal CreatePrincipal()
+        {
+            var claims = new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
+                new Claim(AuthConstants.AdminUserIdClaim, "00000000-0000-0000-0000-000000000001"),
+                new Claim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+                new Claim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+                new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
+                new Claim(ClaimTypes.Role, "InteractiveUser")
+            };
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
+        }
+    }
+
+    private sealed class NonAdminTestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
+    {
+        public const string SchemeName = "NonAdminRateLimitTest";
+        public const string HeaderName = "X-Test-NonAdmin-Auth";
+
+        public NonAdminTestAuthHandler(
+            IOptionsMonitor<AuthenticationSchemeOptions> options,
+            ILoggerFactory logger,
+            UrlEncoder encoder)
+            : base(options, logger, encoder)
+        {
+        }
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (!Request.Headers.ContainsKey(HeaderName))
+                return Task.FromResult(AuthenticateResult.NoResult());
+
+            return Task.FromResult(AuthenticateResult.Success(
+                new AuthenticationTicket(CreatePrincipal(), SchemeName)));
+        }
+
+        public static ClaimsPrincipal CreatePrincipal()
+        {
+            var claims = new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000002"),
+                new Claim(AuthConstants.AdminUserIdClaim, "00000000-0000-0000-0000-000000000002"),
+                new Claim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+                new Claim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+                // Intentionally missing AdminRoleClaim.
+                new Claim(ClaimTypes.Role, "InteractiveUser")
+            };
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
+        }
+    }
+
+    private sealed class NoOpAuditService : IAuditService
+    {
+        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed record RateLimitsResponse(List<RateLimitEntry> Entries);
+    private sealed record RateLimitEntry(string Key, string Type, DateTimeOffset BlockedUntil, int FailureCount);
+}
