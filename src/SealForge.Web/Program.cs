@@ -79,6 +79,7 @@ builder.Services.AddScoped<PostgreSqlBackupRestoreService>();
 builder.Services.AddSingleton<MaintenanceModeService>();
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
+builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
