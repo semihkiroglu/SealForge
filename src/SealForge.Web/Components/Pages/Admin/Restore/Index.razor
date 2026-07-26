@@ -1,0 +1,282 @@
+@page "/admin/restore"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using SealForge.Application.Interfaces
+@using SealForge.Infrastructure.Services
+@using SealForge.Web.Auth
+@using Microsoft.JSInterop
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject IJSRuntime JsRuntime
+@inject IAuditService AuditService
+@inject IHttpContextAccessor HttpContextAccessor
+@inject MaintenanceModeService MaintenanceMode
+@inject PostgreSqlBackupRestoreService BackupRestoreService
+
+<h3>Admin — PostgreSQL Restore</h3>
+
+<p class="text-muted mb-4">
+    Upload a custom-format <code>.dump</code> file to restore the database.
+    The application will be placed in maintenance mode while the restore runs.
+</p>
+
+@if (MaintenanceMode.IsEnabled)
+{
+    <div class="alert alert-warning" role="status">
+        <strong>Maintenance mode:</strong> @MaintenanceMode.Reason
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(StatusMessage))
+{
+    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")" role="alert">
+        @StatusMessage
+    </div>
+}
+
+<div class="card">
+    <div class="card-body">
+        <h5 class="card-title">Select Restore File</h5>
+        <p class="card-text">
+            Only <code>.dump</code> files created by this application's backup feature are supported.
+        </p>
+
+        <InputFile OnChange="OnFileSelected"
+                   accept=".dump,application/octet-stream"
+                   disabled="@IsBusy" />
+
+        @if (SelectedFile is not null)
+        {
+            <div class="mt-3 p-3 border rounded bg-light">
+                <p class="mb-1">
+                    <strong>Selected file:</strong> @SelectedFile.Name
+                </p>
+                <p class="mb-0 text-muted small">
+                    @FormatBytes(SelectedFile.Size)
+                </p>
+            </div>
+        }
+
+        <button class="btn btn-danger mt-3"
+                @onclick="RequestRestore"
+                disabled="@(IsBusy || SelectedFile is null)">
+            @if (IsBusy)
+            {
+                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                <span>Restoring…</span>
+            }
+            else
+            {
+                <span>Restore Database</span>
+            }
+        </button>
+    </div>
+</div>
+
+@if (ShowRestoreConfirmation)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="restore-confirm-title">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 id="restore-confirm-title" class="modal-title">Confirm Database Restore</h5>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-0">
+                        <strong>Tüm veriler silinecek, emin misiniz?</strong>
+                    </p>
+                    <p class="text-danger mt-2 mb-0">
+                        <strong>This action cannot be undone.</strong> All current data will be replaced
+                        with the contents of the uploaded backup.
+                    </p>
+                    <p class="text-muted small mt-2 mb-0">
+                        The application will remain in maintenance mode while the restore runs.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CancelRestore" disabled="@IsBusy">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmRestoreAsync" disabled="@IsBusy">Confirm Restore</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private IBrowserFile? SelectedFile;
+    private bool IsBusy;
+    private bool ShowRestoreConfirmation;
+    private string? StatusMessage;
+    private bool StatusMessageIsError;
+
+    private void OnFileSelected(InputFileChangeEventArgs args)
+    {
+        SelectedFile = args.FileCount == 0 ? null : args.File;
+        ShowRestoreConfirmation = false;
+        StatusMessage = null;
+        StatusMessageIsError = false;
+
+        if (SelectedFile is not null && SelectedFile.Size > BackupRestoreService.Options.MaxRestoreBytes)
+        {
+            StatusMessage = "The selected restore file exceeds the configured maximum size.";
+            StatusMessageIsError = true;
+        }
+    }
+
+    private void RequestRestore()
+    {
+        StatusMessage = null;
+        StatusMessageIsError = false;
+
+        if (SelectedFile is null)
+        {
+            StatusMessage = "Select a .dump file before restoring.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        if (SelectedFile.Size > BackupRestoreService.Options.MaxRestoreBytes)
+        {
+            StatusMessage = "The selected restore file exceeds the configured maximum size.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        ShowRestoreConfirmation = true;
+    }
+
+    private void CancelRestore()
+    {
+        ShowRestoreConfirmation = false;
+    }
+
+    private async Task ConfirmRestoreAsync()
+    {
+        ShowRestoreConfirmation = false;
+        StatusMessage = null;
+        StatusMessageIsError = false;
+        IsBusy = true;
+
+        IDisposable? maintenanceLease = null;
+        var restoreAuditStarted = false;
+        var restoreAuditRecorded = false;
+        var restoreTimedOut = false;
+        var adminUserId = GetAdminUserId();
+
+        try
+        {
+            if (SelectedFile is null)
+                throw new InvalidOperationException("Select a .dump file before restoring.");
+
+            maintenanceLease = MaintenanceMode.Enter("PostgreSQL restore");
+            restoreAuditStarted = true;
+            await RecordAuditSafeAsync(new AuditRecord(
+                "PostgreSqlBackupRestore",
+                AuditEventTypes.PostgreSqlRestoreStarted,
+                AuditOutcomes.Started,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["fileName"] = SelectedFile.Name,
+                    ["fileSize"] = SelectedFile.Size
+                }));
+
+            await using var input = SelectedFile.OpenReadStream(BackupRestoreService.Options.MaxRestoreBytes);
+            var result = await BackupRestoreService.RestoreAsync(input, SelectedFile.Name);
+
+            if (result.Succeeded)
+            {
+                StatusMessage = "PostgreSQL restore completed successfully.";
+                await RecordAuditSafeAsync(new AuditRecord(
+                    "PostgreSqlBackupRestore",
+                    AuditEventTypes.PostgreSqlRestoreSucceeded,
+                    AuditOutcomes.Success,
+                    AuditActorTypes.AdminUser,
+                    ActorUserId: adminUserId));
+                restoreAuditRecorded = true;
+            }
+            else
+            {
+                StatusMessage = result.ErrorMessage ?? "PostgreSQL restore failed.";
+                StatusMessageIsError = true;
+                restoreTimedOut = result.TimedOut;
+                await RecordAuditSafeAsync(new AuditRecord(
+                    "PostgreSqlBackupRestore",
+                    AuditEventTypes.PostgreSqlRestoreFailed,
+                    AuditOutcomes.Failure,
+                    AuditActorTypes.AdminUser,
+                    ActorUserId: adminUserId,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["timedOut"] = result.TimedOut
+                    }));
+                restoreAuditRecorded = true;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            StatusMessage = ex.Message;
+            StatusMessageIsError = true;
+        }
+        catch (PostgreSqlBackupRestoreTimeoutException ex)
+        {
+            StatusMessage = ex.Message;
+            StatusMessageIsError = true;
+            restoreTimedOut = true;
+        }
+        catch (Exception)
+        {
+            StatusMessage = "PostgreSQL restore could not be completed.";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            if (restoreAuditStarted && !restoreAuditRecorded)
+            {
+                await RecordAuditSafeAsync(new AuditRecord(
+                    "PostgreSqlBackupRestore",
+                    AuditEventTypes.PostgreSqlRestoreFailed,
+                    AuditOutcomes.Failure,
+                    AuditActorTypes.AdminUser,
+                    ActorUserId: adminUserId,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["timedOut"] = restoreTimedOut
+                    }));
+            }
+
+            maintenanceLease?.Dispose();
+            IsBusy = false;
+        }
+    }
+
+    private async Task RecordAuditSafeAsync(AuditRecord record)
+    {
+        try
+        {
+            await AuditService.RecordAuditAsync(record, CancellationToken.None);
+        }
+        catch
+        {
+            // Restore outcome must not be changed by an audit persistence failure.
+        }
+    }
+
+    private Guid? GetAdminUserId()
+    {
+        var value = HttpContextAccessor.HttpContext?.User
+            .FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+        return Guid.TryParse(value, out var userId) ? userId : null;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes >= 1024L * 1024 * 1024)
+            return $"{bytes / (1024d * 1024 * 1024):0.##} GiB";
+        if (bytes >= 1024L * 1024)
+            return $"{bytes / (1024d * 1024):0.##} MiB";
+        if (bytes >= 1024)
+            return $"{bytes / 1024d:0.##} KiB";
+        return $"{bytes} bytes";
+    }
+}
