@@ -115,6 +115,10 @@ builder.Services.AddSingleton<ISecretProtector>(sp =>
 // Register the admin action auth service BEFORE auth middleware so it's available
 builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionAuthorizationService>();
 
+// Admin management services for user enable/disable/role and signing assignment CRUD
+builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
+builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
+
 // ── Authentication ───────────────────────────────────────────────
 builder.Services
     .AddAuthentication(options =>

@@ -1,14 +1,79 @@
 @page "/admin/signing-assignments"
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject ISigningAssignmentManagementService AssignmentManagement
+@inject InteractiveMfaFreshnessService MfaFreshness
+@inject IHttpContextAccessor HttpContextAccessor
 
 <h3>Admin — Signing Assignments</h3>
 
+@if (!string.IsNullOrEmpty(StatusMessage))
+{
+    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+        @StatusMessage
+    </div>
+}
+
+@* ── Create New Assignment ── *@
+<div class="card mb-4">
+    <div class="card-header">
+        <strong>@(editingAssignmentId.HasValue ? "Edit Assignment" : "New Assignment")</strong>
+    </div>
+    <div class="card-body">
+        <div class="row g-2">
+            <div class="col-md-3">
+                <label class="form-label">Name</label>
+                <input type="text" class="form-control" @bind="formName" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">User</label>
+                <select class="form-select" @bind="formUserId">
+                    <option value="">— None —</option>
+                    @foreach (var u in availableUsers)
+                    {
+                        <option value="@u.Id">@u.DisplayName (@u.Email)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">API Client</label>
+                <select class="form-select" @bind="formApiClientId">
+                    <option value="">— None —</option>
+                    @foreach (var c in availableApiClients)
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Thumbprint</label>
+                <input type="text" class="form-control" @bind="formThumbprint" placeholder="Optional" />
+            </div>
+            <div class="col-md-1">
+                <label class="form-label">Enabled</label>
+                <div class="form-check mt-2">
+                    <input type="checkbox" class="form-check-input" @bind="formEnabled" />
+                </div>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <button class="btn btn-primary me-1" @onclick="SaveAssignment">@(editingAssignmentId.HasValue ? "Update" : "Create")</button>
+                @if (editingAssignmentId.HasValue)
+                {
+                    <button class="btn btn-secondary" @onclick="CancelEdit">Cancel</button>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ── Assignment List ── *@
 @if (assignments is null)
 {
     <p><em>Loading...</em></p>
@@ -23,10 +88,11 @@ else
         <thead>
             <tr>
                 <th>Name</th>
-                <th>API Client</th>
-                <th>User ID</th>
+                <th>Assigned To</th>
+                <th>Type</th>
                 <th>Certificate Thumbprint</th>
                 <th>Enabled</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody>
@@ -34,10 +100,30 @@ else
             {
                 <tr>
                     <td>@assignment.Name</td>
-                    <td>@(assignment.ApiClient?.Name ?? "—")</td>
-                    <td>@(assignment.UserId?.ToString() ?? "—")</td>
+                    <td>
+                        @if (assignment.ApiClient != null)
+                        {
+                            @assignment.ApiClient.Name
+                        }
+                        else if (assignment.UserId.HasValue)
+                        {
+                            var user = availableUsers.FirstOrDefault(u => u.Id == assignment.UserId.Value);
+                            @(user?.DisplayName ?? assignment.UserId.ToString())
+                        }
+                        else
+                        {
+                            @("—")
+                        }
+                    </td>
+                    <td>@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</td>
                     <td><code>@(assignment.CertificateThumbprint ?? "—")</code></td>
                     <td>@(assignment.Enabled ? "Yes" : "No")</td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary"
+                                @onclick="() => StartEdit(assignment)">
+                            Edit
+                        </button>
+                    </td>
                 </tr>
             }
         </tbody>
@@ -46,12 +132,139 @@ else
 
 @code {
     private List<SigningAssignment>? assignments;
+    private List<User> availableUsers = new();
+    private List<ApiClient> availableApiClients = new();
+    private string? StatusMessage;
+    private bool StatusMessageIsError;
+
+    // Form state
+    private string formName = "";
+    private string formUserId = "";
+    private string formApiClientId = "";
+    private string formThumbprint = "";
+    private bool formEnabled = true;
+    private Guid? editingAssignmentId;
 
     protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
     {
         assignments = await Db.SigningAssignments
             .Include(a => a.ApiClient)
             .OrderBy(a => a.Name)
             .ToListAsync();
+
+        availableUsers = await Db.Users
+            .OrderBy(u => u.DisplayName)
+            .ToListAsync();
+
+        availableApiClients = await Db.ApiClients
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+    }
+
+    private void StartEdit(SigningAssignment assignment)
+    {
+        editingAssignmentId = assignment.Id;
+        formName = assignment.Name;
+        formUserId = assignment.UserId?.ToString() ?? "";
+        formApiClientId = assignment.ApiClientId?.ToString() ?? "";
+        formThumbprint = assignment.CertificateThumbprint ?? "";
+        formEnabled = assignment.Enabled;
+    }
+
+    private void CancelEdit()
+    {
+        editingAssignmentId = null;
+        ClearForm();
+    }
+
+    private void ClearForm()
+    {
+        formName = "";
+        formUserId = "";
+        formApiClientId = "";
+        formThumbprint = "";
+        formEnabled = true;
+    }
+
+    private async Task SaveAssignment()
+    {
+        StatusMessage = null;
+
+        if (!RequireFreshMfa())
+            return;
+
+        if (string.IsNullOrWhiteSpace(formName))
+        {
+            StatusMessage = "Assignment name is required.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        Guid? userId = Guid.TryParse(formUserId, out var uid) && uid != Guid.Empty ? uid : null;
+        Guid? apiClientId = Guid.TryParse(formApiClientId, out var cid) && cid != Guid.Empty ? cid : null;
+
+        var change = new SigningAssignmentChange(
+            formName.Trim(),
+            userId,
+            apiClientId,
+            string.IsNullOrWhiteSpace(formThumbprint) ? null : formThumbprint.Trim(),
+            formEnabled);
+
+        if (editingAssignmentId.HasValue)
+        {
+            var result = await AssignmentManagement.UpdateAsync(editingAssignmentId.Value, change);
+            if (result.Succeeded)
+            {
+                StatusMessage = result.Changed ? "Assignment updated successfully." : "No changes detected.";
+                StatusMessageIsError = false;
+                editingAssignmentId = null;
+                ClearForm();
+                await LoadData();
+            }
+            else
+            {
+                StatusMessage = result.Error ?? "Update failed.";
+                StatusMessageIsError = true;
+            }
+        }
+        else
+        {
+            var result = await AssignmentManagement.CreateAsync(change);
+            if (result.Succeeded)
+            {
+                StatusMessage = "Assignment created successfully.";
+                StatusMessageIsError = false;
+                ClearForm();
+                await LoadData();
+            }
+            else
+            {
+                StatusMessage = result.Error ?? "Creation failed.";
+                StatusMessageIsError = true;
+            }
+        }
+    }
+
+    private bool RequireFreshMfa()
+    {
+        if (!HasFreshMfa())
+        {
+            StatusMessage = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
+            StatusMessageIsError = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool HasFreshMfa()
+    {
+        var httpContext = HttpContextAccessor.HttpContext;
+        return httpContext?.User != null && MfaFreshness.CheckFreshness(httpContext.User).IsFresh;
     }
 }

@@ -9,6 +9,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject IAuditService AuditService
+@inject IUserManagementService UserManagementService
 @inject AdminPasswordResetService PasswordResetService
 @inject InteractiveMfaFreshnessService MfaFreshness
 @inject IHttpContextAccessor HttpContextAccessor
@@ -35,6 +36,7 @@ else
                 <th>Display Name</th>
                 <th>Email</th>
                 <th>Enabled</th>
+                <th>IsAdmin</th>
                 <th>MFA Enrolled</th>
                 <th>Created</th>
                 <th>Actions</th>
@@ -47,10 +49,19 @@ else
                     <td>@user.DisplayName</td>
                     <td>@user.Email</td>
                     <td>@(user.Enabled ? "Yes" : "No")</td>
+                    <td>@(user.IsAdmin ? "Yes" : "No")</td>
                     <td>@(user.MfaEnrolled ? "Yes" : "No")</td>
                     <td>@user.CreatedAt.ToString("g")</td>
                     <td>
-                        <button class="btn btn-warning btn-sm"
+                        <button class="btn btn-sm @(user.Enabled ? "btn-danger" : "btn-success")"
+                                @onclick="() => ToggleEnable(user.Id, !user.Enabled)">
+                            @(user.Enabled ? "Disable" : "Enable")
+                        </button>
+                        <button class="btn btn-sm @(user.IsAdmin ? "btn-warning" : "btn-outline-primary") ms-1"
+                                @onclick="() => ToggleAdmin(user.Id, !user.IsAdmin)">
+                            @(user.IsAdmin ? "Revoke Admin" : "Make Admin")
+                        </button>
+                        <button class="btn btn-warning btn-sm ms-1"
                                 @onclick="() => GenerateResetCode(user.Id, user.DisplayName)">
                             Generate Reset Code
                         </button>
@@ -113,27 +124,58 @@ else
             .ToListAsync();
     }
 
+    private async Task ToggleEnable(Guid userId, bool enable)
+    {
+        StatusMessage = null;
+
+        if (!RequireFreshMfa())
+            return;
+
+        var result = await UserManagementService.SetEnabledAsync(userId, enable);
+        if (result.Succeeded)
+        {
+            StatusMessage = result.Changed
+                ? $"User {(enable ? "enabled" : "disabled")} successfully."
+                : "User was already in the requested state.";
+            StatusMessageIsError = false;
+            await RefreshUsers();
+        }
+        else
+        {
+            StatusMessage = result.Error ?? "Operation failed.";
+            StatusMessageIsError = true;
+        }
+    }
+
+    private async Task ToggleAdmin(Guid userId, bool makeAdmin)
+    {
+        StatusMessage = null;
+
+        if (!RequireFreshMfa())
+            return;
+
+        var result = await UserManagementService.SetAdminRoleAsync(userId, makeAdmin);
+        if (result.Succeeded)
+        {
+            StatusMessage = result.Changed
+                ? $"Admin role {(makeAdmin ? "granted" : "revoked")} successfully."
+                : "Admin role was already in the requested state.";
+            StatusMessageIsError = false;
+            await RefreshUsers();
+        }
+        else
+        {
+            StatusMessage = result.Error ?? "Operation failed.";
+            StatusMessageIsError = true;
+        }
+    }
+
     private async Task GenerateResetCode(Guid userId, string displayName)
     {
         StatusMessage = null;
 
-        if (!HasFreshMfa())
-        {
-            StatusMessage = $"MFA session is stale. Password reset code generation requires MFA verified within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes. Sign out and sign in again, then retry.";
-            StatusMessageIsError = true;
-            await AuditService.RecordAuditAsync(new AuditRecord(
-                "AdminPasswordReset",
-                AuditEventTypes.PasswordResetCodeGeneratedDenied,
-                AuditOutcomes.Denied,
-                "Admin",
-                ActorUserId: GetAdminUserId(),
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["TargetUserId"] = userId
-                }),
-                CancellationToken.None);
+        if (!RequireFreshMfa())
             return;
-        }
 
         var adminUserId = GetAdminUserId();
         if (adminUserId == null)
@@ -160,6 +202,25 @@ else
         }
     }
 
+    private bool RequireFreshMfa()
+    {
+        if (!HasFreshMfa())
+        {
+            StatusMessage = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
+            StatusMessageIsError = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task RefreshUsers()
+    {
+        users = await Db.Users
+            .OrderBy(u => u.DisplayName)
+            .ToListAsync();
+    }
+
     private void DismissResetCodeDialog()
     {
         showResetCodeDialog = false;
@@ -172,9 +233,6 @@ else
     {
         if (!string.IsNullOrEmpty(generatedPlaintextCode))
         {
-            // In Blazor Server, we can't directly access clipboard API.
-            // The input is readonly; user can select and copy manually.
-            // This button is a UX affordance placeholder.
             StatusMessage = "Code displayed above — please copy it manually.";
             StatusMessageIsError = false;
             await Task.CompletedTask;

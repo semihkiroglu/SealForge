@@ -39,7 +39,22 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
 
         // API key authentication must NOT be treated as admin
         var authMethod = user.FindFirst(AuthConstants.AuthMethodClaim)?.Value;
-        if (string.IsNullOrEmpty(authMethod) || authMethod == AuthConstants.AuthMethodApiKey)
+        if (!string.Equals(authMethod, AuthConstants.AuthMethodInteractive, StringComparison.Ordinal))
+        {
+            return AdminActionAuthorization.Denied;
+        }
+
+        var isAdmin = user.HasClaim(
+                AuthConstants.AdminRoleClaim,
+                AuthConstants.AdminRoleValue)
+            && user.IsInRole("InteractiveUser");
+        if (!isAdmin)
+        {
+            return AdminActionAuthorization.Denied;
+        }
+
+        var adminUserId = user.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+        if (!Guid.TryParse(adminUserId, out _))
         {
             return AdminActionAuthorization.Denied;
         }
@@ -49,14 +64,22 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
             AuthConstants.MfaAuthenticatedClaim,
             AuthConstants.MfaAuthenticatedValue);
 
-        var adminUserId = user.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
-        var displayName = user.FindFirst(AuthConstants.DisplayNameClaim)?.Value;
+        var isMfaFresh = false;
+        var mfaVerifiedAtValue = user.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
+        if (isMfaAuthenticated &&
+            DateTimeOffset.TryParse(mfaVerifiedAtValue, out var mfaVerifiedAt))
+        {
+            var elapsed = DateTimeOffset.UtcNow - mfaVerifiedAt;
+            isMfaFresh = elapsed >= TimeSpan.Zero
+                && elapsed <= AuthConstants.HighRiskActionMfaFreshnessWindow;
+        }
 
         return new AdminActionAuthorization
         {
-            IsAdmin = true, // Authenticated interactive user is considered admin
+            IsAdmin = true,
             IsMfaAuthenticated = isMfaAuthenticated,
-            AdminUserId = adminUserId ?? displayName ?? user.Identity.Name,
+            IsMfaFresh = isMfaFresh,
+            AdminUserId = adminUserId,
         };
     }
 }
