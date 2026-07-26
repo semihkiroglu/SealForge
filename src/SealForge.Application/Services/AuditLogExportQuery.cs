@@ -1,0 +1,177 @@
+using System.Globalization;
+using SealForge.Domain.Entities;
+
+namespace SealForge.Application.Services;
+
+/// <summary>
+/// Validated filtering and pagination contract for an audit log export request.
+/// Date-only bounds are interpreted in UTC and the end date is inclusive.
+/// </summary>
+public sealed record AuditLogExportQuery(
+    string Format,
+    DateTimeOffset? StartDateUtc,
+    DateTimeOffset? EndDateExclusiveUtc,
+    string? EventType,
+    string? Outcome,
+    int Limit,
+    int Offset)
+{
+    public static bool TryParse(
+        string? format,
+        string? startDate,
+        string? endDate,
+        string? eventType,
+        string? outcome,
+        string? limit,
+        string? offset,
+        out AuditLogExportQuery? query,
+        out string? error)
+    {
+        query = null;
+        error = null;
+
+        var normalizedFormat = format?.Trim().ToLowerInvariant();
+        if (normalizedFormat is not ("csv" or "json"))
+        {
+            error = "format must be csv or json.";
+            return false;
+        }
+
+        if (!TryParseDate(startDate, "startDate", out var parsedStartDate, out error) ||
+            !TryParseDate(endDate, "endDate", out var parsedEndDate, out error))
+        {
+            return false;
+        }
+
+        if (parsedStartDate.HasValue && parsedEndDate.HasValue &&
+            parsedStartDate.Value > parsedEndDate.Value)
+        {
+            error = "startDate cannot be later than endDate.";
+            return false;
+        }
+
+        var normalizedOutcome = NormalizeOptional(outcome);
+        if (normalizedOutcome is not null)
+        {
+            if (string.Equals(normalizedOutcome, "Success", StringComparison.OrdinalIgnoreCase))
+                normalizedOutcome = "Success";
+            else if (string.Equals(normalizedOutcome, "Failure", StringComparison.OrdinalIgnoreCase))
+                normalizedOutcome = "Failure";
+            else
+            {
+                error = "outcome must be Success or Failure.";
+                return false;
+            }
+        }
+
+        if (!TryParseLimit(limit, out var parsedLimit))
+        {
+            error = $"limit must be between 1 and {AuditLogExportFormatter.MaxExportRecords}.";
+            return false;
+        }
+
+        if (!TryParseOffset(offset, out var parsedOffset))
+        {
+            error = "offset must be zero or greater.";
+            return false;
+        }
+
+        DateTimeOffset? startDateUtc = parsedStartDate.HasValue
+            ? AtUtcMidnight(parsedStartDate.Value)
+            : null;
+        DateTimeOffset? endDateExclusiveUtc = parsedEndDate.HasValue
+            ? AtUtcMidnight(parsedEndDate.Value.AddDays(1))
+            : null;
+
+        query = new AuditLogExportQuery(
+            normalizedFormat,
+            startDateUtc,
+            endDateExclusiveUtc,
+            NormalizeOptional(eventType),
+            normalizedOutcome,
+            parsedLimit,
+            parsedOffset);
+        return true;
+    }
+
+    public IQueryable<AuditEvent> ApplyTo(IQueryable<AuditEvent> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        if (StartDateUtc.HasValue)
+            source = source.Where(e => e.OccurredAt >= StartDateUtc.Value);
+        if (EndDateExclusiveUtc.HasValue)
+            source = source.Where(e => e.OccurredAt < EndDateExclusiveUtc.Value);
+        if (EventType is not null)
+            source = source.Where(e => e.EventType == EventType);
+        if (Outcome is not null)
+            source = source.Where(e => e.Outcome == Outcome);
+
+        return source
+            .OrderByDescending(e => e.OccurredAt)
+            .ThenByDescending(e => e.Id)
+            .Skip(Offset)
+            .Take(Limit);
+    }
+
+    private static bool TryParseDate(
+        string? value,
+        string parameterName,
+        out DateOnly? parsed,
+        out string? error)
+    {
+        parsed = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        if (!DateOnly.TryParseExact(
+                value.Trim(),
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var date))
+        {
+            error = $"{parameterName} must use yyyy-MM-dd.";
+            return false;
+        }
+
+        if (parameterName == "endDate" && date == DateOnly.MaxValue)
+        {
+            error = "endDate is out of range.";
+            return false;
+        }
+
+        parsed = date;
+        return true;
+    }
+
+    private static bool TryParseLimit(string? value, out int parsed)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            parsed = AuditLogExportFormatter.MaxExportRecords;
+            return true;
+        }
+
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) &&
+               parsed is >= 1 and <= AuditLogExportFormatter.MaxExportRecords;
+    }
+
+    private static bool TryParseOffset(string? value, out int parsed)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            parsed = 0;
+            return true;
+        }
+
+        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed >= 0;
+    }
+
+    private static DateTimeOffset AtUtcMidnight(DateOnly date) =>
+        new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

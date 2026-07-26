@@ -14,6 +14,7 @@ using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
+using SealForge.Infrastructure.Logging;
 using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Services.HealthChecks;
 using SealForge.Infrastructure.Storage;
@@ -22,10 +23,15 @@ using SealForge.Web.Components;
 using SealForge.Web.Middleware;
 using SealForge.Web.Services;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Security.Claims;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Emit one structured JSON object per log entry for container/SIEM ingestion.
+builder.Logging.AddSealForgeJsonConsole();
 
 // ── Upload Size Configuration ────────────────────────────────
 // Parse SEALFORGE_MAX_UPLOAD_SIZE; fail startup if invalid or over-cap.
@@ -250,6 +256,9 @@ builder.Services.AddDataProtection()
 
 var app = builder.Build();
 
+// Establish the correlation scope before any request-processing middleware.
+app.UseMiddleware<CorrelationIdMiddleware>();
+
 // ── TLS Metadata Middleware ───────────────────────────────────
 // Reads X-SealForge-Tls-* headers from trusted reverse proxy
 // requests and caches certificate metadata for health display
@@ -419,6 +428,65 @@ static async Task RecordApiAccessAsync(
         RequestId: Activity.Current?.Id ?? httpContext.TraceIdentifier,
         Metadata: metadata), cancellationToken);
 }
+
+// Admin audit export. The endpoint is separate from the interactive page so the
+// browser can download the response directly without sending a 10,000-row
+// payload through the Blazor circuit.
+app.MapGet("/admin/audit/export", async (
+    HttpRequest request,
+    HttpResponse response,
+    SealForgeDbContext db,
+    CancellationToken ct) =>
+{
+    var startDate = request.Query["startDate"].ToString();
+    var endDate = request.Query["endDate"].ToString();
+
+    // Keep legacy from/to callers compatible while exposing the documented
+    // startDate/endDate REST contract.
+    if (string.IsNullOrWhiteSpace(startDate))
+        startDate = request.Query["from"].ToString();
+    if (string.IsNullOrWhiteSpace(endDate))
+        endDate = request.Query["to"].ToString();
+
+    if (!AuditLogExportQuery.TryParse(
+            request.Query["format"].ToString(),
+            startDate,
+            endDate,
+            request.Query["eventType"].ToString(),
+            request.Query["outcome"].ToString(),
+            request.Query["limit"].ToString(),
+            request.Query["offset"].ToString(),
+            out var exportQuery,
+            out var validationError))
+    {
+        return Results.BadRequest(new { error = validationError });
+    }
+
+    var validatedQuery = exportQuery!;
+    var auditEvents = await validatedQuery
+        .ApplyTo(db.AuditEvents.AsNoTracking())
+        // Defense in depth: no future query change may exceed the hard export cap.
+        .Take(AuditLogExportFormatter.MaxExportRecords)
+        .ToListAsync(ct);
+
+    var content = validatedQuery.Format == "csv"
+        ? AuditLogExportFormatter.ToCsv(auditEvents)
+        : AuditLogExportFormatter.ToJson(auditEvents);
+    var contentType = validatedQuery.Format == "csv"
+        ? "text/csv; charset=utf-8"
+        : "application/json; charset=utf-8";
+    var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+
+    response.Headers.CacheControl = "no-store";
+    response.Headers["X-Content-Type-Options"] = "nosniff";
+    response.Headers["X-Audit-Export-Limit"] = validatedQuery.Limit.ToString(CultureInfo.InvariantCulture);
+    response.Headers["X-Audit-Export-Offset"] = validatedQuery.Offset.ToString(CultureInfo.InvariantCulture);
+    response.Headers["X-Audit-Export-Returned"] = auditEvents.Count.ToString(CultureInfo.InvariantCulture);
+    return Results.File(
+        Encoding.UTF8.GetBytes(content),
+        contentType,
+        $"audit-log-{timestamp}.{validatedQuery.Format}");
+}).RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
 
 var v1Api = app.MapGroup("/api/v1")
     .RequireAuthorization(AuthConstants.ApiClientPolicy);

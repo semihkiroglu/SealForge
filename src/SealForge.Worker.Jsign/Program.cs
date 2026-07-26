@@ -3,6 +3,7 @@ using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Scanners;
+using SealForge.Infrastructure.Logging;
 using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Worker.Jsign;
@@ -12,6 +13,9 @@ using SealForge.Worker.Jsign;
 // from the PostgreSQL queue using Jsign for signing/verification.
 
 var builder = Host.CreateApplicationBuilder(args);
+
+// Keep background-service stdout in the same structured JSON format as Web.
+builder.Logging.AddSealForgeJsonConsole();
 
 // ── Persistence ──────────────────────────────────────────────
 var connectionString = builder.Configuration.GetConnectionString("SealForgeDb");
