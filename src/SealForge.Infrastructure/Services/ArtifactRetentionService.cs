@@ -13,6 +13,7 @@ namespace SealForge.Infrastructure.Services;
 /// Background service that periodically enforces artifact retention policy.
 /// Default behavior (debug retention disabled):
 ///   - Failed / Cancelled / BlockedByTokenState: output artifacts deleted immediately.
+///   - Failed / Cancelled: input artifacts deleted after 24h TTL.
 ///   - Expired: output artifacts deleted.
 ///   - ReadyForDownload past ArtifactExpiresAt: marked Expired, artifacts deleted.
 /// When debug retention is enabled (RuntimeConfiguration key "artifacts.debug_retention"
@@ -28,6 +29,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DefaultNeverDownloadedTtl = TimeSpan.FromHours(24);
     private static readonly TimeSpan DefaultPostDownloadTtl = TimeSpan.FromMinutes(60);
+    private static readonly TimeSpan DefaultFailedInputTtl = TimeSpan.FromHours(24);
 
     public ArtifactRetentionService(
         IServiceProvider serviceProvider,
@@ -100,6 +102,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         var deletedCount = 0;
         var expiredCount = 0;
         var staleCount = 0;
+        var inputCleanedCount = 0;
 
         await auditService.RecordAuditAsync(new AuditRecord(
             "ArtifactRetention",
@@ -132,6 +135,50 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
 
         if (dbContext.ChangeTracker.HasChanges())
             await dbContext.SaveChangesAsync(cancellationToken);
+
+        // 1b. Failed / Cancelled input cleanup — delete input artifacts after TTL
+        await auditService.RecordAuditAsync(new AuditRecord(
+            "ArtifactRetention",
+            AuditEventTypes.InputCleanupStarted,
+            AuditOutcomes.Started,
+            "System"),
+            cancellationToken);
+
+        var failedInputStatuses = new[]
+        {
+            SigningJobStatus.Failed,
+            SigningJobStatus.Cancelled
+        };
+
+        foreach (var status in failedInputStatuses)
+        {
+            var jobsWithInput = await dbContext.SigningJobs
+                .Where(j => j.Status == status
+                            && j.InputArtifactReference != null
+                            && j.CompletedAt != null
+                            && j.CompletedAt <= now.Add(-DefaultFailedInputTtl))
+                .ToListAsync(cancellationToken);
+
+            foreach (var job in jobsWithInput)
+            {
+                await DeleteInputAsync(storage, job, cancellationToken);
+                inputCleanedCount++;
+            }
+        }
+
+        if (dbContext.ChangeTracker.HasChanges())
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+        await auditService.RecordAuditAsync(new AuditRecord(
+            "ArtifactRetention",
+            AuditEventTypes.InputCleanupCompleted,
+            AuditOutcomes.Success,
+            "System",
+            Metadata: new Dictionary<string, object?>
+            {
+                ["InputCleanedCount"] = inputCleanedCount
+            }),
+            cancellationToken);
 
         // 2. ReadyForDownload jobs past their ArtifactExpiresAt
         var expiredDownloadableJobs = await dbContext.SigningJobs
@@ -184,7 +231,8 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
             {
                 ["DeletedCount"] = deletedCount,
                 ["ExpiredCount"] = expiredCount,
-                ["StaleNeverDownloadedCount"] = staleCount
+                ["StaleNeverDownloadedCount"] = staleCount,
+                ["InputCleanedCount"] = inputCleanedCount
             }),
             cancellationToken);
     }
@@ -201,6 +249,25 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         {
             await storage.DeleteAsync(job.OutputArtifactReference, cancellationToken);
             job.ClearOutputArtifactReference();
+        }
+        catch
+        {
+            // Best-effort cleanup
+        }
+    }
+
+    private static async Task DeleteInputAsync(
+        IArtifactStorage storage,
+        SigningJob job,
+        CancellationToken cancellationToken)
+    {
+        if (job.InputArtifactReference == null)
+            return;
+
+        try
+        {
+            await storage.DeleteAsync(job.InputArtifactReference, cancellationToken);
+            job.ClearInputArtifactReference();
         }
         catch
         {

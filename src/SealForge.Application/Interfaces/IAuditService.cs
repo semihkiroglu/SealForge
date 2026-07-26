@@ -62,6 +62,8 @@ public static class AuditEventTypes
     public const string RetentionSweepStarted = "RetentionSweepStarted";
     public const string RetentionSweepCompleted = "RetentionSweepCompleted";
     public const string RetentionSweepFailed = "RetentionSweepFailed";
+    public const string InputCleanupStarted = "InputCleanupStarted";
+    public const string InputCleanupCompleted = "InputCleanupCompleted";
     public const string MfaResetDenied = "MfaResetDenied";
     public const string MfaResetSucceeded = "MfaResetSucceeded";
     public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";

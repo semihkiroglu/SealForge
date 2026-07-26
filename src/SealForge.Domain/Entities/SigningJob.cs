@@ -250,6 +250,14 @@ public class SigningJob
         OutputArtifactReference = null;
     }
 
+    /// <summary>
+    /// Clear the input artifact reference (used by retention cleanup after deletion).
+    /// </summary>
+    public void ClearInputArtifactReference()
+    {
+        InputArtifactReference = null;
+    }
+
     public void Expire()
     {
         if (Status != SigningJobStatus.ReadyForDownload)
