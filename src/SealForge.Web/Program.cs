@@ -1,14 +1,14 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
-using SealForge.Application.Dtos;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using SealForge.Application.HealthChecks;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
 using SealForge.Application.Services;
@@ -18,10 +18,10 @@ using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Logging;
 using SealForge.Infrastructure.Services;
-using SealForge.Infrastructure.Services.HealthChecks;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
 using SealForge.Web.Components;
+using SealForge.Web.HealthChecks;
 using SealForge.Web.Middleware;
 using SealForge.Web.Services;
 using System.Diagnostics;
@@ -31,6 +31,11 @@ using System.Security.Claims;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var artifactStoragePath = builder.Configuration["HealthChecks:ArtifactStoragePath"]
+    ?? Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
+var dataProtectionKeysPath = builder.Configuration["HealthChecks:DataProtectionKeysPath"]
+    ?? "/var/lib/sealforge/dataprotection-keys";
 
 // Emit one structured JSON object per log entry for container/SIEM ingestion.
 builder.Logging.AddSealForgeJsonConsole();
@@ -78,20 +83,26 @@ builder.Services.AddScoped<IPostgreSqlLogicalBackupWriter, NpgsqlLogicalBackupWr
 builder.Services.AddScoped<PostgreSqlBackupRestoreService>();
 builder.Services.AddSingleton<MaintenanceModeService>();
 
+builder.Services.Configure<DiskSpaceHealthCheckOptions>(options =>
+{
+    options.ArtifactStoragePath = artifactStoragePath;
+    options.DataProtectionKeysPath = dataProtectionKeysPath;
+    options.DegradedUsageThreshold = builder.Configuration.GetValue(
+        "HealthChecks:DiskDegradedUsageThreshold", 0.90d);
+});
+builder.Services.AddSingleton<IDiskSpaceProbe, DriveInfoDiskSpaceProbe>();
+builder.Services.AddHealthChecks()
+    .AddCheck<NpgsqlHealthCheck>("postgres", failureStatus: HealthStatus.Unhealthy)
+    .AddCheck<WorkerLivenessHealthCheck>("worker", failureStatus: HealthStatus.Degraded)
+    .AddCheck<DiskSpaceHealthCheck>("disk-space", failureStatus: HealthStatus.Degraded)
+    .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded);
+
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 
-// ── Health Checks ────────────────────────────────────────────────
-// Uses ASP.NET Core built-in health check infrastructure.
-// Component names: postgres, worker-liveness, disk-space, tls-certificate.
-builder.Services.AddHealthChecks()
-    .AddNpgSql(sealForgeConnectionString, name: "postgres", tags: new[] { "db" })
-    .AddCheck<WorkerLivenessHealthCheck>("worker-liveness")
-    .AddCheck<DiskSpaceHealthCheck>("disk-space")
-    .AddCheck<TlsCertificateHealthCheck>("tls-certificate");
 
 // Singleton: TLS certificate metadata caching from trusted proxy headers
 builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMetadataService>();
@@ -254,7 +265,7 @@ builder.Services.AddSwaggerGen();
 
 builder.Services.AddScoped<IArtifactTypeDetector, ArtifactTypeDetector>();
 builder.Services.AddScoped<IArtifactStorage>(sp =>
-    new LocalArtifactStorage(Path.Combine(Directory.GetCurrentDirectory(), "artifacts")));
+    new LocalArtifactStorage(artifactStoragePath));
 
 // HttpContext accessor for login pages
 builder.Services.AddHttpContextAccessor();
@@ -262,7 +273,7 @@ builder.Services.AddHttpContextAccessor();
 // DataProtection key persistence (avoid ephemeral key warning on every restart)
 builder.Services.AddDataProtection()
     .SetApplicationName("SealForge")
-    .PersistKeysToFileSystem(new DirectoryInfo("/var/lib/sealforge/dataprotection-keys"));
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 
 var app = builder.Build();
 
@@ -309,43 +320,47 @@ forwardedHeadersOptions.KnownProxies.Add(IPAddress.IPv6Loopback);
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // ── Auto-migrate database on startup ────────────────────────────
-using (var scope = app.Services.CreateScope())
+// Skip DB operations in IntegrationTest environment (WebApplicationFactory tests).
+if (!app.Environment.IsEnvironment("IntegrationTest"))
 {
-    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-    try
+    using (var scope = app.Services.CreateScope())
     {
-        db.Database.Migrate();
-        await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
-        app.Logger.LogInformation("Database migrations applied and local authentication realm verified");
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        try
+        {
+            db.Database.Migrate();
+            await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
+            app.Logger.LogInformation("Database migrations applied and local authentication realm verified");
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
+        }
     }
-    catch (Exception ex)
-    {
-        app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
-    }
-}
 
-// ── Initial Setup Check ───────────────────────────────────────────
-// If setup is required (SetupCompleted != true AND no admin exists),
-// generate a setup code and print it to the logs.
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-    var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
-    try
+    // ── Initial Setup Check ───────────────────────────────────────────
+    // If setup is required (SetupCompleted != true AND no admin exists),
+    // generate a setup code and print it to the logs.
+    using (var scope = app.Services.CreateScope())
     {
-        if (await InitialSetupService.IsSetupRequiredAsync(db))
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
+        try
         {
-            setupService.GenerateAndLogSetupCode();
-            app.Logger.LogWarning("Initial Setup is required — setup code has been generated and printed above.");
+            if (await InitialSetupService.IsSetupRequiredAsync(db))
+            {
+                setupService.GenerateAndLogSetupCode();
+                app.Logger.LogWarning("Initial Setup is required — setup code has been generated and printed above.");
+            }
+            else
+            {
+                app.Logger.LogInformation("Initial Setup is not required — skipping setup code generation.");
+            }
         }
-        else
+        catch (Exception ex)
         {
-            app.Logger.LogInformation("Initial Setup is not required — skipping setup code generation.");
+            app.Logger.LogWarning(ex, "Failed to check initial setup status — setup code may not be available.");
         }
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogWarning(ex, "Failed to check initial setup status — setup code may not be available.");
     }
 }
 
@@ -363,6 +378,39 @@ app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<MaintenanceModeMiddleware>();
+
+// ── Detailed dependency health endpoint ─────────────────────────
+// Public endpoint for Docker/orchestrator probes. Admin/security warnings
+// remain available at /admin/health and are intentionally separate.
+// Default ASP.NET Core HealthChecks format: status (string), totalDuration
+// (TimeSpan), entries (map of component → { status, description, duration, data }).
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-store";
+
+        var components = report.Entries
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => new
+            {
+                name = entry.Key,
+                status = entry.Value.Status.ToString(),
+                duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
+                description = entry.Value.Description,
+                data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
+            })
+            .ToArray();
+
+        await context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString(),
+            duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
+            components
+        });
+    }
+});
 
 // ─────────────────────────────────────────────────────────────────
 // V1 Blazor Admin UI — component routing with per-page auth
@@ -987,32 +1035,6 @@ app.MapPost("/admin/rate-limits/unlock", async (
 .WithName("UnlockRateLimit");
 
 // ── Health Check Endpoints ────────────────────────────────────────
-// GET /health — public minimal health check for load balancers,
-// container orchestrators, and external monitoring tools.
-// Returns 200 for Healthy, 503 for Unhealthy.
-// Response body is JSON: { status, totalDuration, entries: { key: { status, description, duration } } }
-app.MapHealthChecks("/health", new HealthCheckOptions
-{
-    ResponseWriter = async (context, report) =>
-    {
-        context.Response.ContentType = "application/json";
-        var result = new
-        {
-            status = report.Status.ToString(),
-            totalDuration = report.TotalDuration.ToString(),
-            entries = report.Entries.ToDictionary(
-                e => e.Key,
-                e => new
-                {
-                    status = e.Value.Status.ToString(),
-                    description = e.Value.Description ?? "",
-                    duration = e.Value.Duration.ToString()
-                })
-        };
-        await context.Response.WriteAsJsonAsync(result);
-    }
-});
-
 // ── Command-mode: recover-admin ──────────────────────────────────
 // If the first argument is "recover-admin", run in command mode and exit
 // without starting the web server.
