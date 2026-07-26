@@ -442,15 +442,26 @@ public class InteractiveLoginService
     /// </summary>
     public async Task<InteractiveLoginResult> LoginWithRecoveryCodeAsync(
         string username,
-        string recoveryCode)
+        string recoveryCode,
+        string? clientIp = null)
     {
         var localRealm = await FindLocalRealmAsync();
         if (localRealm == null)
         {
-            return Failure("Local authentication realm not configured");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                null,
+                "RealmUnavailable",
+                "Local authentication realm not configured",
+                CancellationToken.None);
         }
 
-        return await LoginWithRecoveryCodeAsync(localRealm.Id, username, recoveryCode);
+        return await LoginWithRecoveryCodeAsync(
+            localRealm.Id,
+            username,
+            recoveryCode,
+            clientIp: clientIp);
     }
 
     /// <summary>
@@ -461,22 +472,36 @@ public class InteractiveLoginService
         Guid realmId,
         string username,
         string recoveryCode,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? clientIp = null)
     {
+        var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, cancellationToken);
+        if (rateLimitFailure != null)
+        {
+            return rateLimitFailure;
+        }
+
         var realm = await FindLoginRealmAsync(realmId, cancellationToken);
         if (realm == null)
         {
-            return Failure("Selected authentication realm is unavailable");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                null,
+                "RealmUnavailable",
+                "Selected authentication realm is unavailable",
+                cancellationToken);
         }
 
         if (realm.IsLdap)
         {
-            await AuditLoginFailure(
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
                 null,
                 "LdapRecoveryNotSupported",
                 "LDAP authentication is unavailable for recovery login",
                 cancellationToken);
-            return Failure("LDAP authentication is unavailable for recovery login");
         }
 
         var identity = await _db.UserIdentities
@@ -489,21 +514,37 @@ public class InteractiveLoginService
 
         if (identity == null)
         {
-            return Failure("Invalid username or recovery code");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                null,
+                "IdentityNotFoundOrDisabled",
+                "Invalid username or recovery code",
+                cancellationToken);
         }
 
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
         if (user == null || !user.Enabled)
         {
-            await RecordRecoveryFailureAsync(user?.Id, "UserDisabled", cancellationToken);
-            return Failure("User account is disabled");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user?.Id,
+                "UserDisabled",
+                "User account is disabled",
+                cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(recoveryCode))
         {
-            await RecordRecoveryFailureAsync(user.Id, "RecoveryCodeMissing", cancellationToken);
-            return Failure("Recovery code is required");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user.Id,
+                "RecoveryCodeMissing",
+                "Recovery code is required",
+                cancellationToken);
         }
 
         var storedCodes = await _db.RecoveryCodes
@@ -512,8 +553,13 @@ public class InteractiveLoginService
 
         if (storedCodes.Count == 0)
         {
-            await RecordRecoveryFailureAsync(user.Id, "NoValidRecoveryCodes", cancellationToken);
-            return Failure("No valid recovery codes available — contact an administrator");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user.Id,
+                "NoValidRecoveryCodes",
+                "No valid recovery codes available — contact an administrator",
+                cancellationToken);
         }
 
         RecoveryCode? matchedCode = null;
@@ -530,8 +576,13 @@ public class InteractiveLoginService
         if (matchedCode == null)
         {
             _logger.LogWarning("Invalid recovery code attempt for user {UserId}", user.Id);
-            await RecordRecoveryFailureAsync(user.Id, "InvalidRecoveryCode", cancellationToken);
-            return Failure("Invalid recovery code");
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user.Id,
+                "InvalidRecoveryCode",
+                "Invalid recovery code",
+                cancellationToken);
         }
 
         matchedCode.MarkUsed();
@@ -581,6 +632,8 @@ public class InteractiveLoginService
 
         await _db.SaveChangesAsync(cancellationToken);
 
+        ResetRateLimit(clientIp, username);
+
         _logger.LogWarning("Recovery code used for user {UserId} in realm {Realm} — MFA re-enrollment required", user.Id, realm.Name);
 
         return new InteractiveLoginResult(true, "MFA re-enrollment required after recovery code use", principal);
@@ -602,6 +655,19 @@ public class InteractiveLoginService
                 ["Reason"] = reason
             }),
             cancellationToken);
+    }
+
+    private async Task<InteractiveLoginResult> RecordRecoveryFailureAndReturnAsync(
+        string? clientIp,
+        string? username,
+        Guid? userId,
+        string reason,
+        string failureMessage,
+        CancellationToken cancellationToken)
+    {
+        await RecordRecoveryFailureAsync(userId, reason, cancellationToken);
+        return await RegisterLoginFailureAsync(clientIp, username, cancellationToken)
+            ?? Failure(failureMessage);
     }
 
     /// <summary>
