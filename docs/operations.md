@@ -1,8 +1,27 @@
 # SealForge Operations Guide
 
-## Health Endpoint
+## Health Endpoints
 
-SealForge provides a health/status endpoint through the Admin UI at `/admin/health` that reports:
+SealForge exposes a public machine-readable dependency endpoint at `GET /health`.
+It returns HTTP 200 for `Healthy` and `Degraded`, and HTTP 503 when the aggregate
+status is `Unhealthy`. The JSON response contains the aggregate `status`, total
+`duration` in milliseconds, and a `components` array. Each component entry has a
+`name`, `status`, `duration`, `description`, and safe diagnostic `data`.
+
+The `/health` components are:
+
+- **postgresql** — Npgsql-backed PostgreSQL connectivity
+- **worker** — active signing-job lease/heartbeat state
+- **disk** — artifact storage and DataProtection key volume capacity
+- **tls_certificate** — trusted proxy TLS metadata, fingerprint blocker, and expiry
+
+Example probe:
+
+```bash
+curl -k https://localhost/health | jq
+```
+
+The Admin UI at `/admin/health` remains the operator-facing security warning page and reports:
 
 - **Critical** — Token soft-lock, PIN secret missing, PKCS#11 module unavailable, Jsign unavailable, timestamp unavailable, verification unavailable, HTTPS misconfiguration, missing admin MFA setup
 - **Warning** — NoOp scanner active, debug retention enabled, worker privileged, missing API client IP allowlist, long output retention, break-glass local admin
@@ -113,7 +132,7 @@ docker compose up -d sealforge-worker-jsign
 
 ## Monitoring
 
-- **Health endpoint** — Poll `/admin/health` or check health page
+- **Health endpoint** — Poll `/health`; use `/admin/health` for operator-facing security warnings
 - **Worker logs** — `docker compose logs sealforge-worker-jsign -f`
 - **Web logs** — `docker compose logs sealforge-web -f`
 - **PostgreSQL** — Standard PostgreSQL monitoring practices

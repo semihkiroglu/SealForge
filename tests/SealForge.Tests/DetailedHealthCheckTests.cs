@@ -1,0 +1,191 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Web.HealthChecks;
+
+namespace SealForge.Tests;
+
+public class DetailedHealthCheckTests
+{
+    [Fact]
+    public async Task NpgsqlHealthCheck_WithReachableConfiguredContext_ReturnsHealthy()
+    {
+        await using var provider = BuildDbProvider();
+        var check = new NpgsqlHealthCheck(provider.GetRequiredService<IServiceScopeFactory>());
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Equal("Npgsql", result.Data["provider"]);
+    }
+
+    [Fact]
+    public async Task WorkerLivenessHealthCheck_WithActiveLease_ReturnsHealthy()
+    {
+        await using var provider = BuildDbProvider();
+        using (var scope = provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var job = CreateLeasedJob(TimeSpan.FromMinutes(5));
+            db.SigningJobs.Add(job);
+            await db.SaveChangesAsync();
+        }
+
+        var check = new WorkerLivenessHealthCheck(provider.GetRequiredService<IServiceScopeFactory>());
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Equal(1, result.Data["activeLeases"]);
+        Assert.Equal(0, result.Data["staleLeases"]);
+    }
+
+    [Fact]
+    public async Task WorkerLivenessHealthCheck_WithExpiredLease_ReturnsDegraded()
+    {
+        await using var provider = BuildDbProvider();
+        using (var scope = provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var job = CreateLeasedJob(TimeSpan.FromMilliseconds(1));
+            db.SigningJobs.Add(job);
+            await db.SaveChangesAsync();
+        }
+
+        await Task.Delay(25);
+        var check = new WorkerLivenessHealthCheck(provider.GetRequiredService<IServiceScopeFactory>());
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Equal(0, result.Data["activeLeases"]);
+        Assert.Equal(1, result.Data["staleLeases"]);
+    }
+
+    [Fact]
+    public async Task DiskSpaceHealthCheck_WhenUsageReachesNinetyPercent_ReturnsDegraded()
+    {
+        var options = Options.Create(new DiskSpaceHealthCheckOptions
+        {
+            ArtifactStoragePath = "/artifacts",
+            DataProtectionKeysPath = "/keys",
+            DegradedUsageThreshold = 0.90d
+        });
+        var probe = new FakeDiskSpaceProbe(new Dictionary<string, DiskSpaceSnapshot>
+        {
+            ["/artifacts"] = new(100, 10),
+            ["/keys"] = new(100, 50)
+        });
+        var check = new DiskSpaceHealthCheck(options, probe);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Equal(90d, ((Dictionary<string, object>)((Dictionary<string, object>)result.Data["volumes"])["artifactStorage"])["usedPercentage"]);
+    }
+
+    [Fact]
+    public async Task DiskSpaceHealthCheck_WhenVolumeCannotBeInspected_ReturnsUnhealthy()
+    {
+        var options = Options.Create(new DiskSpaceHealthCheckOptions
+        {
+            ArtifactStoragePath = "/artifacts",
+            DataProtectionKeysPath = "/keys"
+        });
+        var check = new DiskSpaceHealthCheck(options, new ThrowingDiskSpaceProbe());
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+    }
+
+    [Fact]
+    public async Task TlsCertificateHealthCheck_WhenExpiryIsWithinThirtyDays_ReturnsDegraded()
+    {
+        var tlsService = new StubTlsCertificateMetadataService(new TlsCertificateMetadataStatus
+        {
+            CachedMetadata = new TlsCertificateMetadata
+            {
+                Mode = "external",
+                NotAfter = DateTimeOffset.UtcNow.AddDays(10).ToString("O")
+            },
+            ExpiryWarning = false
+        });
+        var check = new TlsCertificateHealthCheck(tlsService);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.True((bool)result.Data["expiryWarning"]);
+    }
+
+    [Fact]
+    public async Task TlsCertificateHealthCheck_WhenFingerprintChanges_ReturnsUnhealthy()
+    {
+        var tlsService = new StubTlsCertificateMetadataService(new TlsCertificateMetadataStatus
+        {
+            FingerprintChanged = true,
+            BlockerMessage = "restart required"
+        });
+        var check = new TlsCertificateHealthCheck(tlsService);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Equal("restart required", result.Description);
+    }
+
+    private static SigningJob CreateLeasedJob(TimeSpan leaseDuration)
+    {
+        var job = new SigningJob("health-check-job", "artifact.exe", ArtifactType.Exe);
+        job.Enqueue();
+        Assert.True(job.TryAcquireLease("worker-health-check", leaseDuration));
+        job.StartProcessing();
+        return job;
+    }
+
+    private static ServiceProvider BuildDbProvider()
+    {
+        var services = new ServiceCollection();
+        var databaseName = $"DetailedHealthChecks-{Guid.NewGuid():N}";
+        services.AddDbContext<SealForgeDbContext>(options => options.UseInMemoryDatabase(databaseName));
+        var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        scope.ServiceProvider.GetRequiredService<SealForgeDbContext>().Database.EnsureCreated();
+        return provider;
+    }
+
+    private sealed class FakeDiskSpaceProbe : IDiskSpaceProbe
+    {
+        private readonly IReadOnlyDictionary<string, DiskSpaceSnapshot> _snapshots;
+
+        public FakeDiskSpaceProbe(IReadOnlyDictionary<string, DiskSpaceSnapshot> snapshots)
+        {
+            _snapshots = snapshots;
+        }
+
+        public DiskSpaceSnapshot GetSnapshot(string path) => _snapshots[path];
+    }
+
+    private sealed class ThrowingDiskSpaceProbe : IDiskSpaceProbe
+    {
+        public DiskSpaceSnapshot GetSnapshot(string path) => throw new IOException("probe failure");
+    }
+
+    private sealed class StubTlsCertificateMetadataService : ITlsCertificateMetadataService
+    {
+        private readonly TlsCertificateMetadataStatus _status;
+
+        public StubTlsCertificateMetadataService(TlsCertificateMetadataStatus status)
+        {
+            _status = status;
+        }
+
+        public void Observe(TlsCertificateMetadata metadata) { }
+
+        public TlsCertificateMetadataStatus GetStatus() => _status;
+    }
+}
