@@ -71,8 +71,8 @@ public class SoftHsmSigningTool : ISigningTool
         // PIN dosyasi olustur
         var pinFile = Path.Combine(Path.GetTempPath(), $"sealforge-softhsm-pin-{Guid.NewGuid():N}");
         File.WriteAllText(pinFile, pin);
-#pragma warning disable CA1416 // SetUnixFileMode is Windows-unsupported, try-catch handles it
-        try { File.SetUnixFileMode(pinFile, UnixFileMode.UserRead); } catch { /* Windows'ta ignore */ }
+#pragma warning disable CA1416 // SetUnixFileMode is Windows-unsupported, but this is Linux-only test infra
+        File.SetUnixFileMode(pinFile, UnixFileMode.UserRead);
 #pragma warning restore CA1416
 
         return new SoftHsmSigningTool(jsignPath, modulePath, thumbprint, pinFile);
