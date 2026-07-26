@@ -142,11 +142,13 @@
 
         try
         {
+            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
             var result = await LoginService.LoginWithPasswordAsync(
                 SelectedRealmId,
                 Username,
                 Password,
-                TotpCode);
+                TotpCode,
+                clientIp: clientIp);
 
             if (!result.Success)
             {
