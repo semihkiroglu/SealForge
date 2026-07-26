@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.Interfaces;
 
 namespace SealForge.Application.HealthChecks;
@@ -12,14 +13,14 @@ public class TlsCertificateHealthCheck : IHealthCheck
 {
     private readonly ITlsCertificateMetadataService _tlsMetadata;
 
-    public string Name => "TlsCertificate";
-
     public TlsCertificateHealthCheck(ITlsCertificateMetadataService tlsMetadata)
     {
         _tlsMetadata = tlsMetadata ?? throw new ArgumentNullException(nameof(tlsMetadata));
     }
 
-    public Task<HealthCheckEntry> CheckAsync(CancellationToken cancellationToken = default)
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -27,7 +28,7 @@ public class TlsCertificateHealthCheck : IHealthCheck
             var status = _tlsMetadata.GetStatus();
             sw.Stop();
 
-            var data = new Dictionary<string, object?>();
+            var data = new Dictionary<string, object>();
 
             if (status.HasMetadata)
             {
@@ -45,60 +46,39 @@ public class TlsCertificateHealthCheck : IHealthCheck
 
             if (status.FingerprintChanged)
             {
-                return Task.FromResult(new HealthCheckEntry
-                {
-                    Name = Name,
-                    Status = HealthCheckStatus.Unhealthy,
-                    DurationMs = sw.ElapsedMilliseconds,
-                    Description = status.BlockerMessage ?? "TLS certificate fingerprint changed — restart required.",
-                    Data = data
-                });
+                return Task.FromResult(HealthCheckResult.Unhealthy(
+                    status.BlockerMessage ?? "TLS certificate fingerprint changed — restart required.",
+                    null,
+                    data));
             }
 
             if (status.HasMetadata && string.Equals(status.CachedMetadata!.Mode, "local-self-signed", StringComparison.OrdinalIgnoreCase))
             {
-                return Task.FromResult(new HealthCheckEntry
-                {
-                    Name = Name,
-                    Status = HealthCheckStatus.Degraded,
-                    DurationMs = sw.ElapsedMilliseconds,
-                    Description = "TLS is running with a locally generated self-signed certificate. Not suitable for production.",
-                    Data = data
-                });
+                return Task.FromResult(HealthCheckResult.Degraded(
+                    "TLS is running with a locally generated self-signed certificate. Not suitable for production.",
+                    null,
+                    data));
             }
 
             if (status.ExpiryWarning)
             {
-                return Task.FromResult(new HealthCheckEntry
-                {
-                    Name = Name,
-                    Status = HealthCheckStatus.Degraded,
-                    DurationMs = sw.ElapsedMilliseconds,
-                    Description = "TLS certificate will expire within 30 days. Renew soon to avoid service disruption.",
-                    Data = data
-                });
+                return Task.FromResult(HealthCheckResult.Degraded(
+                    "TLS certificate will expire within 30 days. Renew soon to avoid service disruption.",
+                    null,
+                    data));
             }
 
-            return Task.FromResult(new HealthCheckEntry
-            {
-                Name = Name,
-                Status = HealthCheckStatus.Healthy,
-                DurationMs = sw.ElapsedMilliseconds,
-                Description = "TLS certificate is valid and not expiring soon.",
-                Data = data
-            });
+            return Task.FromResult(HealthCheckResult.Healthy(
+                "TLS certificate is valid and not expiring soon.",
+                data));
         }
         catch (Exception ex)
         {
             sw.Stop();
-            return Task.FromResult(new HealthCheckEntry
-            {
-                Name = Name,
-                Status = HealthCheckStatus.Unhealthy,
-                DurationMs = sw.ElapsedMilliseconds,
-                Description = $"TLS certificate check failed: {ex.GetType().Name}",
-                Data = new Dictionary<string, object?> { ["error"] = ex.Message }
-            });
+            return Task.FromResult(HealthCheckResult.Unhealthy(
+                $"TLS certificate check failed: {ex.GetType().Name}",
+                ex,
+                new Dictionary<string, object> { ["error"] = ex.Message }));
         }
     }
 }

@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using SealForge.Application.Dtos;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.HealthChecks;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
@@ -82,11 +84,13 @@ builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 
 // ── Health Checks ────────────────────────────────────────────────
-builder.Services.AddScoped<IHealthCheckService, HealthCheckService>();
-builder.Services.AddScoped<IHealthCheck, PostgresHealthCheck>();
-builder.Services.AddScoped<IHealthCheck, WorkerLivenessHealthCheck>();
-builder.Services.AddScoped<IHealthCheck, DiskSpaceHealthCheck>();
-builder.Services.AddScoped<IHealthCheck, TlsCertificateHealthCheck>();
+// Uses ASP.NET Core built-in health check infrastructure.
+// Component names: postgres, worker-liveness, disk-space, tls-certificate.
+builder.Services.AddHealthChecks()
+    .AddNpgSql(sealForgeConnectionString, name: "postgres", tags: new[] { "db" })
+    .AddCheck<WorkerLivenessHealthCheck>("worker-liveness")
+    .AddCheck<DiskSpaceHealthCheck>("disk-space")
+    .AddCheck<TlsCertificateHealthCheck>("tls-certificate");
 
 // Singleton: TLS certificate metadata caching from trusted proxy headers
 builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMetadataService>();
@@ -101,6 +105,11 @@ builder.Services.AddScoped<IApiKeyCredentialService, ApiKeyCredentialService>();
 builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
+builder.Services.AddSingleton<IInteractiveLoginRateLimiter>(_ =>
+    new InMemoryInteractiveLoginRateLimiter(
+        maxFailures: 5,
+        failureWindowSeconds: 300,
+        blockDurationSeconds: 900));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
 // LDAP is an explicit integration seam. The default provider fails closed;
@@ -928,27 +937,80 @@ app.MapPost("/admin/restore", async (
 .RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
 .WithName("RestorePostgreSqlBackup");
 
-// ── Health Check Endpoints ────────────────────────────────────────
+// ── Rate Limit Admin Endpoints ────────────────────────────────────
+// GET /admin/rate-limits — returns list of blocked IPs and active user locks.
+app.MapGet("/admin/rate-limits", (IInteractiveLoginRateLimiter rateLimiter) =>
+{
+    var entries = rateLimiter.GetAllBlockedEntries()
+        .Select(e => new
+        {
+            key = e.Key,
+            type = e.Type.ToString(),
+            blockedUntil = e.BlockedUntil,
+            failureCount = e.FailureCount
+        })
+        .OrderByDescending(e => e.blockedUntil)
+        .ToList();
 
+    return Results.Ok(new { entries });
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("GetRateLimits");
+
+// POST /admin/rate-limits/unlock — manually unlock a blocked IP or username.
+app.MapPost("/admin/rate-limits/unlock", async (
+    HttpRequest request,
+    IInteractiveLoginRateLimiter rateLimiter) =>
+{
+    UnlockRequest? body;
+    try
+    {
+        body = await request.ReadFromJsonAsync<UnlockRequest>();
+    }
+    catch
+    {
+        return Results.BadRequest(new { error = "Invalid JSON body. Expected {\"type\": \"ip\"|\"username\", \"value\": \"...\"}." });
+    }
+
+    if (body is null || string.IsNullOrWhiteSpace(body.Value))
+        return Results.BadRequest(new { error = "Both 'type' and 'value' are required." });
+
+    if (!Enum.TryParse<BlockedEntryType>(body.Type, ignoreCase: true, out var entryType))
+        return Results.BadRequest(new { error = "Type must be 'ip' or 'username'." });
+
+    rateLimiter.Unlock(body.Value, entryType);
+
+    return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
+})
+.RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("UnlockRateLimit");
+
+// ── Health Check Endpoints ────────────────────────────────────────
 // GET /health — public minimal health check for load balancers,
 // container orchestrators, and external monitoring tools.
-// Does NOT expose component details or warning information.
-// Returns 200 for healthy/degraded, 503 for unhealthy.
-app.MapGet("/health", async (
-    IHealthCheckService healthCheckService,
-    CancellationToken ct) =>
+// Returns 200 for Healthy, 503 for Unhealthy.
+// Response body is JSON: { status, totalDuration, entries: { key: { status, description, duration } } }
+app.MapHealthChecks("/health", new HealthCheckOptions
 {
-    var report = await healthCheckService.CheckAllAsync(ct);
-    var statusCode = report.Status == HealthCheckStatus.Unhealthy
-        ? StatusCodes.Status503ServiceUnavailable
-        : StatusCodes.Status200OK;
-    return Results.Json(new
+    ResponseWriter = async (context, report) =>
     {
-        status = report.Status.ToString().ToLowerInvariant(),
-        timestamp = report.Timestamp
-    }, statusCode: statusCode);
-})
-.WithName("PublicHealthCheck");
+        context.Response.ContentType = "application/json";
+        var result = new
+        {
+            status = report.Status.ToString(),
+            totalDuration = report.TotalDuration.ToString(),
+            entries = report.Entries.ToDictionary(
+                e => e.Key,
+                e => new
+                {
+                    status = e.Value.Status.ToString(),
+                    description = e.Value.Description ?? "",
+                    duration = e.Value.Duration.ToString()
+                })
+        };
+        await context.Response.WriteAsJsonAsync(result);
+    }
+});
 
 // ── Command-mode: recover-admin ──────────────────────────────────
 // If the first argument is "recover-admin", run in command mode and exit
@@ -963,5 +1025,12 @@ if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalI
 
 app.Run();
 return 0;
+
+/// <summary>Request body for the admin rate-limit unlock endpoint.</summary>
+internal sealed record UnlockRequest
+{
+    public string Type { get; init; } = string.Empty;
+    public string Value { get; init; } = string.Empty;
+}
 
 public partial class Program { }

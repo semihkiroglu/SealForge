@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
-using SealForge.Application.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
@@ -14,14 +14,14 @@ public class WorkerLivenessHealthCheck : IHealthCheck
 {
     private readonly SealForgeDbContext _db;
 
-    public string Name => "WorkerLiveness";
-
     public WorkerLivenessHealthCheck(SealForgeDbContext db)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
     }
 
-    public async Task<HealthCheckEntry> CheckAsync(CancellationToken cancellationToken = default)
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -48,7 +48,7 @@ public class WorkerLivenessHealthCheck : IHealthCheck
 
             sw.Stop();
 
-            var data = new Dictionary<string, object?>
+            var data = new Dictionary<string, object>
             {
                 ["staleLeases"] = staleLeaseCount,
                 ["queuedJobs"] = queuedCount,
@@ -57,26 +57,17 @@ public class WorkerLivenessHealthCheck : IHealthCheck
 
             if (staleLeaseCount > 0)
             {
-                return new HealthCheckEntry
-                {
-                    Name = Name,
-                    Status = HealthCheckStatus.Degraded,
-                    DurationMs = sw.ElapsedMilliseconds,
-                    Description = $"Found {staleLeaseCount} job(s) with expired worker lease(s). Worker may be down or unresponsive.",
-                    Data = data
-                };
+                return HealthCheckResult.Degraded(
+                    $"Found {staleLeaseCount} job(s) with expired worker lease(s). Worker may be down or unresponsive.",
+                    null,
+                    data);
             }
 
-            return new HealthCheckEntry
-            {
-                Name = Name,
-                Status = HealthCheckStatus.Healthy,
-                DurationMs = sw.ElapsedMilliseconds,
-                Description = processingCount > 0
+            return HealthCheckResult.Healthy(
+                processingCount > 0
                     ? $"Workers active: {processingCount} job(s) processing, {queuedCount} queued."
                     : $"No active workers, {queuedCount} queued job(s).",
-                Data = data
-            };
+                data);
         }
         catch (OperationCanceledException)
         {
@@ -85,14 +76,10 @@ public class WorkerLivenessHealthCheck : IHealthCheck
         catch (Exception ex)
         {
             sw.Stop();
-            return new HealthCheckEntry
-            {
-                Name = Name,
-                Status = HealthCheckStatus.Unhealthy,
-                DurationMs = sw.ElapsedMilliseconds,
-                Description = $"Worker liveness check failed: {ex.GetType().Name}",
-                Data = new Dictionary<string, object?> { ["error"] = ex.Message }
-            };
+            return HealthCheckResult.Unhealthy(
+                $"Worker liveness check failed: {ex.GetType().Name}",
+                ex,
+                new Dictionary<string, object> { ["error"] = ex.Message });
         }
     }
 }

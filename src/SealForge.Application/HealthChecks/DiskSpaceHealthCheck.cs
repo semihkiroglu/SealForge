@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace SealForge.Application.HealthChecks;
 
@@ -10,8 +11,6 @@ public class DiskSpaceHealthCheck : IHealthCheck
 {
     private readonly string _path;
 
-    public string Name => "DiskSpace";
-
     /// <summary>
     /// Creates a disk space health check for the specified root path.
     /// Defaults to the current directory.
@@ -21,7 +20,9 @@ public class DiskSpaceHealthCheck : IHealthCheck
         _path = path ?? Directory.GetCurrentDirectory();
     }
 
-    public Task<HealthCheckEntry> CheckAsync(CancellationToken cancellationToken = default)
+    public Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
     {
         var sw = Stopwatch.StartNew();
         try
@@ -36,7 +37,7 @@ public class DiskSpaceHealthCheck : IHealthCheck
 
             sw.Stop();
 
-            var data = new Dictionary<string, object?>
+            var data = new Dictionary<string, object>
             {
                 ["totalGb"] = Math.Round(totalGb, 2),
                 ["freeGb"] = Math.Round(freeGb, 2),
@@ -45,45 +46,33 @@ public class DiskSpaceHealthCheck : IHealthCheck
                 ["drive"] = drive.Name
             };
 
-            HealthCheckStatus status;
-            string description;
-
             if (freePercent < 2.0)
             {
-                status = HealthCheckStatus.Unhealthy;
-                description = $"Disk critically low: {freePercent:F1}% free ({freeGb:F1} GB / {totalGb:F1} GB). Immediate cleanup required.";
-            }
-            else if (freePercent < 10.0)
-            {
-                status = HealthCheckStatus.Degraded;
-                description = $"Disk space low: {freePercent:F1}% free ({freeGb:F1} GB / {totalGb:F1} GB).";
-            }
-            else
-            {
-                status = HealthCheckStatus.Healthy;
-                description = $"Disk space OK: {freePercent:F1}% free ({freeGb:F1} GB / {totalGb:F1} GB).";
+                return Task.FromResult(HealthCheckResult.Unhealthy(
+                    $"Disk critically low: {freePercent:F1}% free ({freeGb:F1} GB / {totalGb:F1} GB). Immediate cleanup required.",
+                    null,
+                    data));
             }
 
-            return Task.FromResult(new HealthCheckEntry
+            if (freePercent < 10.0)
             {
-                Name = Name,
-                Status = status,
-                DurationMs = sw.ElapsedMilliseconds,
-                Description = description,
-                Data = data
-            });
+                return Task.FromResult(HealthCheckResult.Degraded(
+                    $"Disk space low: {freePercent:F1}% free ({freeGb:F1} GB / {totalGb:F1} GB).",
+                    null,
+                    data));
+            }
+
+            return Task.FromResult(HealthCheckResult.Healthy(
+                $"Disk space OK: {freePercent:F1}% free ({freeGb:F1} GB / {totalGb:F1} GB).",
+                data));
         }
         catch (Exception ex)
         {
             sw.Stop();
-            return Task.FromResult(new HealthCheckEntry
-            {
-                Name = Name,
-                Status = HealthCheckStatus.Unhealthy,
-                DurationMs = sw.ElapsedMilliseconds,
-                Description = $"Disk space check failed: {ex.GetType().Name}",
-                Data = new Dictionary<string, object?> { ["error"] = ex.Message }
-            });
+            return Task.FromResult(HealthCheckResult.Unhealthy(
+                $"Disk space check failed: {ex.GetType().Name}",
+                ex,
+                new Dictionary<string, object> { ["error"] = ex.Message }));
         }
     }
 }

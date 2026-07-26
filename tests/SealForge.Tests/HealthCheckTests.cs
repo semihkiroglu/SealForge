@@ -2,6 +2,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.HealthChecks;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
@@ -10,176 +11,28 @@ using SealForge.Infrastructure.Services.HealthChecks;
 namespace SealForge.Tests;
 
 // ══════════════════════════════════════════════════════════════
-// 1. HealthCheckService — orchestrator tests
-// ══════════════════════════════════════════════════════════════
-
-public class HealthCheckServiceTests
-{
-    [Fact]
-    public async Task NoChecks_ReturnsHealthy()
-    {
-        var service = new HealthCheckService(Array.Empty<IHealthCheck>());
-        var report = await service.CheckAllAsync();
-
-        Assert.Equal(HealthCheckStatus.Healthy, report.Status);
-        Assert.NotNull(report.Components);
-        Assert.Empty(report.Components);
-        Assert.True(report.TotalDurationMs >= 0);
-    }
-
-    [Fact]
-    public async Task SingleHealthyCheck_ReturnsHealthy()
-    {
-        var check = new TestHealthCheck("test", HealthCheckStatus.Healthy, "OK");
-        var service = new HealthCheckService(new[] { check });
-
-        var report = await service.CheckAllAsync();
-
-        Assert.Equal(HealthCheckStatus.Healthy, report.Status);
-        Assert.Single(report.Components!);
-        Assert.Equal(HealthCheckStatus.Healthy, report.Components![0].Status);
-    }
-
-    [Fact]
-    public async Task SingleUnhealthyCheck_ReturnsUnhealthy()
-    {
-        var check = new TestHealthCheck("db", HealthCheckStatus.Unhealthy, "Down");
-        var service = new HealthCheckService(new[] { check });
-
-        var report = await service.CheckAllAsync();
-
-        Assert.Equal(HealthCheckStatus.Unhealthy, report.Status);
-    }
-
-    [Fact]
-    public async Task MixedChecks_WorstWins()
-    {
-        var checks = new IHealthCheck[]
-        {
-            new TestHealthCheck("a", HealthCheckStatus.Healthy, "ok"),
-            new TestHealthCheck("b", HealthCheckStatus.Degraded, "warn"),
-            new TestHealthCheck("c", HealthCheckStatus.Healthy, "ok"),
-            new TestHealthCheck("d", HealthCheckStatus.Unhealthy, "down"),
-        };
-        var service = new HealthCheckService(checks);
-
-        var report = await service.CheckAllAsync();
-
-        Assert.Equal(HealthCheckStatus.Unhealthy, report.Status);
-        Assert.Equal(4, report.Components!.Count);
-    }
-
-    [Fact]
-    public async Task DegradedOnly_ReturnsDegraded()
-    {
-        var checks = new IHealthCheck[]
-        {
-            new TestHealthCheck("a", HealthCheckStatus.Healthy, "ok"),
-            new TestHealthCheck("b", HealthCheckStatus.Degraded, "warn"),
-        };
-        var service = new HealthCheckService(checks);
-
-        var report = await service.CheckAllAsync();
-
-        Assert.Equal(HealthCheckStatus.Degraded, report.Status);
-    }
-
-    [Fact]
-    public async Task ThrowingCheck_ReturnsUnhealthyWithError()
-    {
-        var throwingCheck = new ThrowingHealthCheck("fail");
-        var healthyCheck = new TestHealthCheck("ok", HealthCheckStatus.Healthy, "ok");
-        var service = new HealthCheckService(new IHealthCheck[] { throwingCheck, healthyCheck });
-
-        var report = await service.CheckAllAsync();
-
-        Assert.Equal(HealthCheckStatus.Unhealthy, report.Status);
-        Assert.Equal(2, report.Components!.Count);
-
-        var errorEntry = report.Components.First(e => e.Name == "fail");
-        Assert.Equal(HealthCheckStatus.Unhealthy, errorEntry.Status);
-        Assert.Contains("unhandled exception", errorEntry.Description, StringComparison.OrdinalIgnoreCase);
-        Assert.NotNull(errorEntry.Data);
-        Assert.True(errorEntry.Data.ContainsKey("error"));
-    }
-
-    [Fact]
-    public async Task Report_HasTimestampAndDuration()
-    {
-        var service = new HealthCheckService(new[] { new TestHealthCheck("test", HealthCheckStatus.Healthy, "OK") });
-        var report = await service.CheckAllAsync();
-
-        Assert.NotEqual(default, report.Timestamp);
-        Assert.True(report.TotalDurationMs >= 0);
-    }
-
-    [Fact]
-    public void NullChecks_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() => new HealthCheckService(null!));
-    }
-
-    // ── Test helpers ──────────────────────────────────────────────
-
-    private sealed class TestHealthCheck : IHealthCheck
-    {
-        private readonly HealthCheckStatus _status;
-        private readonly string _description;
-
-        public string Name { get; }
-
-        public TestHealthCheck(string name, HealthCheckStatus status, string description)
-        {
-            Name = name;
-            _status = status;
-            _description = description;
-        }
-
-        public Task<HealthCheckEntry> CheckAsync(CancellationToken ct = default)
-        {
-            return Task.FromResult(new HealthCheckEntry
-            {
-                Name = Name,
-                Status = _status,
-                DurationMs = 1,
-                Description = _description
-            });
-        }
-    }
-
-    private sealed class ThrowingHealthCheck : IHealthCheck
-    {
-        public string Name { get; }
-        public ThrowingHealthCheck(string name) => Name = name;
-        public Task<HealthCheckEntry> CheckAsync(CancellationToken ct = default)
-            => throw new InvalidOperationException("Simulated failure");
-    }
-}
-
-// ══════════════════════════════════════════════════════════════
-// 2. DiskSpaceHealthCheck — unit tests (no DI needed)
+// 1. DiskSpaceHealthCheck — unit tests (no DI needed)
 // ══════════════════════════════════════════════════════════════
 
 public class DiskSpaceHealthCheckTests
 {
     [Fact]
-    public async Task Check_ReturnsValidEntry()
+    public async Task Check_ReturnsHealthyWithData()
     {
         var check = new DiskSpaceHealthCheck();
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal("DiskSpace", entry.Name);
-        Assert.NotNull(entry.Description);
-        Assert.True(entry.DurationMs >= 0);
-        Assert.NotNull(entry.Data);
-        Assert.True(entry.Data.ContainsKey("totalGb"));
-        Assert.True(entry.Data.ContainsKey("freeGb"));
-        Assert.True(entry.Data.ContainsKey("freePercent"));
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.NotNull(result.Description);
+        Assert.NotNull(result.Data);
+        Assert.True(result.Data.ContainsKey("totalGb"));
+        Assert.True(result.Data.ContainsKey("freeGb"));
+        Assert.True(result.Data.ContainsKey("freePercent"));
     }
 }
 
 // ══════════════════════════════════════════════════════════════
-// 3. TlsCertificateHealthCheck — unit tests (mocked service)
+// 2. TlsCertificateHealthCheck — unit tests (mocked service)
 // ══════════════════════════════════════════════════════════════
 
 public class TlsCertificateHealthCheckTests
@@ -189,12 +42,11 @@ public class TlsCertificateHealthCheckTests
     {
         var tlsService = new StubTlsService(hasMetadata: false);
         var check = new TlsCertificateHealthCheck(tlsService);
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal("TlsCertificate", entry.Name);
-        Assert.Equal(HealthCheckStatus.Healthy, entry.Status);
-        Assert.NotNull(entry.Data);
-        Assert.False((bool)entry.Data!["hasMetadata"]!);
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.NotNull(result.Data);
+        Assert.False((bool)result.Data["hasMetadata"]!);
     }
 
     [Fact]
@@ -207,9 +59,9 @@ public class TlsCertificateHealthCheckTests
             expiryWarning: false,
             fingerprintChanged: false);
         var check = new TlsCertificateHealthCheck(tlsService);
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthCheckStatus.Healthy, entry.Status);
+        Assert.Equal(HealthStatus.Healthy, result.Status);
     }
 
     [Fact]
@@ -222,9 +74,9 @@ public class TlsCertificateHealthCheckTests
             expiryWarning: false,
             fingerprintChanged: false);
         var check = new TlsCertificateHealthCheck(tlsService);
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthCheckStatus.Degraded, entry.Status);
+        Assert.Equal(HealthStatus.Degraded, result.Status);
     }
 
     [Fact]
@@ -237,9 +89,9 @@ public class TlsCertificateHealthCheckTests
             expiryWarning: true,
             fingerprintChanged: false);
         var check = new TlsCertificateHealthCheck(tlsService);
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthCheckStatus.Degraded, entry.Status);
+        Assert.Equal(HealthStatus.Degraded, result.Status);
     }
 
     [Fact]
@@ -252,15 +104,15 @@ public class TlsCertificateHealthCheckTests
             expiryWarning: false,
             fingerprintChanged: true);
         var check = new TlsCertificateHealthCheck(tlsService);
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthCheckStatus.Unhealthy, entry.Status);
-        Assert.NotNull(entry.Data);
-        Assert.True((bool)entry.Data!["fingerprintChanged"]!);
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.NotNull(result.Data);
+        Assert.True((bool)result.Data["fingerprintChanged"]!);
     }
 
     [Fact]
-    public async Task ReturnsEntryWithData()
+    public async Task ReturnsResultWithData()
     {
         var tlsService = new StubTlsService(
             hasMetadata: true,
@@ -269,12 +121,11 @@ public class TlsCertificateHealthCheckTests
             expiryWarning: false,
             fingerprintChanged: false);
         var check = new TlsCertificateHealthCheck(tlsService);
-        var entry = await check.CheckAsync();
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal("TlsCertificate", entry.Name);
-        Assert.True(entry.DurationMs >= 0);
-        Assert.NotNull(entry.Data);
-        Assert.Equal("HTTPS", entry.Data["mode"]);
+        Assert.NotNull(result.Description);
+        Assert.NotNull(result.Data);
+        Assert.Equal("HTTPS", result.Data["mode"]);
     }
 
     [Fact]
@@ -327,74 +178,66 @@ public class TlsCertificateHealthCheckTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 4. DI Registration Tests — verify all health checks resolve
+// 3. DI Registration Tests — verify all health checks resolve via AddHealthChecks
 // ══════════════════════════════════════════════════════════════
 
 public class HealthCheckDIRegistrationTests
 {
     [Fact]
-    public void AllHealthChecks_CanBeResolved()
+    public void AddHealthChecks_ResolvesHealthCheckService()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
 
-        // Use InMemory DB for the DB-dependent checks
         services.AddDbContext<SealForgeDbContext>(options =>
             options.UseInMemoryDatabase($"HealthCheckDI_{Guid.NewGuid():N}"));
 
-        // Register TLS stub (no real TLS metadata needed in tests)
         services.AddSingleton<ITlsCertificateMetadataService>(new DiStubTlsService());
 
-        // Register DiskSpace check (no DI deps)
-        services.AddScoped<IHealthCheck, DiskSpaceHealthCheck>();
-        services.AddScoped<IHealthCheck, TlsCertificateHealthCheck>();
-        services.AddScoped<IHealthCheck, PostgresHealthCheck>();
-        services.AddScoped<IHealthCheck, WorkerLivenessHealthCheck>();
-        services.AddScoped<IHealthCheckService, HealthCheckService>();
+        services.AddHealthChecks()
+            .AddCheck<DiskSpaceHealthCheck>("disk-space")
+            .AddCheck<TlsCertificateHealthCheck>("tls-certificate")
+            .AddCheck<WorkerLivenessHealthCheck>("worker-liveness");
 
         var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
 
-        var healthChecks = scope.ServiceProvider.GetServices<IHealthCheck>().ToList();
-        Assert.Equal(4, healthChecks.Count);
-
-        var names = healthChecks.Select(h => h.Name).ToList();
-        Assert.Contains("DiskSpace", names);
-        Assert.Contains("TlsCertificate", names);
-        Assert.Contains("PostgreSQL", names);
-        Assert.Contains("WorkerLiveness", names);
+        var checkService = provider.GetRequiredService<HealthCheckService>();
+        Assert.NotNull(checkService);
     }
 
     [Fact]
     public async Task AllChecks_ExecuteWithoutThrowing()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
+
         services.AddDbContext<SealForgeDbContext>(options =>
             options.UseInMemoryDatabase($"HealthCheckExec_{Guid.NewGuid():N}"));
 
         services.AddSingleton<ITlsCertificateMetadataService>(new DiStubTlsService());
 
-        services.AddScoped<IHealthCheck, DiskSpaceHealthCheck>();
-        services.AddScoped<IHealthCheck, TlsCertificateHealthCheck>();
-        services.AddScoped<IHealthCheck, PostgresHealthCheck>();
-        services.AddScoped<IHealthCheck, WorkerLivenessHealthCheck>();
-        services.AddScoped<IHealthCheckService, HealthCheckService>();
+        services.AddHealthChecks()
+            .AddCheck<DiskSpaceHealthCheck>("disk-space")
+            .AddCheck<TlsCertificateHealthCheck>("tls-certificate")
+            .AddCheck<WorkerLivenessHealthCheck>("worker-liveness");
 
         var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var service = scope.ServiceProvider.GetRequiredService<IHealthCheckService>();
+        var checkService = provider.GetRequiredService<HealthCheckService>();
 
-        var report = await service.CheckAllAsync();
+        var report = await checkService.CheckHealthAsync();
 
         Assert.NotNull(report);
-        Assert.NotNull(report.Components);
-        Assert.Equal(4, report.Components!.Count);
+        Assert.Equal(3, report.Entries.Count);
 
-        foreach (var entry in report.Components)
+        foreach (var entry in report.Entries)
         {
-            Assert.False(string.IsNullOrWhiteSpace(entry.Name));
-            Assert.False(string.IsNullOrWhiteSpace(entry.Description));
-            Assert.True(entry.DurationMs >= 0);
+            Assert.False(string.IsNullOrWhiteSpace(entry.Key));
+            Assert.False(string.IsNullOrWhiteSpace(entry.Value.Description));
         }
+
+        Assert.Contains(report.Entries, e => e.Key == "disk-space");
+        Assert.Contains(report.Entries, e => e.Key == "tls-certificate");
+        Assert.Contains(report.Entries, e => e.Key == "worker-liveness");
     }
 
     // ── DI stub ───────────────────────────────────────────────────
@@ -419,59 +262,5 @@ public class HealthCheckDIRegistrationTests
             FingerprintChanged = false,
             ExpiryWarning = false
         };
-    }
-}
-
-// ══════════════════════════════════════════════════════════════
-// 5. HealthCheckEntry model validation
-// ══════════════════════════════════════════════════════════════
-
-public class HealthCheckEntryModelTests
-{
-    [Fact]
-    public void HealthCheckEntry_SerializesCorrectly()
-    {
-        var entry = new HealthCheckEntry
-        {
-            Name = "TestCheck",
-            Status = HealthCheckStatus.Healthy,
-            DurationMs = 42,
-            Description = "All good",
-            Data = new Dictionary<string, object?>
-            {
-                ["key"] = "value",
-                ["number"] = 123
-            }
-        };
-
-        var json = System.Text.Json.JsonSerializer.Serialize(entry);
-        Assert.Contains("\"TestCheck\"", json);
-        Assert.Contains("\"Healthy\"", json);
-        Assert.Contains("\"All good\"", json);
-    }
-
-    [Fact]
-    public void HealthCheckReport_SerializesCorrectly()
-    {
-        var report = new HealthCheckReport
-        {
-            Status = HealthCheckStatus.Degraded,
-            Timestamp = new DateTimeOffset(2026, 7, 25, 12, 0, 0, TimeSpan.Zero),
-            TotalDurationMs = 100,
-            Components = new[]
-            {
-                new HealthCheckEntry
-                {
-                    Name = "DB",
-                    Status = HealthCheckStatus.Healthy,
-                    DurationMs = 10,
-                    Description = "OK"
-                }
-            }
-        };
-
-        var json = System.Text.Json.JsonSerializer.Serialize(report);
-        Assert.Contains("\"Degraded\"", json);
-        Assert.Contains("\"DB\"", json);
     }
 }
