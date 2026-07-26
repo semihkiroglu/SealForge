@@ -104,6 +104,7 @@ builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
 builder.Services.AddScoped<SecurityStampValidator>();
+builder.Services.AddScoped<SessionManagementService>();
 builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
@@ -150,37 +151,19 @@ builder.Services
                 var now = DateTimeOffset.UtcNow;
                 var principal = context.Principal;
 
-                if (principal == null)
+                var sessionManagement = context.HttpContext.RequestServices
+                    .GetRequiredService<SessionManagementService>();
+                var sessionResult = await sessionManagement.ValidateAsync(
+                    principal,
+                    now,
+                    context.HttpContext.RequestAborted);
+                if (!sessionResult.IsValid)
                 {
                     context.RejectPrincipal();
                     return;
                 }
 
-                // Check session creation time for absolute lifetime
-                var sessionCreatedAtStr = principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
-                if (string.IsNullOrWhiteSpace(sessionCreatedAtStr) ||
-                    !DateTimeOffset.TryParse(sessionCreatedAtStr, out var sessionCreatedAt))
-                {
-                    context.RejectPrincipal();
-                    return;
-                }
-
-                if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
-                {
-                    context.RejectPrincipal();
-                    return;
-                }
-
-                // Check last activity time for idle timeout
-                var lastActivityAtStr = principal.FindFirst(AuthConstants.LastActivityAtClaim)?.Value;
-                if (string.IsNullOrWhiteSpace(lastActivityAtStr) ||
-                    !DateTimeOffset.TryParse(lastActivityAtStr, out var lastActivityAt))
-                {
-                    context.RejectPrincipal();
-                    return;
-                }
-
-                if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
+                if (principal is null)
                 {
                     context.RejectPrincipal();
                     return;
@@ -199,16 +182,8 @@ builder.Services
 
                 // Update last activity timestamp and renew the cookie
                 // (claims mutation requires re-issuing the ticket)
-                var identity = principal.Identity as ClaimsIdentity;
-                if (identity != null)
+                if (SessionManagementService.RefreshLastActivityClaim(principal, now))
                 {
-                    // Remove old last_activity_at
-                    var oldClaim = identity.FindFirst(AuthConstants.LastActivityAtClaim);
-                    if (oldClaim != null)
-                    {
-                        identity.RemoveClaim(oldClaim);
-                    }
-                    identity.AddClaim(new Claim(AuthConstants.LastActivityAtClaim, now.ToString("O")));
                     context.ShouldRenew = true;
                 }
             }

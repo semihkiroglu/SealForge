@@ -73,6 +73,7 @@ public static class AuditEventTypes
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
     public const string MfaEnrollmentFailure = "MfaEnrollmentFailure";
+<<<<<<< HEAD
     public const string PostgreSqlBackupCreated = "PostgreSqlBackupCreated";
     public const string PostgreSqlBackupFailed = "PostgreSqlBackupFailed";
     public const string PostgreSqlRestoreStarted = "PostgreSqlRestoreStarted";
@@ -88,6 +89,8 @@ public static class AuditEventTypes
     public const string ApiClientEnabled = "ApiClientEnabled";
     public const string ApiClientDisabled = "ApiClientDisabled";
     public const string ApiClientKeyRotated = "ApiClientKeyRotated";
+    public const string SessionTimeout = "SessionTimeout";
+    public const string IdleExpiry = "IdleExpiry";
 }
 
 public static class AuditOutcomes

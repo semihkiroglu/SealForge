@@ -1346,7 +1346,118 @@ public class AuthConstantsTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 10. Login Claims Behavior — verify session + MFA claims
+// 10. Session Management — timeout, idle expiry, and renewal audit
+// ══════════════════════════════════════════════════════════════
+
+public class SessionManagementServiceTests
+{
+    [Fact]
+    public async Task Validate_AbsoluteLifetimeExceeded_RejectsAndAuditsSessionTimeout()
+    {
+        var auditService = new RecordingAuditService();
+        var service = new SessionManagementService(
+            auditService,
+            NullLogger<SessionManagementService>.Instance);
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var principal = CreatePrincipal(
+            userId,
+            now - AuthConstants.SessionAbsoluteLifetime - TimeSpan.FromSeconds(1),
+            now - TimeSpan.FromMinutes(1));
+
+        var result = await service.ValidateAsync(principal, now);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(SessionExpiryReason.SessionTimeout, result.ExpiryReason);
+        var audit = Assert.Single(auditService.AuditRecords);
+        Assert.Equal(AuditEventTypes.SessionTimeout, audit.EventType);
+        Assert.Equal(AuditOutcomes.Denied, audit.Outcome);
+        Assert.Equal(AuditActorTypes.User, audit.ActorType);
+        Assert.Equal(userId, audit.ActorUserId);
+        Assert.Equal("AbsoluteLifetimeExceeded", audit.Metadata!["Reason"]?.ToString());
+    }
+
+    [Fact]
+    public async Task Validate_IdleTimeoutExceeded_RejectsAndAuditsIdleExpiry()
+    {
+        var auditService = new RecordingAuditService();
+        var service = new SessionManagementService(
+            auditService,
+            NullLogger<SessionManagementService>.Instance);
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var principal = CreatePrincipal(
+            userId,
+            now - TimeSpan.FromMinutes(30),
+            now - AuthConstants.SessionIdleTimeout - TimeSpan.FromSeconds(1));
+
+        var result = await service.ValidateAsync(principal, now);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(SessionExpiryReason.IdleExpiry, result.ExpiryReason);
+        var audit = Assert.Single(auditService.AuditRecords);
+        Assert.Equal(AuditEventTypes.IdleExpiry, audit.EventType);
+        Assert.Equal(AuditOutcomes.Denied, audit.Outcome);
+        Assert.Equal(userId, audit.ActorUserId);
+        Assert.Equal("IdleTimeoutExceeded", audit.Metadata!["Reason"]?.ToString());
+    }
+
+    [Fact]
+    public async Task Validate_ActiveSession_IsValidWithoutExpiryAudit()
+    {
+        var auditService = new RecordingAuditService();
+        var service = new SessionManagementService(
+            auditService,
+            NullLogger<SessionManagementService>.Instance);
+        var now = DateTimeOffset.UtcNow;
+        var principal = CreatePrincipal(
+            Guid.NewGuid(),
+            now - TimeSpan.FromMinutes(5),
+            now - TimeSpan.FromMinutes(1));
+
+        var result = await service.ValidateAsync(principal, now);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(SessionExpiryReason.None, result.ExpiryReason);
+        Assert.Empty(auditService.AuditRecords);
+    }
+
+    [Fact]
+    public void RefreshLastActivityClaim_ReplacesExistingClaim()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var principal = CreatePrincipal(
+            Guid.NewGuid(),
+            now - TimeSpan.FromMinutes(5),
+            now - TimeSpan.FromMinutes(1));
+
+        var refreshed = SessionManagementService.RefreshLastActivityClaim(principal, now);
+
+        Assert.True(refreshed);
+        var claims = principal.FindAll(AuthConstants.LastActivityAtClaim).ToList();
+        Assert.Single(claims);
+        Assert.Equal(now.ToString("O"), claims[0].Value);
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(
+        Guid userId,
+        DateTimeOffset sessionCreatedAt,
+        DateTimeOffset lastActivityAt)
+    {
+        var identity = new ClaimsIdentity(
+            new List<Claim>
+            {
+                new(AuthConstants.AdminUserIdClaim, userId.ToString()),
+                new(AuthConstants.SessionCreatedAtClaim, sessionCreatedAt.ToString("O")),
+                new(AuthConstants.LastActivityAtClaim, lastActivityAt.ToString("O")),
+            },
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        return new ClaimsPrincipal(identity);
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 11. Login Claims Behavior — verify session + MFA claims
 // ══════════════════════════════════════════════════════════════
 
 public class InteractiveLoginClaimsTests
