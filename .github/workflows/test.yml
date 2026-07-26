@@ -58,13 +58,9 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq softhsm2 opensc osslsigncode zip
-<<<<<<< HEAD
           # Java 17+ (Jsign requirement)
           sudo apt-get install -y -qq openjdk-17-jre-headless
           # Download Jsign
-=======
-          sudo apt-get install -y -qq openjdk-17-jre-headless
->>>>>>> bridge2/059-full-artifact-type-pipeline-tests
           sudo mkdir -p /opt
           sudo curl -fsSL -o /opt/jsign.jar https://github.com/ebourg/jsign/releases/download/7.5/jsign-7.5.jar
           echo "SoftHSM + Jsign tools installed"

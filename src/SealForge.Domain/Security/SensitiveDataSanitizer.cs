@@ -36,7 +36,7 @@ public static partial class SensitiveDataSanitizer
     }
 
     [GeneratedRegex(
-        @"""?(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|pin|secret|privateKey|fileContent|requestBody)""?\s*[=:]\s*""?[^""\s,;}\]]+""?|--storepass[= ]\s*\S+",
+        @"""?(password|apiKey|api_key|apikey|recoveryCode|setupCode|totpSecret|bindSecret|plaintextCode|tokenPin|token_pin|pin|secret|privateKey|fileContent|requestBody)""?\s*[=:]\s*""?[^""\s,;}\]]+""?|--storepass[= ]\s*\S+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex SensitivePatternRegex();
 }
