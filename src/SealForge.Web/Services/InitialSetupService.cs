@@ -315,10 +315,8 @@ public class InitialSetupService
         }
         else
         {
-            // Should not happen after our check, but handle idempotently
-            // by setting the value via reflection since the entity uses private setters
-            var valueProp = typeof(RuntimeConfiguration).GetProperty("Value")!;
-            valueProp.SetValue(existingCompleted, "true");
+            // Should not happen after our check, but handle idempotently.
+            existingCompleted.SetValue("true");
         }
 
         // 5. Audit setup completion (no secrets/codes in audit)
