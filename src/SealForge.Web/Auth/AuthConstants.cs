@@ -44,6 +44,18 @@ public static class AuthConstants
     /// <summary>Claim type indicating the authentication method (apikey or interactive).</summary>
     public const string AuthMethodClaim = "sealforge:auth_method";
 
+    /// <summary>Claim type for the selected authentication realm ID.</summary>
+    public const string RealmIdClaim = "sealforge:realm_id";
+
+    /// <summary>Compatibility alias for the selected authentication realm ID claim.</summary>
+    public const string AuthRealmIdClaim = RealmIdClaim;
+
+    /// <summary>Claim type for the selected authentication realm name.</summary>
+    public const string RealmNameClaim = "sealforge:realm_name";
+
+    /// <summary>Compatibility alias for the selected authentication realm name claim.</summary>
+    public const string AuthRealmNameClaim = RealmNameClaim;
+
     /// <summary>Claim value for API key authentication method.</summary>
     public const string AuthMethodApiKey = "apikey";
 

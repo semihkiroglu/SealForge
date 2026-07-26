@@ -28,18 +28,41 @@
     }
 
     <MudForm>
+        @if (IsLoadingRealms)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+        }
+        else if (LoginRealms.Count == 0)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+                No authentication realm is available. Contact an administrator.
+            </MudAlert>
+        }
+        else
+        {
+            <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Class="mb-2">
+                @foreach (var realm in LoginRealms)
+                {
+                    <MudSelectItem T="Guid" Value="@realm.Id">@realm.DisplayName</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
         <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
                       Margin="Margin.Dense" Required="true" Immediate="true" />
         <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
                       Margin="Margin.Dense" Required="true" InputType="InputType.Password" />
-        <MudTextField @bind-Value="TotpCode" Label="TOTP Code (if MFA enrolled)" Variant="Variant.Outlined"
+        <MudTextField @bind-Value="TotpCode" Label="TOTP Code (required)" Variant="Variant.Outlined"
                       Margin="Margin.Dense" Placeholder="000000" MaxLength="6" />
         <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
             Enter the 6-digit code from your authenticator app
         </MudText>
 
         <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
-                   OnClick="LoginWithPassword" Disabled="@IsLoggingIn" Class="mb-4 sf-login-btn">
+                   OnClick="LoginWithPassword"
+                   Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)"
+                   Class="mb-4 sf-login-btn">
             @(IsLoggingIn ? "Signing in..." : "Sign In")
         </MudButton>
 
@@ -49,7 +72,8 @@
         <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
                       Margin="Margin.Dense" />
         <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
-                   OnClick="LoginWithRecoveryCode" Disabled="@IsLoggingIn">
+                   OnClick="LoginWithRecoveryCode"
+                   Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)">
             Use Recovery Code
         </MudButton>
         <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
@@ -70,6 +94,9 @@
 </style>
 
 @code {
+    private IReadOnlyList<LoginRealmOption> LoginRealms { get; set; } = Array.Empty<LoginRealmOption>();
+    private Guid SelectedRealmId { get; set; }
+    private bool IsLoadingRealms { get; set; } = true;
     private string? Username { get; set; }
     private string? Password { get; set; }
     private string? TotpCode { get; set; }
@@ -78,8 +105,31 @@
     private string? Message { get; set; }
     private bool IsLoggingIn { get; set; }
 
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            LoginRealms = await LoginService.GetLoginRealmsAsync();
+            SelectedRealmId = LoginRealms.FirstOrDefault()?.Id ?? Guid.Empty;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Unable to load authentication realms: {ex.Message}";
+        }
+        finally
+        {
+            IsLoadingRealms = false;
+        }
+    }
+
     private async Task LoginWithPassword()
     {
+        if (SelectedRealmId == Guid.Empty)
+        {
+            ErrorMessage = "Select an authentication realm.";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
         {
             ErrorMessage = "Username and password are required.";
@@ -92,7 +142,11 @@
 
         try
         {
-            var result = await LoginService.LoginWithPasswordAsync(Username, Password, TotpCode);
+            var result = await LoginService.LoginWithPasswordAsync(
+                SelectedRealmId,
+                Username,
+                Password,
+                TotpCode);
 
             if (!result.Success)
             {
@@ -134,6 +188,12 @@
 
     private async Task LoginWithRecoveryCode()
     {
+        if (SelectedRealmId == Guid.Empty)
+        {
+            ErrorMessage = "Select an authentication realm.";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(RecoveryCode))
         {
             ErrorMessage = "Username and recovery code are required.";
@@ -146,7 +206,10 @@
 
         try
         {
-            var result = await LoginService.LoginWithRecoveryCodeAsync(Username, RecoveryCode);
+            var result = await LoginService.LoginWithRecoveryCodeAsync(
+                SelectedRealmId,
+                Username,
+                RecoveryCode);
 
             if (!result.Success)
             {

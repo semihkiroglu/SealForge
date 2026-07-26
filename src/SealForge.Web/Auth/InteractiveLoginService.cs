@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OtpNet;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Policies;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
@@ -15,6 +16,9 @@ namespace SealForge.Web.Auth;
 /// Result of an interactive login attempt.
 /// </summary>
 public record InteractiveLoginResult(bool Success, string? FailureReason, ClaimsPrincipal? Principal);
+
+/// <summary>Safe realm option exposed to the login UI.</summary>
+public sealed record LoginRealmOption(Guid Id, string Name, string DisplayName);
 
 /// <summary>
 /// Result of a passkey (FIDO2) assertion attempt. **Future capability — NOT available in V1.0.0.**
@@ -47,13 +51,17 @@ public class InteractiveLoginService
     private readonly ISecretProtector _secretProtector;
     private readonly ILogger<InteractiveLoginService> _logger;
     private readonly IAuditService _auditService;
+    private readonly ILdapLoginPolicy _ldapLoginPolicy;
+    private readonly ILdapAuthenticator _ldapAuthenticator;
 
     public InteractiveLoginService(
         SealForgeDbContext db,
         IInteractiveMfaPolicy mfaPolicy,
         ISecretProtector secretProtector,
         ILogger<InteractiveLoginService> logger,
-        IAuditService auditService)
+        IAuditService auditService,
+        ILdapLoginPolicy? ldapLoginPolicy = null,
+        ILdapAuthenticator? ldapAuthenticator = null)
     {
         _db = db;
         _passwordHasher = new PasswordHasher<User>();
@@ -61,51 +69,116 @@ public class InteractiveLoginService
         _secretProtector = secretProtector;
         _logger = logger;
         _auditService = auditService;
+        _ldapLoginPolicy = ldapLoginPolicy ?? new LdapLoginPolicy();
+        _ldapAuthenticator = ldapAuthenticator ?? new UnavailableLdapAuthenticator();
     }
 
     /// <summary>
-    /// Attempts password+TOTP login for a user in the Local realm.
-    /// Returns a <see cref="ClaimsPrincipal"/> on success that includes
-    /// the admin claim and MFA claim only if the user is an admin with valid TOTP.
-    ///
-    /// TOTP is mandatory for all interactive users per V1 policy.
-    /// A user without enrolled MFA cannot proceed with interactive login.
+    /// Backwards-compatible local-realm login entry point. The login UI uses the
+    /// realm-selecting overload below; this overload is retained for callers that
+    /// explicitly target the built-in local realm.
     /// </summary>
     public async Task<InteractiveLoginResult> LoginWithPasswordAsync(
         string username,
         string password,
         string? totpCode = null)
     {
-        // Find the user by username in the Local (built-in) realm
-        var localRealm = await _db.AuthRealms
-            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
-
+        var localRealm = await FindLocalRealmAsync();
         if (localRealm == null)
         {
             return Failure("Local authentication realm not configured");
         }
 
+        return await LoginWithPasswordAsync(localRealm.Id, username, password, totpCode);
+    }
+
+    /// <summary>
+    /// Attempts login against the realm selected by the user. No global LDAP/local
+    /// mode exists: the selected realm determines the authentication mechanism.
+    /// </summary>
+    public async Task<InteractiveLoginResult> LoginWithPasswordAsync(
+        Guid realmId,
+        string username,
+        string password,
+        string? totpCode = null,
+        CancellationToken cancellationToken = default)
+    {
+        var realm = await FindLoginRealmAsync(realmId, cancellationToken);
+        if (realm == null)
+        {
+            return Failure("Selected authentication realm is unavailable");
+        }
+
+        if (realm.IsLocal)
+        {
+            return await LoginLocalAsync(realm, username, password, totpCode, cancellationToken);
+        }
+
+        return await LoginLdapAsync(realm, username, password, totpCode, cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns only enabled, login-enabled realms. Bind settings and secrets are
+    /// deliberately not projected into this DTO.
+    /// </summary>
+    public async Task<IReadOnlyList<LoginRealmOption>> GetLoginRealmsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.AuthRealms
+            .AsNoTracking()
+            .Where(r => r.Enabled && r.LoginEnabled)
+            .OrderByDescending(r => r.IsBuiltIn)
+            .ThenBy(r => r.DisplayName)
+            .Select(r => new LoginRealmOption(r.Id, r.Name, r.DisplayName))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Compatibility name for callers that use the available-realms terminology.</summary>
+    public Task<IReadOnlyList<LoginRealmOption>> GetAvailableRealms(
+        CancellationToken cancellationToken = default)
+        => GetLoginRealmsAsync(cancellationToken);
+
+    private Task<AuthRealm?> FindLocalRealmAsync()
+        => _db.AuthRealms
+            .FirstOrDefaultAsync(r =>
+                r.IsBuiltIn &&
+                r.Name.ToLower() == AuthRealm.LocalRealmName &&
+                r.Enabled &&
+                r.LoginEnabled);
+
+    private Task<AuthRealm?> FindLoginRealmAsync(
+        Guid realmId,
+        CancellationToken cancellationToken)
+        => _db.AuthRealms
+            .FirstOrDefaultAsync(r =>
+                r.Id == realmId &&
+                r.Enabled &&
+                r.LoginEnabled,
+                cancellationToken);
+
+    private async Task<InteractiveLoginResult> LoginLocalAsync(
+        AuthRealm realm,
+        string username,
+        string password,
+        string? totpCode,
+        CancellationToken cancellationToken)
+    {
         var identity = await _db.UserIdentities
             .Include(ui => ui.AuthRealm)
             .FirstOrDefaultAsync(ui =>
-                ui.AuthRealmId == localRealm.Id &&
+                ui.AuthRealmId == realm.Id &&
                 ui.Username == username &&
-                ui.Enabled);
+                ui.Enabled,
+                cancellationToken);
 
-        if (identity == null)
+        if (identity == null || string.IsNullOrWhiteSpace(identity.PasswordHash))
         {
             await AuditLoginFailure(null, "UserNotFoundOrDisabled", "Invalid username or password");
             return Failure("Invalid username or password");
         }
 
-        // Validate password hash using ASP.NET Core PasswordHasher
-        if (string.IsNullOrEmpty(identity.PasswordHash))
-        {
-            await AuditLoginFailure(identity.UserId, "NoPasswordHash", "Invalid username or password");
-            return Failure("Invalid username or password");
-        }
-
-        var user = await _db.Users.FindAsync(identity.UserId);
+        var user = await _db.Users
+            .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
         if (user == null || !user.Enabled)
         {
             await AuditLoginFailure(identity.UserId, "UserDisabled", "User account is disabled");
@@ -119,51 +192,110 @@ public class InteractiveLoginService
             return Failure("Invalid username or password");
         }
 
-        // Load MFA state
+        return await CompleteInteractiveLoginAsync(user, realm, totpCode, cancellationToken);
+    }
+
+    private async Task<InteractiveLoginResult> LoginLdapAsync(
+        AuthRealm realm,
+        string username,
+        string password,
+        string? totpCode,
+        CancellationToken cancellationToken)
+    {
+        // Lookup is intentionally constrained to the selected realm and an
+        // existing identity. There is no LDAP auto-provision or username/email merge.
+        var identity = await _db.UserIdentities
+            .Include(ui => ui.AuthRealm)
+            .FirstOrDefaultAsync(ui =>
+                ui.AuthRealmId == realm.Id &&
+                ui.Username == username &&
+                ui.Enabled,
+                cancellationToken);
+
+        if (identity == null)
+        {
+            await AuditLoginFailure(null, "LdapIdentityNotFound", "Invalid username or password");
+            return Failure("Invalid username or password");
+        }
+
+        var user = await _db.Users
+            .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
+        var policyResult = _ldapLoginPolicy.CanLogin(user, identity);
+        if (!policyResult.Allowed || user == null)
+        {
+            await AuditLoginFailure(user?.Id, "LdapIdentityDenied", policyResult.Reason);
+            return Failure(policyResult.Reason);
+        }
+
+        // The provider is fail-closed when LDAP is unavailable. Crucially, this
+        // path never falls back to PasswordHash, even if legacy data is malformed.
+        var ldapResult = await _ldapAuthenticator.AuthenticateAsync(
+            realm,
+            identity,
+            password,
+            cancellationToken);
+        if (!ldapResult.Succeeded)
+        {
+            await AuditLoginFailure(user.Id, "LdapAuthenticationFailed", ldapResult.FailureReason ?? "LDAP authentication failed");
+            return Failure(ldapResult.FailureReason ?? "LDAP authentication failed");
+        }
+
+        // A provider must not silently authenticate a different directory object
+        // than the one explicitly linked to this SealForge identity.
+        if (!string.IsNullOrWhiteSpace(ldapResult.DistinguishedName) &&
+            !string.Equals(
+                ldapResult.DistinguishedName,
+                identity.DistinguishedName,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            await AuditLoginFailure(user.Id, "LdapIdentityMismatch", "LDAP identity does not match the linked SealForge identity");
+            return Failure("LDAP identity does not match the linked SealForge identity");
+        }
+
+        return await CompleteInteractiveLoginAsync(user, realm, totpCode, cancellationToken);
+    }
+
+    private async Task<InteractiveLoginResult> CompleteInteractiveLoginAsync(
+        User user,
+        AuthRealm realm,
+        string? totpCode,
+        CancellationToken cancellationToken)
+    {
         var mfaState = await _db.MfaStates
-            .FirstOrDefaultAsync(ms => ms.UserId == user.Id);
+            .FirstOrDefaultAsync(ms => ms.UserId == user.Id, cancellationToken);
 
-        // Check MFA policy — TOTP is mandatory
-        if (mfaState != null)
+        // MFA is mandatory for every interactive realm, including LDAP. A missing
+        // state is not an enrollment session; login must fail closed.
+        if (mfaState == null)
         {
-            var mfaResult = _mfaPolicy.CanProceed(mfaState);
-            if (!mfaResult.Allowed)
-            {
-                await AuditTotpFailure(user.Id, "MfaPolicyDenied", mfaResult.Reason);
-                return Failure(mfaResult.Reason);
-            }
-
-            // If MFA is enrolled, validate TOTP code
-            if (mfaState.Enrolled)
-            {
-                if (string.IsNullOrWhiteSpace(totpCode))
-                {
-                    await AuditTotpFailure(user.Id, "TotpMissing", "TOTP code is required");
-                    return Failure("TOTP code is required");
-                }
-
-                if (!ValidateTotpCode(mfaState, totpCode))
-                {
-                    await AuditTotpFailure(user.Id, "InvalidTotp", "Invalid TOTP code");
-                    return Failure("Invalid TOTP code");
-                }
-            }
-            else
-            {
-                // MfaState exists but not enrolled — user needs to enroll
-                // Allow limited session (no MFA claim) for enrollment flow
-            }
-        }
-        else
-        {
-            // No MfaState record — user hasn't enrolled MFA
-            // Allow limited session for enrollment flow
+            await AuditTotpFailure(user.Id, "MfaNotEnrolled", "MFA enrollment is required");
+            return Failure("MFA enrollment is required");
         }
 
-        // Build claims
-        var isMfaEnrolledAndValid = mfaState?.Enrolled == true;
+        var mfaResult = _mfaPolicy.CanProceed(mfaState);
+        if (!mfaResult.Allowed || !mfaState.Enrolled)
+        {
+            var reason = mfaResult.Allowed
+                ? "MFA enrollment is required"
+                : mfaResult.Reason;
+            await AuditTotpFailure(user.Id, "MfaPolicyDenied", reason);
+            return Failure(reason);
+        }
+
+        if (string.IsNullOrWhiteSpace(totpCode))
+        {
+            await AuditTotpFailure(user.Id, "TotpMissing", "TOTP code is required");
+            return Failure("TOTP code is required");
+        }
+
+        if (!ValidateTotpCode(mfaState, totpCode))
+        {
+            await AuditTotpFailure(user.Id, "InvalidTotp", "Invalid TOTP code");
+            return Failure("Invalid TOTP code");
+        }
+
+        var isMfaEnrolledAndValid = true;
         var now = DateTimeOffset.UtcNow;
-
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, user.DisplayName),
@@ -171,29 +303,27 @@ public class InteractiveLoginService
             new(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(AuthConstants.AuthRealmIdClaim, realm.Id.ToString()),
+            new(AuthConstants.AuthRealmNameClaim, realm.Name),
             new(ClaimTypes.Role, "InteractiveUser"),
-            // Security stamp for session revocation validation
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
-            // Session lifecycle claims for absolute lifetime and idle timeout
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
         };
 
-        // Only add MFA claims if TOTP was validated
         if (isMfaEnrolledAndValid)
         {
             claims.Add(new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue));
             claims.Add(new(AuthConstants.MfaVerifiedAtClaim, now.ToString("O")));
         }
 
-        // Only add admin role claim if the user is an admin AND MFA is authenticated
         if (user.IsAdmin && isMfaEnrolledAndValid)
         {
             claims.Add(new(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue));
         }
 
-        var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-        var principal = new ClaimsPrincipal(identity_);
+        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = new ClaimsPrincipal(identity);
 
         await _auditService.RecordAuditAsync(new AuditRecord(
             "InteractiveLogin",
@@ -203,104 +333,95 @@ public class InteractiveLoginService
             ActorUserId: user.Id,
             Metadata: new Dictionary<string, object?>
             {
+                ["Realm"] = realm.Name,
                 ["MfaEnrolled"] = isMfaEnrolledAndValid,
                 ["IsAdmin"] = user.IsAdmin
             }),
-            CancellationToken.None);
+            cancellationToken);
 
         _logger.LogInformation(
-            "Interactive login success for user {UserId} (Admin: {IsAdmin}, MFA: {MfaEnrolled})",
-            user.Id, user.IsAdmin, isMfaEnrolledAndValid);
+            "Interactive login success for user {UserId} in realm {Realm} (Admin: {IsAdmin}, MFA: {MfaEnrolled})",
+            user.Id, realm.Name, user.IsAdmin, isMfaEnrolledAndValid);
 
         return new InteractiveLoginResult(true, null, principal);
     }
 
     /// <summary>
-    /// Handles recovery code usage. When a recovery code is used, MFA re-enrollment
-    /// is required per V1 policy. This method validates the recovery code hash
-    /// against stored hashed recovery codes and marks it used.
-    /// Returns the login principal (without MFA claim) so the user can access
-    /// the re-enrollment page only.
+    /// Handles recovery code usage for the built-in local realm. Recovery login is
+    /// a limited re-enrollment session and does not grant MFA/admin claims.
     /// </summary>
     public async Task<InteractiveLoginResult> LoginWithRecoveryCodeAsync(
         string username,
         string recoveryCode)
     {
-        var localRealm = await _db.AuthRealms
-            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
-
+        var localRealm = await FindLocalRealmAsync();
         if (localRealm == null)
         {
             return Failure("Local authentication realm not configured");
         }
 
+        return await LoginWithRecoveryCodeAsync(localRealm.Id, username, recoveryCode);
+    }
+
+    /// <summary>
+    /// Handles recovery login for the selected realm. LDAP recovery is deliberately
+    /// rejected in V1 so a recovery code cannot bypass LDAP availability checks.
+    /// </summary>
+    public async Task<InteractiveLoginResult> LoginWithRecoveryCodeAsync(
+        Guid realmId,
+        string username,
+        string recoveryCode,
+        CancellationToken cancellationToken = default)
+    {
+        var realm = await FindLoginRealmAsync(realmId, cancellationToken);
+        if (realm == null)
+        {
+            return Failure("Selected authentication realm is unavailable");
+        }
+
+        if (realm.IsLdap)
+        {
+            await AuditLoginFailure(null, "LdapRecoveryNotSupported", "LDAP authentication is unavailable for recovery login");
+            return Failure("LDAP authentication is unavailable for recovery login");
+        }
+
         var identity = await _db.UserIdentities
             .Include(ui => ui.AuthRealm)
             .FirstOrDefaultAsync(ui =>
-                ui.AuthRealmId == localRealm.Id &&
+                ui.AuthRealmId == realm.Id &&
                 ui.Username == username &&
-                ui.Enabled);
+                ui.Enabled,
+                cancellationToken);
 
         if (identity == null)
         {
             return Failure("Invalid username or recovery code");
         }
 
-        var user = await _db.Users.FindAsync(identity.UserId);
+        var user = await _db.Users
+            .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
         if (user == null || !user.Enabled)
         {
-            await _auditService.RecordAuditAsync(new AuditRecord(
-                "InteractiveLogin",
-                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
-                AuditOutcomes.Failure,
-                "User",
-                ActorUserId: user?.Id,
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["Reason"] = "UserDisabled"
-                }),
-                CancellationToken.None);
+            await RecordRecoveryFailureAsync(user?.Id, "UserDisabled", cancellationToken);
             return Failure("User account is disabled");
         }
 
         if (string.IsNullOrWhiteSpace(recoveryCode))
         {
-            await _auditService.RecordAuditAsync(new AuditRecord(
-                "InteractiveLogin",
-                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
-                AuditOutcomes.Failure,
-                "User",
-                ActorUserId: user.Id,
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["Reason"] = "RecoveryCodeMissing"
-                }),
-                CancellationToken.None);
+            await RecordRecoveryFailureAsync(user.Id, "RecoveryCodeMissing", cancellationToken);
             return Failure("Recovery code is required");
         }
 
-        // Find unused recovery codes for this user
         var storedCodes = await _db.RecoveryCodes
             .Where(rc => rc.UserId == user.Id && rc.UsedAt == null)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         if (storedCodes.Count == 0)
         {
-            await _auditService.RecordAuditAsync(new AuditRecord(
-                "InteractiveLogin",
-                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
-                AuditOutcomes.Failure,
-                "User",
-                ActorUserId: user.Id,
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["Reason"] = "NoValidRecoveryCodes"
-                }),
-                CancellationToken.None);
+            await RecordRecoveryFailureAsync(user.Id, "NoValidRecoveryCodes", cancellationToken);
             return Failure("No valid recovery codes available — contact an administrator");
         }
 
-        // Validate the recovery code against stored hashes
         RecoveryCode? matchedCode = null;
         foreach (var storedCode in storedCodes)
         {
@@ -315,27 +436,14 @@ public class InteractiveLoginService
         if (matchedCode == null)
         {
             _logger.LogWarning("Invalid recovery code attempt for user {UserId}", user.Id);
-            await _auditService.RecordAuditAsync(new AuditRecord(
-                "InteractiveLogin",
-                AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
-                AuditOutcomes.Failure,
-                "User",
-                ActorUserId: user.Id,
-                Metadata: new Dictionary<string, object?>
-                {
-                    ["Reason"] = "InvalidRecoveryCode"
-                }),
-                CancellationToken.None);
+            await RecordRecoveryFailureAsync(user.Id, "InvalidRecoveryCode", cancellationToken);
             return Failure("Invalid recovery code");
         }
 
-        // Mark the recovery code as used
         matchedCode.MarkUsed();
 
-        // Mark MFA re-enrollment as required
         var mfaState = await _db.MfaStates
-            .FirstOrDefaultAsync(ms => ms.UserId == user.Id);
-
+            .FirstOrDefaultAsync(ms => ms.UserId == user.Id, cancellationToken);
         if (mfaState == null)
         {
             mfaState = new MfaState(user.Id);
@@ -344,7 +452,6 @@ public class InteractiveLoginService
 
         mfaState.MarkRecoveryCodeReenrollRequired();
 
-        // Build limited claims — no MFA claim, no admin
         var now = DateTimeOffset.UtcNow;
         var claims = new List<Claim>
         {
@@ -353,13 +460,13 @@ public class InteractiveLoginService
             new(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(AuthConstants.AuthRealmIdClaim, realm.Id.ToString()),
+            new(AuthConstants.AuthRealmNameClaim, realm.Name),
             new(ClaimTypes.Role, "InteractiveUser"),
-            // Security stamp for session revocation validation
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
-            // Session lifecycle claims for absolute lifetime and idle timeout
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
-            // Intentionally no MfaAuthenticatedClaim or AdminRoleClaim
+            // Intentionally no MfaAuthenticatedClaim or AdminRoleClaim.
         };
 
         var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
@@ -373,15 +480,34 @@ public class InteractiveLoginService
             ActorUserId: user.Id,
             Metadata: new Dictionary<string, object?>
             {
+                ["Realm"] = realm.Name,
                 ["RecoveryCodeUsed"] = true
             }),
-            CancellationToken.None);
+            cancellationToken);
 
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(cancellationToken);
 
-        _logger.LogWarning("Recovery code used for user {UserId} — MFA re-enrollment required", user.Id);
+        _logger.LogWarning("Recovery code used for user {UserId} in realm {Realm} — MFA re-enrollment required", user.Id, realm.Name);
 
         return new InteractiveLoginResult(true, "MFA re-enrollment required after recovery code use", principal);
+    }
+
+    private async Task RecordRecoveryFailureAsync(
+        Guid? userId,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
+            AuditOutcomes.Failure,
+            "User",
+            ActorUserId: userId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["Reason"] = reason
+            }),
+            cancellationToken);
     }
 
     /// <summary>

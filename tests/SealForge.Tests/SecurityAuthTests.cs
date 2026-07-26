@@ -2748,7 +2748,7 @@ public class InteractiveLoginServicePasswordFlowTests
     }
 
     [Fact]
-    public async Task LoginWithPasswordAsync_AdminWithoutMfa_GetsNoAdminClaim()
+    public async Task LoginWithPasswordAsync_AdminWithoutMfa_IsDenied()
     {
         // Arrange an admin user with valid password but no MfaState at all.
         var db = CreateSeededDbContextWithoutMfa();
@@ -2757,15 +2757,12 @@ public class InteractiveLoginServicePasswordFlowTests
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
         var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
-        // No TOTP code — with no MfaState the service allows the session for enrollment flow.
+        // No TOTP code and no MfaState — mandatory MFA must deny the login.
         var result = await service.LoginWithPasswordAsync("admin", "admin-password");
 
-        Assert.True(result.Success);
-        Assert.NotNull(result.Principal);
-        // Admin without MFA must NOT get the admin role claim.
-        Assert.False(result.Principal.HasClaim(
-            AuthConstants.AdminRoleClaim,
-            AuthConstants.AdminRoleValue));
+        Assert.False(result.Success);
+        Assert.Null(result.Principal);
+        Assert.Contains("MFA", result.FailureReason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

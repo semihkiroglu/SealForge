@@ -377,7 +377,7 @@
         try
         {
             var localRealm = await Db.AuthRealms
-                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName);
 
             if (localRealm != null)
             {

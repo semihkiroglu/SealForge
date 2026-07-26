@@ -28,6 +28,11 @@ public class LdapLoginPolicy : ILdapLoginPolicy
         if (identity.PasswordHash != null)
             return LdapLoginResult.DeniedResult("Local identity cannot be used for LDAP login");
 
+        // Fail closed when the navigation was not loaded. An identity without
+        // realm evidence must never be treated as an LDAP identity.
+        if (identity.AuthRealm is null || !identity.AuthRealm.IsLdap)
+            return LdapLoginResult.DeniedResult("Identity is not linked to an LDAP realm");
+
         if (string.IsNullOrWhiteSpace(identity.DistinguishedName))
             return LdapLoginResult.DeniedResult("LDAP identity requires a DistinguishedName");
 

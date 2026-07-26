@@ -265,7 +265,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
-                    b.Property<bool>("ShowOnLogin")
+                    b.Property<bool>("LoginEnabled")
+                        .HasColumnName("ShowOnLogin")
                         .HasColumnType("boolean");
 
                     b.HasKey("Id");
