@@ -118,6 +118,7 @@ builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionA
 // Admin management services for user enable/disable/role and signing assignment CRUD
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
+builder.Services.AddScoped<AdminApiClientService>();
 
 // ── Authentication ───────────────────────────────────────────────
 builder.Services

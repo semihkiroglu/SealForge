@@ -16,7 +16,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         var target = new User("Target", "target@example.com");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.CreateAsync(new SigningAssignmentChange(
             "Windows signing",
@@ -32,6 +33,10 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         Assert.Equal(target.Id, assignment.UserId);
         Assert.Null(assignment.ApiClientId);
         Assert.Equal("CERT-1", assignment.CertificateThumbprint);
+        Assert.Contains(audit.Records, r =>
+            r.EventType == AuditEventTypes.SigningAssignmentCreated &&
+            r.Outcome == AuditOutcomes.Success &&
+            r.ActorUserId == admin.Id);
     }
 
     [Fact]
@@ -45,7 +50,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         assignment.Configure("Windows signing", target.Id, null, "CERT-1", enabled: true);
         db.AddRange(admin, target, client, assignment);
         await db.SaveChangesAsync();
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.UpdateAsync(assignment.Id, new SigningAssignmentChange(
             "Release signing",
@@ -60,6 +66,10 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         Assert.Equal(client.Id, assignment.ApiClientId);
         Assert.Equal("Release signing", assignment.Name);
         Assert.False(assignment.Enabled);
+        Assert.Contains(audit.Records, r =>
+            r.EventType == AuditEventTypes.SigningAssignmentUpdated &&
+            r.Outcome == AuditOutcomes.Success &&
+            r.ActorUserId == admin.Id);
     }
 
     [Fact]
@@ -70,7 +80,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         var target = new User("Target", "target@example.com");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
-        var service = CreateService(db, StaleAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, StaleAdmin(admin.Id), audit);
 
         var result = await service.CreateAsync(new SigningAssignmentChange(
             "Windows signing",
@@ -82,6 +93,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         Assert.False(result.Succeeded);
         Assert.False(result.Changed);
         Assert.Empty(db.SigningAssignments);
+        Assert.Empty(audit.Records);
     }
 
     [Fact]
@@ -91,7 +103,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         var admin = new User("Admin", "admin@example.com", isAdmin: true);
         db.Users.Add(admin);
         await db.SaveChangesAsync();
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.CreateAsync(new SigningAssignmentChange(
             "Windows signing",
@@ -103,6 +116,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         Assert.False(result.Succeeded);
         Assert.Empty(db.SigningAssignments);
         Assert.Contains("not found", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(audit.Records);
     }
 
     [Fact]
@@ -114,7 +128,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         var client = new ApiClient("CI", "ci_", "hash", "sign");
         db.AddRange(admin, target, client);
         await db.SaveChangesAsync();
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.CreateAsync(new SigningAssignmentChange(
             "Windows signing",
@@ -125,6 +140,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
 
         Assert.False(result.Succeeded);
         Assert.Empty(db.SigningAssignments);
+        Assert.Empty(audit.Records);
     }
 
     private static SealForgeDbContext CreateDbContext()
@@ -137,8 +153,9 @@ public sealed class AdminSigningAssignmentManagementServiceTests
 
     private static AdminSigningAssignmentManagementService CreateService(
         SealForgeDbContext db,
-        AdminActionAuthorization authorization) =>
-        new(db, new StubAdminActionAuthorizationService(authorization));
+        AdminActionAuthorization authorization,
+        IAuditService auditService) =>
+        new(db, new StubAdminActionAuthorizationService(authorization), auditService);
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {

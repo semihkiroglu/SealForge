@@ -76,6 +76,16 @@ public static class AuditEventTypes
     public const string PostgreSqlRestoreStarted = "PostgreSqlRestoreStarted";
     public const string PostgreSqlRestoreSucceeded = "PostgreSqlRestoreSucceeded";
     public const string PostgreSqlRestoreFailed = "PostgreSqlRestoreFailed";
+    public const string UserEnabled = "UserEnabled";
+    public const string UserDisabled = "UserDisabled";
+    public const string UserAdminRoleGranted = "UserAdminRoleGranted";
+    public const string UserAdminRoleRevoked = "UserAdminRoleRevoked";
+    public const string SigningAssignmentCreated = "SigningAssignmentCreated";
+    public const string SigningAssignmentUpdated = "SigningAssignmentUpdated";
+    public const string ApiClientCreated = "ApiClientCreated";
+    public const string ApiClientEnabled = "ApiClientEnabled";
+    public const string ApiClientDisabled = "ApiClientDisabled";
+    public const string ApiClientKeyRotated = "ApiClientKeyRotated";
 }
 
 public static class AuditOutcomes

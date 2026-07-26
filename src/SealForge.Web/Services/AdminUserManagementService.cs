@@ -11,13 +11,16 @@ public sealed class AdminUserManagementService : IUserManagementService
 
     private readonly SealForgeDbContext _db;
     private readonly IAdminActionAuthorizationService _authorizationService;
+    private readonly IAuditService _auditService;
 
     public AdminUserManagementService(
         SealForgeDbContext db,
-        IAdminActionAuthorizationService authorizationService)
+        IAdminActionAuthorizationService authorizationService,
+        IAuditService auditService)
     {
         _db = db;
         _authorizationService = authorizationService;
+        _auditService = auditService;
     }
 
     public async Task<UserManagementResult> SetEnabledAsync(
@@ -50,6 +53,20 @@ public sealed class AdminUserManagementService : IUserManagementService
             target.Disable();
 
         await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "UserManagement",
+            enabled ? AuditEventTypes.UserEnabled : AuditEventTypes.UserDisabled,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = targetUserId
+            }),
+            cancellationToken);
+
         return UserManagementResult.Success(changed: true);
     }
 
@@ -79,7 +96,29 @@ public sealed class AdminUserManagementService : IUserManagementService
 
         target.SetIsAdmin(isAdmin);
         await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "UserManagement",
+            isAdmin ? AuditEventTypes.UserAdminRoleGranted : AuditEventTypes.UserAdminRoleRevoked,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = targetUserId
+            }),
+            cancellationToken);
+
         return UserManagementResult.Success(changed: true);
+    }
+
+    private async Task<Guid?> GetAdminUserIdAsync()
+    {
+        var authorization = await _authorizationService.GetCurrentAsync();
+        return Guid.TryParse(authorization.AdminUserId, out var adminUserId)
+            ? adminUserId
+            : null;
     }
 
     private async Task<UserManagementResult?> AuthorizeAsync(CancellationToken cancellationToken)

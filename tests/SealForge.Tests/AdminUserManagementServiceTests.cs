@@ -17,7 +17,8 @@ public sealed class AdminUserManagementServiceTests
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var originalStamp = target.SecurityStamp;
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.SetEnabledAsync(target.Id, enabled: false);
 
@@ -25,6 +26,10 @@ public sealed class AdminUserManagementServiceTests
         Assert.True(result.Changed);
         Assert.False(target.Enabled);
         Assert.NotEqual(originalStamp, target.SecurityStamp);
+        Assert.Contains(audit.Records, r =>
+            r.EventType == AuditEventTypes.UserDisabled &&
+            r.Outcome == AuditOutcomes.Success &&
+            r.ActorUserId == admin.Id);
     }
 
     [Fact]
@@ -36,7 +41,8 @@ public sealed class AdminUserManagementServiceTests
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var originalStamp = target.SecurityStamp;
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.SetAdminRoleAsync(target.Id, isAdmin: true);
 
@@ -44,6 +50,10 @@ public sealed class AdminUserManagementServiceTests
         Assert.True(result.Changed);
         Assert.True(target.IsAdmin);
         Assert.NotEqual(originalStamp, target.SecurityStamp);
+        Assert.Contains(audit.Records, r =>
+            r.EventType == AuditEventTypes.UserAdminRoleGranted &&
+            r.Outcome == AuditOutcomes.Success &&
+            r.ActorUserId == admin.Id);
     }
 
     [Fact]
@@ -55,7 +65,8 @@ public sealed class AdminUserManagementServiceTests
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var originalStamp = target.SecurityStamp;
-        var service = CreateService(db, StaleAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, StaleAdmin(admin.Id), audit);
 
         var result = await service.SetEnabledAsync(target.Id, enabled: false);
 
@@ -63,6 +74,7 @@ public sealed class AdminUserManagementServiceTests
         Assert.False(result.Changed);
         Assert.True(target.Enabled);
         Assert.Equal(originalStamp, target.SecurityStamp);
+        Assert.Empty(audit.Records);
     }
 
     [Fact]
@@ -73,7 +85,8 @@ public sealed class AdminUserManagementServiceTests
         db.Users.Add(admin);
         await db.SaveChangesAsync();
         var originalStamp = admin.SecurityStamp;
-        var service = CreateService(db, FreshAdmin(admin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
         var result = await service.SetAdminRoleAsync(admin.Id, isAdmin: false);
 
@@ -82,6 +95,7 @@ public sealed class AdminUserManagementServiceTests
         Assert.True(admin.IsAdmin);
         Assert.Equal(originalStamp, admin.SecurityStamp);
         Assert.Contains("last enabled administrator", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(audit.Records);
     }
 
     [Fact]
@@ -92,12 +106,14 @@ public sealed class AdminUserManagementServiceTests
         var target = new User("Target", "target@example.com");
         db.Users.AddRange(claimedAdmin, target);
         await db.SaveChangesAsync();
-        var service = CreateService(db, FreshAdmin(claimedAdmin.Id));
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(claimedAdmin.Id), audit);
 
         var result = await service.SetEnabledAsync(target.Id, enabled: false);
 
         Assert.False(result.Succeeded);
         Assert.True(target.Enabled);
+        Assert.Empty(audit.Records);
     }
 
     private static SealForgeDbContext CreateDbContext()
@@ -110,8 +126,9 @@ public sealed class AdminUserManagementServiceTests
 
     private static AdminUserManagementService CreateService(
         SealForgeDbContext db,
-        AdminActionAuthorization authorization) =>
-        new(db, new StubAdminActionAuthorizationService(authorization));
+        AdminActionAuthorization authorization,
+        IAuditService auditService) =>
+        new(db, new StubAdminActionAuthorizationService(authorization), auditService);
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {
@@ -134,4 +151,19 @@ internal sealed class StubAdminActionAuthorizationService(AdminActionAuthorizati
     : IAdminActionAuthorizationService
 {
     public Task<AdminActionAuthorization> GetCurrentAsync() => Task.FromResult(result);
+}
+
+internal sealed class StubAuditService : IAuditService
+{
+    private readonly List<AuditRecord> _records = new();
+    public IReadOnlyList<AuditRecord> Records => _records.AsReadOnly();
+
+    public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+    {
+        _records.Add(record);
+        return Task.CompletedTask;
+    }
+
+    public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 }

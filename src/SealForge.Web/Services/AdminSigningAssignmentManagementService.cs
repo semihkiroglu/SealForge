@@ -13,13 +13,16 @@ public sealed class AdminSigningAssignmentManagementService
 
     private readonly SealForgeDbContext _db;
     private readonly IAdminActionAuthorizationService _authorizationService;
+    private readonly IAuditService _auditService;
 
     public AdminSigningAssignmentManagementService(
         SealForgeDbContext db,
-        IAdminActionAuthorizationService authorizationService)
+        IAdminActionAuthorizationService authorizationService,
+        IAuditService auditService)
     {
         _db = db;
         _authorizationService = authorizationService;
+        _auditService = auditService;
     }
 
     public async Task<SigningAssignmentManagementResult> CreateAsync(
@@ -44,6 +47,21 @@ public sealed class AdminSigningAssignmentManagementService
 
         _db.SigningAssignments.Add(assignment);
         await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "SigningAssignment",
+            AuditEventTypes.SigningAssignmentCreated,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["AssignmentId"] = assignment.Id,
+                ["AssignmentName"] = change.Name
+            }),
+            cancellationToken);
+
         return SigningAssignmentManagementResult.Success(assignment.Id, changed: true);
     }
 
@@ -86,7 +104,30 @@ public sealed class AdminSigningAssignmentManagementService
             change.Enabled);
 
         await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "SigningAssignment",
+            AuditEventTypes.SigningAssignmentUpdated,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["AssignmentId"] = assignmentId,
+                ["AssignmentName"] = change.Name
+            }),
+            cancellationToken);
+
         return SigningAssignmentManagementResult.Success(assignment.Id, changed: true);
+    }
+
+    private async Task<Guid?> GetAdminUserIdAsync()
+    {
+        var authorization = await _authorizationService.GetCurrentAsync();
+        return Guid.TryParse(authorization.AdminUserId, out var adminUserId)
+            ? adminUserId
+            : null;
     }
 
     private async Task<SigningAssignmentManagementResult?> AuthorizeAsync(

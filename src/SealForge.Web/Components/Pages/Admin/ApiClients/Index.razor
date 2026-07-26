@@ -3,11 +3,27 @@
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject AdminApiClientService ApiClientService
 
 <h3>Admin — API Clients</h3>
+
+@if (!string.IsNullOrEmpty(StatusMessage))
+{
+    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+        @StatusMessage
+        <button type="button" class="btn-close" @onclick="ClearStatus"></button>
+    </div>
+}
+
+<div class="mb-3">
+    <button class="btn btn-primary" @onclick="OpenCreateDialog">
+        + Create API Client
+    </button>
+</div>
 
 @if (clients is null)
 {
@@ -15,7 +31,7 @@
 }
 else if (!clients.Any())
 {
-    <p>No API clients configured.</p>
+    <p>No API clients configured. Click "Create API Client" to add one.</p>
 }
 else
 {
@@ -28,6 +44,7 @@ else
                 <th>Scopes</th>
                 <th>IP Allowlist</th>
                 <th>Expires</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody>
@@ -40,19 +57,293 @@ else
                     <td>@(client.Scopes ?? "—")</td>
                     <td>@(client.IpAllowlist ?? "—")</td>
                     <td>@(client.ExpiresAt?.ToString("g") ?? "—")</td>
+                    <td>
+                        <button class="btn btn-sm @(client.Enabled ? "btn-danger" : "btn-success")"
+                                @onclick="() => ToggleEnable(client.Id, !client.Enabled)">
+                            @(client.Enabled ? "Disable" : "Enable")
+                        </button>
+                        <button class="btn btn-warning btn-sm ms-1"
+                                @onclick="() => RotateKey(client.Id, client.Name)">
+                            Rotate Key
+                        </button>
+                    </td>
                 </tr>
             }
         </tbody>
     </table>
 }
 
+@* ── Create Dialog ── *@
+@if (showCreateDialog)
+{
+    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Create API Client</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Name</label>
+                        <input type="text" class="form-control" @bind="createName" placeholder="e.g. CI Pipeline" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Scopes (semicolon-separated)</label>
+                        <input type="text" class="form-control" @bind="createScopes" placeholder="e.g. sign;download" />
+                        <small class="text-muted">Leave empty for default scope. Separate with semicolons.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Expiry (optional)</label>
+                        <input type="date" class="form-control" @bind="createExpiry" />
+                        <small class="text-muted">Leave empty for no expiry.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">IP Allowlist (semicolon-separated, optional)</label>
+                        <input type="text" class="form-control" @bind="createIpAllowlist" placeholder="e.g. 10.0.0.1;192.168.1.100" />
+                        <small class="text-muted">Leave empty to allow all IPs.</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CloseCreateDialog">Cancel</button>
+                    <button class="btn btn-primary" @onclick="CreateClient" disabled="@isCreating">
+                        @(isCreating ? "Creating..." : "Create")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* ── Key Display Dialog (shown once after Create or Rotate) ── *@
+@if (showKeyDialog)
+{
+    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@keyDialogTitle</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <strong>Important:</strong> This key will only be shown once.
+                        Copy it now — it cannot be retrieved later.
+                    </div>
+                    <p>
+                        API key for <strong>@keyDialogClientName</strong>:
+                    </p>
+                    <div class="input-group mb-3">
+                        <input type="text" class="form-control font-monospace"
+                               value="@plaintextKey" readonly />
+                        <button class="btn btn-outline-secondary" @onclick="CopyKeyToClipboard">
+                            Copy
+                        </button>
+                    </div>
+                    <p class="text-muted small">
+                        Store this key securely. For security, SealForge only stores a hash
+                        of this key — the plaintext cannot be recovered.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary" @onclick="CloseKeyDialog">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private List<ApiClient>? clients;
+    private string? StatusMessage;
+    private bool StatusMessageIsError;
+
+    // Create dialog state
+    private bool showCreateDialog;
+    private bool isCreating;
+    private string createName = string.Empty;
+    private string createScopes = string.Empty;
+    private string createIpAllowlist = string.Empty;
+    private DateTime? createExpiry;
+
+    // Key display dialog state
+    private bool showKeyDialog;
+    private string keyDialogTitle = string.Empty;
+    private string keyDialogClientName = string.Empty;
+    private string plaintextKey = string.Empty;
 
     protected override async Task OnInitializedAsync()
+    {
+        await RefreshClients();
+    }
+
+    private async Task RefreshClients()
     {
         clients = await Db.ApiClients
             .OrderBy(c => c.Name)
             .ToListAsync();
+    }
+
+    // ── Create ──────────────────────────────────────────────────
+
+    private void OpenCreateDialog()
+    {
+        StatusMessage = null;
+        createName = string.Empty;
+        createScopes = string.Empty;
+        createIpAllowlist = string.Empty;
+        createExpiry = null;
+        showCreateDialog = true;
+    }
+
+    private void CloseCreateDialog()
+    {
+        showCreateDialog = false;
+        isCreating = false;
+    }
+
+    private async Task CreateClient()
+    {
+        StatusMessage = null;
+
+        if (string.IsNullOrWhiteSpace(createName))
+        {
+            StatusMessage = "Name is required.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        isCreating = true;
+
+        try
+        {
+            DateTimeOffset? expiry = createExpiry.HasValue
+                ? new DateTimeOffset(createExpiry.Value, TimeSpan.Zero)
+                : null;
+
+            var result = await ApiClientService.CreateAsync(
+                createName.Trim(),
+                string.IsNullOrWhiteSpace(createScopes) ? null : createScopes.Trim(),
+                expiry,
+                string.IsNullOrWhiteSpace(createIpAllowlist) ? null : createIpAllowlist.Trim());
+
+            if (result == null)
+            {
+                StatusMessage = "Authorization failed — a fresh MFA-authenticated admin session is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            showCreateDialog = false;
+
+            // Show the plaintext key once
+            keyDialogTitle = "API Client Created";
+            keyDialogClientName = result.Value.Client.Name;
+            plaintextKey = result.Value.PlaintextKey;
+            showKeyDialog = true;
+
+            StatusMessage = $"API client \"{result.Value.Client.Name}\" created successfully.";
+            StatusMessageIsError = false;
+            await RefreshClients();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to create API client: {ex.Message}";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            isCreating = false;
+        }
+    }
+
+    // ── Enable / Disable ────────────────────────────────────────
+
+    private async Task ToggleEnable(Guid clientId, bool enable)
+    {
+        StatusMessage = null;
+
+        try
+        {
+            bool changed;
+            if (enable)
+                changed = await ApiClientService.EnableAsync(clientId);
+            else
+                changed = await ApiClientService.DisableAsync(clientId);
+
+            if (changed)
+            {
+                StatusMessage = $"API client {(enable ? "enabled" : "disabled")} successfully.";
+                StatusMessageIsError = false;
+                await RefreshClients();
+            }
+            else
+            {
+                StatusMessage = enable
+                    ? "API client not found or already enabled."
+                    : "API client not found or already disabled.";
+                StatusMessageIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Operation failed: {ex.Message}";
+            StatusMessageIsError = true;
+        }
+    }
+
+    // ── Rotate Key ──────────────────────────────────────────────
+
+    private async Task RotateKey(Guid clientId, string clientName)
+    {
+        StatusMessage = null;
+
+        try
+        {
+            var result = await ApiClientService.RotateKeyAsync(clientId);
+
+            if (result == null)
+            {
+                StatusMessage = "API client not found or authorization failed.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            // Show the new plaintext key once
+            keyDialogTitle = "Key Rotated";
+            keyDialogClientName = clientName;
+            plaintextKey = result.Value.PlaintextKey;
+            showKeyDialog = true;
+
+            StatusMessage = $"Key rotated successfully for \"{clientName}\".";
+            StatusMessageIsError = false;
+            await RefreshClients();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to rotate key: {ex.Message}";
+            StatusMessageIsError = true;
+        }
+    }
+
+    // ── Key Dialog ──────────────────────────────────────────────
+
+    private void CloseKeyDialog()
+    {
+        showKeyDialog = false;
+        plaintextKey = string.Empty;
+        keyDialogTitle = string.Empty;
+        keyDialogClientName = string.Empty;
+    }
+
+    private async Task CopyKeyToClipboard()
+    {
+        // Blazor Server clipboard requires JS interop — for V1, instruct manual copy
+        StatusMessage = "Key displayed above — please copy it manually (Ctrl+C or Cmd+C).";
+        StatusMessageIsError = false;
+        await Task.CompletedTask;
+    }
+
+    private void ClearStatus()
+    {
+        StatusMessage = null;
     }
 }
