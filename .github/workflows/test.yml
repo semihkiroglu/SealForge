@@ -63,6 +63,9 @@ jobs:
           # Download Jsign
           sudo mkdir -p /opt
           sudo curl -fsSL -o /opt/jsign.jar https://github.com/ebourg/jsign/releases/download/7.5/jsign-7.5.jar
+          # Verify key binaries are on PATH
+          command -v wixl >/dev/null 2>&1 && echo "wixl ($(wixl --version)) ready" || { echo "::error ::wixl not found after msitools install"; exit 1; }
+          command -v softhsm2-util >/dev/null 2>&1 && echo "SoftHSM ready" || { echo "::error ::softhsm2-util not found"; exit 1; }
           echo "SoftHSM + Jsign tools installed"
 
       - name: Init SoftHSM token
