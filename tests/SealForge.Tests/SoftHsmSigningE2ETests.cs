@@ -1,5 +1,6 @@
 #pragma warning disable CS8618
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -269,8 +270,11 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
         var msiDir = Path.Combine(_artifactDir, "TestMsi");
         Directory.CreateDirectory(msiDir);
 
+        var readmePath = Path.Combine(msiDir, "README.md");
         var wxsPath = Path.Combine(msiDir, "test.wxs");
-        var wxsContent = @"<?xml version=""1.0"" encoding=""utf-8""?>
+
+        // Use absolute Source path so wixl does not depend on its working directory
+        var wxsContent = $@"<?xml version=""1.0"" encoding=""utf-8""?>
 <Wix xmlns=""http://schemas.microsoft.com/wix/2006/wi"">
   <Product Id=""*"" Name=""TestMSI"" Language=""1033"" Version=""1.0.0.0""
            Manufacturer=""SealForge"" UpgradeCode=""12345678-1234-1234-1234-123456789012"">
@@ -280,7 +284,7 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
       <Directory Id=""ProgramFilesFolder"">
         <Directory Id=""INSTALLFOLDER"" Name=""TestMSI"">
           <Component Id=""TestFile"" Guid=""87654321-4321-4321-4321-210987654321"">
-            <File Id=""TestFile"" Source=""README.md"" />
+            <File Id=""TestFile"" Source=""{readmePath}"" />
           </Component>
         </Directory>
       </Directory>
@@ -291,11 +295,22 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
   </Product>
 </Wix>";
         await File.WriteAllTextAsync(wxsPath, wxsContent);
-
-        await File.WriteAllTextAsync(Path.Combine(msiDir, "README.md"), "# Test MSI");
+        await File.WriteAllTextAsync(readmePath, "# Test MSI");
 
         var msiPath = Path.Combine(_artifactDir, "test.msi");
-        var (_, stderr, exitCode) = await RunAsync("wixl", $"-o \"{msiPath}\" \"{wxsPath}\"", msiDir);
+
+        string stderr;
+        int exitCode;
+        try
+        {
+            (_, stderr, exitCode) = await RunAsync("wixl", $"-o \"{msiPath}\" \"{wxsPath}\"");
+        }
+        catch (Win32Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"Failed to start wixl (msitools required): {ex.Message}");
+        }
+
         if (exitCode != 0 || !File.Exists(msiPath))
             throw new InvalidOperationException(
                 $"Failed to create test MSI (wixl/msitools required): {stderr}");
