@@ -20,7 +20,9 @@ public class JobEvent
 
     public JobEvent(Guid signingJobId, string eventType, string? details = null)
     {
-        Id = Guid.NewGuid();
+        // Let EF generate the key when an event is discovered through the
+        // aggregate navigation. A non-default client key makes EF classify
+        // the new dependent as Modified instead of Added.
         SigningJobId = signingJobId;
         EventType = eventType;
         Details = SensitiveDataSanitizer.SanitizeNullable(details);
