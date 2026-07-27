@@ -62,7 +62,8 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
                 svcs.AddSingleton<IArtifactStorage>(s);
                 var dd = svcs.SingleOrDefault(d => d.ServiceType == typeof(IArtifactTypeDetector)); if (dd != null) svcs.Remove(dd);
                 svcs.AddSingleton<IArtifactTypeDetector>(new TestArtifactTypeDetector());
-                var rh = svcs.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name.Contains("ArtifactRetentionService") == true).ToList();
+                // Remove ArtifactRetentionService — hosted service + singleton interface
+                var rh = svcs.Where(d => d.ServiceType == typeof(IHostedService) || d.ServiceType == typeof(IArtifactRetentionService)).ToList();
                 foreach (var d in rh) svcs.Remove(d);
             });
         });

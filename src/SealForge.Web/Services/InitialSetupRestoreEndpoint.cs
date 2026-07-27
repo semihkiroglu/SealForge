@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Services;
@@ -16,7 +17,6 @@ public static class InitialSetupRestoreEndpoint
             .AllowAnonymous()
             .DisableAntiforgery()
             .WithName("RestoreInitialSetupBackup")
-            .Accepts<IFormFile>("multipart/form-data")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status409Conflict)
@@ -27,8 +27,8 @@ public static class InitialSetupRestoreEndpoint
 
     private static async Task<IResult> HandleAsync(
         HttpRequest request,
-        SealForgeDbContext db,
-        InitialSetupRestoreService restoreService,
+        [FromServices] SealForgeDbContext db,
+        [FromServices] InitialSetupRestoreService restoreService,
         CancellationToken cancellationToken)
     {
         if (!request.HasFormContentType)
