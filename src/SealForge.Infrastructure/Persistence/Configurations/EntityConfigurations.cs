@@ -41,6 +41,9 @@ public class JobEventConfiguration : IEntityTypeConfiguration<Domain.ValueObject
     {
         builder.ToTable("job_events");
         builder.HasKey(e => e.Id);
+        // EF generates event IDs when a new event is discovered through the
+        // aggregate navigation; this prevents it being classified as Modified.
+        builder.Property(e => e.Id).ValueGeneratedOnAdd();
         builder.Property(e => e.EventType).HasMaxLength(100).IsRequired();
         builder.Property(e => e.Details).HasMaxLength(4000);
     }
