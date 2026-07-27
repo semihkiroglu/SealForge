@@ -11,6 +11,7 @@ TOKEN_DIR="$TEMP_DIR/tokens"
 ARTIFACT_DIR="$TEMP_DIR/artifacts"
 PIN_FILE="$TEMP_DIR/pin.txt"
 PKCS11_CFG="$TEMP_DIR/pkcs11.cfg"
+CERT_PEM="$TEMP_DIR/test-cert.pem"
 PASS=0
 FAIL=0
 
@@ -54,6 +55,10 @@ library = /usr/lib/softhsm/libsofthsm2.so
 slot = $SLOT
 EOF
 
+# Export the cert from the token for verify
+pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" \
+    --read-object --type cert --label "sealforge-test-cert" --output-file "$CERT_PEM" 2>/dev/null
+
 echo ""
 echo "=== Step 2: Create test EXE ==="
 DOTNET_PROJ="$TEMP_DIR/TestApp"
@@ -94,7 +99,8 @@ sign_and_verify() {
         fail "$type sign ($basename)" "Jsign signing failed"
         return
     fi
-    if osslsigncode verify "$file" 2>&1 | grep -qE "Message digest algorithm|Signature Index"; then
+    # osslsigncode 2.8+ on Linux requires -CAfile for verify
+    if osslsigncode verify -CAfile "$CERT_PEM" "$file" 2>&1 | grep -qE "Message digest algorithm|Signature Index"; then
         pass "$type verify ($basename)"
     else
         fail "$type verify ($basename)" "No signature found"
