@@ -57,7 +57,7 @@ jobs:
       - name: Setup SoftHSM + Signing Tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq softhsm2 opensc osslsigncode zip msitools
+          sudo apt-get install -y -qq softhsm2 opensc osslsigncode zip msitools wixl
           # Java 17+ (Jsign requirement)
           sudo apt-get install -y -qq openjdk-17-jre-headless
           # Download Jsign
