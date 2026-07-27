@@ -83,6 +83,12 @@ builder.Services.AddScoped<IPostgreSqlLogicalBackupWriter, NpgsqlLogicalBackupWr
 builder.Services.AddScoped<PostgreSqlBackupRestoreService>();
 builder.Services.AddSingleton<MaintenanceModeService>();
 
+// ── Initial Setup Restore Services ──────────────────────────────
+builder.Services.AddSingleton<InitialSetupRestoreCoordinator>();
+builder.Services.AddSingleton<IPostgresRestoreCommandRunner, PostgresRestoreCommandRunner>();
+builder.Services.AddSingleton<IDatabaseConnectionProbe, EfCoreDatabaseConnectionProbe>();
+builder.Services.AddScoped<InitialSetupRestoreService>();
+
 builder.Services.Configure<DiskSpaceHealthCheckOptions>(options =>
 {
     options.ArtifactStoragePath = artifactStoragePath;
@@ -372,6 +378,10 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseStaticFiles();
+
+// ── Public initial-setup restore endpoint (no auth/antiforgery required) ─
+app.MapInitialSetupRestoreEndpoint();
+
 app.UseAntiforgery();
 
 // ── Authentication & Authorization Middleware ────────────────────
