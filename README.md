@@ -7,6 +7,8 @@
 - **Worker** — Jsign-based signing and verification via PKCS#11 tokens
 - **Docker Compose** deployment — reverse proxy, web, worker, PostgreSQL
 
+> **Platform Support:** SealForge runs on Linux (native) and **Windows (Docker Desktop, Linux container mode)**. See [Docker Compose Deployment](docs/deployment-docker-compose.md#windows-docker-desktop) for Windows setup instructions.
+
 ---
 
 ## Quick Start

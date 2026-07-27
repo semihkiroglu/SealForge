@@ -29,6 +29,39 @@ Two deployment paths are supported:
 5. **Trust certificates** — CA certificates for certificate chain building.
 6. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
+### Windows (Docker Desktop)
+
+SealForge runs on **Windows Docker Desktop** in **Linux container mode**. Tested on x64 and ARM64-based Windows machines.
+
+**Git line endings:**
+
+Clone the repo **before** any file operations:
+
+```bash
+git config core.autocrlf false
+git clone <repo> sealforge
+```
+
+The `.gitattributes` file in the repo root ensures shell scripts, YAML, and Markdown files keep LF line endings regardless of host platform.
+
+**Docker Desktop setup:**
+
+1. Install [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) (enable Linux container mode).
+2. In Docker Desktop Settings → **Resources → File Sharing**, ensure your project directory (e.g., `C:\Projects\`) is shared.
+3. From PowerShell or CMD:
+
+```powershell
+cd C:\Projects\sealforge
+docker compose up -d
+```
+
+> **Notes for Windows users:**
+> - `chmod` does not work on Windows — file permissions (PIN file, SecretProtector key) are handled **inside the Linux container** via Dockerfile or entrypoint. The PEM file is read by the container process running as UID 1654.
+> - `tmpfs` mounts work in Linux container mode (used for `/run/nginx-certs`).
+> - Volume paths are translated automatically by Docker Desktop — Windows paths (`C:\...`) map correctly to Linux paths inside the container.
+> - The `platform: linux/amd64` directive is added to `sealforge-web` and `sealforge-worker-jsign` services for compatibility with ARM64 Windows hosts.
+> - If you encounter permission errors on bind-mounted files inside the container, ensure Docker Desktop has file sharing enabled for your project root.
+
 ## Directory Layout
 
 ```
