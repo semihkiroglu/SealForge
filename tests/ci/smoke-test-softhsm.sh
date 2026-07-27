@@ -11,6 +11,7 @@ TOKEN_DIR="$TEMP_DIR/tokens"
 ARTIFACT_DIR="$TEMP_DIR/artifacts"
 PIN_FILE="$TEMP_DIR/pin.txt"
 PKCS11_CFG="$TEMP_DIR/pkcs11.cfg"
+CERT_DER="$TEMP_DIR/test-cert.der"
 CERT_PEM="$TEMP_DIR/test-cert.pem"
 PASS=0
 FAIL=0
@@ -55,9 +56,10 @@ library = /usr/lib/softhsm/libsofthsm2.so
 slot = $SLOT
 EOF
 
-# Export the cert from the token for verify
+# Export the cert from the token (DER format) and convert to PEM for osslsigncode
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" \
-    --read-object --type cert --label "sealforge-test-cert" --output-file "$CERT_PEM" 2>/dev/null
+    --read-object --type cert --label "sealforge-test-cert" --output-file "$CERT_DER" 2>/dev/null
+openssl x509 -inform DER -in "$CERT_DER" -outform PEM -out "$CERT_PEM" 2>/dev/null
 
 echo ""
 echo "=== Step 2: Create test EXE ==="
