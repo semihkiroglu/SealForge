@@ -45,6 +45,7 @@ services:
     logging: *default-logging
 
   sealforge-web:
+    platform: linux/amd64
     image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     container_name: sealforge-web
     restart: unless-stopped
@@ -67,6 +68,7 @@ services:
     # Web must NOT mount TLS cert/key files or sensitive worker resources (PIN, PKCS#11, Jsign, etc.)
 
   sealforge-worker-jsign:
+    platform: linux/amd64
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     container_name: sealforge-worker-jsign
     restart: unless-stopped

@@ -29,6 +29,7 @@ services:
     logging: *default-logging
 
   sealforge-web:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: deploy/docker/web/Dockerfile
@@ -47,6 +48,7 @@ services:
     # Web must NOT mount TLS cert/key files or sensitive worker resources
 
   sealforge-worker-jsign:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: deploy/docker/worker/Dockerfile
