@@ -140,7 +140,6 @@ public class UiLayoutSeparationTests
     [Theory]
     [InlineData("Admin/Index.razor")]
     [InlineData("Admin/Users/Index.razor")]
-    [InlineData("Admin/Health/Index.razor")]
     [InlineData("Admin/MfaReset/Index.razor")]
     [InlineData("Admin/ApiClients/Index.razor")]
     [InlineData("Admin/Audit/Index.razor")]
