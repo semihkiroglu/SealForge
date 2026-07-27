@@ -99,7 +99,7 @@ public sealed class PostgreSqlBackupDownloadEndpointTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotNull(response.Content.Headers.ContentDisposition);
-        Assert.Contains(".sql", response.Content.Headers.ContentDisposition!.FileNameStar, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".dump", response.Content.Headers.ContentDisposition!.FileNameStar, StringComparison.OrdinalIgnoreCase);
 
         var body = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal("-- SQL logical dump", Encoding.UTF8.GetString(body));
