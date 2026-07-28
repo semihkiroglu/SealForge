@@ -723,6 +723,7 @@ injects most of them automatically from the `A` shorthand above.
 | `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | — (worker fails if unset) | **Yes** | SHA-1 certificate thumbprint |
 | `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | `PIN_FILE` | `/run/secrets/token_pin` | No | Path to token PIN file inside container |
 | `Worker:TimestampUrl` / `Worker__TimestampUrl` | `WORKER_TIMESTAMP_URL` | `http://timestamp.digicert.com` | No | RFC 3161 timestamp authority URL |
+| `Worker:VerificationTrustStorePath` / `Worker__VerificationTrustStorePath` | — | `/etc/ssl/certs/ca-certificates.crt` | No | Rebuilt OS CA bundle used by Authenticode and NuGet verification |
 | `Worker:ArtifactStoragePath` / `Worker__ArtifactStoragePath` | — | `/var/lib/sealforge/artifacts` | No | Signed artifact storage path |
 | `Worker:SecretsDirectory` / `Worker__SecretsDirectory` | — | `/run/secrets` | No | Directory where the secret provider looks for PIN files |
 

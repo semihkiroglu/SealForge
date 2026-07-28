@@ -6,7 +6,7 @@ This document describes how to add operator-approved CA certificates to the Seal
 
 The worker entrypoint imports mounted CA certificates before starting the .NET worker. The resulting trust store is available to the operating system, installed trust-store hooks, the Java runtime when its Debian hook is present, and tools that use those stores.
 
-This mount is **not** a private-key store and does not provide the code-signing certificate chain to Jsign. It also does not, by itself, prove that an Authenticode signature is valid. Every certificate imported here becomes a trust anchor or chain-building input inside the worker, so write access to the host directory is security-sensitive even though CA certificates are public material.
+This mount is **not** a private-key store and does not provide the code-signing certificate chain to Jsign. Every certificate imported here becomes a trust anchor or chain-building input inside the worker, so write access to the host directory is security-sensitive even though CA certificates are public material. The worker passes the rebuilt bundle to its signature verifiers; importing a CA alone is not a substitute for successful artifact verification.
 
 ## Directory Structure
 
@@ -105,11 +105,25 @@ docker compose exec sealforge-worker-jsign \
 
 For an issuing/intermediate CA, mount its root as a separate `.crt` file and verify a representative leaf certificate with the complete intended chain. The previous guide's example passed a signed executable to `openssl verify`; that command expects X.509 certificate input, not an EXE, DLL, MSI, or NUPKG artifact.
 
-## Current Verification Limitation
+## Artifact Verification
 
-The worker image pins Jsign 6.0. That CLI does not implement a `--verify` option, while the current `JsignVerificationTool` invokes `jsign --verify`. The invocation returns a tool error and the signing pipeline fails closed before `ReadyForDownload`. Importing additional CA certificates does not correct that verifier/tool mismatch.
+The signing pipeline uses this rebuilt bundle for every verification step and fails closed on an unsigned artifact, an untrusted signer, an untrusted timestamp signer, a missing timestamp, or a verifier execution error.
 
-Until the verifier implementation is replaced with a supported Authenticode verification path, use the commands above only to validate trust-store installation; do not treat them as end-to-end artifact verification.
+For EXE, DLL, and MSI artifacts, the worker uses the equivalent of:
+
+```bash
+docker compose exec sealforge-worker-jsign \
+  osslsigncode verify \
+  -in /var/lib/sealforge/artifacts/<artifact> \
+  -CAfile /etc/ssl/certs/ca-certificates.crt \
+  -TSA-CAfile /etc/ssl/certs/ca-certificates.crt
+```
+
+Both the signer certificate chain and the RFC 3161 timestamp chain must verify successfully. The worker does not use `-ignore-timestamp`, and it rejects output that does not explicitly report successful signer and timestamp verification.
+
+For NuGet packages, the worker invokes `dotnet nuget verify --all <artifact.nupkg>` against the same system trust store. `--all` keeps NuGet signature validation comprehensive rather than accepting a package based on a partial check.
+
+These commands are diagnostic equivalents of the worker behavior. Do not use a manually copied output artifact as evidence of success; the job must reach `ReadyForDownload` before it is eligible for download.
 
 ## Security Rules
 

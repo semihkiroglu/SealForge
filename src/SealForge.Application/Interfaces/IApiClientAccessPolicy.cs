@@ -3,10 +3,12 @@ using SealForge.Domain.Entities;
 namespace SealForge.Application.Interfaces;
 
 /// <summary>Result of access policy validation.</summary>
-public record AccessValidationResult(bool IsAllowed, string Reason)
+public record AccessValidationResult(bool IsAllowed, string Reason, bool IsScopeDenied = false)
 {
     public static AccessValidationResult Allowed() => new(true, string.Empty);
     public static AccessValidationResult Denied(string reason) => new(false, reason);
+    public static AccessValidationResult ScopeDenied(string requiredScope) =>
+        new(false, "Client does not have required scope: " + requiredScope, IsScopeDenied: true);
 }
 
 /// <summary>

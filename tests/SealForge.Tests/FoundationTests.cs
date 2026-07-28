@@ -111,26 +111,28 @@ public class JsignSigningToolTests
     }
 }
 
-public class JsignVerificationToolTests
+public class AuthenticodeVerificationToolCapabilityTests
 {
-    private static JsignOptions DefaultOptions => new()
+    private static AuthenticodeVerificationOptions DefaultOptions => new()
     {
-        ExecutablePath = "/usr/local/bin/jsign"
+        OsslsigncodeExecutablePath = "/usr/bin/osslsigncode",
+        DotnetExecutablePath = "/usr/bin/dotnet",
+        TrustedCertificateBundlePath = "/etc/ssl/certs/ca-certificates.crt"
     };
 
     [Fact]
-    public void JsignVerificationTool_SupportedArtifacts_IncludesAllV1Capabilities()
+    public void AuthenticodeVerificationTool_SupportedArtifacts_IncludesAllV1Capabilities()
     {
-        var tool = new JsignVerificationTool(DefaultOptions, new JsignCommandBuilder());
+        var tool = new AuthenticodeVerificationTool(DefaultOptions);
         var expected = ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
         Assert.Equal(expected, tool.SupportedArtifacts);
     }
 
     [Fact]
-    public void JsignVerificationTool_SupportedArtifacts_DoesNotIncludeExtraTypes()
+    public void AuthenticodeVerificationTool_SupportedArtifacts_DoesNotIncludeExtraTypes()
     {
-        var tool = new JsignVerificationTool(DefaultOptions, new JsignCommandBuilder());
+        var tool = new AuthenticodeVerificationTool(DefaultOptions);
 
         var v1Only = ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
         var extra = tool.SupportedArtifacts & ~v1Only;
@@ -264,10 +266,19 @@ public class PlainFileSecretProviderTests
 
 public class Pkcs11KeyAccessProviderTests
 {
+    private static Pkcs11KeyAccessProvider CreateProvider(
+        string? modulePath = "/missing/pkcs11-module.so",
+        string? pinSecretFilePath = "/missing/token-pin") =>
+        new(new JsignOptions
+        {
+            Pkcs11ModulePath = modulePath,
+            PinSecretFilePath = pinSecretFilePath
+        });
+
     [Fact]
     public async Task SelectKeyAsync_SubjectContainsSelector_ReturnsFailure()
     {
-        var provider = new Pkcs11KeyAccessProvider();
+        var provider = CreateProvider();
         var selector = new KeySelector.SubjectContainsSelector("CN=Test");
 
         var result = await provider.SelectKeyAsync(selector);
@@ -278,7 +289,7 @@ public class Pkcs11KeyAccessProviderTests
     [Fact]
     public async Task SelectKeyAsync_SubjectContainsSelector_MessageContainsRejectionReason()
     {
-        var provider = new Pkcs11KeyAccessProvider();
+        var provider = CreateProvider();
         var selector = new KeySelector.SubjectContainsSelector("CN=Test");
 
         var result = await provider.SelectKeyAsync(selector);
@@ -288,26 +299,28 @@ public class Pkcs11KeyAccessProviderTests
     }
 
     [Fact]
-    public async Task SelectKeyAsync_ThumbprintSelector_ReturnsSuccess()
+    public async Task SelectKeyAsync_ThumbprintSelector_WhenModuleIsUnavailable_ReturnsFailure()
     {
-        var provider = new Pkcs11KeyAccessProvider();
+        var provider = CreateProvider();
         var selector = new KeySelector.ThumbprintSelector("ABC123");
 
         var result = await provider.SelectKeyAsync(selector);
 
-        Assert.True(result.Success);
-        Assert.Equal("ABC123", result.KeyId);
+        Assert.False(result.Success);
+        Assert.Contains("module", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task SelectKeyAsync_ThumbprintSelector_ReturnsKeyId()
+    public async Task SelectKeyAsync_ThumbprintSelector_WhenPinFileIsUnavailable_ReturnsFailure()
     {
-        var provider = new Pkcs11KeyAccessProvider();
+        var provider = CreateProvider(
+            modulePath: typeof(Pkcs11KeyAccessProvider).Assembly.Location,
+            pinSecretFilePath: "/missing/token-pin");
         var selector = new KeySelector.ThumbprintSelector("thumbprint-value-42");
 
         var result = await provider.SelectKeyAsync(selector);
 
-        Assert.True(result.Success);
-        Assert.Equal("thumbprint-value-42", result.KeyId);
+        Assert.False(result.Success);
+        Assert.Contains("PIN", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 }

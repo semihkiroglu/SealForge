@@ -13,15 +13,13 @@ namespace SealForge.Worker.Jsign;
 ///         --alias {CertificateThumbprint} --tsaurl {TimestampUrl}
 ///         --storepass file:{PinSecretFilePath} {targetFile}
 /// 
-/// Jsign command pattern (verification):
-///   jsign --verify {targetFile}
 /// </summary>
 public class JsignOptions
 {
     /// <summary>
     /// Path to the Jsign executable (e.g. /usr/local/bin/jsign).
-    /// May be null when Jsign is not installed; signing/verification
-    /// will return failure/unavailable results.
+    /// May be null when Jsign is not installed; signing returns a
+    /// failure/unavailable result.
     /// </summary>
     public string? ExecutablePath { get; set; }
 

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
 using SealForge.Web.Services;
 
 namespace SealForge.Tests;
@@ -251,7 +252,23 @@ public sealed class InitialSetupRestoreTests
             configuration,
             runner,
             new InitialSetupRestoreCoordinator(),
-            databaseConnectionProbe ?? new EfCoreDatabaseConnectionProbe());
+            databaseConnectionProbe ?? new EfCoreDatabaseConnectionProbe(),
+            CreateSetupService());
+    }
+
+    private static InitialSetupService CreateSetupService()
+    {
+        return new InitialSetupService(
+            NullLogger<InitialSetupService>.Instance,
+            new TestSecretProtector());
+    }
+
+    private sealed class TestSecretProtector : ISecretProtector
+    {
+        public string Protect(string plaintext) => plaintext;
+        public string Unprotect(string ciphertext) => ciphertext;
+        public byte[] Protect(byte[] plaintext) => plaintext;
+        public byte[] Unprotect(byte[] ciphertext) => ciphertext;
     }
 
     private static IConfiguration CreateConfiguration()
