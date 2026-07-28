@@ -30,7 +30,7 @@ SealForge follows a layered architecture with strict separation of concerns:
 ### sealforge-web
 
 - **Role**: Provides REST API, Blazor Admin UI, authentication, and job orchestration.
-- **Technology**: ASP.NET Core 9 / Blazor Server.
+- **Technology**: ASP.NET Core 10 / Blazor Server.
 - **Security**: Must not contain or access token, PIN, PKCS#11 module, Jsign, or private keys.
 
 ### sealforge-worker-jsign
