@@ -1985,3 +1985,132 @@ public class DeploymentDocsTlsContentTests
         return section;
     }
 }
+
+// ══════════════════════════════════════════════════════════════
+// Shared artifact storage and Web-only security mounts
+// ══════════════════════════════════════════════════════════════
+
+public class SharedArtifactDeploymentConsistencyTests
+{
+    private const string SharedArtifactPath = "/var/lib/sealforge/artifacts";
+    private const string DataProtectionPath = "/var/lib/sealforge/dataprotection-keys";
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    [Fact]
+    public void BothComposeFiles_AlignWebAndWorkerOnSharedArtifactPath()
+    {
+        foreach (var (name, path) in ComposeFiles())
+        {
+            var content = File.ReadAllText(path);
+            var web = GetServiceSection(content, "sealforge-web");
+            var worker = GetServiceSection(content, "sealforge-worker-jsign");
+
+            Assert.Contains($"HealthChecks__ArtifactStoragePath={SharedArtifactPath}", web);
+            Assert.Contains($"- artifacts:{SharedArtifactPath}", web);
+            Assert.Contains($"Worker__ArtifactStoragePath={SharedArtifactPath}", worker);
+            Assert.Contains($"- artifacts:{SharedArtifactPath}", worker);
+            Assert.DoesNotContain("/app/artifacts", web, StringComparison.Ordinal);
+            Assert.True(
+                content.Contains("artifacts:", StringComparison.Ordinal),
+                $"{name} must declare the shared artifacts named volume");
+        }
+    }
+
+    [Fact]
+    public void ArtifactVolume_IsAbsentFromReverseProxyAndPostgres()
+    {
+        foreach (var (_, path) in ComposeFiles())
+        {
+            var content = File.ReadAllText(path);
+
+            Assert.DoesNotContain("artifacts:", GetServiceSection(content, "reverse-proxy"), StringComparison.Ordinal);
+            Assert.DoesNotContain("artifacts:", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void DataProtectionVolume_IsMountedOnlyIntoWeb()
+    {
+        foreach (var (_, path) in ComposeFiles())
+        {
+            var content = File.ReadAllText(path);
+            var web = GetServiceSection(content, "sealforge-web");
+
+            Assert.Contains($"dataprotection-keys:{DataProtectionPath}", web);
+            Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "reverse-proxy"), StringComparison.Ordinal);
+            Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
+            Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ProductionSecretProtectorKey_IsWebOnlyAndFailClosed()
+    {
+        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.prod.yml"));
+        var web = GetServiceSection(content, "sealforge-web");
+
+        Assert.Contains("SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key", web);
+        Assert.Contains("SecretProtector__FailOnMissingKey=true", web);
+        Assert.Contains("./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro", web);
+        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "reverse-proxy"), StringComparison.Ordinal);
+        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
+        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WebProgram_DefaultArtifactPath_MatchesWorkerPath()
+    {
+        var root = FindRepoRoot();
+        var program = File.ReadAllText(Path.Combine(root, "src", "SealForge.Web", "Program.cs"));
+        var diskHealthCheck = File.ReadAllText(Path.Combine(
+            root, "src", "SealForge.Web", "HealthChecks", "DiskSpaceHealthCheck.cs"));
+
+        Assert.Contains($"?? \"{SharedArtifactPath}\"", program, StringComparison.Ordinal);
+        Assert.Contains("new LocalArtifactStorage(artifactStoragePath)", program, StringComparison.Ordinal);
+        Assert.Contains($"ArtifactStoragePath {{ get; set; }} = \"{SharedArtifactPath}\"", diskHealthCheck, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<(string Name, string Path)> ComposeFiles()
+    {
+        var root = FindRepoRoot();
+        yield return ("docker-compose.yml", Path.Combine(root, "docker-compose.yml"));
+        yield return ("docker-compose.prod.yml", Path.Combine(root, "docker-compose.prod.yml"));
+    }
+
+    private static string GetServiceSection(string content, string serviceName)
+    {
+        var lines = content.Split('\n');
+        var servicePrefix = $"  {serviceName}:";
+        var start = Array.FindIndex(lines, line => line.StartsWith(servicePrefix, StringComparison.Ordinal));
+        Assert.True(start >= 0, $"Compose service '{serviceName}' was not found");
+
+        var end = lines.Length;
+        for (var index = start + 1; index < lines.Length; index++)
+        {
+            var line = lines[index];
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            var indentation = line.Length - line.TrimStart().Length;
+            if (indentation <= 2)
+            {
+                end = index;
+                break;
+            }
+        }
+
+        return string.Join('\n', lines[start..end]);
+    }
+}

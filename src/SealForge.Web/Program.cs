@@ -34,7 +34,7 @@ using System.Text;
 var builder = WebApplication.CreateBuilder(args);
 
 var artifactStoragePath = builder.Configuration["HealthChecks:ArtifactStoragePath"]
-    ?? Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
+    ?? "/var/lib/sealforge/artifacts";
 var dataProtectionKeysPath = builder.Configuration["HealthChecks:DataProtectionKeysPath"]
     ?? "/var/lib/sealforge/dataprotection-keys";
 
