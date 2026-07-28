@@ -208,9 +208,9 @@ The following mounts are defined **only** on the `sealforge-worker-jsign` servic
 
 | Host path | Container path | Mode | Purpose |
 |-----------|---------------|------|---------|
-| `./secrets/token_pin` | `/run/secrets/token_pin` | `ro` | Token PIN |
-| `./pkcs11/` | `/usr/lib/pkcs11/` | `ro` | PKCS#11 vendor middleware |
-| `./trust/` | `/etc/ssl/certs/sealforge/` | `ro` | Trust CA certificates |
+| `${SECRETS_DIR:-./secrets}/token_pin` | `/run/secrets/token_pin` | `ro` | Token PIN |
+| `${PKCS11_DIR:-./pkcs11}` | `/usr/lib/pkcs11` | `ro` | PKCS#11 vendor middleware |
+| `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge` | `ro` | Trust CA certificates |
 | `artifacts:/var/lib/sealforge/artifacts` | — | `rw` | Artifact storage volume |
 
 ## Privileged Mode
