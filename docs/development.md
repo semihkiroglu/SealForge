@@ -67,28 +67,73 @@ docker compose version
 
 ### Windows
 
-- **Docker Desktop** (Linux containers mode) — [docker.com](https://www.docker.com/products/docker-desktop/)
-  - After install: Settings → General → "Use WSL 2 based engine" (recommended)
-  - Settings → Resources → WSL Integration → enable your distro
+#### Docker Desktop
+
+1. Download from [docker.com](https://www.docker.com/products/docker-desktop/)
+2. After install, right-click the Docker whale icon → **Switch to Linux containers** (if it shows "Switch to Windows containers", you're already in Linux mode)
+3. Go to **Settings → General** and verify **"Use WSL 2 based engine"** is checked
+4. Go to **Settings → Resources → WSL Integration** and enable your Linux distro (e.g. Ubuntu-24.04)
+5. Go to **Settings → Resources → Advanced** and allocate at least **4 GB RAM** and **2 CPUs**
+6. Apply & Restart
+
+Verify in PowerShell:
+
+```powershell
+docker version
+docker compose version
+```
+
+> If `docker compose` is not found, install Docker Compose plugin from Docker Desktop's Settings → Docker Engine or run:
+> ```powershell
+> dotnet tool install -g Docker.Compose
+> ```
+
+#### Visual Studio
+
 - **Visual Studio 2022** v17.12+ (or VS 2025 Preview) with these workloads:
-  - ASP.NET and web development
-  - .NET desktop development (for MSBuild tooling)
+  - **ASP.NET and web development**
+  - **.NET desktop development** (for MSBuild tooling)
 - **.NET 10 SDK** — included with VS 2025; for VS 2022 install separately from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/10.0)
-- **SoftHSM2** — two options:
 
-  **Option A: WSL2 (recommended)**
-  ```bash
-  # Inside your WSL2 distro:
-  sudo apt-get install softhsm2 opensc openssl
-  ```
-  Share the token directory at a path accessible from both WSL and Windows
-  (e.g. `/mnt/c/sealforge-dev/softhsm-tokens/`).
+Verify in PowerShell:
 
-  **Option B: Native Windows (vcpkg)**
-  ```
-  vcpkg install softhsm2
-  ```
-  Note: PKCS#11 interop with native Windows is more fragile. WSL2 is preferred.
+```powershell
+dotnet --version   # Should show 10.0.x
+```
+
+#### SoftHSM2
+
+Two options — **WSL2 is strongly recommended**.
+
+**Option A: WSL2 (recommended)**
+```bash
+# Inside your WSL2 distro:
+sudo apt-get update
+sudo apt-get install -y softhsm2 opensc openssl
+softhsm2-util --version   # Verify
+```
+
+**IMPORTANT**: Create the token directory on a **Linux-native filesystem** (e.g. `/home/<user>/sealforge-tokens/`).
+Do NOT use `/mnt/c/...` — SoftHSM uses file locking that doesn't work on Windows drives (9p/drvfs).
+Docker Desktop with WSL2 backend can access WSL filesystem paths natively.
+
+**Option B: Native Windows (vcpkg)**
+```powershell
+vcpkg install softhsm2
+```
+> PKCS#11 interop with native Windows is more fragile. WSL2 is preferred. If you go this route,
+> paths in `.env` must use Windows-style paths (e.g. `C:\tools\softhsm2\libsofthsm2.dll`).
+
+#### Line endings (`.gitattributes`)
+
+The repo includes `.gitattributes` that enforces LF endings for `.sh`, `.yml`, `.yaml`, `.env`, and `.md` files.
+Clone with default Git settings (autocrlf=true is fine) — the `.gitattributes` rules override your global config.
+PowerShell / VS will respect the rules automatically.
+
+```powershell
+# Optional: verify after clone
+git check-attr eol docs/development.md   # Should show "text" and "eol=lf"
+```
 
 ---
 
@@ -259,73 +304,331 @@ dotnet watch run
 # Hot reload on code changes — no restart needed
 ```
 
-#### Windows (Visual Studio)
+#### Windows (Visual Studio) — Full Step-by-Step
 
-1. Open `SealForge.sln` in Visual Studio
-2. In Solution Explorer, right-click `SealForge.Web` → **Set as Startup Project**
-3. Set the connection string — two methods:
+This guide walks you through debugging the SealForge web app from Visual Studio
+while PostgreSQL and the signing worker run in Docker containers.
 
-   **Method A: launchSettings.json (recommended)**
-   The project already has `launchSettings.json` with `http` and `https` profiles
-   at `http://localhost:5290` and `https://localhost:7291`. Add the connection
-   string to the profile's `environmentVariables`:
+---
+
+**Architecture reminder:**
+
+```
+┌──────────────────────────────────────────────────┐
+│  Windows (Visual Studio)                         │
+│  ┌──────────────────────┐                        │
+│  │  sealforge-web       │──► PostgreSQL (Docker) │
+│  │  http://localhost:5290  │   localhost:5432     │
+│  └──────────────────────┘                        │
+│                                                  │
+│  Docker Desktop (Linux containers):              │
+│  ┌──────────────────────┐                        │
+│  │  worker-jsign        │──► PostgreSQL          │
+│  │  + SoftHSM token     │──► artifacts/ volume   │
+│  └──────────────────────┘                        │
+│  ┌──────────────────────┐                        │
+│  │  postgres            │──► port 5432           │
+│  └──────────────────────┘                        │
+└──────────────────────────────────────────────────┘
+```
+
+Web and worker share the same PostgreSQL database. The web enqueues signing jobs;
+the worker picks them up, signs via the SoftHSM token, and stores the result.
+
+---
+
+##### 1. Set up SoftHSM (WSL2)
+
+Open your WSL2 terminal and create a token on a **Linux-native** filesystem:
+
+```bash
+# Create token directory (NOT under /mnt/c/ — file locking doesn't work there)
+export TOKEN_DIR=/home/$(whoami)/sealforge-tokens
+export TOKEN_LABEL="SealForgeTest"
+export TOKEN_PIN="12345678"
+
+mkdir -p "$TOKEN_DIR"
+
+# SoftHSM config
+cat > "$TOKEN_DIR/softhsm2.conf" <<EOF
+directories.tokendir = $TOKEN_DIR
+objectstore.backend = file
+log.level = ERROR
+EOF
+export SOFTHSM2_CONF="$TOKEN_DIR/softhsm2.conf"
+
+# Initialize token
+softhsm2-util --init-token --free --label "$TOKEN_LABEL" \
+    --so-pin "$TOKEN_PIN" --pin "$TOKEN_PIN"
+
+# Generate RSA key
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+    -out "$TOKEN_DIR/test-key.pem"
+
+# Create self-signed certificate
+openssl req -new -x509 -key "$TOKEN_DIR/test-key.pem" \
+    -out "$TOKEN_DIR/test-cert.pem" -days 3650 \
+    -subj "/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
+
+# Convert to PKCS#8 for softhsm2-util
+openssl pkcs8 -topk8 -nocrypt -in "$TOKEN_DIR/test-key.pem" \
+    -out "$TOKEN_DIR/test-key-pkcs8.pem"
+
+# Import key to token
+softhsm2-util --import "$TOKEN_DIR/test-key-pkcs8.pem" \
+    --token "$TOKEN_LABEL" --label "sealforge-test-key" \
+    --id A1B2 --pin "$TOKEN_PIN"
+
+# Import certificate to token
+pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
+    --pin "$TOKEN_PIN" --write-object "$TOKEN_DIR/test-cert.pem" \
+    --type cert --label "sealforge-test-cert" --id A1B2
+
+# Verify
+pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
+    --pin "$TOKEN_PIN" --list-objects
+```
+
+Save the PIN to a file and get the certificate thumbprint:
+
+```bash
+# Save PIN
+echo -n "$TOKEN_PIN" > "$TOKEN_DIR/softhsm-pin.txt"
+chmod 600 "$TOKEN_DIR/softhsm-pin.txt"
+
+# Get SHA-1 thumbprint (no colons, uppercase)
+openssl x509 -in "$TOKEN_DIR/test-cert.pem" -noout -fingerprint -sha1 | \
+    cut -d= -f2 | tr -d ':'
+# Example output: 85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
+
+# Cleanup key material
+rm -f "$TOKEN_DIR/test-key.pem" "$TOKEN_DIR/test-key-pkcs8.pem"
+```
+
+Keep the thumbprint — you'll need it in the `.env` file.
+
+---
+
+##### 2. Configure `.env` for Windows + WSL2
+
+From the project root (on Windows), copy the example:
+
+```powershell
+copy .env.example .env
+```
+
+Edit `.env` with Notepad or VS Code and set the SoftHSM overrides. The paths
+refer to the WSL2 filesystem — Docker Desktop's WSL2 backend can reach them.
+
+```env
+# ── PostgreSQL (defaults are fine for local dev) ──
+# POSTGRES_USER=postgres
+# POSTGRES_PASSWORD=postgres
+
+# ── SoftHSM (local dev without hardware HSM) ────────
+PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so
+WORKER_CERT_THUMBPRINT=85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
+PIN_FILE=/home/<your-username>/sealforge-tokens/softhsm-pin.txt
+WORKER_TIMESTAMP_URL=
+SOFTHSM2_CONF=/home/<your-username>/sealforge-tokens/softhsm2.conf
+
+# ── Worker mounts (SoftHSM mode) ────────────────────
+SECRETS_DIR=.                          # token_pin mounted from ./secrets, but PIN_FILE points to WSL path
+PKCS11_DIR=/usr/lib/softhsm
+TRUST_DIR=./trust
+```
+
+> Replace `<your-username>` with your WSL2 username (run `whoami` in WSL2).
+> The `SECRETS_DIR=./secrets` default will be overridden for the PIN file by
+> the explicit `PIN_FILE` path above — Docker Compose maps the env-var paths,
+> not the compose-file defaults.
+
+---
+
+##### 3. Start Docker services
+
+Open PowerShell (or your WSL2 terminal) at the project root:
+
+```powershell
+# Start PostgreSQL + signing worker (web will run from VS)
+docker compose up -d postgres sealforge-worker-jsign
+
+# Wait a few seconds, then verify
+docker compose ps
+
+# Check worker logs for SoftHSM token initialization
+docker compose logs sealforge-worker-jsign --tail 30
+```
+
+You should see the worker finding the SoftHSM token. Look for lines matching
+`pkcs11`, `token`, or `thumbprint`. If you see `libeToken.so` errors, double-check
+your `.env` — the compose file reads it automatically from the project root.
+
+---
+
+##### 4. Open the solution in Visual Studio
+
+1. Launch **Visual Studio 2022** (v17.12+) or **VS 2025 Preview**
+2. **File → Open → Project/Solution** → navigate to `SealForge.sln` in the repo root
+3. Wait for Solution Explorer to load. The solution has these projects:
+
+   ```
+   src\
+     SealForge.Domain          — Domain layer (entities, enums)
+     SealForge.Application     — Application logic (services, DTOs)
+     SealForge.Infrastructure  — Persistence, PKCS#11, signing infrastructure
+     SealForge.Web             — Blazor Server UI + REST API  ← debug this
+     SealForge.Worker.Jsign    — Background signing worker
+   tests\
+     SealForge.Tests           — Unit & integration tests
+   ```
+
+---
+
+##### 5. Set the startup project
+
+In **Solution Explorer**:
+
+1. Right-click **`SealForge.Web`** → **Set as Startup Project** (name becomes bold)
+2. In the VS toolbar, find the green **Run** button dropdown — select **`https`**
+
+   The dropdown shows the launch profiles defined in
+   `src/SealForge.Web/Properties/launchSettings.json`:
+   - `http`  → `http://localhost:5290`
+   - `https` → `https://localhost:7291;http://localhost:5290`
+
+---
+
+##### 6. Configure the database connection string
+
+The locally-running web app needs to reach PostgreSQL in Docker. Open
+`src/SealForge.Web/Properties/launchSettings.json` and add the connection string
+to the **`https`** profile's `environmentVariables`:
+
+```json
+"https": {
+  "commandName": "Project",
+  "dotnetRunMessages": true,
+  "launchBrowser": true,
+  "applicationUrl": "https://localhost:7291;http://localhost:5290",
+  "environmentVariables": {
+    "ASPNETCORE_ENVIRONMENT": "Development",
+    "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
+  }
+}
+```
+
+> **Why this works:** Docker Desktop (WSL2 mode) exposes container ports on
+> `localhost` of the Windows host. The PostgreSQL container listens on port
+> 5432 (no explicit `ports:` mapping in `docker-compose.yml`, but Docker Desktop's
+> host networking makes it reachable). The connection string `Host=localhost;...`
+> therefore connects from the Windows-hosted VS debugger to the Docker-hosted
+> PostgreSQL seamlessly.
+
+**Alternative — system environment variable (persistent):**
+```powershell
+# Run once in PowerShell (per-user scope — survives VS restarts)
+[Environment]::SetEnvironmentVariable(
+    "ConnectionStrings__SealForgeDb",
+    "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
+    "User"
+)
+```
+Restart Visual Studio after setting.
+
+---
+
+##### 7. Press F5 and debug
+
+1. Ensure Docker services are still running: `docker compose ps`
+2. In Visual Studio, select the **`https`** profile from the toolbar dropdown
+3. Press **F5** (or **Debug → Start Debugging**)
+4. Visual Studio builds the solution, launches the Kestrel web server at
+   `https://localhost:7291`, and opens a browser
+5. You should see the SealForge login page
+
+**What happens behind the scenes:**
+
+| Component | Where it runs | How to reach it |
+|-----------|--------------|-----------------|
+| **sealforge-web** | Visual Studio (your Windows desktop) | Browser at `https://localhost:7291` |
+| **PostgreSQL** 16 | Docker container (`sealforge-postgres`) | `localhost:5432` (from Windows) |
+| **sealforge-worker-jsign** | Docker container | Picks up signing jobs from DB |
+| **reverse-proxy** (nginx) | Docker container | `https://localhost` (port 443) |
+
+The web app connects to PostgreSQL directly via `localhost:5432`. The worker
+reads the same DB from inside Docker (via the `postgres` Docker network hostname).
+When you sign a document through the web UI:
+1. Web app inserts a signing job into the `jobs` table
+2. Worker picks it up, signs via SoftHSM, writes the result to the `artifacts`
+   volume
+3. Web app reads the signed artifact status from the DB
+
+---
+
+##### 8. Debugging the worker (advanced)
+
+The signing worker normally runs in Docker. Most developers only need to debug
+the web app from Visual Studio — the worker handles signing in the background.
+
+**Option A: Worker in Docker (recommended for most work)**
+
+```powershell
+# Worker already running from step 3
+docker compose logs sealforge-worker-jsign --tail 20 --follow
+```
+Use `--follow` to watch signing jobs being processed in real time.
+
+**Option B: Worker from Visual Studio (need to step through signing code)**
+
+1. Install SoftHSM on WSL2 (already done in step 1)
+2. Right-click **`SealForge.Worker.Jsign`** → **Set as Startup Project**
+3. Edit `src/SealForge.Worker.Jsign/Properties/launchSettings.json`:
 
    ```json
-   "https": {
-     "commandName": "Project",
-     "applicationUrl": "https://localhost:7291;http://localhost:5290",
-     "environmentVariables": {
-       "ASPNETCORE_ENVIRONMENT": "Development",
-       "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
+   {
+     "profiles": {
+       "SealForge.Worker.Jsign": {
+         "commandName": "Project",
+         "dotnetRunMessages": true,
+         "environmentVariables": {
+           "DOTNET_ENVIRONMENT": "Development",
+           "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
+           "Worker__Pkcs11ModulePath": "/usr/lib/softhsm/libsofthsm2.so",
+           "Worker__CertificateThumbprint": "85AADC6657F7BE59F4462174EF50AAB4A4AE3F54",
+           "Worker__PinSecretFilePath": "C:\\Users\\<you>\\sealforge-tokens\\softhsm-pin.txt",
+           "Worker__TimestampUrl": "",
+           "Worker__ArtifactStoragePath": "C:\\tmp\\sealforge-artifacts"
+         }
+       }
      }
    }
    ```
 
-   **Method B: System environment variable**
-   ```powershell
-   # PowerShell (admin)
-   [Environment]::SetEnvironmentVariable(
-       "ConnectionStrings__SealForgeDb",
-       "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
-       "User"
-   )
-   ```
-   Restart Visual Studio after setting.
+   > **⚠️ Path note:** When running the worker natively on Windows (not in Docker),
+   > the SoftHSM module path and PIN file must be Windows-accessible.
+   > Copy the WSL2 `softhsm-pin.txt` to a Windows path or use a network share
+   > (`\\wsl.localhost\Ubuntu\home\<user>\sealforge-tokens\softhsm-pin.txt`).
+   > The PKCS#11 module path must point to a Windows SoftHSM DLL (vcpkg install).
 
-4. Select the **https** profile in the VS toolbar dropdown
-5. Press **F5** — launches on `https://localhost:7291`
-6. Browser opens automatically with the SealForge login page
+4. Press **F5** — the worker starts and connects to Docker-hosted PostgreSQL
 
-**How the connection works:**
+**Option C: Multiple startup projects (VS)**
 
-- Docker Desktop exposes container ports on `localhost` automatically
-- Docker Compose maps PostgreSQL internally — no explicit `ports:` needed
-  because the default bridge network makes it reachable from Docker Desktop's
-  host networking
-- If `localhost:5432` doesn't work, check Docker Desktop → Settings →
-  Resources → Network → "Expose daemon on tcp://localhost:2375"
-- Alternative: add `ports: - "5432:5432"` to the `postgres` service in
-  `docker-compose.yml` and run `docker compose up -d` again
+Debug both web and worker simultaneously:
 
-**Debugging the worker from Visual Studio:**
+1. Right-click the solution in Solution Explorer → **Set Startup Projects**
+2. Select **Multiple startup projects**
+3. Set both `SealForge.Web` and `SealForge.Worker.Jsign` to **Start**
+4. Click OK
+5. Press **F5** — both projects start in the same debug session
+6. Use the **Processes** window (Debug → Windows → Processes) to switch between them
 
-The worker is normally a Docker container, but you can also run it locally:
-
-1. Right-click `SealForge.Worker.Jsign` → **Set as Startup Project**
-2. Set these env vars in `launchSettings.json` or system env:
-   ```
-   ConnectionStrings__SealForgeDb=Host=localhost;Database=sealforge;Username=postgres;Password=postgres
-   Worker__Pkcs11ModulePath=/usr/lib/softhsm/libsofthsm2.so
-   Worker__CertificateThumbprint=<your-thumbprint>
-   Worker__PinSecretFilePath=C:\path\to\softhsm-pin.txt
-   Worker__TimestampUrl=
-   Worker__ArtifactStoragePath=C:\path\to\artifacts
-   ```
-3. Press **F5**
-
-> Windows native SoftHSM is tricky. Most developers keep the worker in Docker
-> and only debug the web app from Visual Studio. The worker's `appsettings.json`
-> is minimal — all config comes from env vars injected by Docker Compose.
+> Worker debugging natively on Windows with SoftHSM is complex. The WSL2 token
+> directory is on a Linux filesystem, and the native Windows .NET runtime can't
+> load `libsofthsm2.so` directly. For most scenarios, **Option A (worker in Docker)**
+> is sufficient — watch the logs to verify signing works. Only go through
+> Option B/C if you need to step through `SealForge.Worker.Jsign` code.
 
 ---
 
@@ -334,88 +637,237 @@ The worker is normally a Docker container, but you can also run it locally:
 All Docker Compose defaults can be overridden in `.env`. The `.env` file is
 `gitignore`d — your settings stay local.
 
-### Database
+Unless noted, all variables listed below are **optional** — defaults exist
+for local development and minimal deployment.
 
-| Variable | Compose default | Description |
+---
+
+### A. `.env` — Docker Compose Shorthand Variables
+
+These are the short names you set in `.env`. Docker Compose reads them
+directly and injects them into containers as the corresponding long config
+keys (see §B).
+
+#### Database
+
+| Variable | Required | Compose default | Description |
+|---|---|---|---|
+| `POSTGRES_USER` | No | `postgres` | PostgreSQL superuser name |
+| `POSTGRES_PASSWORD` | No | `postgres` | PostgreSQL superuser password |
+
+#### Worker — PKCS#11 / Signing
+
+| Variable | Required | Compose default | Description |
+|---|---|---|---|
+| `PKCS11_MODULE` | No | `/usr/lib/pkcs11/libeToken.so` | PKCS#11 shared library path. SoftHSM: `/usr/lib/softhsm/libsofthsm2.so` |
+| `WORKER_CERT_THUMBPRINT` | **Yes** | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Worker fails startup if unset |
+| `PIN_FILE` | No | `/run/secrets/token_pin` | Path to file containing the token PIN (inside container) |
+| `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
+| `JSIGN_PATH` | No | `/usr/local/bin/jsign` | Path to the Jsign wrapper script inside the container |
+
+#### Worker — Host Mount Directories
+
+| Variable | Required | Compose default | Description |
+|---|---|---|---|
+| `SECRETS_DIR` | No | `./secrets` | Host directory → mounted to `/run/secrets` (must contain `token_pin`) |
+| `PKCS11_DIR` | No | `./pkcs11` | Host directory with HSM drivers → mounted to `/usr/lib/pkcs11` |
+| `TRUST_DIR` | No | `./trust` | Host directory with CA certs → mounted to `/etc/ssl/certs/sealforge` |
+
+#### Nginx / TLS
+
+| Variable | Required | Compose default | Description |
+|---|---|---|---|
+| `SEALFORGE_TLS_MODE` | No | `external` | TLS mode: `external` (bring your own cert) or `local-self-signed` |
+| `SEALFORGE_PUBLIC_URL` | No | `https://sealforge.example.com` | Public-facing URL (used for SAN validation and generated links) |
+| `SEALFORGE_TLS_CERT_FILE` | No | `/etc/nginx/certs/fullchain.pem` | TLS certificate file path (container path) |
+| `SEALFORGE_TLS_KEY_FILE` | No | `/etc/nginx/certs/key.pem` | TLS private key file path (container path) |
+| `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Max upload size in MiB. Nginx computes `client_max_body_size = this + 5`. Hard cap: `4096` |
+
+#### Docker Image Tag
+
+| Variable | Required | Compose default | Description |
+|---|---|---|---|
+| `SEALFORGE_IMAGE_TAG` | No | `v1.0.0-beta.3` | Image tag used by `docker-compose.prod.yml`. Format: `web-{tag}`, `worker-jsign-{tag}`, `nginx-{tag}` |
+
+#### SoftHSM (local development)
+
+| Variable | Required | Compose default | Description |
+|---|---|---|---|
+| `SOFTHSM2_CONF` | No | — | Path to SoftHSM2 configuration file. Used by tests and local worker (not in compose by default) |
+
+---
+
+### B. .NET Configuration Keys (kebab or `__` double-underscore)
+
+These are the long config keys that the .NET code reads. Docker Compose
+injects most of them automatically from the `A` shorthand above.
+
+#### Web App (`SealForge.Web`)
+
+| Configuration key | .env / env var | Default | Required | Description |
+|---|---|---|---|---|
+| `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | `Host=localhost;...` | Yes | PostgreSQL connection string |
+| `SEALFORGE_MAX_UPLOAD_SIZE` | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024m` | No | Max request body size. Suffix: `m` (MiB) or `g` (GiB). Invalid / over-cap (`4096m`) → container exits on startup |
+| `HealthChecks:ArtifactStoragePath` / `HealthChecks__ArtifactStoragePath` | — | `<cwd>/artifacts` | No | Artifact storage path for health checks |
+| `HealthChecks:DataProtectionKeysPath` / `HealthChecks__DataProtectionKeysPath` | — | `/var/lib/sealforge/dataprotection-keys` | No | DataProtection key persistence directory |
+| `HealthChecks:DiskDegradedUsageThreshold` / `HealthChecks__DiskDegradedUsageThreshold` | — | `0.90` | No | Disk usage fraction that triggers degraded health status |
+| `PostgreSqlBackupRestore:PgDumpPath` / `PostgreSqlBackupRestore__PgDumpPath` | — | `pg_dump` | No | Path to pg_dump executable |
+| `PostgreSqlBackupRestore:PgRestorePath` / `PostgreSqlBackupRestore__PgRestorePath` | — | `pg_restore` | No | Path to pg_restore executable |
+| `PostgreSqlBackupRestore:CommandTimeoutSeconds` / `PostgreSqlBackupRestore__CommandTimeoutSeconds` | — | `1800` | No | Command timeout for backup/restore operations (seconds) |
+| `PostgreSqlBackupRestore:TemporaryDirectory` / `PostgreSqlBackupRestore__TemporaryDirectory` | — | `<temp>/sealforge-backups` | No | Temporary directory for backup artifacts |
+| `PostgreSqlBackupRestore:MaxRestoreBytes` / `PostgreSqlBackupRestore__MaxRestoreBytes` | — | `4294967296` (4 GiB) | No | Maximum bytes accepted for a restore |
+| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/secrets/sealforge_protector_key` | No | Path to the 32-byte SecretProtector key file |
+
+#### Worker (`SealForge.Worker.Jsign`)
+
+| Configuration key | .env / env var | Default | Required | Description |
+|---|---|---|---|---|
+| `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | — (worker has no fallback — compose sets it) | **Yes** | PostgreSQL connection string |
+| `Worker:JsignExecutablePath` / `Worker__JsignExecutablePath` | `JSIGN_PATH` | `/usr/local/bin/jsign` | No | Jsign executable path |
+| `Worker:Pkcs11ModulePath` / `Worker__Pkcs11ModulePath` | `PKCS11_MODULE` | — (worker fails if unset) | **Yes** | PKCS#11 module path |
+| `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | — (worker fails if unset) | **Yes** | SHA-1 certificate thumbprint |
+| `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | `PIN_FILE` | `/run/secrets/token_pin` | No | Path to token PIN file inside container |
+| `Worker:TimestampUrl` / `Worker__TimestampUrl` | `WORKER_TIMESTAMP_URL` | `http://timestamp.digicert.com` | No | RFC 3161 timestamp authority URL |
+| `Worker:ArtifactStoragePath` / `Worker__ArtifactStoragePath` | — | `/var/lib/sealforge/artifacts` | No | Signed artifact storage path |
+| `Worker:SecretsDirectory` / `Worker__SecretsDirectory` | — | `/run/secrets` | No | Directory where the secret provider looks for PIN files |
+
+#### ASP.NET Core built-in
+
+| Configuration key | .env / env var | Default | Required | Description |
+|---|---|---|---|---|
+| `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | `Production` | No | Environment name. Set to `Development` for detailed error pages |
+| `ASPNETCORE_URLS` | `ASPNETCORE_URLS` | `http://+:8080` (compose) | No | URL the web host binds to |
+| `DOTNET_ENVIRONMENT` | `DOTNET_ENVIRONMENT` | — | No | Worker environment name (default: `Production` via host builder) |
+
+---
+
+### C. Nginx Entrypoint — Internal / Derived Variables
+
+These are computed or exported **inside** the Nginx container at startup.
+You do **not** set them in `.env` — they are derived from the `A` variables
+above, or extracted from the TLS certificate.
+
+| Variable | Source | Example value | Description |
+|---|---|---|---|
+| `SEALFORGE_SERVER_NAME` | Derived from `SEALFORGE_PUBLIC_URL` | `sealforge.example.com` | Host extracted from the public URL |
+| `SEALFORGE_CLIENT_MAX_BODY_SIZE` | Derived from `SEALFORGE_MAX_UPLOAD_SIZE + 5` | `1029m` | Nginx `client_max_body_size` |
+| `SEALFORGE_TLS_FINGERPRINT_SHA256` | Extracted from cert | `a1b2c3...` | SHA-256 fingerprint of the DER certificate |
+| `SEALFORGE_TLS_SUBJECT` | Extracted from cert | `/CN=sealforge.example.com` | Certificate subject DN |
+| `SEALFORGE_TLS_ISSUER` | Extracted from cert | `/CN=MyCA` | Certificate issuer DN |
+| `SEALFORGE_TLS_NOT_BEFORE` | Extracted from cert | `Jan 1 00:00:00 2026 GMT` | Certificate validity start |
+| `SEALFORGE_TLS_NOT_AFTER` | Extracted from cert | `Jan 1 00:00:00 2027 GMT` | Certificate validity end |
+| `SEALFORGE_TLS_SAN_MATCHES` | Computed | `true` / `false` | Whether SAN contains `DNS:<PUBLIC_URL_HOST>` |
+| `SEALFORGE_TLS_SELF_SIGNED` | Computed | `true` / `false` | Whether issuer equals subject (self-signed detection) |
+| `SEALFORGE_TLS_MODE` | Passed through from compose | `external` | Mirror of the compose variable |
+
+These are injected as proxy headers (`X-SealForge-Tls-*`) and consumed by
+`TlsCertificateMetadataService` in the web app for health dashboard display
+and certificate-change detection.
+
+---
+
+### D. Internal Runtime Variables (not user-configurable)
+
+These are set by the application at runtime, never by the user.
+
+| Variable | Set by | Description |
 |---|---|---|
-| `POSTGRES_USER` | `postgres` | PostgreSQL superuser |
-| `POSTGRES_PASSWORD` | `postgres` | PostgreSQL password |
+| `PGPASSWORD` | `PostgreSqlBackupRestoreService` / `InitialSetupRestoreService` | PostgreSQL password for `pg_dump`/`pg_restore` subprocesses. Never exposed to process arguments |
 
-### Worker — PKCS#11 / Signing
+---
 
-| Variable | Compose default | Description |
+### E. Docker Compose Built-in Variable
+
+| Variable | Required | Description |
 |---|---|---|
-| `PKCS11_MODULE` | `/usr/lib/pkcs11/libeToken.so` | PKCS#11 shared library (SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`) |
-| `WORKER_CERT_THUMBPRINT` | *(empty)* | SHA-1 certificate thumbprint (no colons, uppercase) |
-| `PIN_FILE` | `/run/secrets/token_pin` | Path to file containing token PIN |
-| `WORKER_TIMESTAMP_URL` | `http://timestamp.digicert.com` | RFC 3161 TSA URL (empty = skip timestamping) |
-| `JSIGN_PATH` | `/usr/local/bin/jsign` | Jsign wrapper script path (in container) |
+| `COMPOSE_PROFILES` | No | Docker Compose profiles. Set to `worker` to include the worker service; omit to exclude it |
 
-### Worker — Mount Directories
+---
 
-| Variable | Compose default | Description |
-|---|---|---|
-| `SECRETS_DIR` | `./secrets` | Host dir with `token_pin` → mounted to `/run/secrets/token_pin` |
-| `PKCS11_DIR` | `./pkcs11` | Host dir with HSM drivers → mounted to `/usr/lib/pkcs11` |
-| `TRUST_DIR` | `./trust` | Host dir with CA certs → mounted to `/etc/ssl/certs/sealforge` |
+### F. Test-Only Environment Variables
 
-### Web App
+These are read by the `SoftHsmSigningTool` test helper. They allow CI and
+local test runners to override defaults without modifying source.
 
 | Variable | Default | Description |
 |---|---|---|
-| `ConnectionStrings__SealForgeDb` | `Host=localhost;Database=sealforge;Username=postgres;Password=postgres` | PostgreSQL connection string |
-| `SEALFORGE_MAX_UPLOAD_SIZE` | `1024m` | Max upload size (e.g. `512m`, `2g`) |
-| `ASPNETCORE_ENVIRONMENT` | `Production` | Set to `Development` for detailed errors |
+| `WORKER_PKCS11_MODULE_PATH` | `/usr/lib/softhsm/libsofthsm2.so` | PKCS#11 module path for SoftHSM tests |
+| `WORKER_CERT_THUMBPRINT` | `85AADC6657F7BE59F4462174EF50AAB4A4AE3F54` | Certificate thumbprint for SoftHSM test token |
+| `WORKER_TOKEN_PIN` | `1234` | Token PIN for SoftHSM test token |
+| `WORKER_JSIGN_PATH` | `/usr/local/bin/jsign` | Jsign path for SoftHSM tests |
+| `SOFTHSM2_CONF` | *(none)* | SoftHSM2 configuration file path. Required for test infrastructure; checked by `SoftHsmSigningTool.IsAvailable()` |
 
-### Nginx / TLS
+---
 
-| Variable | Compose default | Description |
+### G. CI/CD Secrets (GitHub Actions)
+
+These are stored as GitHub repository secrets, not `.env` variables.
+
+| Secret | Used by | Description |
 |---|---|---|
-| `SEALFORGE_TLS_MODE` | `external` | TLS mode: `external` (bring your own certs) or `local` (self-signed for dev) |
-| `SEALFORGE_PUBLIC_URL` | `https://sealforge.example.com` | Public-facing URL (for generated links) |
-| `SEALFORGE_TLS_CERT_FILE` | `/etc/nginx/certs/fullchain.pem` | TLS certificate path |
-| `SEALFORGE_TLS_KEY_FILE` | `/etc/nginx/certs/key.pem` | TLS key path |
-| `SEALFORGE_MAX_UPLOAD_SIZE` | `1024` | Nginx client_max_body_size (MB) |
-
-### Docker Image Tag
-
-| Variable | Compose default | Description |
-|---|---|---|
-| `SEALFORGE_IMAGE_TAG` | `v1.0.0-beta.3` | Production image tag (used by `docker-compose.prod.yml` only) |
+| `DOCKERHUB_USERNAME` | `docker-hub-publish.yml` | Docker Hub username (e.g. `semihkiroglu`) |
+| `DOCKERHUB_TOKEN` | `docker-hub-publish.yml` | Docker Hub access token (classic PAT or fine-grained) |
 
 ---
 
 ## SoftHSM Setup Details
 
-### What's happening under the hood
+SoftHSM emulates a PKCS#11 hardware security module in software. It is used
+in development and CI for testing the code-signing pipeline without a physical
+HSM token.
 
-The test infrastructure includes two setup scripts:
+### Overview
 
-- `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` — idempotent token setup
-- `tests/ci/smoke-test-softhsm.sh` — full E2E smoke test (CI uses this)
+The test infrastructure includes two entry points:
 
-Both scripts:
+| Script | Purpose |
+|--------|---------|
+| `tests/ci/smoke-test-softhsm.sh` | **Fully standalone** E2E smoke test — inlines all token setup, creates a test .NET EXE/DLL, signs with Jsign, and verifies with osslsigncode. CI uses this. |
+| `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` | Lightweight setup — creates token and outputs env vars for sourcing. Used by xUnit test fixtures. |
 
-1. Create a SoftHSM token directory with a `softhsm2.conf`
-2. Initialize a token (slot) with label `SealForgeTest` and PIN `12345678`
-3. Generate an RSA 2048 key pair
-4. Create a self-signed X.509 certificate (`/CN=SealForge Test Signing`)
-5. Import both into the SoftHSM token
-6. Output environment variables for sourcing
+Both are **idempotent** — safe to run multiple times. If the token already
+exists, setup is skipped.
 
-The scripts are **idempotent** — run them multiple times safely. If the token
-already exists, setup is skipped.
-
-### Manual step-by-step (Linux)
+### Prerequisites
 
 ```bash
+# Ubuntu / Debian
+sudo apt-get install softhsm2 opensc openssl osslsigncode
+
+# Verify
+softhsm2-util --version
+pkcs11-tool --version
+openssl version
+```
+
+For signing: [Jsign JAR](https://github.com/ebourg/jsign/releases) at `/opt/jsign.jar`
+(or set `JSIGN_JAR` env var).
+
+**Java 11+** is required for Jsign.
+
+### Quick start (standalone smoke test)
+
+```bash
+# From repo root — this tests the full sign+verify pipeline
+bash tests/ci/smoke-test-softhsm.sh
+```
+
+### Step-by-step manual setup (Linux)
+
+These steps create a persistent SoftHSM token that survives the current shell.
+
+```bash
+# ── 1. Set up directories ──
 export TOKEN_DIR=/tmp/sealforge-softhsm-tokens
 export TOKEN_LABEL="SealForgeTest"
 export TOKEN_PIN="12345678"
+export CERT_ID="A1B2"
+export CERT_SUBJECT="/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
 
 mkdir -p "$TOKEN_DIR"
 
-# 1. Create SoftHSM config
+# ── 2. Create SoftHSM configuration ──
+# This tells SoftHSM where to store token data on disk
 cat > "$TOKEN_DIR/softhsm2.conf" <<EOF
 directories.tokendir = $TOKEN_DIR
 objectstore.backend = file
@@ -423,54 +875,171 @@ log.level = ERROR
 EOF
 export SOFTHSM2_CONF="$TOKEN_DIR/softhsm2.conf"
 
-# 2. Initialize token
+# ── 3. Initialize a SoftHSM slot (token) ──
+# --free     use the first available slot
+# --label    friendly name for the token
+# --so-pin   Security Officer PIN (used for token administration)
+# --pin      User PIN (used for signing operations)
 softhsm2-util --init-token --free --label "$TOKEN_LABEL" \
     --so-pin "$TOKEN_PIN" --pin "$TOKEN_PIN"
 
-# 3. Generate RSA 2048 key
+# ── 4. Generate an RSA 2048-bit private key ──
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
     -out "$TOKEN_DIR/test-key.pem"
 
-# 4. Create self-signed certificate
+# ── 5. Create a self-signed X.509 certificate (10 years) ──
 openssl req -new -x509 -key "$TOKEN_DIR/test-key.pem" \
     -out "$TOKEN_DIR/test-cert.pem" -days 3650 \
-    -subj "/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
+    -subj "$CERT_SUBJECT"
 
-# 5. Convert key to PKCS#8 (required by softhsm2-util)
+# ── 6. Convert key to PKCS#8 format ──
+# softhsm2-util --import requires PKCS#8 DER/PEM, not legacy PKCS#1
 openssl pkcs8 -topk8 -nocrypt -in "$TOKEN_DIR/test-key.pem" \
     -out "$TOKEN_DIR/test-key-pkcs8.pem"
 
-# 6. Import key to token
+# ── 7. Import the private key into the SoftHSM token ──
 softhsm2-util --import "$TOKEN_DIR/test-key-pkcs8.pem" \
     --token "$TOKEN_LABEL" --label "sealforge-test-key" \
-    --id A1B2 --pin "$TOKEN_PIN"
+    --id "$CERT_ID" --pin "$TOKEN_PIN"
 
-# 7. Import certificate to token
+# ── 8. Import the certificate into the SoftHSM token ──
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
     --pin "$TOKEN_PIN" --write-object "$TOKEN_DIR/test-cert.pem" \
-    --type cert --label "sealforge-test-cert" --id A1B2
+    --type cert --label "sealforge-test-cert" --id "$CERT_ID"
 
-# 8. Verify
+# ── 9. Verify objects on the token ──
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
     --pin "$TOKEN_PIN" --list-objects
 
-# 9. Get thumbprint
-openssl x509 -in "$TOKEN_DIR/test-cert.pem" -noout -fingerprint -sha1
+# Expected output:
+#   Public Key Object; RSA 2048 bits
+#   label:      sealforge-test-key
+#   ID:         a1b2
+#   Certificate Object; type = X.509 cert
+#   label:      sealforge-test-cert
+#   ID:         a1b2
 
-# 10. Save PIN to file
+# ── 10. Get the certificate SHA-1 thumbprint ──
+# Used in .env as WORKER_CERT_THUMBPRINT (no colons, uppercase)
+openssl x509 -in "$TOKEN_DIR/test-cert.pem" -noout -fingerprint -sha1 | \
+    cut -d= -f2 | tr -d ':'
+# Example output: 85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
+
+# ── 11. Save the PIN to a file ──
+# The worker reads the PIN from this file at startup
 echo -n "$TOKEN_PIN" > softhsm-pin.txt
 chmod 600 softhsm-pin.txt
 
-# 11. Cleanup key material (token has it now)
+# ── 12. Cleanup key material ──
+# Token has the key and cert now — scratch files are no longer needed
 rm -f "$TOKEN_DIR/test-key.pem" "$TOKEN_DIR/test-key-pkcs8.pem"
 ```
 
-### Manual (WSL2 / Windows)
+### Manual setup (Windows)
 
-Exactly the same steps — run inside your WSL2 distro. The token directory
-must be on a Linux-native filesystem (e.g. `/home/<user>/sealforge-tokens/`).
-Don't use `/mnt/c/...` — SoftHSM uses file locking that doesn't work on
-Windows drives (9p/drvfs).
+SoftHSM on Windows has two options. **WSL2 is strongly recommended.**
+
+#### Option A: WSL2 (recommended)
+
+Run **all** of the Linux steps above inside your WSL2 distro
+(Ubuntu 24.04 LTS works well).
+
+```bash
+# Inside WSL2 terminal (not PowerShell)
+
+# Install packages
+sudo apt-get update && sudo apt-get install -y softhsm2 opensc openssl
+
+# Create a persistent token directory on Linux filesystem
+# IMPORTANT: Do NOT use /mnt/c/... — SoftHSM file locking won't work on
+# Windows drives (9p/drvfs).
+export TOKEN_DIR=~/sealforge-softhsm-tokens
+mkdir -p "$TOKEN_DIR"
+
+# Then follow steps 2-12 from the Linux section above
+```
+
+**Using the token from Docker Desktop:**
+Docker Desktop with WSL2 backend can reach WSL2 filesystem paths. In `.env`:
+
+```env
+PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so
+PKCS11_DIR=/usr/lib/softhsm
+SOFTHSM2_CONF=/home/<user>/sealforge-softhsm-tokens/softhsm2.conf
+```
+
+#### Option B: Native Windows via vcpkg
+
+```powershell
+# Install vcpkg if not already installed
+git clone https://github.com/Microsoft/vcpkg.git
+.\vcpkg\bootstrap-vcpkg.bat
+
+# Install SoftHSM2
+.\vcpkg\install softhsm2
+
+# The DLL is at: .\vcpkg\packages\softhsm2_x64-windows\bin\softhsm2.dll
+```
+
+**Caveats for native Windows SoftHSM:**
+- The PKCS#11 module path ends in `.dll`, not `.so`
+- File paths need Windows-style or forward-slash notation
+- Jsign's PKCS#11 interop with native Windows is less tested
+- The worker in Docker Desktop cannot access native Windows SoftHSM
+  (only WSL2 or Linux containers can)
+- WSL2 is preferred for all development scenarios
+
+### Persistent token for development
+
+For a token that stays between sessions (unlike `mktemp`-based smoke tests):
+
+```bash
+# Use setup.sh directly — it is idempotent
+eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
+echo "SOFTHSM2_CONF=$SOFTHSM2_CONF"
+echo "TOKEN_LABEL=$TOKEN_LABEL"
+echo "TOKEN_PIN=$TOKEN_PIN"
+```
+
+### Key and certificate details
+
+| Property | Value |
+|----------|-------|
+| Token label | `SealForgeTest` |
+| SO PIN | `12345678` (same as user PIN for dev) |
+| User PIN | `12345678` |
+| Key label | `sealforge-test-key` |
+| Key type | RSA 2048-bit |
+| Key ID | `A1B2` (lowercase hex in some tools) |
+| Cert label | `sealforge-test-cert` |
+| Cert type | Self-signed X.509 v3 |
+| Cert validity | 10 years (3650 days) |
+| Subject | `/CN=SealForge Test Signing/O=SealForge Test/OU=Development` |
+
+### Jsign signing with SoftHSM
+
+Once the token is initialized:
+
+```bash
+# Create a PKCS#11 config file for Jsign
+cat > pkcs11.cfg <<EOF
+name = SoftHSM
+library = /usr/lib/softhsm/libsofthsm2.so
+slot = 0
+EOF
+
+# Sign a file
+java -jar /opt/jsign.jar \
+    --keystore pkcs11.cfg \
+    --storetype PKCS11 \
+    --alias sealforge-test-cert \
+    --storepass file:softhsm-pin.txt \
+    --tsaurl "http://timestamp.digicert.com" \
+    myfile.exe
+
+# Verify
+osslsigncode verify -CAfile my-cert.pem myfile.exe
+```
 
 ---
 
