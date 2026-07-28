@@ -162,7 +162,7 @@ docker compose up -d
 
 # 8. Verify
 docker compose ps
-curl -k https://localhost/api/v1/signing-jobs/health
+curl -k https://localhost/health
 ```
 
 ### Production (Docker Hub images)
@@ -182,7 +182,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 # 5. Verify
 docker compose -f docker-compose.prod.yml ps
-curl -k https://localhost/api/v1/signing-jobs/health
+curl -k https://localhost/health
 ```
 
 Available image tags on Docker Hub:

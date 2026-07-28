@@ -23,7 +23,7 @@ success.
 
 | Docker available | Meaning |
 |-----------------|---------|
-| Yes | Full verification can run. All 835+ tests pass. |
+| Yes | Full verification can run. All 1125+ tests pass. |
 | No | Full verification is NOT VERIFIED. Developers may run unit-only subsets, but this is not release-grade. |
 
 CI is not required for local full verification — local Docker is sufficient.
@@ -70,13 +70,15 @@ tests/SealForge.Tests/
 
 ## Expected Warnings
 
-The baseline warning count is **zero**. Pre-existing warnings are documented below:
+The baseline warning count is **two**. Pre-existing warnings are documented below:
 
 | Warning | Status | Resolution |
 |---------|--------|-----------|
 | NU1903 (SQLitePCLRaw 2.1.11) | Removed in bridge2/021 | SQLite package removed |
+| CS0105 (duplicate using) | Pre-existing | Duplicate `Using` in `Program.cs` — cosmetic, no impact |
+| CS8794 (always-match pattern) | Pre-existing | Pattern always matches in `SoftHsmSigningToolTests` — cosmetic |
 
-Currently: **0 warnings, 0 errors** on clean build.
+Currently: **2 warnings, 0 errors** on clean build.
 
 ## Generated Output Directories
 

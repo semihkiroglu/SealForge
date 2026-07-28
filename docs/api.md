@@ -217,7 +217,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123
 | `500 Internal Server Error` | Unexpected server error |
 | `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
-All error responses follow a consistent JSON format:
+All error responses (except `403 Forbidden` on the download endpoint, which returns `ProblemDetails`) follow a consistent JSON format:
 ```json
 {
   "error": "Human-readable error message"
