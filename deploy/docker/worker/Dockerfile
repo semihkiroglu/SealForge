@@ -17,14 +17,15 @@ RUN dotnet restore src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj
 COPY . .
 RUN dotnet publish src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj -c Release -o /app/publish
 
-# Runtime image
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+# Runtime image. The SDK is required for `dotnet nuget verify --all`.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime
 
 # Install Java runtime (required by Jsign) and download Jsign
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     curl \
     ca-certificates \
+    osslsigncode \
     && rm -rf /var/lib/apt/lists/*
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases

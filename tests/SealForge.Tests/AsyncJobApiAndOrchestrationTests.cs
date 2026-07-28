@@ -484,6 +484,195 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
+    public async Task ProcessJob_ExistingSoftLock_BlocksWithoutOpeningAnotherTokenSession()
+    {
+        var job = new SigningJob("ext-existing-lock", "test.exe", ArtifactType.Exe, "corr-existing-lock");
+        job.SetInputArtifactReference("input/existing-lock");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var innerKeyAccess = new FakeKeyAccessProvider(success: true);
+        var keyAccessCalls = 0;
+        var keyAccess = new TrackingKeyAccessProvider(innerKeyAccess, () => keyAccessCalls++);
+        var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-existing-lock", "Existing Locked Key");
+        keyAccessState.SoftLock("PKCS#11 token unavailable");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(
+            scanner,
+            keyAccess,
+            signingTool,
+            verificationTool,
+            storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-existing-lock"),
+            audit);
+
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        Assert.Equal(0, keyAccessCalls);
+        Assert.DoesNotContain(audit.AuditRecords, record =>
+            record.EventType == AuditEventTypes.TokenSoftLock);
+        Assert.Contains(audit.AuditRecords, record =>
+            record.EventType == AuditEventTypes.JobBlockedByTokenState &&
+            record.Outcome == AuditOutcomes.Blocked);
+    }
+
+    [Fact]
+    public async Task ProcessJob_SigningFailureFollowedByTokenSessionFailure_SoftLocksKey()
+    {
+        var job = new SigningJob("ext-post-sign-token", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/post-sign-token");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccess = new SequencedKeyAccessProvider(
+            new KeyAccessResult(true, "test-key"),
+            new KeyAccessResult(false, null, "PKCS#11 token unavailable"));
+        var signingTool = new FakeSigningTool(success: false, timestampSucceeded: false);
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-post-sign-token", "Post Sign Token Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(
+            scanner,
+            keyAccess,
+            signingTool,
+            verificationTool,
+            storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-post-sign-token"),
+            audit);
+
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        Assert.True(keyAccessState.IsLocked);
+        Assert.Equal(2, keyAccess.CallCount);
+        Assert.Contains(audit.AuditRecords, record =>
+            record.EventType == AuditEventTypes.TokenSoftLock &&
+            record.Metadata!["stage"]!.Equals("PostSigningKeyAccess"));
+    }
+
+    [Fact]
+    public async Task ProcessJob_JsignTokenProviderFailure_SoftLocksWithoutRecheckingToken()
+    {
+        var job = new SigningJob("ext-jsign-token", "test.exe", ArtifactType.Exe, "corr-jsign-token");
+        job.SetInputArtifactReference("input/jsign-token");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
+        var keyAccessCalls = 0;
+        var keyAccess = new TrackingKeyAccessProvider(
+            new FakeKeyAccessProvider(success: true),
+            () => keyAccessCalls++);
+        var signingTool = new FakeSigningTool(
+            success: false,
+            timestampSucceeded: false,
+            errorMessage: "PKCS#11 ProviderException: tokenPin=jsign-test-pin CKR_PIN_LOCKED");
+        var verificationTool = new FakeVerificationTool(isSigned: true);
+        var storage = new FakeArtifactStorage();
+        var keyAccessState = new KeyAccessState("key-jsign-token", "Jsign Token Key");
+        var audit = new RecordingAuditService();
+
+        var processor = new SigningJobProcessor(
+            scanner,
+            keyAccess,
+            signingTool,
+            verificationTool,
+            storage,
+            new KeySelector.ThumbprintSelector("test-thumbprint-jsign-token"),
+            audit);
+
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        Assert.True(keyAccessState.IsLocked);
+        Assert.Equal(1, keyAccessCalls);
+        Assert.DoesNotContain("jsign-test-pin", keyAccessState.SanitizedSummary ?? string.Empty);
+        var tokenSoftLock = Assert.Single(audit.AuditRecords,
+            record => record.EventType == AuditEventTypes.TokenSoftLock);
+        Assert.Equal("JsignTokenAccess", tokenSoftLock.Metadata!["stage"]);
+        var auditText = string.Join(" ", audit.AuditRecords
+            .SelectMany(record => record.Metadata?.Values.Select(value => value?.ToString()) ?? Array.Empty<string?>()));
+        Assert.DoesNotContain("jsign-test-pin", auditText);
+    }
+
+    [Theory]
+    [InlineData("Remote signing token request failed.")]
+    [InlineData("Timestamp server session was interrupted.")]
+    [InlineData("Certificate slot was not available.")]
+    public async Task ProcessJob_JsignGenericTokenSessionOrSlotFailure_DoesNotSoftLockToken(string errorMessage)
+    {
+        var job = new SigningJob("ext-jsign-timestamp", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/jsign-timestamp");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var keyAccessCalls = 0;
+        var keyAccess = new TrackingKeyAccessProvider(
+            new FakeKeyAccessProvider(success: true),
+            () => keyAccessCalls++);
+        var processor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            keyAccess,
+            new FakeSigningTool(
+                success: false,
+                timestampSucceeded: false,
+                errorMessage: errorMessage),
+            new FakeVerificationTool(isSigned: true),
+            new FakeArtifactStorage(),
+            new KeySelector.ThumbprintSelector("test-thumbprint-jsign-timestamp"));
+        var keyAccessState = new KeyAccessState("key-jsign-timestamp", "Jsign Timestamp Key");
+
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.False(keyAccessState.IsLocked);
+        Assert.Equal(2, keyAccessCalls);
+    }
+
+    [Theory]
+    [InlineData("PIN is locked")]
+    [InlineData("Keystore password was rejected")]
+    public async Task ProcessJob_JsignExplicitSecretAuthenticationFailure_SoftLocksWithoutRecheckingToken(
+        string errorMessage)
+    {
+        var job = new SigningJob("ext-jsign-secret", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/jsign-secret");
+        job.Enqueue();
+        job.StartProcessing();
+
+        var keyAccessCalls = 0;
+        var keyAccess = new TrackingKeyAccessProvider(
+            new FakeKeyAccessProvider(success: true),
+            () => keyAccessCalls++);
+        var processor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            keyAccess,
+            new FakeSigningTool(
+                success: false,
+                timestampSucceeded: false,
+                errorMessage: errorMessage),
+            new FakeVerificationTool(isSigned: true),
+            new FakeArtifactStorage(),
+            new KeySelector.ThumbprintSelector("test-thumbprint-jsign-secret"));
+        var keyAccessState = new KeyAccessState("key-jsign-secret", "Jsign Secret Key");
+
+        var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.BlockedByTokenState, result);
+        Assert.True(keyAccessState.IsLocked);
+        Assert.Equal(1, keyAccessCalls);
+    }
+
+    [Fact]
     public async Task ProcessJob_UsesInjectedKeySelector_NotHardcodedDefault()
     {
         // Arrange — inject a custom thumbprint selector
@@ -1552,19 +1741,31 @@ internal class FakeSigningTool : ISigningTool
     private readonly bool _timestampSucceeded;
     private readonly string? _certificateThumbprint;
     private readonly string? _timestampUrl;
+    private readonly string? _errorMessage;
 
     public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
-    public FakeSigningTool(bool success, bool timestampSucceeded, string? certificateThumbprint = null, string? timestampUrl = null)
+    public FakeSigningTool(
+        bool success,
+        bool timestampSucceeded,
+        string? certificateThumbprint = null,
+        string? timestampUrl = null,
+        string? errorMessage = null)
     {
         _success = success;
         _timestampSucceeded = timestampSucceeded;
         _certificateThumbprint = certificateThumbprint;
         _timestampUrl = timestampUrl;
+        _errorMessage = errorMessage;
     }
 
     public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
-        => Task.FromResult(new SigningResult(filePath, _success, CertificateThumbprint: _certificateThumbprint, TimestampUrl: _timestampUrl));
+        => Task.FromResult(new SigningResult(
+            filePath,
+            _success,
+            _success ? null : _errorMessage,
+            CertificateThumbprint: _certificateThumbprint,
+            TimestampUrl: _timestampUrl));
 
     public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
         => Task.FromResult(new TimestampResult(filePath, _timestampSucceeded));
@@ -1578,7 +1779,10 @@ internal class FakeVerificationTool : IVerificationTool
 
     public FakeVerificationTool(bool isSigned) => _isSigned = isSigned;
 
-    public Task<VerificationResult> VerifyAsync(string filePath, CancellationToken cancellationToken = default)
+    public Task<VerificationResult> VerifyAsync(
+        string filePath,
+        ArtifactType artifactType,
+        CancellationToken cancellationToken = default)
         => Task.FromResult(new VerificationResult(filePath, _isSigned, _isSigned ? null : "Fake verification failure"));
 }
 
@@ -1648,5 +1852,23 @@ internal class TrackingKeyAccessProvider : IKeyAccessProvider
     {
         _onCall();
         return await _inner.SelectKeyAsync(selector, cancellationToken);
+    }
+}
+
+internal sealed class SequencedKeyAccessProvider : IKeyAccessProvider
+{
+    private readonly Queue<KeyAccessResult> _results;
+
+    public SequencedKeyAccessProvider(params KeyAccessResult[] results)
+    {
+        _results = new Queue<KeyAccessResult>(results);
+    }
+
+    public int CallCount { get; private set; }
+
+    public Task<KeyAccessResult> SelectKeyAsync(KeySelector selector, CancellationToken cancellationToken = default)
+    {
+        CallCount++;
+        return Task.FromResult(_results.Dequeue());
     }
 }

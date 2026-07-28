@@ -10,7 +10,8 @@ using SealForge.Worker.Jsign;
 
 // SealForge Worker — no public HTTP port (pure background service).
 // This is a pure BackgroundService worker that processes signing jobs
-// from the PostgreSQL queue using Jsign for signing/verification.
+// from the PostgreSQL queue using Jsign for signing and supported external
+// tools for verification.
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -53,6 +54,17 @@ var jsignOptions = new JsignOptions
 builder.Services.AddSingleton(jsignOptions);
 builder.Services.AddSingleton<JsignCommandBuilder>();
 
+var verificationOptions = new AuthenticodeVerificationOptions
+{
+    OsslsigncodeExecutablePath = builder.Configuration["Worker:OsslsigncodeExecutablePath"]
+        ?? "/usr/bin/osslsigncode",
+    DotnetExecutablePath = builder.Configuration["Worker:DotnetExecutablePath"]
+        ?? "/usr/bin/dotnet",
+    TrustedCertificateBundlePath = builder.Configuration["Worker:VerificationTrustStorePath"]
+        ?? "/etc/ssl/certs/ca-certificates.crt"
+};
+builder.Services.AddSingleton(verificationOptions);
+
 // ── Key Access ───────────────────────────────────────────────
 builder.Services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
 // Register the key selector from configured thumbprint (required — fail closed if missing)
@@ -65,7 +77,7 @@ builder.Services.AddSingleton<KeySelector>(sp =>
 
 // ── Signing & Verification ───────────────────────────────────
 builder.Services.AddSingleton<ISigningTool, JsignSigningTool>();
-builder.Services.AddSingleton<IVerificationTool, JsignVerificationTool>();
+builder.Services.AddSingleton<IVerificationTool, AuthenticodeVerificationTool>();
 
 // ── Secrets ──────────────────────────────────────────────────
 var secretsDirectory = builder.Configuration["Worker:SecretsDirectory"]
