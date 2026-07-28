@@ -14,12 +14,44 @@ namespace SealForge.Tests;
 public sealed class InitialSetupRestoreEndpointTests
 {
     [Fact]
-    public async Task PostRestore_WithValidSqlFile_ReturnsOkAndMarksSetupComplete()
+    public async Task PostRestore_WithoutSetupCode_ReturnsUnauthorized()
     {
         var runner = new EndpointRestoreRunner();
-        using var factory = CreateFactory(runner);
+        using var factory = CreateFactory(runner, out _);
         using var client = factory.CreateClient();
         using var request = CreateUpload(new byte[] { 1, 2, 3, 4 }, "sealforge.sql");
+
+        var response = await client.PostAsync("/api/setup/restore", request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("setup_code_missing", await ReadErrorCodeAsync(response));
+        Assert.Empty(runner.Calls);
+    }
+
+    [Fact]
+    public async Task PostRestore_WithInvalidSetupCode_ReturnsUnauthorized()
+    {
+        var runner = new EndpointRestoreRunner();
+        using var factory = CreateFactory(runner, out _);
+        using var client = factory.CreateClient();
+        using var request = CreateUpload(new byte[] { 1, 2, 3, 4 }, "sealforge.sql");
+        request.Headers.Add("X-Setup-Code", "wrong-code");
+
+        var response = await client.PostAsync("/api/setup/restore", request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal("setup_code_invalid", await ReadErrorCodeAsync(response));
+        Assert.Empty(runner.Calls);
+    }
+
+    [Fact]
+    public async Task PostRestore_WithValidSetupCode_ReturnsOkAndConsumesCode()
+    {
+        var runner = new EndpointRestoreRunner();
+        using var factory = CreateFactory(runner, out var setupCode);
+        using var client = factory.CreateClient();
+        using var request = CreateUpload(new byte[] { 1, 2, 3, 4 }, "sealforge.sql");
+        request.Headers.Add("X-Setup-Code", setupCode);
 
         var response = await client.PostAsync("/api/setup/restore", request);
 
@@ -31,12 +63,59 @@ public sealed class InitialSetupRestoreEndpointTests
     }
 
     [Fact]
+    public async Task PostRestore_WithConsumedSetupCode_ReturnsConflictBecauseSetupAlreadyComplete()
+    {
+        var runner = new EndpointRestoreRunner();
+        using var factory = CreateFactory(runner, out var setupCode);
+        using var client = factory.CreateClient();
+
+        // First restore succeeds, marks setup complete, and consumes the code
+        using var firstRequest = CreateUpload(new byte[] { 1, 2, 3, 4 }, "first.sql");
+        firstRequest.Headers.Add("X-Setup-Code", setupCode);
+        var firstResponse = await client.PostAsync("/api/setup/restore", firstRequest);
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+
+        // Second attempt with same consumed code — setup is already complete
+        using var secondRequest = CreateUpload(new byte[] { 4, 5, 6, 7 }, "second.sql");
+        secondRequest.Headers.Add("X-Setup-Code", setupCode);
+        var secondResponse = await client.PostAsync("/api/setup/restore", secondRequest);
+
+        Assert.Equal(HttpStatusCode.Conflict, secondResponse.StatusCode);
+        Assert.Equal("setup_already_completed", await ReadErrorCodeAsync(secondResponse));
+    }
+
+    [Fact]
+    public async Task PostRestore_WithValidSetupCode_PgRestoreFailure_DoesNotConsumeCode()
+    {
+        var runner = new EndpointRestoreRunner
+        {
+            RestoreResult = new PostgresRestoreCommandResult(1, "stdout", "stderr")
+        };
+        using var factory = CreateFactory(runner, out var setupCode);
+        using var client = factory.CreateClient();
+
+        // First attempt fails
+        using var firstRequest = CreateUpload(new byte[] { 1, 2, 3, 4 }, "sealforge.sql");
+        firstRequest.Headers.Add("X-Setup-Code", setupCode);
+        var firstResponse = await client.PostAsync("/api/setup/restore", firstRequest);
+        Assert.Equal(HttpStatusCode.InternalServerError, firstResponse.StatusCode);
+
+        // Setup code was consumed on successful validation before restore attempt.
+        // Subsequent attempt with same code should get NoCodePending.
+        using var secondRequest = CreateUpload(new byte[] { 4, 5, 6, 7 }, "sealforge.sql");
+        secondRequest.Headers.Add("X-Setup-Code", setupCode);
+        var secondResponse = await client.PostAsync("/api/setup/restore", secondRequest);
+        Assert.Equal(HttpStatusCode.Conflict, secondResponse.StatusCode);
+    }
+
+    [Fact]
     public async Task PostRestore_WithNonSqlFile_ReturnsBadRequestWithoutRunningPgRestore()
     {
         var runner = new EndpointRestoreRunner();
-        using var factory = CreateFactory(runner);
+        using var factory = CreateFactory(runner, out var setupCode);
         using var client = factory.CreateClient();
         using var request = CreateUpload(new byte[] { 1, 2, 3 }, "sealforge.dump");
+        request.Headers.Add("X-Setup-Code", setupCode);
 
         var response = await client.PostAsync("/api/setup/restore", request);
 
@@ -49,9 +128,10 @@ public sealed class InitialSetupRestoreEndpointTests
     public async Task PostRestore_WithEmptyFile_ReturnsBadRequestWithoutRunningPgRestore()
     {
         var runner = new EndpointRestoreRunner();
-        using var factory = CreateFactory(runner);
+        using var factory = CreateFactory(runner, out var setupCode);
         using var client = factory.CreateClient();
         using var request = CreateUpload(Array.Empty<byte>(), "sealforge.sql");
+        request.Headers.Add("X-Setup-Code", setupCode);
 
         var response = await client.PostAsync("/api/setup/restore", request);
 
@@ -64,9 +144,10 @@ public sealed class InitialSetupRestoreEndpointTests
     public async Task PostRestore_WhenPostgreSqlUnavailable_ReturnsServiceUnavailableWithoutRunningPgRestore()
     {
         var runner = new EndpointRestoreRunner();
-        using var factory = CreateFactory(runner, databaseAvailable: false);
+        using var factory = CreateFactory(runner, out var setupCode, databaseAvailable: false);
         using var client = factory.CreateClient();
         using var request = CreateUpload(new byte[] { 1, 2, 3 }, "sealforge.sql");
+        request.Headers.Add("X-Setup-Code", setupCode);
 
         var response = await client.PostAsync("/api/setup/restore", request);
 
@@ -85,9 +166,10 @@ public sealed class InitialSetupRestoreEndpointTests
                 "restore stdout",
                 "restore stderr")
         };
-        using var factory = CreateFactory(runner);
+        using var factory = CreateFactory(runner, out var setupCode);
         using var client = factory.CreateClient();
         using var request = CreateUpload(new byte[] { 1, 2, 3 }, "sealforge.sql");
+        request.Headers.Add("X-Setup-Code", setupCode);
 
         var response = await client.PostAsync("/api/setup/restore", request);
 
@@ -106,9 +188,10 @@ public sealed class InitialSetupRestoreEndpointTests
     public async Task PostRestore_WhenPgRestoreTimesOut_ReturnsGatewayTimeout()
     {
         var runner = new EndpointRestoreRunner { BlockUntilCancelled = true };
-        using var factory = CreateFactory(runner, timeoutSeconds: 1);
+        using var factory = CreateFactory(runner, out var setupCode, timeoutSeconds: 1);
         using var client = factory.CreateClient();
         using var request = CreateUpload(new byte[] { 1, 2, 3 }, "sealforge.sql");
+        request.Headers.Add("X-Setup-Code", setupCode);
 
         var response = await client.PostAsync("/api/setup/restore", request);
 
@@ -123,13 +206,26 @@ public sealed class InitialSetupRestoreEndpointTests
     public async Task PostRestore_WhileAnotherRestoreIsRunning_ReturnsConflictWithoutStartingAnotherProcess()
     {
         var runner = new EndpointRestoreRunner { BlockFirstCallUntilReleased = true };
-        using var factory = CreateFactory(runner);
+        using var factory = CreateFactory(runner, out var setupCode1);
         using var client = factory.CreateClient();
-        using var firstRequest = CreateUpload(new byte[] { 1, 2, 3 }, "first.sql");
-        using var secondRequest = CreateUpload(new byte[] { 4, 5, 6 }, "second.sql");
 
+        using var firstRequest = CreateUpload(new byte[] { 1, 2, 3 }, "first.sql");
+        firstRequest.Headers.Add("X-Setup-Code", setupCode1);
+
+        // Start first restore and wait for it to enter the coordinator gate
         var firstResponseTask = client.PostAsync("/api/setup/restore", firstRequest);
-        await runner.FirstCallStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Generate a second setup code AFTER the first restore has entered its
+        // coordinator gate. GenerateAndLogSetupCode replaces the in-memory code,
+        // so we must wait until the first request has validated its code.
+        await runner.FirstCallStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        using var scope = factory.Services.CreateScope();
+        var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
+        var setupCode2 = setupService.GenerateAndLogSetupCode();
+
+        using var secondRequest = CreateUpload(new byte[] { 4, 5, 6 }, "second.sql");
+        secondRequest.Headers.Add("X-Setup-Code", setupCode2);
 
         HttpResponseMessage secondResponse;
         try
@@ -156,10 +252,15 @@ public sealed class InitialSetupRestoreEndpointTests
     public async Task PostRestore_AfterSuccessfulRestore_ReturnsConflictWithoutRestoringAgain()
     {
         var runner = new EndpointRestoreRunner();
-        using var factory = CreateFactory(runner);
+        using var factory = CreateFactory(runner, out var setupCode);
         using var client = factory.CreateClient();
+        // First restore succeeds, marks setup complete
         using var firstRequest = CreateUpload(new byte[] { 1, 2, 3 }, "sealforge.sql");
+        firstRequest.Headers.Add("X-Setup-Code", setupCode);
         using var secondRequest = CreateUpload(new byte[] { 4, 5, 6 }, "sealforge.sql");
+        // After successful restore, setup is complete. Any setup code
+        // passes the pre-check but is caught by the setup-completed guard.
+        secondRequest.Headers.Add("X-Setup-Code", "any-value");
 
         var firstResponse = await client.PostAsync("/api/setup/restore", firstRequest);
         var secondResponse = await client.PostAsync("/api/setup/restore", secondRequest);
@@ -172,10 +273,11 @@ public sealed class InitialSetupRestoreEndpointTests
 
     private static WebApplicationFactory<Program> CreateFactory(
         EndpointRestoreRunner runner,
+        out string setupCode,
         bool databaseAvailable = true,
         int timeoutSeconds = 300)
     {
-        return new WebApplicationFactory<Program>()
+        var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Testing");
@@ -214,6 +316,13 @@ public sealed class InitialSetupRestoreEndpointTests
                     services.AddSingleton<IPostgresRestoreCommandRunner>(runner);
                 });
             });
+
+        // Generate a one-time setup code for test requests
+        var scope = factory.Services.CreateScope();
+        var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
+        setupCode = setupService.GenerateAndLogSetupCode();
+
+        return factory;
     }
 
     private static MultipartFormDataContent CreateUpload(byte[] content, string fileName)

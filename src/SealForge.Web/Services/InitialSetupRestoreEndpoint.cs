@@ -31,6 +31,24 @@ public static class InitialSetupRestoreEndpoint
         [FromServices] InitialSetupRestoreService restoreService,
         CancellationToken cancellationToken)
     {
+        // Require the active one-time setup code for this destructive operation.
+        // The setup code is consumed on first successful validation (single-use).
+        // Validate before file parsing to fail fast, but the restore coordinator
+        // must block concurrent access independently — setup-code consumption
+        // happens only after the coordinator gate is entered.
+        var setupCode = request.Headers["X-Setup-Code"].FirstOrDefault();
+        var clientIp = request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        // Fast pre-check: reject obviously missing/invalid codes before touching the coordinator.
+        // The code is not consumed here — consume only inside the coordinator gate.
+        if (string.IsNullOrWhiteSpace(setupCode))
+        {
+            return Results.Json(new
+            {
+                error = new { code = RestoreBackupErrorCodes.SetupCodeMissing, message = "The X-Setup-Code header is required." }
+            }, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
         if (!request.HasFormContentType)
         {
             return Error(RestoreBackupResult.Failure(
@@ -77,6 +95,8 @@ public static class InitialSetupRestoreEndpoint
             db,
             upload,
             file.FileName,
+            setupCode,
+            clientIp,
             file.Length,
             cancellationToken);
 
@@ -96,6 +116,10 @@ public static class InitialSetupRestoreEndpoint
         var statusCode = result.ErrorCode switch
         {
             RestoreBackupErrorCodes.InvalidFile => StatusCodes.Status400BadRequest,
+            RestoreBackupErrorCodes.SetupCodeMissing => StatusCodes.Status401Unauthorized,
+            RestoreBackupErrorCodes.SetupCodeInvalid => StatusCodes.Status401Unauthorized,
+            RestoreBackupErrorCodes.SetupCodeRateLimited => StatusCodes.Status429TooManyRequests,
+            RestoreBackupErrorCodes.SetupCodeExpired => StatusCodes.Status409Conflict,
             RestoreBackupErrorCodes.SetupAlreadyCompleted => StatusCodes.Status409Conflict,
             RestoreBackupErrorCodes.RestoreInProgress => StatusCodes.Status409Conflict,
             RestoreBackupErrorCodes.DatabaseUnavailable => StatusCodes.Status503ServiceUnavailable,
