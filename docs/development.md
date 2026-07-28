@@ -15,6 +15,25 @@ overridable via `.env`** so you can point them at SoftHSM for local dev.
 
 ---
 
+## Table of Contents
+
+- [Architecture (debug view)](#architecture-debug-view)
+- [Prerequisites](#prerequisites)
+  - [Windows](#windows)
+  - [Linux](#linux-ubuntu-2404--debian)
+- [Quick Start](#quick-start)
+  - [Set up SoftHSM token](#1-set-up-softhsm-token)
+  - [Configure .env](#2-configure-env)
+  - [Start Docker services](#3-start-docker-services)
+  - [Debug the web app](#4-debug-the-web-app)
+- [Environment Variables Reference](#environment-variables-reference)
+- [SoftHSM Setup Details](#softhsm-setup-details)
+- [Running Tests](#running-tests)
+- [CI](#ci)
+- [Troubleshooting](#troubleshooting)
+
+---
+
 ## Architecture (debug view)
 
 ```
@@ -44,26 +63,6 @@ Both read/write the same `jobs` table — no HTTP communication between them.
 ---
 
 ## Prerequisites
-
-### Linux (Ubuntu 24.04 / Debian)
-
-```bash
-# Docker Engine + Docker Compose
-sudo apt-get install docker.io docker-compose-v2
-
-# .NET 10 SDK
-# https://dotnet.microsoft.com/download/dotnet/10.0
-# Or via Microsoft's APT feed:
-#   https://learn.microsoft.com/dotnet/core/install/linux-ubuntu
-
-# SoftHSM (for local signing without a hardware token)
-sudo apt-get install softhsm2 opensc openssl
-
-# Verify
-dotnet --version        # 10.0.x
-softhsm2-util --version
-docker compose version
-```
 
 ### Windows
 
@@ -133,6 +132,26 @@ PowerShell / VS will respect the rules automatically.
 ```powershell
 # Optional: verify after clone
 git check-attr eol docs/development.md   # Should show "text" and "eol=lf"
+```
+
+### Linux (Ubuntu 24.04 / Debian)
+
+```bash
+# Docker Engine + Docker Compose
+sudo apt-get install docker.io docker-compose-v2
+
+# .NET 10 SDK
+# https://dotnet.microsoft.com/download/dotnet/10.0
+# Or via Microsoft's APT feed:
+#   https://learn.microsoft.com/dotnet/core/install/linux-ubuntu
+
+# SoftHSM (for local signing without a hardware token)
+sudo apt-get install softhsm2 opensc openssl
+
+# Verify
+dotnet --version        # 10.0.x
+softhsm2-util --version
+docker compose version
 ```
 
 ---
@@ -249,91 +268,10 @@ errors about `libeToken.so` not found, check that `.env` is being read —
 
 ### 4. Debug the web app
 
-#### Linux
-
-```bash
-# Set the connection string so the locally-running web app
-# can reach Docker-hosted PostgreSQL:
-export ConnectionStrings__SealForgeDb="Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
-
-cd src/SealForge.Web
-dotnet run
-# → http://localhost:5290
-# → https://localhost:7291
-```
-
-The `ConnectionStrings__SealForgeDb` env var overrides `appsettings.json`. The
-default in `Program.cs` is `Host=localhost;...` which works out of the box when
-PostgreSQL is in Docker with port 5432 exposed (it is — Docker Compose uses
-the default bridge network).
-
-**VS Code debugging:**
-
-1. Open the project root in VS Code
-2. Install the C# Dev Kit extension
-3. Open `src/SealForge.Web/Program.cs`
-4. Press **F5** (or Run → Start Debugging)
-5. Choose "C#" environment when prompted
-6. Select `SealForge.Web` as the launch project
-
-If `launch.json` doesn't exist, create `.vscode/launch.json`:
-
-```json
-{
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "name": "SealForge.Web",
-            "type": "dotnet",
-            "request": "launch",
-            "projectPath": "${workspaceFolder}/src/SealForge.Web/SealForge.Web.csproj",
-            "env": {
-                "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
-                "ASPNETCORE_ENVIRONMENT": "Development"
-            }
-        }
-    ]
-}
-```
-
-**CLI debugging with `dotnet watch`:**
-
-```bash
-cd src/SealForge.Web
-dotnet watch run
-# Hot reload on code changes — no restart needed
-```
-
 #### Windows (Visual Studio) — Full Step-by-Step
 
 This guide walks you through debugging the SealForge web app from Visual Studio
 while PostgreSQL and the signing worker run in Docker containers.
-
----
-
-**Architecture reminder:**
-
-```
-┌──────────────────────────────────────────────────┐
-│  Windows (Visual Studio)                         │
-│  ┌──────────────────────┐                        │
-│  │  sealforge-web       │──► PostgreSQL (Docker) │
-│  │  http://localhost:5290  │   localhost:5432     │
-│  └──────────────────────┘                        │
-│                                                  │
-│  Docker Desktop (Linux containers):              │
-│  ┌──────────────────────┐                        │
-│  │  worker-jsign        │──► PostgreSQL          │
-│  │  + SoftHSM token     │──► artifacts/ volume   │
-│  └──────────────────────┘                        │
-│  ┌──────────────────────┐                        │
-│  │  postgres            │──► port 5432           │
-│  └──────────────────────┘                        │
-└──────────────────────────────────────────────────┘
-```
-
-Web and worker share the same PostgreSQL database. The web enqueues signing jobs;
-the worker picks them up, signs via the SoftHSM token, and stores the result.
 
 ---
 
@@ -629,6 +567,63 @@ Debug both web and worker simultaneously:
 > load `libsofthsm2.so` directly. For most scenarios, **Option A (worker in Docker)**
 > is sufficient — watch the logs to verify signing works. Only go through
 > Option B/C if you need to step through `SealForge.Worker.Jsign` code.
+
+---
+
+#### Linux
+
+```bash
+# Set the connection string so the locally-running web app
+# can reach Docker-hosted PostgreSQL:
+export ConnectionStrings__SealForgeDb="Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
+
+cd src/SealForge.Web
+dotnet run
+# → http://localhost:5290
+# → https://localhost:7291
+```
+
+The `ConnectionStrings__SealForgeDb` env var overrides `appsettings.json`. The
+default in `Program.cs` is `Host=localhost;...` which works out of the box when
+PostgreSQL is in Docker with port 5432 exposed (it is — Docker Compose uses
+the default bridge network).
+
+**VS Code debugging:**
+
+1. Open the project root in VS Code
+2. Install the C# Dev Kit extension
+3. Open `src/SealForge.Web/Program.cs`
+4. Press **F5** (or Run → Start Debugging)
+5. Choose "C#" environment when prompted
+6. Select `SealForge.Web` as the launch project
+
+If `launch.json` doesn't exist, create `.vscode/launch.json`:
+
+```json
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "SealForge.Web",
+            "type": "dotnet",
+            "request": "launch",
+            "projectPath": "${workspaceFolder}/src/SealForge.Web/SealForge.Web.csproj",
+            "env": {
+                "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
+                "ASPNETCORE_ENVIRONMENT": "Development"
+            }
+        }
+    ]
+}
+```
+
+**CLI debugging with `dotnet watch`:**
+
+```bash
+cd src/SealForge.Web
+dotnet watch run
+# Hot reload on code changes — no restart needed
+```
 
 ---
 
