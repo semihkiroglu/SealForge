@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # smoke-test-softhsm.sh — SoftHSM signing pipeline E2E smoke test
+# Fully standalone — no external dependencies except softhsm2, opensc, openssl, java+jsign.jar
 set -euo pipefail
 
 RED='\033[0;31m'
@@ -11,10 +12,20 @@ TOKEN_DIR="$TEMP_DIR/tokens"
 ARTIFACT_DIR="$TEMP_DIR/artifacts"
 PIN_FILE="$TEMP_DIR/pin.txt"
 PKCS11_CFG="$TEMP_DIR/pkcs11.cfg"
+CONF_FILE="$TOKEN_DIR/softhsm2.conf"
 CERT_DER="$TEMP_DIR/test-cert.der"
 CERT_PEM="$TEMP_DIR/test-cert.pem"
+KEY_PEM="$TEMP_DIR/test-key.pem"
+CERT_PEM_SRC="$TEMP_DIR/test-cert-src.pem"
+KEY_PKCS8="$TEMP_DIR/test-key-pkcs8.pem"
 PASS=0
 FAIL=0
+
+# Token configuration
+TOKEN_LABEL="SealForgeTest"
+TOKEN_PIN="12345678"
+CERT_ID="A1B2"
+CERT_SUBJECT="/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
 
 cleanup() {
     rm -rf "$TEMP_DIR"
@@ -25,23 +36,59 @@ pass() { echo -e "${GREEN}PASS${NC} $1"; PASS=$((PASS + 1)); }
 fail() { echo -e "${RED}FAIL${NC} $1 — $2"; FAIL=$((FAIL + 1)); }
 
 mkdir -p "$TOKEN_DIR" "$ARTIFACT_DIR"
-echo -n "12345678" > "$PIN_FILE"
+echo -n "$TOKEN_PIN" > "$PIN_FILE"
 chmod 600 "$PIN_FILE"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SETUP_SH="$REPO_ROOT/tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh"
 JSIGN_JAR="${JSIGN_JAR:-/opt/jsign.jar}"
 
-if [ ! -f "$SETUP_SH" ]; then
-    echo "ERROR: setup.sh not found at $SETUP_SH"
-    exit 1
+echo "=== Step 1: Initialize SoftHSM token ==="
+
+# 1a. Create SoftHSM config file pointing at our token directory
+cat > "$CONF_FILE" <<EOF
+directories.tokendir = $TOKEN_DIR
+objectstore.backend = file
+log.level = ERROR
+EOF
+export SOFTHSM2_CONF="$CONF_FILE"
+
+# 1b. Initialize token (idempotent — skip if already initialized)
+if softhsm2-util --show-slots 2>/dev/null | grep -q "Initialized:.*yes"; then
+    echo "  Token already initialized, skipping init"
+else
+    softhsm2-util --init-token --free --label "$TOKEN_LABEL" \
+        --so-pin "$TOKEN_PIN" --pin "$TOKEN_PIN" >&2
 fi
 
-echo "=== Step 1: Initialize SoftHSM token ==="
-eval "$(bash "$SETUP_SH" "$TOKEN_DIR")"
-export SOFTHSM2_CONF
+# 1c. Generate RSA key + self-signed certificate and import to token (idempotent)
+if pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" --list-objects 2>/dev/null | grep -q "label:.*sealforge-test-key"; then
+    echo "  Key and cert already loaded, skipping import"
+else
+    # Generate RSA 2048-bit private key
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$KEY_PEM" 2>/dev/null
 
+    # Create self-signed X.509 certificate (10-year validity)
+    openssl req -new -x509 -key "$KEY_PEM" -out "$CERT_PEM_SRC" -days 3650 \
+        -subj "$CERT_SUBJECT" 2>/dev/null
+
+    # Convert key to PKCS#8 (required by softhsm2-util --import)
+    openssl pkcs8 -topk8 -nocrypt -in "$KEY_PEM" -out "$KEY_PKCS8" 2>/dev/null
+
+    # Import private key to token
+    softhsm2-util --import "$KEY_PKCS8" --token "$TOKEN_LABEL" \
+        --label "sealforge-test-key" --id "$CERT_ID" --pin "$TOKEN_PIN" >&2
+
+    # Import certificate to token
+    pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" \
+        --write-object "$CERT_PEM_SRC" --type cert \
+        --label "sealforge-test-cert" --id "$CERT_ID" >&2
+
+    # Cleanup key material (token has it now)
+    rm -f "$KEY_PEM" "$KEY_PKCS8" "$CERT_PEM_SRC"
+fi
+
+# 1d. Detect the slot our token is in
 SLOT=$(softhsm2-util --show-slots 2>/dev/null | grep -oP 'Slot \K[0-9]+' | head -1)
 if [ -z "$SLOT" ]; then
     fail "SoftHSM slot detection" "No slot found"
@@ -50,13 +97,14 @@ fi
 echo "  SoftHSM slot: $SLOT"
 pass "SoftHSM token initialization"
 
+# 1e. Create PKCS#11 config file for Jsign
 cat > "$PKCS11_CFG" <<EOF
 name = SoftHSM
 library = /usr/lib/softhsm/libsofthsm2.so
 slot = $SLOT
 EOF
 
-# Export the cert from the token (DER format) and convert to PEM for osslsigncode
+# 1f. Export the certificate from the token (DER format) and convert to PEM for osslsigncode
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" \
     --read-object --type cert --label "sealforge-test-cert" --output-file "$CERT_DER" 2>/dev/null
 openssl x509 -inform DER -in "$CERT_DER" -outform PEM -out "$CERT_PEM" 2>/dev/null
