@@ -1,30 +1,30 @@
 # SoftHSM Test Token Setup
 
-Test ortamında Jsign PKCS#11 signing testleri için SoftHSM tabanlı test token altyapısı.
+SoftHSM-based test token infrastructure for Jsign PKCS#11 signing tests in the test environment.
 
-## Hızlı Başlangıç
+## Quick Start
 
 ```bash
-# Token oluşturma (idempotent)
+# Token creation (idempotent)
 chmod +x setup.sh
 eval "$(./setup.sh)"
 
-# Ortam değişkenleri:
+# Environment variables:
 echo "SOFTHSM2_CONF=$SOFTHSM2_CONF"
 echo "TOKEN_LABEL=$TOKEN_LABEL"
 echo "TOKEN_PIN=$TOKEN_PIN"
 echo "CERT_ID=$CERT_ID"
 ```
 
-## Dosyalar
+## Files
 
-| Dosya | Açıklama |
+| File | Description |
 |-------|----------|
-| `setup.sh` | SoftHSM token'ı oluşturur, RSA key + self-signed cert üretir, PKCS#11 token'a yükler |
-| `SoftHsmTokenFixture.cs` | xUnit test fixture'ı — `InitializeAsync()` ile token'ı başlatır, `DisposeAsync()` ile temizler |
-| `SoftHsmTokenSigningTests.cs` | Token erişilebilirlik ve PKCS#11 signing testleri |
+| `setup.sh` | Creates SoftHSM token, generates RSA key + self-signed cert, loads into PKCS#11 token |
+| `SoftHsmTokenFixture.cs` | xUnit test fixture — initializes token via `InitializeAsync()`, cleans up via `DisposeAsync()` |
+| `SoftHsmTokenSigningTests.cs` | Token accessibility and PKCS#11 signing tests |
 
-## Gereksinimler
+## Requirements
 
 - `softhsm2` (libsofthsm2 + softhsm2-util)
 - `opensc` (pkcs11-tool)
@@ -32,16 +32,16 @@ echo "CERT_ID=$CERT_ID"
 
 Ubuntu/Debian: `sudo apt-get install softhsm2 opensc openssl`
 
-## Token Yapılandırması
+## Token Configuration
 
 - Token label: `SealForgeTest`
 - PIN: `12345678`
 - Key ID: `A1B2`
-- Key tipi: RSA 2048-bit
-- Sertifika: Self-signed X.509, 10 yıl geçerli
+- Key type: RSA 2048-bit
+- Certificate: Self-signed X.509, valid for 10 years
 - Subject: `CN=SealForge Test Signing, O=SealForge Test, OU=Development`
 
-## Test Fixture Kullanımı
+## Test Fixture Usage
 
 ```csharp
 public class MySigningTests : IAsyncLifetime
@@ -61,10 +61,10 @@ public class MySigningTests : IAsyncLifetime
 
 ## CI (GitHub Actions)
 
-Test workflow'u otomatik olarak `softhsm2` ve `openc` paketlerini kurar ve
-`setup.sh` ile token'ı başlatır. Bkz. `.github/workflows/test.yml`.
+The test workflow automatically installs `softhsm2` and `opensc` packages and
+initializes the token with `setup.sh`. See `.github/workflows/test.yml`.
 
-## Jsign ile Kullanım
+## Usage with Jsign
 
 ```bash
 jsign --storetype PKCS11 \

@@ -61,19 +61,19 @@ public sealed class WorkerLivenessHealthCheck : IHealthCheck
             if (staleLeases.Count > 0)
             {
                 return HealthCheckResult.Degraded(
-                    "Bir veya daha fazla worker lease süresi dolmuş; worker yanıt vermiyor olabilir.",
+                    "One or more worker leases have expired; worker may be unresponsive.",
                     data: data);
             }
 
             if (activeLeases > 0)
             {
                 return HealthCheckResult.Healthy(
-                    "Worker aktif lease ile çalışıyor.",
+                    "Worker is running with active leases.",
                     data: data);
             }
 
             return HealthCheckResult.Healthy(
-                "Worker kuyruğu boş veya worker beklemede.",
+                "Worker queue is empty or worker is idle.",
                 data: data);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -83,7 +83,7 @@ public sealed class WorkerLivenessHealthCheck : IHealthCheck
         catch (Exception exception)
         {
             return HealthCheckResult.Degraded(
-                "Worker liveness bilgisi okunamadı.",
+                "Worker liveness information could not be read.",
                 exception: exception,
                 data: new Dictionary<string, object>
                 {

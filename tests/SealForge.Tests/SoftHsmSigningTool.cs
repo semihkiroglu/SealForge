@@ -5,18 +5,18 @@ using SealForge.Worker.Jsign;
 namespace SealForge.Tests;
 
 /// <summary>
-/// SoftHSM tabanli ISigningTool implementasyonu — sadece test amaclidir.
-/// Production'da KULLANILMAZ.
+/// SoftHSM-based ISigningTool implementation — for testing purposes only.
+/// NOT for production use.
 /// 
-/// SoftHSM'in PKCS#11 kutuphanesi (libsofthsm2.so) uzerinden Jsign ile
-/// gercek kod imzalama yapar. Mock/FakeSigningTool yerine gercek PKCS#11
-/// cagrilari ile signing pipeline testlerini mumkun kilar.
+/// Performs real code signing via Jsign using SoftHSM's PKCS#11 library
+/// (libsofthsm2.so). Enables signing pipeline tests with real PKCS#11
+/// calls instead of Mock/FakeSigningTool.
 /// 
-/// Gereksinimler:
-/// - SoftHSM2 kurulu (apt install softhsm2)
-/// - Token baslatilmis (scripts/setup-softhsm.sh)
-/// - SOFTHSM2_CONF environment variable set edilmis
-/// - Jsign kurulu (test ortaminda)
+/// Requirements:
+/// - SoftHSM2 installed (apt install softhsm2)
+/// - Token initialized (scripts/setup-softhsm.sh)
+/// - SOFTHSM2_CONF environment variable set
+/// - Jsign installed (in test environment)
 /// </summary>
 public class SoftHsmSigningTool : ISigningTool
 {
@@ -29,7 +29,7 @@ public class SoftHsmSigningTool : ISigningTool
     public ArtifactType SupportedArtifacts => _inner.SupportedArtifacts;
 
     /// <summary>
-    /// SoftHSM yapilandirmasi ile yeni bir signing tool olusturur.
+    /// Creates a new signing tool with SoftHSM configuration.
     /// </summary>
     public SoftHsmSigningTool(
         string jsignExecutablePath,
@@ -50,8 +50,8 @@ public class SoftHsmSigningTool : ISigningTool
     }
 
     /// <summary>
-    /// Varsayilan SoftHSM test yapilandirmasi ile olusturur.
-    /// Environment variables'tan okur, yoksa default degerleri kullanir.
+    /// Creates with default SoftHSM test configuration.
+    /// Reads from environment variables, falls back to default values.
     /// </summary>
     public static SoftHsmSigningTool CreateDefault(string? jsignExecutablePath = null)
     {
@@ -68,7 +68,7 @@ public class SoftHsmSigningTool : ISigningTool
             ?? Environment.GetEnvironmentVariable("WORKER_JSIGN_PATH")
             ?? "/usr/local/bin/jsign";
 
-        // PIN dosyasi olustur
+        // Create PIN file
         var pinFile = Path.Combine(Path.GetTempPath(), $"sealforge-softhsm-pin-{Guid.NewGuid():N}");
         File.WriteAllText(pinFile, pin);
 #pragma warning disable CA1416 // SetUnixFileMode is Windows-unsupported, but this is Linux-only test infra
@@ -79,7 +79,7 @@ public class SoftHsmSigningTool : ISigningTool
     }
 
     /// <summary>
-    /// SoftHSM ve Jsign'in test ortaminda kullanilabilir olup olmadigini kontrol eder.
+    /// Checks whether SoftHSM and Jsign are usable in the test environment.
     /// </summary>
     public static bool IsAvailable()
     {
@@ -103,7 +103,7 @@ public class SoftHsmSigningTool : ISigningTool
     }
 
     /// <summary>
-    /// Jsign'in kurulu olup olmadigini kontrol eder.
+    /// Checks whether Jsign is installed.
     /// </summary>
     public static bool IsJsignAvailable(string? jsignPath = null)
     {
@@ -112,7 +112,7 @@ public class SoftHsmSigningTool : ISigningTool
     }
 
     /// <summary>
-    /// Dosyayi imzalar. Jsign'i SoftHSM PKCS#11 modulu ile cagirir.
+    /// Signs the file. Invokes Jsign with the SoftHSM PKCS#11 module.
     /// </summary>
     public async Task<SigningResult> SignAsync(
         string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
@@ -121,8 +121,8 @@ public class SoftHsmSigningTool : ISigningTool
     }
 
     /// <summary>
-    /// Zaman damgasi ekler. Jsign sign sirasinda timestamp'i ekler,
-    /// bu metod sadece onceki SignAsync basariliysa basarili doner.
+    /// Adds a timestamp. Jsign adds the timestamp during signing;
+    /// this method only returns success if the previous SignAsync succeeded.
     /// </summary>
     public async Task<TimestampResult> TimestampAsync(
         string filePath, CancellationToken cancellationToken = default)
@@ -131,7 +131,7 @@ public class SoftHsmSigningTool : ISigningTool
     }
 
     /// <summary>
-    /// Kullanilan JsignOptions'i dondurur (test dogrulamasi icin).
+    /// Returns the JsignOptions in use (for test verification).
     /// </summary>
     public JsignOptions GetOptions() => _options;
 }
