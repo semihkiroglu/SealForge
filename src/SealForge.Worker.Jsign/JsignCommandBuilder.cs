@@ -5,12 +5,11 @@ using SealForge.Domain.Enums;
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
-/// Builds Jsign command-line arguments for signing and verification.
+/// Builds Jsign command-line arguments for signing.
 /// 
 /// Security guarantees:
 /// - Commands NEVER contain a raw PIN value.
 /// - The PIN is referenced via Jsign's file: syntax for --storepass.
-/// - Verification commands do not include --storepass at all.
 /// 
 /// Supported artifact types: .exe, .dll, .msi, .nupkg.
 /// </summary>
@@ -55,45 +54,12 @@ public class JsignCommandBuilder
         AppendStoreTypeArg(sb);
         AppendAliasArg(sb, options);
         AppendTimestampUrlArg(sb, options);
-        AppendStorePassArg(sb, options, isVerify: false);
+        AppendStorePassArg(sb, options);
         AppendTargetFileArg(sb, filePath);
 
         return sb.ToString().Trim();
     }
 
-    /// <summary>
-    /// Build the ProcessStartInfo for a Jsign verification command.
-    /// </summary>
-    public ProcessStartInfo BuildVerifyProcess(string filePath, JsignOptions options)
-    {
-        var args = BuildVerifyArgs(filePath, options);
-        return new ProcessStartInfo
-        {
-            FileName = options.ExecutablePath ?? "jsign",
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-    }
-
-    /// <summary>
-    /// Build the argument string for a Jsign verification command.
-    /// 
-    /// Jsign verify command pattern:
-    ///   jsign --verify {targetFile}
-    /// 
-    /// Verification does NOT require --storepass, --keystore, --storetype,
-    /// --alias, or --tsaurl. It checks the existing digital signature.
-    /// </summary>
-    public string BuildVerifyArgs(string filePath, JsignOptions options)
-    {
-        var sb = new StringBuilder();
-        sb.Append("--verify ");
-        AppendTargetFileArg(sb, filePath);
-        return sb.ToString().Trim();
-    }
 
     private static void AppendKeystoreArg(StringBuilder sb, JsignOptions options)
     {
@@ -133,13 +99,11 @@ public class JsignCommandBuilder
     /// <summary>
     /// Append --storepass argument using file: syntax to reference the PIN file.
     /// NEVER passes the raw PIN value on the command line.
-    /// For verification (isVerify=true), this is omitted.
+    /// Verification is performed by a separate supported verifier and never
+    /// invokes Jsign with a PIN reference.
     /// </summary>
-    private static void AppendStorePassArg(StringBuilder sb, JsignOptions options, bool isVerify)
+    private static void AppendStorePassArg(StringBuilder sb, JsignOptions options)
     {
-        if (isVerify)
-            return;
-
         if (!string.IsNullOrEmpty(options.PinSecretFilePath))
         {
             // Jsign supports --storepass file:/path/to/pin to read PIN from file.

@@ -6,7 +6,10 @@ public interface IVerificationTool
 {
     ArtifactType SupportedArtifacts { get; }
 
-    Task<VerificationResult> VerifyAsync(string filePath, CancellationToken cancellationToken = default);
+    Task<VerificationResult> VerifyAsync(
+        string filePath,
+        ArtifactType artifactType,
+        CancellationToken cancellationToken = default);
 }
 
 public record VerificationResult(string FilePath, bool IsSigned, string? Message = null);

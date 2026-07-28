@@ -62,6 +62,7 @@ services:
       - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
       - Worker__PinSecretFilePath=${PIN_FILE:-/run/secrets/token_pin}
       - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}
+      - Worker__VerificationTrustStorePath=/etc/ssl/certs/ca-certificates.crt
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - Worker__SecretsDirectory=/run/secrets
     volumes:

@@ -543,6 +543,15 @@ public class WorkerDockerfileJsignChecksumTests
         var content = ReadDockerfile();
         Assert.Contains("ARG JSIGN_VERSION=6.0", content);
     }
+
+    [Fact]
+    public void Dockerfile_ContainsRuntimeVerifiersForAllSupportedArtifactTypes()
+    {
+        var content = ReadDockerfile();
+
+        Assert.Contains("FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime", content);
+        Assert.Contains("osslsigncode", content);
+    }
 }
 
 // ══════════════════════════════════════════════════════════════
