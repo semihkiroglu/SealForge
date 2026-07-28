@@ -92,9 +92,7 @@ Publish triggers:
 - `workflow_dispatch` (manual via GitHub UI/CLI)
 - `push tags v*.*.*` (version tags)
 
-**Important: The publish workflow does NOT currently run tests before pushing
-images.** This means untested code can be tagged and published. A pre-publish
-test gate should be added to the workflow.
+The publish job depends on test success via `needs: test` — images are not pushed unless full tests pass.
 
 Required secrets:
 - `DOCKERHUB_USERNAME`
