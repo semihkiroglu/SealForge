@@ -213,6 +213,8 @@ The following mounts are defined **only** on the `sealforge-worker-jsign` servic
 | `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge` | `ro` | Trust CA certificates |
 | `artifacts:/var/lib/sealforge/artifacts` | — | `rw` | Artifact storage volume |
 
+At worker startup, approved `.crt` files are imported into `/etc/ssl/certs/ca-certificates.crt`. The worker uses that rebuilt bundle to validate signer and timestamp chains for EXE/DLL/MSI artifacts and NuGet package signatures; see [Trust Store Guide](trust-store-guide.md).
+
 ## Privileged Mode
 
 **Privileged mode is not the default** and should be avoided. Some USB token devices may require it. If necessary:
