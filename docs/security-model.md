@@ -49,17 +49,24 @@ This document distinguishes security invariants from known implementation gaps. 
 - In `docker-compose.yml`, `${SECRETS_DIR:-./secrets}/token_pin` is the host source and `PIN_FILE` configures the in-container `Worker:PinSecretFilePath`; `PIN_FILE` is a path, never the PIN value. The mount target remains `/run/secrets/token_pin`, so changing only `PIN_FILE` breaks path alignment. Production Compose uses the canonical paths directly.
 - The recommended production mode is `0400`, owned by the worker runtime UID (currently 1654), with no group/other read permission.
 - The Jsign command receives `--storepass file:<configured-path>` (normally `file:/run/secrets/token_pin`); the raw PIN is not included in process arguments.
-- `PlainFileSecretProvider` rejects group/other-readable files when invoked, but it does not validate numeric ownership. The current signing path lets Jsign read the file directly, so host ownership and mode remain deployment controls rather than a complete application-enforced check.
+- `Pkcs11KeyAccessProvider` rejects a missing, empty, or group/other-readable PIN file before it opens its preflight token session. Jsign still reads the same file directly for the signing subprocess, so host ownership and mode remain deployment controls as well.
 - See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details.
 
 ## Token / Key Protection
 
-- Signing private keys are expected to remain in the PKCS#11 token; Jsign requests signing operations through deployer-supplied middleware.
+- Signing private keys remain in the PKCS#11 token; Jsign requests signing operations through deployer-supplied middleware.
 - Base Compose maps `PKCS11_MODULE` and `WORKER_CERT_THUMBPRINT` to `Worker:Pkcs11ModulePath` and `Worker:CertificateThumbprint`; `PKCS11_DIR` selects the host directory mounted read-only at `/usr/lib/pkcs11/`.
 - The current Jsign command passes `Worker:CertificateThumbprint` as its `--alias` argument.
-- `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase.
-- The intended fail-closed rule is: a locked key instance blocks new signing until an authorized admin reviews and re-enables it, with no automatic retry.
-- The current enforcement gaps for preflight, Jsign-originated token errors, and persisted lock state are listed under [Known Current Implementation Gaps](#known-current-implementation-gaps).
+- Before signing, `Pkcs11KeyAccessProvider` loads the configured module, opens an authenticated PKCS#11 session, and then disposes it. The worker uses single-threaded initialization because it processes one job at a time and some modules reject OS-locking initialization.
+- `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase. An already locked state blocks the next job before artifact preparation or another token session.
+- A failed preflight session, or a failed session re-check after a signing subprocess failure, soft-locks the key and blocks the job. There is no automatic retry; an MFA-fresh admin re-enable is required.
+
+## Artifact Signature Verification
+
+- EXE, DLL, and MSI artifacts are verified with `osslsigncode verify`. The worker passes the rebuilt system CA bundle to both `-CAfile` (signer chain) and `-TSA-CAfile` (timestamp signer chain).
+- Success requires a zero process exit status plus explicit successful signer-chain and timestamp verification output. Missing, failed, or bypassed timestamp verification fails closed; the worker never passes `-ignore-timestamp`.
+- NUPKG artifacts are verified with `dotnet nuget verify --all <artifact.nupkg>`, which applies NuGet signature and trust validation using the worker system trust store.
+- Verifier process output is not copied into audit records. Failures are sanitized before storage, and a job remains non-downloadable until signing, timestamping, and verification all succeed.
 
 ## Artifact Protection
 
@@ -152,7 +159,7 @@ The following paths are mounted **only** on the worker container. Host-source ov
 
 `PKCS11_MODULE` and `PIN_FILE` configure in-container file paths consumed by the worker; they do not change these bind-mount targets.
 
-The trust mount accepts only reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the actual `.crt` import behavior and verification limitation.
+The trust mount accepts only reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for `.crt` import behavior and artifact verification semantics.
 
 ## Shared Artifact Storage
 
@@ -207,20 +214,18 @@ Neither path is mounted into the worker. Losing or rotating these keys without a
 The following gaps were verified against the current V1 code and Compose files. They are not security guarantees and must be resolved before treating the deployment as production-ready:
 
 1. **Artifact volume wiring:** Web code stores input artifacts and serves output artifacts, while worker code processes the same references. Both `docker-compose.yml` and `docker-compose.prod.yml` currently mount the artifact volume only into `sealforge-worker-jsign`; Web and worker therefore do not share the required backing storage. The non-production Compose file also leaves their base paths at different defaults (`/app/artifacts` for Web and `/var/lib/sealforge/artifacts` for worker).
-2. **Authenticode verifier mismatch:** `JsignVerificationTool` invokes `jsign --verify`, but the bundled Jsign 6.0 CLI does not provide a `--verify` option. Verification returns a tool error and the job fails closed rather than reaching `ReadyForDownload`; importing CA certificates cannot fix this command mismatch.
-3. **Soft-lock enforcement:** `Pkcs11KeyAccessProvider` currently validates only that a certificate selector is present; it does not open a PKCS#11 session. `SigningJobProcessor` also does not reject an already locked `KeyAccessState`, and a Jsign subprocess failure records a job failure without locking the key state. The intended token-error soft-lock and subsequent signing block are therefore not fully enforced.
-4. **Client source-IP trust:** `ApiKeyAuthenticationHandler` reads the first raw `X-Forwarded-For` value, while Nginx uses `$proxy_add_x_forwarded_for`. A client-supplied leading value can therefore influence IP-allowlist and audit decisions. Do not rely on the API IP allowlist until proxy/header processing is hardened.
-5. **API scopes:** Configured scopes are emitted as role claims, but all V1 API routes use the same API-client policy and authentication calls `ValidateAccess` with an empty required scope. Per-endpoint scope restrictions are not currently enforced.
-6. **Development fallback keys:** The non-production Compose file does not mount `sealforge_protector_key` or a persistent DataProtection volume. If the protector key file is absent, `FileBasedSecretProtector` derives a development-only machine/user key instead of failing startup; this behavior is not acceptable for production.
-7. **Trust-file suffix handling:** the worker entrypoint copies `.crt` and `.pem` files, but Debian `update-ca-certificates` activates only the copied `.crt` files. See [Trust Store Guide](trust-store-guide.md).
-8. **Manual rate-limit unlock audit:** `POST /admin/rate-limits/unlock` mutates in-memory block state but currently does not publish the defined `LoginRateLimitUnlocked` audit event.
+2. **Client source-IP trust:** `ApiKeyAuthenticationHandler` reads the first raw `X-Forwarded-For` value, while Nginx uses `$proxy_add_x_forwarded_for`. A client-supplied leading value can therefore influence IP-allowlist and audit decisions. Do not rely on the API IP allowlist until proxy/header processing is hardened.
+3. **API scopes:** Configured scopes are emitted as role claims, but all V1 API routes use the same API-client policy and authentication calls `ValidateAccess` with an empty required scope. Per-endpoint scope restrictions are not currently enforced.
+4. **Development fallback keys:** The non-production Compose file does not mount `sealforge_protector_key` or a persistent DataProtection volume. If the protector key file is absent, `FileBasedSecretProtector` derives a development-only machine/user key instead of failing startup; this behavior is not acceptable for production.
+5. **Trust-file suffix handling:** the worker entrypoint copies `.crt` and `.pem` files, but Debian `update-ca-certificates` activates only the copied `.crt` files. See [Trust Store Guide](trust-store-guide.md).
+6. **Manual rate-limit unlock audit:** `POST /admin/rate-limits/unlock` mutates in-memory block state but currently does not publish the defined `LoginRateLimitUnlocked` audit event.
 
 ## Legal / Packaging
 
 - Jsign is bundled in the worker image with version pinning and license notice.
 - SafeNet/Thales PKCS#11 middleware is **not bundled**. Deployers provide it via mount.
 - Microsoft SignTool is not included (Linux-only worker).
-- `osslsigncode` is not included in V1.
+- `osslsigncode` and the .NET SDK are included for supported artifact verification; their third-party notices are retained in the image.
 
 ## Related
 
