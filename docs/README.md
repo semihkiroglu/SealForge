@@ -12,7 +12,7 @@ Welcome to the SealForge documentation. This is the internal code signing gatewa
 - **[PIN File Guide](pin-file-guide.md)** — Token PIN creation, permissions, and mounting
 - **[Trust Store Guide](trust-store-guide.md)** — CA trust certificate provisioning and import
 - **[Testing](testing.md)** — Test policy, full verification, and Docker requirements
-- **[Local Development & Debugging](development.md)** — Local dev setup, debugging, and SoftHSM configuration
+- **[Local Development & Debugging](development.md)** — Local dev setup, debugging, SoftHSM signing, and troubleshooting
 
 ## Quick Links
 
