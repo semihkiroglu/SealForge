@@ -2123,7 +2123,7 @@ public class TestApiClientAccessPolicy : IApiClientAccessPolicy
             return AccessValidationResult.Denied("IP address not in allowlist");
 
         if (!string.IsNullOrEmpty(requiredScope) && !client.HasScope(requiredScope))
-            return AccessValidationResult.Denied("Client does not have required scope: " + requiredScope);
+            return AccessValidationResult.ScopeDenied(requiredScope);
 
         return AccessValidationResult.Allowed();
     }
@@ -3410,7 +3410,7 @@ public class ApiKeyAuthenticationHandlerTests
     }
 
     [Fact]
-    public async Task HandleAuthenticateAsync_MissingRequiredScope_Fails()
+    public async Task HandleAuthenticateAsync_MissingRequiredScope_SucceedsSoAuthorizationCanForbid()
     {
         var (handler, _) = CreateHandlerWithDbContext(out var db);
         var apiKey = "sf_test-missing-required-scope-123";
@@ -3427,8 +3427,13 @@ public class ApiKeyAuthenticationHandlerTests
 
         var result = await handler.AuthenticateAsync();
 
-        Assert.False(result.Succeeded);
-        Assert.Contains(ApiScopes.Status, result.Failure?.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(result.Succeeded);
+        Assert.Contains(result.Principal!.Claims, claim =>
+            claim.Type == ClaimTypes.Role &&
+            string.Equals(claim.Value, ApiScopes.Submit, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(result.Principal.Claims, claim =>
+            claim.Type == ClaimTypes.Role &&
+            string.Equals(claim.Value, ApiScopes.Status, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

@@ -116,7 +116,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
         // Validate access policy — note: isAdminEndpoint is always false for API key auth
         // because the policy layer prevents API client access to admin endpoints.
         var accessResult = _accessPolicy.ValidateAccess(matchedClient, requiredScope, remoteIp, isAdminEndpoint: false);
-        if (!accessResult.IsAllowed)
+        if (!accessResult.IsAllowed && !accessResult.IsScopeDenied)
         {
             await RecordAuthenticationAccessAsync(AuditOutcomes.Denied, 401, matchedClient.Id, accessResult.Reason);
             return AuthenticateResult.Fail(accessResult.Reason);
@@ -145,7 +145,14 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, Scheme.Name);
 
-        await RecordAuthenticationAccessAsync(AuditOutcomes.Success, 200, matchedClient.Id, "API key authenticated");
+        // A missing endpoint scope is an authorization decision, not a credential
+        // failure. Returning an authenticated principal lets ApiClientPolicy issue
+        // the correct 403 response after checking the endpoint's required scope.
+        await RecordAuthenticationAccessAsync(
+            accessResult.IsScopeDenied ? AuditOutcomes.Denied : AuditOutcomes.Success,
+            accessResult.IsScopeDenied ? 403 : 200,
+            matchedClient.Id,
+            accessResult.IsScopeDenied ? accessResult.Reason : "API key authenticated");
 
         return AuthenticateResult.Success(ticket);
     }

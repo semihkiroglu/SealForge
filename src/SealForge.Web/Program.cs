@@ -235,6 +235,19 @@ builder.Services.AddAuthorization(options =>
         policy.AuthenticationSchemes.Add(AuthConstants.ApiKeyScheme);
         policy.RequireAuthenticatedUser();
         policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodApiKey);
+        policy.RequireAssertion(context =>
+        {
+            var requiredScope = (context.Resource as HttpContext)?
+                .GetEndpoint()?
+                .Metadata
+                .GetMetadata<ApiScopeMetadata>()?
+                .Scope;
+
+            return !string.IsNullOrWhiteSpace(requiredScope) &&
+                context.User.HasClaim(claim =>
+                    claim.Type == ClaimTypes.Role &&
+                    string.Equals(claim.Value, requiredScope, StringComparison.OrdinalIgnoreCase));
+        });
     });
 
     // Interactive user policy: requires interactive cookie with MFA (admin not required)
@@ -309,6 +322,14 @@ app.UseMiddleware<TlsMetadataMiddleware>();
 // and before UseHttpsRedirection.
 // See: https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer
 var forwardedHeadersOptions = TrustedProxyConfiguration.Create(builder.Configuration);
+
+// Log the active proxy trust configuration for operational visibility.
+// A warning is emitted if no external proxies are configured — the app
+// would silently ignore all forwarded headers from non-loopback peers,
+// meaning direct access (without Nginx) safely uses the raw peer IP
+// but loses the real client IP behind a proxy.
+TrustedProxyConfiguration.LogConfiguration(app.Logger, forwardedHeadersOptions);
+
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // ── Auto-migrate database on startup ────────────────────────────

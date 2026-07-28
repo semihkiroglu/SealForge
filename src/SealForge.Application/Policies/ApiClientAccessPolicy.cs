@@ -25,7 +25,7 @@ public class ApiClientAccessPolicy : IApiClientAccessPolicy
             return AccessValidationResult.Denied("IP address not in allowlist");
 
         if (!string.IsNullOrEmpty(requiredScope) && !client.HasScope(requiredScope))
-            return AccessValidationResult.Denied("Client does not have required scope: " + requiredScope);
+            return AccessValidationResult.ScopeDenied(requiredScope);
 
         return AccessValidationResult.Allowed();
     }
