@@ -35,6 +35,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     private string _expiredPlaintextKey = null!;
     private string _allowlistPlaintextKey = null!;
     private string _submitOnlyPlaintextKey = null!;
+    private string _statusOnlyPlaintextKey = null!;
     private string _tempDir = null!;
 
     public ApiIntegrationTests()
@@ -74,6 +75,10 @@ public class ApiIntegrationTests : IAsyncLifetime
         _submitOnlyPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var submitOnlyPrefix = _submitOnlyPlaintextKey[..10];
         var submitOnlyHash = hasher.Hash(_submitOnlyPlaintextKey);
+
+        _statusOnlyPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var statusOnlyPrefix = _statusOnlyPlaintextKey[..10];
+        var statusOnlyHash = hasher.Hash(_statusOnlyPlaintextKey);
 
         // Create a temp directory for artifact storage
         _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
@@ -171,6 +176,11 @@ public class ApiIntegrationTests : IAsyncLifetime
                 submitOnlyPrefix,
                 submitOnlyHash,
                 scopes: ApiScopes.Submit));
+            db.ApiClients.Add(new ApiClient(
+                "status-only-test-client",
+                statusOnlyPrefix,
+                statusOnlyHash,
+                scopes: ApiScopes.Status));
             db.SaveChanges();
         }
     }
@@ -219,7 +229,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ApiStatus_WithSubmitOnlyApiKey_ReturnsUnauthorized()
+    public async Task ApiStatus_WithSubmitOnlyApiKey_ReturnsForbidden()
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization =
@@ -227,7 +237,36 @@ public class ApiIntegrationTests : IAsyncLifetime
 
         var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
 
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithStatusOnlyApiKey_ReturnsForbidden()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _statusOnlyPlaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "scope-test.exe");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Download_WithSubmitOnlyApiKey_ReturnsForbidden()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _submitOnlyPlaintextKey);
+
+        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid() + "/download");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]
