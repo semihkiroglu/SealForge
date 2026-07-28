@@ -28,7 +28,7 @@ This document distinguishes security invariants from known implementation gaps. 
 
 - The Docker host, Docker daemon, deployment configuration, image supply chain, and host administrators are trusted. Host-root or Docker-daemon compromise defeats container mount boundaries and is out of scope.
 - The PKCS#11 token, its firmware, and deployer-supplied vendor middleware are trusted. SealForge does not protect against a malicious PKCS#11 module or a physically compromised token.
-- Every CA certificate successfully imported from `trust/` is trusted by the worker. Trust-directory writers are therefore security administrators.
+- Every CA certificate successfully imported from the worker trust mount is trusted by the worker. The base Compose host source is `${TRUST_DIR:-./trust}` and production Compose uses `./trust`; writers to the selected directory are therefore security administrators.
 - V1 is a single-host, single-worker deployment. API and interactive-login rate limiters are in memory and reset when the Web process restarts.
 - Artifact-volume and PostgreSQL encryption at rest are deployment responsibilities; SealForge does not provide transparent volume/database encryption.
 - `NoOpScanner` is the default scanner and returns `Skipped`. It is not malware protection; authorized submitters must be trusted accordingly or a real scanner must be supplied.
@@ -44,17 +44,19 @@ This document distinguishes security invariants from known implementation gaps. 
 
 ## PIN / Secret Protection
 
-- **Token PIN must never** be stored in: database, appsettings, environment variables, Web/API memory, Admin UI state, logs, audit records, or API responses.
-- The PIN is provided to the worker only via a **read-only file mount** (`/run/secrets/token_pin`).
+- The **raw token PIN must never** be stored in database, appsettings, environment-variable values, Web/API memory, Admin UI state, logs, audit records, or API responses.
+- The canonical PIN path is a **read-only file mount** at `/run/secrets/token_pin`.
+- In `docker-compose.yml`, `${SECRETS_DIR:-./secrets}/token_pin` is the host source and `PIN_FILE` configures the in-container `Worker:PinSecretFilePath`; `PIN_FILE` is a path, never the PIN value. The mount target remains `/run/secrets/token_pin`, so changing only `PIN_FILE` breaks path alignment. Production Compose uses the canonical paths directly.
 - The recommended production mode is `0400`, owned by the worker runtime UID (currently 1654), with no group/other read permission.
-- The Jsign command receives only `--storepass file:/run/secrets/token_pin`; the raw PIN is not included in process arguments.
+- The Jsign command receives `--storepass file:<configured-path>` (normally `file:/run/secrets/token_pin`); the raw PIN is not included in process arguments.
 - `PlainFileSecretProvider` rejects group/other-readable files when invoked, but it does not validate numeric ownership. The current signing path lets Jsign read the file directly, so host ownership and mode remain deployment controls rather than a complete application-enforced check.
 - See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details.
 
 ## Token / Key Protection
 
 - Signing private keys are expected to remain in the PKCS#11 token; Jsign requests signing operations through deployer-supplied middleware.
-- V1 configuration names the selected certificate as `Worker:CertificateThumbprint`; the current Jsign command passes that value as its `--alias` argument.
+- Base Compose maps `PKCS11_MODULE` and `WORKER_CERT_THUMBPRINT` to `Worker:Pkcs11ModulePath` and `Worker:CertificateThumbprint`; `PKCS11_DIR` selects the host directory mounted read-only at `/usr/lib/pkcs11/`.
+- The current Jsign command passes `Worker:CertificateThumbprint` as its `--alias` argument.
 - `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase.
 - The intended fail-closed rule is: a locked key instance blocks new signing until an authorized admin reviews and re-enables it, with no automatic retry.
 - The current enforcement gaps for preflight, Jsign-originated token errors, and persisted lock state are listed under [Known Current Implementation Gaps](#known-current-implementation-gaps).
@@ -72,7 +74,7 @@ This document distinguishes security invariants from known implementation gaps. 
 
 - No synchronous `sign-and-wait` endpoint.
 - Status responses must not include `downloadAvailable` or `downloadUrl` convenience fields.
-- API clients authenticate only through `Authorization: Bearer <API_KEY>`; query-string and alternate-header API keys are not accepted.
+- API clients authenticate only through the Bearer scheme in the `Authorization` header; query-string and alternate-header API keys are not accepted.
 - Raw API keys are shown only at creation time and stored as hashes. API clients never receive interactive-admin claims.
 - Authentication checks key format/hash, enabled state, expiry, IP allowlist, and an in-memory per-client limit of 100 requests per 60 seconds.
 - API key authentication success/failure, malformed or missing Bearer credentials, rate-limit rejection, and IP allowlist rejection are recorded as access events.
@@ -132,20 +134,23 @@ This document distinguishes security invariants from known implementation gaps. 
 
 - `reverse-proxy` is the only service with a published host port.
 - Worker exposes **no public ports**.
+- `docker-compose.yml` places the worker behind the opt-in `worker` profile, while `docker-compose.prod.yml` starts it without a profile guard. Profile selection controls startup only; it is not a security boundary.
 - Web container **must not mount** PIN file, PKCS#11 module, or Jsign.
 - `privileged: true` is **not the default** for any service. If required for token device access, it is documented as a last-resort option only.
-- The worker entrypoint starts as root only to import CA certificates, resolves `APP_UID`, and then launches the long-running .NET worker as the non-root runtime user.
+- The worker entrypoint starts as root to import CA certificates and normally resolves `APP_UID` before launching the long-running .NET worker as that non-root user. If `APP_UID` is absent or cannot be resolved, the current script warns and continues as root.
 - Read-only bind mounts limit container writes, but they do not protect against a compromised host or Docker daemon.
 
 ## Worker-Only Mounts
 
-The following paths are mounted **only** on the worker container:
+The following paths are mounted **only** on the worker container. Host-source overrides were introduced in `docker-compose.yml`; production Compose uses the literal default sources shown below.
 
-| Mount | Path (worker) | Purpose |
-|-------|--------------|---------|
-| PIN file | `/run/secrets/token_pin` | Token PIN (owner-readable only) |
-| PKCS#11 middleware | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
-| Trust certificates | `/etc/ssl/certs/sealforge/` | Operator-approved CA certificates imported at startup |
+| Resource | Host source (`docker-compose.yml`) | Path (worker) | Purpose |
+|----------|------------------------------------|---------------|---------|
+| PIN file | `${SECRETS_DIR:-./secrets}/token_pin` | `/run/secrets/token_pin` | Token PIN (owner-readable only) |
+| PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
+| Trust certificates | `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge/` | Operator-approved CA certificates imported at startup |
+
+`PKCS11_MODULE` and `PIN_FILE` configure in-container file paths consumed by the worker; they do not change these bind-mount targets.
 
 The trust mount accepts only reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the actual `.crt` import behavior and verification limitation.
 
