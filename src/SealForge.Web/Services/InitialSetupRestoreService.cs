@@ -25,19 +25,22 @@ public sealed class InitialSetupRestoreService
     private readonly IPostgresRestoreCommandRunner _commandRunner;
     private readonly InitialSetupRestoreCoordinator _coordinator;
     private readonly IDatabaseConnectionProbe _databaseConnectionProbe;
+    private readonly InitialSetupService _setupService;
 
     public InitialSetupRestoreService(
         ILogger<InitialSetupRestoreService> logger,
         IConfiguration configuration,
         IPostgresRestoreCommandRunner commandRunner,
         InitialSetupRestoreCoordinator coordinator,
-        IDatabaseConnectionProbe databaseConnectionProbe)
+        IDatabaseConnectionProbe databaseConnectionProbe,
+        InitialSetupService setupService)
     {
         _logger = logger;
         _configuration = configuration;
         _commandRunner = commandRunner;
         _coordinator = coordinator;
         _databaseConnectionProbe = databaseConnectionProbe;
+        _setupService = setupService;
     }
 
     /// <summary>
@@ -120,6 +123,8 @@ public sealed class InitialSetupRestoreService
         SealForgeDbContext db,
         Stream backupStream,
         string fileName,
+        string? setupCode = null,
+        string? clientIp = null,
         long? declaredFileSize = null,
         CancellationToken cancellationToken = default)
     {
@@ -147,7 +152,7 @@ public sealed class InitialSetupRestoreService
 
         try
         {
-            return await RestoreCoreAsync(db, backupStream, cancellationToken);
+            return await RestoreCoreAsync(db, backupStream, setupCode, clientIp, cancellationToken);
         }
         finally
         {
@@ -178,6 +183,8 @@ public sealed class InitialSetupRestoreService
     private async Task<RestoreBackupResult> RestoreCoreAsync(
         SealForgeDbContext db,
         Stream backupStream,
+        string? setupCode,
+        string? clientIp,
         CancellationToken cancellationToken)
     {
 
@@ -195,6 +202,33 @@ public sealed class InitialSetupRestoreService
                 return RestoreBackupResult.Failure(
                     RestoreBackupErrorCodes.SetupAlreadyCompleted,
                     "Initial setup has already been completed. Database restore is no longer available.");
+            }
+
+            // Validate and consume the setup code AFTER the coordinator gate and
+            // pre-checks. This ensures the code is only consumed when restore can proceed.
+            // When no setup code is provided (e.g. UI flow where code was already validated),
+            // skip validation — this path is already gated by setup-required checks.
+            if (setupCode is not null)
+            {
+                var codeValidation = _setupService.ValidateAndConsumeSetupCode(setupCode, clientIp ?? "unknown");
+                if (codeValidation != SetupCodeValidationResult.Success)
+                {
+                    return codeValidation switch
+                    {
+                        SetupCodeValidationResult.InvalidCode => RestoreBackupResult.Failure(
+                            RestoreBackupErrorCodes.SetupCodeInvalid,
+                            "The provided setup code is invalid."),
+                        SetupCodeValidationResult.RateLimited => RestoreBackupResult.Failure(
+                            RestoreBackupErrorCodes.SetupCodeRateLimited,
+                            "Too many setup code attempts. Please wait and try again."),
+                        SetupCodeValidationResult.NoCodePending => RestoreBackupResult.Failure(
+                            RestoreBackupErrorCodes.SetupCodeExpired,
+                            "No setup code is pending. Initial setup may already be completed."),
+                        _ => RestoreBackupResult.Failure(
+                            RestoreBackupErrorCodes.SetupCodeInvalid,
+                            "Setup code validation failed.")
+                    };
+                }
             }
         }
         catch (OperationCanceledException)
@@ -729,6 +763,10 @@ public static class RestoreBackupErrorCodes
     public const string RestoreInProgress = "restore_in_progress";
     public const string RestoreFailed = "restore_failed";
     public const string RestoreTimeout = "restore_timeout";
+    public const string SetupCodeMissing = "setup_code_missing";
+    public const string SetupCodeInvalid = "setup_code_invalid";
+    public const string SetupCodeRateLimited = "setup_code_rate_limited";
+    public const string SetupCodeExpired = "setup_code_expired";
 }
 
 public sealed record RestoreBackupResult(

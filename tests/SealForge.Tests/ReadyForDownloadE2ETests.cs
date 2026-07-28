@@ -71,7 +71,11 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
         using (var sc = _factory.Services.CreateScope())
         {
             var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.ApiClients.Add(new ApiClient("e2e", _plaintextKey[..10], hash));
+            db.ApiClients.Add(new ApiClient(
+                "e2e",
+                _plaintextKey[..10],
+                hash,
+                scopes: $"{ApiScopes.Submit};{ApiScopes.Status};{ApiScopes.Download}"));
             await db.SaveChangesAsync();
         }
     }

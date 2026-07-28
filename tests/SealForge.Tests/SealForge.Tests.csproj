@@ -35,6 +35,7 @@
     <ProjectReference Include="..\..\src\SealForge.Infrastructure\SealForge.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\SealForge.Worker.Jsign\SealForge.Worker.Jsign.csproj" />
     <ProjectReference Include="..\..\src\SealForge.Web\SealForge.Web.csproj" />
+    <ProjectReference Include="..\SealForge.Pkcs11Probe\SealForge.Pkcs11Probe.csproj" />
   </ItemGroup>
 
 </Project>

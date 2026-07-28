@@ -9,14 +9,14 @@ worker and web container images.
 === Runtime Dependencies (Direct) ===
 
 1. Jsign 6.0
-   - Purpose: Code signing and verification tool
+   - Purpose: Code signing tool
    - License: Apache License 2.0
    - Source: https://github.com/ebourg/jsign
    - Copyright: Emmanuel Bourg and contributors
    - CPE: cpe:2.3:a:ebourg:jsign:6.0:*:*:*:*:*:*:*
 
-2. .NET Runtime 10.0.x
-   - Purpose: Application runtime for all SealForge components
+2. .NET Runtime and SDK 10.0.x
+   - Purpose: Application runtime for all SealForge components; the SDK is included in the worker image for `dotnet nuget verify --all` package verification
    - License: MIT
    - Source: https://github.com/dotnet/runtime
    - Copyright: .NET Foundation and contributors
@@ -51,47 +51,58 @@ worker and web container images.
    - Source: https://openjdk.org/
    - Copyright: Oracle Corporation and/or its affiliates
 
+8. Pkcs11Interop 5.3.0
+   - Purpose: Managed .NET wrapper used to open and authenticate PKCS#11 token sessions before signing
+   - License: Apache License 2.0
+   - Source: https://github.com/Pkcs11Interop/Pkcs11Interop
+   - Copyright: The Pkcs11Interop Project
+
+9. osslsigncode (Debian package)
+   - Purpose: Authenticode signer-chain and timestamp-chain verification for EXE, DLL, and MSI artifacts
+   - License: GPL-3.0-or-later
+   - Source: https://github.com/mtrojnar/osslsigncode
+
 === Runtime Dependencies (Transitive from NuGet) ===
 
-8. Microsoft.Extensions.* (10.0.x family)
+10. Microsoft.Extensions.* (10.0.x family)
    - Dependency Injection, Logging, Configuration, Hosting
    - License: MIT
 
-9. Microsoft.AspNetCore.* (10.0.x family)
+11. Microsoft.AspNetCore.* (10.0.x family)
    - Blazor Server, Authentication, Authorization
    - License: MIT
 
 === Infrastructure Dependencies ===
 
-10. PostgreSQL 16 (Docker image: postgres:16-alpine)
-    - Purpose: Database for job/audit/user/config storage
-    - License: PostgreSQL License
-    - Source: https://www.postgresql.org/
+12. PostgreSQL 16 (Docker image: postgres:16-alpine)
+   - Purpose: Database for job/audit/user/config storage
+   - License: PostgreSQL License
+   - Source: https://www.postgresql.org/
 
-11. Nginx (Docker image: nginx:alpine)
-    - Purpose: Reverse proxy / HTTPS termination
-    - License: 2-Clause BSD
-    - Source: https://nginx.org/
+13. Nginx (Docker image: nginx:alpine)
+   - Purpose: Reverse proxy / HTTPS termination
+   - License: 2-Clause BSD
+   - Source: https://nginx.org/
 
 === Test Dependencies (Not in Production Images) ===
 
-12. xUnit.net 2.9.2
-    - License: Apache 2.0
+14. xUnit.net 2.9.2
+   - License: Apache 2.0
 
-13. Microsoft.NET.Test.Sdk 17.12.0
-    - License: MIT
+15. Microsoft.NET.Test.Sdk 17.12.0
+   - License: MIT
 
-14. coverlet.collector 6.0.2
-    - License: MIT
+16. coverlet.collector 6.0.2
+   - License: MIT
 
-15. Microsoft.EntityFrameworkCore.InMemory 10.0.0
-    - License: MIT
+17. Microsoft.EntityFrameworkCore.InMemory 10.0.0
+   - License: MIT
 
 === Notes ===
 
 - SafeNet/Thales PKCS#11 middleware is NOT bundled. Deployers provide it.
 - Microsoft SignTool is NOT included (Linux-only worker).
-- osslsigncode is NOT included in V1.
+- osslsigncode is included only in the worker image for supported Authenticode verification.
 - Java runtime is included only in the worker image, not in the web image.
 - Runtime dependencies listed above may have their own transitive dependencies
   not explicitly enumerated here. See individual component documentation for

@@ -20,6 +20,12 @@ Two deployment paths are supported:
 | `sealforge-worker-jsign` | sealforge-worker:latest | none | Jsign signing/verification |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
+## Proxy Trust Boundary
+
+Both Compose files put the services on the dedicated `172.30.0.0/24` network. The reverse proxy uses the fixed address `172.30.0.2`, and the Web service trusts that address as its only non-loopback forwarded-header proxy. The Web service is not published directly to the host.
+
+Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) instead of appending to a client-supplied chain. ASP.NET Core then applies the forwarded headers only when the direct peer matches the configured trusted proxy boundary. Do not add broad private-network ranges to `ForwardedHeaders:KnownNetworks` unless every address in that range is an operator-controlled proxy.
+
 ## Prerequisites
 
 1. **Docker** 24+ and **Docker Compose** v2+.
@@ -212,6 +218,8 @@ The following mounts are defined **only** on the `sealforge-worker-jsign` servic
 | `${PKCS11_DIR:-./pkcs11}` | `/usr/lib/pkcs11` | `ro` | PKCS#11 vendor middleware |
 | `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge` | `ro` | Trust CA certificates |
 | `artifacts:/var/lib/sealforge/artifacts` | — | `rw` | Artifact storage volume |
+
+At worker startup, approved `.crt` files are imported into `/etc/ssl/certs/ca-certificates.crt`. The worker uses that rebuilt bundle to validate signer and timestamp chains for EXE/DLL/MSI artifacts and NuGet package signatures; see [Trust Store Guide](trust-store-guide.md).
 
 ## Privileged Mode
 
