@@ -6,7 +6,7 @@ namespace SealForge.Web.HealthChecks;
 /// <summary>Configuration for the storage volumes covered by the health check.</summary>
 public sealed class DiskSpaceHealthCheckOptions
 {
-    public string ArtifactStoragePath { get; set; } = Path.Combine(Directory.GetCurrentDirectory(), "artifacts");
+    public string ArtifactStoragePath { get; set; } = "/var/lib/sealforge/artifacts";
     public string DataProtectionKeysPath { get; set; } = "/var/lib/sealforge/dataprotection-keys";
     public double DegradedUsageThreshold { get; set; } = 0.90d;
 }

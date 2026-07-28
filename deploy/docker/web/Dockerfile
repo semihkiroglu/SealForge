@@ -20,8 +20,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 
-# Create artifacts directory (writable by non-root user)
-RUN mkdir -p /app/artifacts && chown $APP_UID:$APP_UID /app/artifacts
+# Create shared artifacts directory (writable by non-root user)
+RUN mkdir -p /var/lib/sealforge/artifacts && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts
 
 # Create DataProtection keys directory (persisted via named volume)
 RUN mkdir -p /var/lib/sealforge/dataprotection-keys && chown $APP_UID:$APP_UID /var/lib/sealforge/dataprotection-keys
