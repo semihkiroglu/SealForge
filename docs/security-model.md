@@ -59,7 +59,7 @@ This document distinguishes security invariants from known implementation gaps. 
 - The current Jsign command passes `Worker:CertificateThumbprint` as its `--alias` argument.
 - Before signing, `Pkcs11KeyAccessProvider` loads the configured module, opens an authenticated PKCS#11 session, and then disposes it. The worker uses single-threaded initialization because it processes one job at a time and some modules reject OS-locking initialization.
 - `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase. An already locked state blocks the next job before artifact preparation or another token session.
-- A failed preflight session, or a failed session re-check after a signing subprocess failure, soft-locks the key and blocks the job. There is no automatic retry; an MFA-fresh admin re-enable is required.
+- A failed preflight session soft-locks the key. After preflight, a Jsign failure classified by an explicit PKCS#11/session code, PIN or password authentication term, or provider identifier soft-locks immediately without reopening the token; an otherwise unclassified signing failure performs one session re-check and soft-locks only if that re-check fails. There is no automatic retry; an MFA-fresh admin re-enable is required.
 
 ## Artifact Signature Verification
 
