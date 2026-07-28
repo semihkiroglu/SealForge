@@ -23,6 +23,7 @@ using SealForge.Web.Auth;
 using SealForge.Web.Components;
 using SealForge.Web.HealthChecks;
 using SealForge.Web.Middleware;
+using SealForge.Web.Security;
 using SealForge.Web.Services;
 using System.Diagnostics;
 using System.Globalization;
@@ -299,30 +300,15 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<TlsMetadataMiddleware>();
 
 // ── Forwarded Headers (HTTPS termination behind Nginx) ──────────
-// Trust X-Forwarded-For and X-Forwarded-Proto so redirects and
-// auth challenge URLs use the correct scheme when TLS is terminated
-// by a reverse proxy. Only private/internal IP networks and loopback
-// are trusted to supply forwarded headers.
+// Trust forwarded headers only from explicitly configured proxy
+// addresses/networks. Broad RFC1918 trust would let a direct Web
+// exposure accept attacker-controlled forwarding headers.
+// The configured flags include ForwardedHeaders.XForwardedFor,
+// ForwardedHeaders.XForwardedProto, and ForwardedHeaders.XForwardedHost.
 // Must run after TlsMetadataMiddleware (which needs the raw peer IP)
 // and before UseHttpsRedirection.
 // See: https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer
-var forwardedHeadersOptions = new ForwardedHeadersOptions
-{
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost,
-    ForwardLimit = 2
-};
-forwardedHeadersOptions.KnownIPNetworks.Clear();
-forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
-    IPAddress.Parse("10.0.0.0"), 8));
-forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
-    IPAddress.Parse("172.16.0.0"), 12));
-forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
-    IPAddress.Parse("192.168.0.0"), 16));
-forwardedHeadersOptions.KnownIPNetworks.Add(new System.Net.IPNetwork(
-    IPAddress.Parse("127.0.0.0"), 8));
-forwardedHeadersOptions.KnownProxies.Clear();
-forwardedHeadersOptions.KnownProxies.Add(IPAddress.Loopback);
-forwardedHeadersOptions.KnownProxies.Add(IPAddress.IPv6Loopback);
+var forwardedHeadersOptions = TrustedProxyConfiguration.Create(builder.Configuration);
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 // ── Auto-migrate database on startup ────────────────────────────
@@ -463,11 +449,9 @@ static async Task RecordBackupAuditSafelyAsync(
 
 static string ResolveSourceIp(HttpContext context)
 {
-    var forwardedFor = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-    if (!string.IsNullOrWhiteSpace(forwardedFor))
-        return forwardedFor.Split(',')[0].Trim();
-
-    return context.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+    // ForwardedHeadersMiddleware has already validated and applied trusted proxy headers.
+    // Never parse the raw forwarding header in an endpoint or audit helper.
+    return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }
 
 static async Task RecordApiAccessAsync(
@@ -717,6 +701,7 @@ v1Api.MapPost("/signing-jobs", async (
 
     return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);
 })
+.RequireApiScope(ApiScopes.Submit)
 .WithName("SubmitSigningJob");
 
 // GET /api/v1/signing-jobs/{jobId} — get job status
@@ -753,6 +738,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
 
     return Results.Ok(response);
 })
+.RequireApiScope(ApiScopes.Status)
 .WithName("GetSigningJobStatus");
 
 // GET /api/v1/signing-jobs/{jobId}/download — download signed artifact
@@ -806,6 +792,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 
     return Results.File(stream, "application/octet-stream", job.FileName);
 })
+.RequireApiScope(ApiScopes.Download)
 .WithName("DownloadSignedArtifact");
 
 // GET /admin/backup/download — create a temporary PostgreSQL custom dump

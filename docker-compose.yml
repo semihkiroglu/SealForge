@@ -26,6 +26,9 @@ services:
       - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}
     depends_on:
       - sealforge-web
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.2
     logging: *default-logging
 
   sealforge-web:
@@ -41,9 +44,13 @@ services:
       - ASPNETCORE_URLS=http://+:8080
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
+      - ForwardedHeaders__KnownProxies__0=172.30.0.2
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.3
     logging: *default-logging
     # Web must NOT mount TLS cert/key files or sensitive worker resources
 
@@ -74,6 +81,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.4
     # No public ports exposed
     # privileged: true  # LAST RESORT only — see docs
     logging: *default-logging
@@ -93,9 +103,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.5
     logging: *default-logging
 
 volumes:
   pgdata:
   artifacts:
   nginx-local-certs:
+
+networks:
+  sealforge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

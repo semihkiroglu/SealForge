@@ -34,6 +34,7 @@ public class ApiIntegrationTests : IAsyncLifetime
     private string _disabledPlaintextKey = null!;
     private string _expiredPlaintextKey = null!;
     private string _allowlistPlaintextKey = null!;
+    private string _submitOnlyPlaintextKey = null!;
     private string _tempDir = null!;
 
     public ApiIntegrationTests()
@@ -69,6 +70,10 @@ public class ApiIntegrationTests : IAsyncLifetime
         _allowlistPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var allowlistPrefix = _allowlistPlaintextKey[..10];
         var allowlistHash = hasher.Hash(_allowlistPlaintextKey);
+
+        _submitOnlyPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var submitOnlyPrefix = _submitOnlyPlaintextKey[..10];
+        var submitOnlyHash = hasher.Hash(_submitOnlyPlaintextKey);
 
         // Create a temp directory for artifact storage
         _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
@@ -142,7 +147,11 @@ public class ApiIntegrationTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             db.Database.EnsureCreated();
-            db.ApiClients.Add(new ApiClient("integration-test-client", prefix, hash));
+            db.ApiClients.Add(new ApiClient(
+                "integration-test-client",
+                prefix,
+                hash,
+                scopes: $"{ApiScopes.Submit};{ApiScopes.Status};{ApiScopes.Download}"));
 
             var disabledClient = new ApiClient("disabled-test-client", disabledPrefix, disabledHash);
             disabledClient.Disable();
@@ -157,6 +166,11 @@ public class ApiIntegrationTests : IAsyncLifetime
             typeof(ApiClient).GetProperty("IpAllowlist")
                 ?.SetValue(allowlistClient, "192.0.2.123");
             db.ApiClients.Add(allowlistClient);
+            db.ApiClients.Add(new ApiClient(
+                "submit-only-test-client",
+                submitOnlyPrefix,
+                submitOnlyHash,
+                scopes: ApiScopes.Submit));
             db.SaveChanges();
         }
     }
@@ -202,6 +216,18 @@ public class ApiIntegrationTests : IAsyncLifetime
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
         var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApiStatus_WithSubmitOnlyApiKey_ReturnsUnauthorized()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _submitOnlyPlaintextKey);
+
+        var response = await client.GetAsync("/api/v1/signing-jobs/" + Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

@@ -42,6 +42,9 @@ services:
       - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}
     depends_on:
       - sealforge-web
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.2
     logging: *default-logging
 
   sealforge-web:
@@ -56,6 +59,7 @@ services:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
+      - ForwardedHeaders__KnownProxies__0=172.30.0.2
     volumes:
       # Web-specific secret: protector key for DB-stored MFA/LDAP secrets
       - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
@@ -64,6 +68,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.3
     logging: *default-logging
     # Web must NOT mount TLS cert/key files or sensitive worker resources (PIN, PKCS#11, Jsign, etc.)
 
@@ -90,6 +97,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.4
     # No public ports exposed
     # privileged: true  # LAST RESORT only — see docs
     logging: *default-logging
@@ -109,6 +119,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.5
     logging: *default-logging
 
 volumes:
@@ -116,3 +129,9 @@ volumes:
   artifacts:
   dataprotection-keys:
   nginx-local-certs:
+
+networks:
+  sealforge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
