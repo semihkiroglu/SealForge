@@ -57,18 +57,18 @@ services:
     restart: unless-stopped
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
-      - Worker__JsignExecutablePath=/usr/local/bin/jsign
-      - Worker__Pkcs11ModulePath=/usr/lib/pkcs11/libeToken.so
+      - Worker__JsignExecutablePath=${JSIGN_PATH:-/usr/local/bin/jsign}
+      - Worker__Pkcs11ModulePath=${PKCS11_MODULE:-/usr/lib/pkcs11/libeToken.so}
       - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
-      - Worker__PinSecretFilePath=/run/secrets/token_pin
+      - Worker__PinSecretFilePath=${PIN_FILE:-/run/secrets/token_pin}
       - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - Worker__SecretsDirectory=/run/secrets
     volumes:
       # Worker-only mounts — PIN, PKCS#11, trust certs, artifact storage
-      - ./secrets/token_pin:/run/secrets/token_pin:ro
-      - ./pkcs11:/usr/lib/pkcs11:ro
-      - ./trust:/etc/ssl/certs/sealforge:ro
+      - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro
+      - ${PKCS11_DIR:-./pkcs11}:/usr/lib/pkcs11:ro
+      - ${TRUST_DIR:-./trust}:/etc/ssl/certs/sealforge:ro
       - artifacts:/var/lib/sealforge/artifacts
     depends_on:
       postgres:
