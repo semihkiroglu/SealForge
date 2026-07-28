@@ -29,7 +29,7 @@ public sealed class DriveInfoDiskSpaceProbe : IDiskSpaceProbe
     public DiskSpaceSnapshot GetSnapshot(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("Disk path boş olamaz.", nameof(path));
+            throw new ArgumentException("Disk path cannot be empty.", nameof(path));
 
         var fullPath = Path.GetFullPath(path);
         var existingPath = fullPath;
@@ -37,13 +37,13 @@ public sealed class DriveInfoDiskSpaceProbe : IDiskSpaceProbe
         {
             var parent = Directory.GetParent(existingPath);
             if (parent is null)
-                throw new IOException($"Disk yolu çözümlenemedi: {path}");
+                throw new IOException($"Disk path could not be resolved: {path}");
             existingPath = parent.FullName;
         }
 
         var drive = new DriveInfo(existingPath);
         if (!drive.IsReady)
-            throw new IOException($"Disk hazır değil: {existingPath}");
+            throw new IOException($"Disk is not ready: {existingPath}");
 
         return new DiskSpaceSnapshot(drive.TotalSize, drive.AvailableFreeSpace);
     }
@@ -114,19 +114,19 @@ public sealed class DiskSpaceHealthCheck : IHealthCheck
         if (unavailableVolumes.Count > 0)
         {
             result = HealthCheckResult.Unhealthy(
-                $"Disk kapasitesi kontrol edilemedi: {string.Join(", ", unavailableVolumes)}.",
+                $"Disk capacity could not be checked: {string.Join(", ", unavailableVolumes)}.",
                 data: data);
         }
         else if (degraded)
         {
             result = HealthCheckResult.Degraded(
-                $"Disk kullanımı %{_options.DegradedUsageThreshold * 100:0} eşiğine ulaştı veya aştı.",
+                $"Disk usage has reached or exceeded {_options.DegradedUsageThreshold * 100:0}% threshold.",
                 data: data);
         }
         else
         {
             result = HealthCheckResult.Healthy(
-                "Artifact ve DataProtection disklerinde yeterli alan var.",
+                "Sufficient space available on artifact and DataProtection disks.",
                 data: data);
         }
 

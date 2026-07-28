@@ -94,19 +94,17 @@ Create a `.env` file in the deployment directory:
 # PostgreSQL
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
-POSTGRES_DB=sealforge
 
-# Web
-ASPNETCORE_URLS=http://+:8080
-ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=postgres;Password=change-me
-SEALFORGE_MAX_UPLOAD_SIZE=1024m
+# Worker: PKCS#11 HSM (production)
+PKCS11_MODULE=/usr/lib/pkcs11/libeToken.so
+WORKER_CERT_THUMBPRINT=ABC123DEF456
+PIN_FILE=/run/secrets/token_pin
+WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
-# Worker
-Worker__Pkcs11ModulePath=/usr/lib/pkcs11/libeToken.so
-Worker__CertificateThumbprint=ABC123DEF456
-Worker__PinSecretFilePath=/run/secrets/token_pin
-Worker__TimestampUrl=http://timestamp.digicert.com
-Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
+# Worker: directory mount overrides (paths on Docker host)
+# SECRETS_DIR=./secrets
+# PKCS11_DIR=./pkcs11
+# TRUST_DIR=./trust
 
 # Docker Hub images (only used with docker-compose.prod.yml)
 # SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
@@ -164,7 +162,7 @@ docker compose up -d
 
 # 8. Verify
 docker compose ps
-curl -k https://localhost/api/v1/signing-jobs/health
+curl -k https://localhost/health
 ```
 
 ### Production (Docker Hub images)
@@ -184,7 +182,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 # 5. Verify
 docker compose -f docker-compose.prod.yml ps
-curl -k https://localhost/api/v1/signing-jobs/health
+curl -k https://localhost/health
 ```
 
 Available image tags on Docker Hub:
@@ -210,9 +208,9 @@ The following mounts are defined **only** on the `sealforge-worker-jsign` servic
 
 | Host path | Container path | Mode | Purpose |
 |-----------|---------------|------|---------|
-| `./secrets/token_pin` | `/run/secrets/token_pin` | `ro` | Token PIN |
-| `./pkcs11/` | `/usr/lib/pkcs11/` | `ro` | PKCS#11 vendor middleware |
-| `./trust/` | `/etc/ssl/certs/sealforge/` | `ro` | Trust CA certificates |
+| `${SECRETS_DIR:-./secrets}/token_pin` | `/run/secrets/token_pin` | `ro` | Token PIN |
+| `${PKCS11_DIR:-./pkcs11}` | `/usr/lib/pkcs11` | `ro` | PKCS#11 vendor middleware |
+| `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge` | `ro` | Trust CA certificates |
 | `artifacts:/var/lib/sealforge/artifacts` | — | `rw` | Artifact storage volume |
 
 ## Privileged Mode
