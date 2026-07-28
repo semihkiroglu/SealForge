@@ -9,9 +9,14 @@ Jsign (https://github.com/ebourg/jsign)
 - Copyright: Emmanuel Bourg and contributors
 - See: https://github.com/ebourg/jsign/blob/master/LICENSE.txt
 
-.NET Runtime (https://github.com/dotnet/runtime)
+.NET Runtime and SDK (https://github.com/dotnet/runtime)
 - License: MIT
 - Copyright: .NET Foundation and contributors
+
+osslsigncode (https://github.com/mtrojnar/osslsigncode)
+- License: GPL-3.0-or-later
+- Installed from the Debian package repository; its distribution notice is
+  available in the container under /usr/share/doc/osslsigncode/.
 
 PostgreSQL client library (Npgsql)
 - License: PostgreSQL License

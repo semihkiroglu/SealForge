@@ -78,6 +78,23 @@ public class SigningJobProcessor
             "ProcessingStarted",
             cancellationToken: cancellationToken);
 
+        // A soft-lock is persistent and fail-closed. Do not touch the artifact
+        // or open another token session until an MFA-authenticated admin has
+        // explicitly re-enabled the key access state.
+        if (!keyAccessState.CanSign)
+        {
+            job.BlockByTokenState();
+            await RecordTokenAuditAsync(
+                job,
+                keyAccessState,
+                AuditEventTypes.JobBlockedByTokenState,
+                AuditOutcomes.Blocked,
+                "ExistingSoftLock",
+                keyAccessState.SanitizedSummary,
+                cancellationToken);
+            return job.Status;
+        }
+
         // Resolve the processing file path from the neutral input artifact reference
         string processingPath;
         try
@@ -153,6 +170,68 @@ public class SigningJobProcessor
             var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, cancellationToken);
             if (!signResult.Success)
             {
+                // A Jsign failure can itself prove that PKCS#11 access was lost
+                // after preflight. Do not re-open the token when the subprocess
+                // has already reported a PKCS#11/provider identifier or explicit
+                // secret-authentication failure: persist the sanitized soft-lock immediately.
+                if (IsJsignTokenAccessFailure(signResult.Message))
+                {
+                    var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
+                    keyAccessState.SoftLock(tokenMessage);
+                    job.BlockByTokenState();
+                    await RecordTokenAuditAsync(
+                        job,
+                        keyAccessState,
+                        AuditEventTypes.TokenSoftLock,
+                        AuditOutcomes.Failure,
+                        "JsignTokenAccess",
+                        tokenMessage,
+                        cancellationToken);
+                    await RecordTokenAuditAsync(
+                        job,
+                        keyAccessState,
+                        AuditEventTypes.JobBlockedByTokenState,
+                        AuditOutcomes.Blocked,
+                        "JsignTokenAccess",
+                        keyAccessState.SanitizedSummary,
+                        cancellationToken);
+                    await CleanupFailedArtifacts(job, cancellationToken);
+                    return job.Status;
+                }
+
+                // The sign subprocess can lose token access after the preflight
+                // session has succeeded. Re-check token access before classifying
+                // this as an ordinary signing failure; a failed session must
+                // soft-lock the key instead of allowing another job to retry it.
+                var postSigningKeyResult = await _keyAccessProvider.SelectKeyAsync(
+                    _keySelector,
+                    cancellationToken);
+
+                if (!postSigningKeyResult.Success)
+                {
+                    var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
+                    keyAccessState.SoftLock(tokenMessage);
+                    job.BlockByTokenState();
+                    await RecordTokenAuditAsync(
+                        job,
+                        keyAccessState,
+                        AuditEventTypes.TokenSoftLock,
+                        AuditOutcomes.Failure,
+                        "PostSigningKeyAccess",
+                        tokenMessage,
+                        cancellationToken);
+                    await RecordTokenAuditAsync(
+                        job,
+                        keyAccessState,
+                        AuditEventTypes.JobBlockedByTokenState,
+                        AuditOutcomes.Blocked,
+                        "PostSigningKeyAccess",
+                        keyAccessState.SanitizedSummary,
+                        cancellationToken);
+                    await CleanupFailedArtifacts(job, cancellationToken);
+                    return job.Status;
+                }
+
                 var message = signResult.Message ?? "Signing failed";
                 job.RecordSignFailure(message);
                 await RecordSigningAuditAsync(
@@ -199,7 +278,10 @@ public class SigningJobProcessor
                 cancellationToken: cancellationToken);
 
             // 5. Verify
-            var verifyResult = await _verificationTool.VerifyAsync(processingPath, cancellationToken);
+            var verifyResult = await _verificationTool.VerifyAsync(
+                processingPath,
+                job.ArtifactType,
+                cancellationToken);
             if (!verifyResult.IsSigned)
             {
                 var message = verifyResult.Message ?? "Verification failed";
@@ -265,6 +347,42 @@ public class SigningJobProcessor
                 CancellationToken.None);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
+        }
+    }
+
+    private static bool IsJsignTokenAccessFailure(string? message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        return message.Contains("PKCS#11", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("PKCS11", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("CKR_", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("SunPKCS11", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("ProviderException", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("tokenPin", StringComparison.OrdinalIgnoreCase) ||
+               message.Contains("--storepass", StringComparison.OrdinalIgnoreCase) ||
+               ContainsStandaloneTerm(message, "PIN") ||
+               ContainsStandaloneTerm(message, "password");
+    }
+
+    private static bool ContainsStandaloneTerm(string value, string term)
+    {
+        var startIndex = 0;
+
+        while (true)
+        {
+            var index = value.IndexOf(term, startIndex, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                return false;
+
+            var isPrefixedByWordCharacter = index > 0 && char.IsLetterOrDigit(value[index - 1]);
+            var nextIndex = index + term.Length;
+            var isFollowedByWordCharacter = nextIndex < value.Length && char.IsLetterOrDigit(value[nextIndex]);
+            if (!isPrefixedByWordCharacter && !isFollowedByWordCharacter)
+                return true;
+
+            startIndex = nextIndex;
         }
     }
 

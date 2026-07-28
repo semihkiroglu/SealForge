@@ -1,5 +1,6 @@
 #pragma warning disable CS8618 // Non-nullable field is uninitialized for test fakes
 #pragma warning disable CS1998 // Async method lacks await in fake implementations
+#pragma warning disable CA1416 // File.SetUnixFileMode is guarded by UnixFact
 
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
@@ -97,12 +98,12 @@ public class WorkerServiceRegistrationTests
     }
 
     [Fact]
-    public void WorkerProgram_RegistersJsignVerificationToolAsIVerificationTool()
+    public void WorkerProgram_RegistersAuthenticodeVerificationToolAsIVerificationTool()
     {
         var services = BuildWorkerServiceCollection();
         var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IVerificationTool));
         Assert.NotNull(descriptor);
-        Assert.Equal(typeof(JsignVerificationTool), descriptor!.ImplementationType);
+        Assert.Equal(typeof(AuthenticodeVerificationTool), descriptor!.ImplementationType);
     }
 
     [Fact]
@@ -167,11 +168,17 @@ public class WorkerServiceRegistrationTests
         };
         services.AddSingleton(jsignOptions);
         services.AddSingleton<JsignCommandBuilder>();
+        services.AddSingleton(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = "/usr/bin/osslsigncode",
+            DotnetExecutablePath = "/usr/bin/dotnet",
+            TrustedCertificateBundlePath = "/etc/ssl/certs/ca-certificates.crt"
+        });
         services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
         services.AddSingleton<KeySelector>(
             new KeySelector.ThumbprintSelector(jsignOptions.CertificateThumbprint!));
         services.AddSingleton<ISigningTool, JsignSigningTool>();
-        services.AddSingleton<IVerificationTool, JsignVerificationTool>();
+        services.AddSingleton<IVerificationTool, AuthenticodeVerificationTool>();
         services.AddSingleton<ISecretProvider>(
             _ => new PlainFileSecretProvider("/run/secrets"));
 
@@ -421,33 +428,14 @@ public class JsignCommandBuilderTests
     }
 
     [Fact]
-    public void BuildVerifyCommand_IncludesVerifyFlag()
+    public void JsignCommandBuilder_DoesNotExposeUnsupportedVerifyCommand()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildVerifyArgs("file.exe", DefaultOptions);
+        var methodNames = typeof(JsignCommandBuilder)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Select(method => method.Name);
 
-        Assert.Contains("--verify", args);
-        Assert.Contains("file.exe", args);
-    }
-
-    [Fact]
-    public void BuildVerifyCommand_IncludesExecutablePath()
-    {
-        var builder = new JsignCommandBuilder();
-        var process = builder.BuildVerifyProcess("file.exe", DefaultOptions);
-
-        Assert.Contains("jsign", process.FileName, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void BuildVerifyCommand_DoesNotIncludeStorepass()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildVerifyArgs("file.exe", DefaultOptions);
-
-        // Verification should not require --storepass
-        Assert.DoesNotContain("--storepass", args);
-        Assert.DoesNotContain("file:", args);
+        Assert.DoesNotContain(methodNames, name =>
+            name.Contains("Verify", StringComparison.OrdinalIgnoreCase));
     }
 }
 
@@ -493,6 +481,44 @@ public class JsignSigningToolExecutionTests
 
         Assert.False(result.Success);
         Assert.Contains("configured", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [UnixFact]
+    public async Task SignAsync_WhenJsignWritesTokenPinToStandardOutput_RedactsMessage()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"sealforge-jsign-output-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var executablePath = Path.Combine(directory, "jsign-failure.sh");
+
+        try
+        {
+            await File.WriteAllTextAsync(
+                executablePath,
+                "#!/bin/sh\nprintf '%s\\n' 'PKCS#11 ProviderException: tokenPin=jsign-tool-test-pin CKR_PIN_LOCKED'\nexit 1\n");
+            File.SetUnixFileMode(
+                executablePath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var tool = new JsignSigningTool(new JsignOptions
+            {
+                ExecutablePath = executablePath,
+                Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+                CertificateThumbprint = "ABC123",
+                PinSecretFilePath = "/run/secrets/token_pin",
+                TimestampUrl = "http://timestamp.example.test"
+            }, new JsignCommandBuilder());
+
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+
+            Assert.False(result.Success);
+            Assert.Contains("ProviderException", result.Message, StringComparison.Ordinal);
+            Assert.Contains("[REDACTED]", result.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("jsign-tool-test-pin", result.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
@@ -541,39 +567,78 @@ public class JsignSigningToolExecutionTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 6. JsignVerificationTool — returns failure when verify fails
+// 6. AuthenticodeVerificationTool — returns failure when a verifier is unavailable
 // ──────────────────────────────────────────────────────────────
 
-public class JsignVerificationToolExecutionTests
+public class AuthenticodeVerificationToolExecutionTests
 {
     [Fact]
     public async Task VerifyAsync_WhenExecutableMissing_ReturnsFailure()
     {
-        var options = new JsignOptions
+        var (artifactPath, trustBundlePath) = CreateVerificationInputs();
+        try
         {
-            ExecutablePath = "/nonexistent/path/to/jsign"
-        };
-        var tool = new JsignVerificationTool(options, new JsignCommandBuilder());
+            var options = new AuthenticodeVerificationOptions
+            {
+                OsslsigncodeExecutablePath = "/nonexistent/path/to/osslsigncode",
+                DotnetExecutablePath = "/nonexistent/path/to/dotnet",
+                TrustedCertificateBundlePath = trustBundlePath
+            };
+            var tool = new AuthenticodeVerificationTool(options);
 
-        var result = await tool.VerifyAsync("/tmp/test.exe", CancellationToken.None);
+            var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
 
-        Assert.False(result.IsSigned);
-        Assert.Contains("Jsign", result.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.False(result.IsSigned);
+            Assert.Contains("unavailable", result.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            DeleteVerificationInputs(artifactPath);
+        }
     }
 
     [Fact]
     public async Task VerifyAsync_WhenOptionsMissingExecutable_ReturnsFailure()
     {
-        var options = new JsignOptions
+        var (artifactPath, trustBundlePath) = CreateVerificationInputs();
+        try
         {
-            ExecutablePath = null
-        };
-        var tool = new JsignVerificationTool(options, new JsignCommandBuilder());
+            var options = new AuthenticodeVerificationOptions
+            {
+                OsslsigncodeExecutablePath = null,
+                DotnetExecutablePath = null,
+                TrustedCertificateBundlePath = trustBundlePath
+            };
+            var tool = new AuthenticodeVerificationTool(options);
 
-        var result = await tool.VerifyAsync("/tmp/test.exe", CancellationToken.None);
+            var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
 
-        Assert.False(result.IsSigned);
-        Assert.Contains("configured", result.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.False(result.IsSigned);
+            Assert.Contains("unavailable", result.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            DeleteVerificationInputs(artifactPath);
+        }
+    }
+
+    private static (string ArtifactPath, string TrustBundlePath) CreateVerificationInputs()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"sealforge-verification-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+
+        var artifactPath = Path.Combine(directory, "artifact.exe");
+        var trustBundlePath = Path.Combine(directory, "trust.pem");
+        File.WriteAllText(artifactPath, "test-artifact");
+        File.WriteAllText(trustBundlePath, "test-trust-bundle");
+        return (artifactPath, trustBundlePath);
+    }
+
+    private static void DeleteVerificationInputs(string artifactPath)
+    {
+        var directory = Path.GetDirectoryName(artifactPath);
+        if (!string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            Directory.Delete(directory, recursive: true);
     }
 }
 

@@ -105,10 +105,17 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
         // Resolve remote IP for policy check
         var remoteIp = ResolveRemoteIp();
+        var requiredScope = Context.GetEndpoint()?.Metadata.GetMetadata<ApiScopeMetadata>()?.Scope;
+        if (string.IsNullOrWhiteSpace(requiredScope))
+        {
+            const string reason = "API endpoint is missing a required scope";
+            await RecordAuthenticationAccessAsync(AuditOutcomes.Denied, 401, matchedClient.Id, reason);
+            return AuthenticateResult.Fail(reason);
+        }
 
         // Validate access policy — note: isAdminEndpoint is always false for API key auth
         // because the policy layer prevents API client access to admin endpoints.
-        var accessResult = _accessPolicy.ValidateAccess(matchedClient, requiredScope: string.Empty, remoteIp, isAdminEndpoint: false);
+        var accessResult = _accessPolicy.ValidateAccess(matchedClient, requiredScope, remoteIp, isAdminEndpoint: false);
         if (!accessResult.IsAllowed)
         {
             await RecordAuthenticationAccessAsync(AuditOutcomes.Denied, 401, matchedClient.Id, accessResult.Reason);
@@ -164,13 +171,8 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
     private string ResolveRemoteIp()
     {
-        // Try X-Forwarded-For first (for reverse proxy setups)
-        var forwardedFor = Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        if (!string.IsNullOrEmpty(forwardedFor))
-        {
-            return forwardedFor.Split(',')[0].Trim();
-        }
-
-        return Request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+        // ForwardedHeadersMiddleware has already validated and applied trusted proxy headers.
+        // Never parse the raw forwarding header here: direct clients can provide it themselves.
+        return Request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     }
 }

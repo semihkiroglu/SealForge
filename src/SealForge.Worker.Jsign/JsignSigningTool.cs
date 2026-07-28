@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
+using SealForge.Domain.Security;
 
 namespace SealForge.Worker.Jsign;
 
@@ -113,7 +114,7 @@ public class JsignSigningTool : ISigningTool
                 return new SigningResult(
                     filePath,
                     false,
-                    SanitizeProcessOutput(result.StdErr));
+                    SanitizeProcessOutput(result.CombinedOutput));
             }
 
             // Sign succeeded with timestamp URL configured
@@ -200,11 +201,14 @@ public class JsignSigningTool : ISigningTool
         if (string.IsNullOrWhiteSpace(output))
             return string.Empty;
 
-        // Keep the first line/sentence; this is a basic sanitization
+        // Keep the first line and redact secrets before it can be persisted
+        // by any caller as a signing failure or token soft-lock reason.
         var firstLine = output.Trim();
         var idx = firstLine.IndexOfAny(['\r', '\n']);
         if (idx >= 0)
             firstLine = firstLine[..idx];
+
+        firstLine = SensitiveDataSanitizer.Sanitize(firstLine);
 
         // Limit length to avoid leaking large error dumps
         const int maxLength = 500;
@@ -214,5 +218,10 @@ public class JsignSigningTool : ISigningTool
         return firstLine;
     }
 
-    private readonly record struct ProcessResult(bool Success, string StdOut, string StdErr);
+    private readonly record struct ProcessResult(bool Success, string StdOut, string StdErr)
+    {
+        public string CombinedOutput => string.IsNullOrWhiteSpace(StdErr)
+            ? StdOut
+            : $"{StdErr}\n{StdOut}";
+    }
 }

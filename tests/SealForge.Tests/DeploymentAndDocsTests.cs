@@ -543,6 +543,15 @@ public class WorkerDockerfileJsignChecksumTests
         var content = ReadDockerfile();
         Assert.Contains("ARG JSIGN_VERSION=6.0", content);
     }
+
+    [Fact]
+    public void Dockerfile_ContainsRuntimeVerifiersForAllSupportedArtifactTypes()
+    {
+        var content = ReadDockerfile();
+
+        Assert.Contains("FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime", content);
+        Assert.Contains("osslsigncode", content);
+    }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -1608,7 +1617,8 @@ public class NginxConfigTemplateTests
         // The template should reference nginx $variables (not substituted by envsubst)
         Assert.Contains("$http_upgrade", content);
         Assert.Contains("$remote_addr", content);
-        Assert.Contains("$proxy_add_x_forwarded_for", content);
+        Assert.DoesNotContain("$proxy_add_x_forwarded_for", content);
+        Assert.Contains("proxy_set_header X-Forwarded-For $remote_addr", content);
         Assert.Contains("$scheme", content);
         Assert.Contains("$host", content);
     }

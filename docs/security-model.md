@@ -85,7 +85,9 @@ This document distinguishes security invariants from known implementation gaps. 
 - Raw API keys are shown only at creation time and stored as hashes. API clients never receive interactive-admin claims.
 - Authentication checks key format/hash, enabled state, expiry, IP allowlist, and an in-memory per-client limit of 100 requests per 60 seconds.
 - API key authentication success/failure, malformed or missing Bearer credentials, rate-limit rejection, and IP allowlist rejection are recorded as access events.
-- Only the reverse proxy should expose the Web service. The current source-IP and scope enforcement limitations are documented under [Known Current Implementation Gaps](#known-current-implementation-gaps).
+- V1 API endpoints declare and enforce the `submit`, `status`, or `download` scope required for the operation; an endpoint without scope metadata fails closed.
+- `X-Forwarded-For` is processed only by ASP.NET Core's trusted-proxy middleware. The Web service trusts loopback and explicitly configured proxy addresses/networks only; direct Web exposure does not trust private-network headers.
+- Only the reverse proxy should expose the Web service. Compose assigns the reverse proxy a fixed internal address and configures that address as the Web service's trusted proxy.
 
 ## Bootstrap and Database Restore
 
@@ -214,11 +216,9 @@ Neither path is mounted into the worker. Losing or rotating these keys without a
 The following gaps were verified against the current V1 code and Compose files. They are not security guarantees and must be resolved before treating the deployment as production-ready:
 
 1. **Artifact volume wiring:** Web code stores input artifacts and serves output artifacts, while worker code processes the same references. Both `docker-compose.yml` and `docker-compose.prod.yml` currently mount the artifact volume only into `sealforge-worker-jsign`; Web and worker therefore do not share the required backing storage. The non-production Compose file also leaves their base paths at different defaults (`/app/artifacts` for Web and `/var/lib/sealforge/artifacts` for worker).
-2. **Client source-IP trust:** `ApiKeyAuthenticationHandler` reads the first raw `X-Forwarded-For` value, while Nginx uses `$proxy_add_x_forwarded_for`. A client-supplied leading value can therefore influence IP-allowlist and audit decisions. Do not rely on the API IP allowlist until proxy/header processing is hardened.
-3. **API scopes:** Configured scopes are emitted as role claims, but all V1 API routes use the same API-client policy and authentication calls `ValidateAccess` with an empty required scope. Per-endpoint scope restrictions are not currently enforced.
-4. **Development fallback keys:** The non-production Compose file does not mount `sealforge_protector_key` or a persistent DataProtection volume. If the protector key file is absent, `FileBasedSecretProtector` derives a development-only machine/user key instead of failing startup; this behavior is not acceptable for production.
-5. **Trust-file suffix handling:** the worker entrypoint copies `.crt` and `.pem` files, but Debian `update-ca-certificates` activates only the copied `.crt` files. See [Trust Store Guide](trust-store-guide.md).
-6. **Manual rate-limit unlock audit:** `POST /admin/rate-limits/unlock` mutates in-memory block state but currently does not publish the defined `LoginRateLimitUnlocked` audit event.
+2. **Development fallback keys:** The non-production Compose file does not mount `sealforge_protector_key` or a persistent DataProtection volume. If the protector key file is absent, `FileBasedSecretProtector` derives a development-only machine/user key instead of failing startup; this behavior is not acceptable for production.
+3. **Trust-file suffix handling:** the worker entrypoint copies `.crt` and `.pem` files, but Debian `update-ca-certificates` activates only the copied `.crt` files. See [Trust Store Guide](trust-store-guide.md).
+4. **Manual rate-limit unlock audit:** `POST /admin/rate-limits/unlock` mutates in-memory block state but currently does not publish the defined `LoginRateLimitUnlocked` audit event.
 
 ## Legal / Packaging
 

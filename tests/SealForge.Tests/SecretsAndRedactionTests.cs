@@ -647,28 +647,14 @@ public class JsignCommandBuilderPinSecurityTests
     }
 
     [Fact]
-    public void BuildVerifyArgs_NeverContainsStorePass()
+    public void AuthenticodeVerificationOptions_DoesNotContainPinReference()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildVerifyArgs("test.exe", DefaultOptions);
-        Assert.DoesNotContain("--storepass", args);
-        Assert.DoesNotContain("file:", args);
-        Assert.DoesNotContain("token_pin", args);
-    }
+        var propertyNames = typeof(AuthenticodeVerificationOptions)
+            .GetProperties()
+            .Select(property => property.Name);
 
-    [Fact]
-    public void BuildVerifyArgs_EvenWithPinPath_NoStorePass()
-    {
-        var builder = new JsignCommandBuilder();
-        var options = new JsignOptions
-        {
-            ExecutablePath = "/usr/local/bin/jsign",
-            PinSecretFilePath = "/run/secrets/token_pin",
-            TimestampUrl = "http://timestamp.digicert.com"
-        };
-        var args = builder.BuildVerifyArgs("test.exe", options);
-        Assert.DoesNotContain("--storepass", args);
-        Assert.DoesNotContain("file:", args);
+        Assert.DoesNotContain(propertyNames, name =>
+            name.Contains("pin", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -676,16 +662,8 @@ public class JsignCommandBuilderPinSecurityTests
     {
         var builder = new JsignCommandBuilder();
         var process = builder.BuildSignProcess("test.exe", ArtifactType.Exe, DefaultOptions);
-        Assert.DoesNotContain("123456", process.Arguments);
-    }
 
-    [Fact]
-    public void BuildVerifyProcess_NeverContainsStorePass()
-    {
-        var builder = new JsignCommandBuilder();
-        var process = builder.BuildVerifyProcess("test.exe", DefaultOptions);
-        Assert.DoesNotContain("--storepass", process.Arguments);
-        Assert.DoesNotContain("file:", process.Arguments);
+        Assert.DoesNotContain("123456", process.Arguments);
     }
 
     [Fact]
