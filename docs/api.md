@@ -2,29 +2,35 @@
 
 ## Overview
 
-SealForge exposes a REST API for submitting signing jobs, checking job status, and downloading signed artifacts.
+SealForge exposes a REST API for submitting signing jobs, checking job status, downloading signed artifacts, and administering the system.
 
-**Base URL**: `https://your-sealforge-host/api/v1`  
-**API Documentation**: Interactive Swagger UI available at `/swagger` when running in development mode.
+**Base URL**: `https://your-sealforge-host/api/v1`
+**Swagger UI**: Available at `/swagger` when running in development mode.
 
 ## Authentication
 
-All API requests require an API key sent via the `Authorization` header using the Bearer scheme:
+### API Key (Bearer Token)
+
+All `/api/v1/*` requests require an API key sent via the `Authorization` header using the Bearer scheme:
 
 ```http
-Authorization: Bearer <api-key>
+Authorization: Bearer ***
 ```
 
-API keys are managed through the Admin UI and authenticated via their hashed value. There is no X-Api-Key header support, fallback, or legacy compatibility path. Requests without a valid Bearer token receive a `401 Unauthorized` response.
+API keys are managed through the Admin UI and authenticated via their hashed value. There is no `X-Api-Key` header support, fallback, or legacy compatibility path. Requests without a valid Bearer token receive a `401 Unauthorized` response.
 
 **Important**: The API key is not the same as a user password. API keys are long-lived credentials intended for automated CI/CD clients. User passwords are used only for interactive Admin UI login, which also requires TOTP MFA.
+
+### Interactive Session (Cookie)
+
+Admin endpoints use cookie-based authentication established through the Blazor Admin UI login flow. These endpoints require an active interactive session with MFA and the `Admin` role.
 
 ## API Flow
 
 ```
-POST /signing-jobs          → Submit artifact for signing
-GET  /signing-jobs/{jobId}  → Check job status
-GET  /signing-jobs/{jobId}/download → Download signed artifact
+POST /api/v1/signing-jobs          → Submit artifact for signing
+GET  /api/v1/signing-jobs/{jobId}  → Check job status
+GET  /api/v1/signing-jobs/{jobId}/download → Download signed artifact
 ```
 
 There is **no synchronous endpoint**. Clients must poll status after submission.
@@ -91,7 +97,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 **Response** `201 Created`:
 ```json
 {
-  "jobId": "abc123def456...",
+  "jobId": "a1b2c3d4e5f6...",
   "status": "Created",
   "fileName": "my-app.exe",
   "artifactType": "Exe",
@@ -108,23 +114,25 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 GET /api/v1/signing-jobs/{jobId}
 ```
 
+The `jobId` is a GUID (e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`).
+
 **curl**:
 ```bash
-curl -s https://sealforge.example.com/api/v1/signing-jobs/abc123def456... \
+curl -s https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq .
 ```
 
 **PowerShell**:
 ```powershell
 $headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
-Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123def456..." `
+Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890" `
   -Headers $headers
 ```
 
 **Response** `200 OK`:
 ```json
 {
-  "jobId": "abc123def456...",
+  "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "status": "Queued",
   "fileName": "my-app.exe",
   "artifactType": "Exe",
@@ -138,7 +146,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123
 **Response** when `ReadyForDownload`:
 ```json
 {
-  "jobId": "abc123def456...",
+  "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "status": "ReadyForDownload",
   "fileName": "my-app.exe",
   "artifactType": "Exe",
@@ -152,7 +160,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123
 **Response** when `Failed`:
 ```json
 {
-  "jobId": "abc123def456...",
+  "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "status": "Failed",
   "fileName": "my-app.exe",
   "artifactType": "Exe",
@@ -172,7 +180,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123
 
 ## Download Signed Artifact
 
-Only available when status is `ReadyForDownload`. Other statuses return `403 Forbidden`.
+Only available when status is `ReadyForDownload`. Other statuses return `403 Forbidden` (empty body).
 
 ```http
 GET /api/v1/signing-jobs/{jobId}/download
@@ -181,28 +189,155 @@ GET /api/v1/signing-jobs/{jobId}/download
 **curl**:
 ```bash
 curl -o my-app-signed.exe \
-  https://sealforge.example.com/api/v1/signing-jobs/abc123def456.../download \
+  https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 
 **PowerShell**:
 ```powershell
 $headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
-Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123def456.../download" `
+Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download" `
   -Headers $headers `
   -OutFile "my-app-signed.exe"
 ```
 
 **Response** `200 OK` with `application/octet-stream` binary content.
 
-**Response** `403 Forbidden` when status is not `ReadyForDownload`:
+**Response** `403 Forbidden` when status is not `ReadyForDownload` — returns an empty body (ASP.NET Core default Forbid result).
+
+**Response** `404 Not Found` when the job does not exist or the output artifact is not available.
+
+## Health Endpoint
+
+A public health check endpoint for Docker/orchestrator liveness probes. No authentication required.
+
+```http
+GET /health
+```
+
+**Response** `200 OK` (all healthy or degraded components):
 ```json
 {
-  "type": "https://tools.ietf.org/html/rfc7235",
-  "title": "Forbidden",
-  "status": 403
+  "status": "Healthy",
+  "duration": 15.3,
+  "components": [
+    {
+      "name": "disk-space",
+      "status": "Healthy",
+      "duration": 0.105,
+      "description": "Disk usage 45.2% — under degraded threshold (90%)",
+      "data": {}
+    },
+    {
+      "name": "postgres",
+      "status": "Healthy",
+      "duration": 8.2,
+      "description": "PostgreSQL connection pool OK",
+      "data": {}
+    },
+    {
+      "name": "tls_certificate",
+      "status": "Healthy",
+      "duration": 0.001,
+      "description": "TLS certificate OK",
+      "data": {}
+    },
+    {
+      "name": "worker",
+      "status": "Healthy",
+      "duration": 0.001,
+      "description": "Last worker heartbeat within window",
+      "data": {}
+    }
+  ]
 }
 ```
+
+The response includes four components: `postgres` (PostgreSQL connectivity), `worker` (last worker heartbeat), `disk-space` (storage capacity), and `tls_certificate` (TLS certificate status).
+
+- **All healthy**: `200 OK` with `"status": "Healthy"`
+- **Any degraded**: `200 OK` with `"status": "Degraded"`
+- **Any unhealthy**: `503 Service Unavailable` with `"status": "Unhealthy"`
+
+The endpoint also includes `Cache-Control: no-store` and uses a custom JSON response format (not the default ASP.NET Core HealthChecks format).
+
+## Admin Endpoints
+
+Admin endpoints require an interactive session with MFA and the `Admin` role. They are not part of the `/api/v1` group and do not use API key authentication.
+
+### Audit Log Export
+
+```http
+GET /admin/audit/export?startDate=...&endDate=...&format=...&eventType=...&outcome=...&limit=...&offset=...
+```
+
+Query parameters:
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `startDate` | No | Start date (ISO 8601). Legacy `from` is also accepted. |
+| `endDate` | No | End date (ISO 8601). Legacy `to` is also accepted. |
+| `format` | No | Output format: `json` (default) or `csv` |
+| `eventType` | No | Filter by event type |
+| `outcome` | No | Filter by outcome |
+| `limit` | No | Max records to return (capped by server) |
+| `offset` | No | Record offset for pagination |
+
+### PostgreSQL Backup Download
+
+```http
+GET /admin/backup/download
+```
+
+Creates a temporary PostgreSQL custom-format dump and streams it directly to the admin browser. Returns `200 OK` with `application/octet-stream` content.
+
+Possible error responses: `504 Gateway Timeout` (backup timed out), `503 Service Unavailable` (backup failed).
+
+### PostgreSQL Restore
+
+```http
+POST /admin/restore
+Content-Type: multipart/form-data
+```
+
+Upload a PostgreSQL custom-format `.dump` file to restore. Puts the application into maintenance mode during the restore.
+
+Possible responses: `200 OK` (success), `400 Bad Request` (invalid file), `409 Conflict` (maintenance op already in progress), `413 Payload Too Large` (file exceeds max restore size), `422 Unprocessable Entity` (restore failed), `504 Gateway Timeout` (restore timed out).
+
+### List Rate Limits
+
+```http
+GET /admin/rate-limits
+```
+
+Returns a list of all blocked IPs and usernames with their lock expiry and failure counts.
+
+### Unlock Rate Limit
+
+```http
+POST /admin/rate-limits/unlock
+Content-Type: application/json
+
+{
+  "type": "ip",
+  "value": "192.168.1.100"
+}
+```
+
+Manually unlocks a blocked IP or username.
+
+## Initial Setup Restore
+
+During initial setup (before the first admin is configured), a public endpoint is available to restore a PostgreSQL backup. No authentication required.
+
+```http
+POST /api/setup/restore
+Content-Type: multipart/form-data
+```
+
+Form field: `file` or `backup` (the `.dump` restore file).
+
+Returns `200 OK` on success, `400 Bad Request` for invalid files, `409 Conflict` if setup is already complete or a restore is in progress, `503 Service Unavailable` if the database is unreachable, or `504 Gateway Timeout` if the restore exceeds the timeout.
 
 ## Error Responses
 
@@ -215,9 +350,10 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/abc123
 | `413 Payload Too Large` | Artifact exceeds the configured maximum upload size (`SEALFORGE_MAX_UPLOAD_SIZE`, default 1024 MiB) |
 | `415 Unsupported Artifact Type` | File extension is not supported (.exe, .dll, .msi, .nupkg only) |
 | `500 Internal Server Error` | Unexpected server error |
+| `503 Service Unavailable` | TLS fingerprint blocker active, or temporary service issue |
 | `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
-All error responses (except `403 Forbidden` on the download endpoint, which returns `ProblemDetails`) follow a consistent JSON format:
+All error responses (except `403 Forbidden` on the download endpoint) follow a consistent JSON format:
 ```json
 {
   "error": "Human-readable error message"
