@@ -37,28 +37,28 @@ public sealed class TlsCertificateHealthCheck : IHealthCheck
         if (status.FingerprintChanged)
         {
             return Task.FromResult(HealthCheckResult.Unhealthy(
-                status.BlockerMessage ?? "TLS sertifika parmak izi değişti; Web uygulaması yeniden başlatılmalı.",
+                status.BlockerMessage ?? "TLS certificate fingerprint changed; Web application must be restarted.",
                 data: data));
         }
 
         if (notAfter is { } expiredAt && expiredAt <= DateTimeOffset.UtcNow)
         {
             return Task.FromResult(HealthCheckResult.Unhealthy(
-                "TLS sertifikasının süresi dolmuş.",
+                "TLS certificate has expired.",
                 data: data));
         }
 
         if (expiryWarning)
         {
             return Task.FromResult(HealthCheckResult.Degraded(
-                "TLS sertifikasının süresi 30 gün içinde dolacak.",
+                "TLS certificate will expire within 30 days.",
                 data: data));
         }
 
         return Task.FromResult(HealthCheckResult.Healthy(
             status.HasMetadata
-                ? "TLS sertifikası sağlıklı."
-                : "TLS sertifika metadata bilgisi henüz güvenilir proxy isteğiyle gözlemlenmedi.",
+                ? "TLS certificate is healthy."
+                : "TLS certificate metadata has not yet been observed via a trusted proxy request.",
             data: data));
     }
 }

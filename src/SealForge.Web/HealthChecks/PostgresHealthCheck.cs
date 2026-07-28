@@ -30,7 +30,7 @@ public sealed class NpgsqlHealthCheck : IHealthCheck
             if (!canConnect)
             {
                 return HealthCheckResult.Unhealthy(
-                    "PostgreSQL bağlantısı kurulamadı.",
+                    "PostgreSQL connection could not be established.",
                     data: new Dictionary<string, object>
                     {
                         ["provider"] = "Npgsql"
@@ -38,7 +38,7 @@ public sealed class NpgsqlHealthCheck : IHealthCheck
             }
 
             return HealthCheckResult.Healthy(
-                "PostgreSQL bağlantısı sağlıklı.",
+                "PostgreSQL connection is healthy.",
                 data: new Dictionary<string, object>
                 {
                     ["provider"] = "Npgsql"
@@ -51,7 +51,7 @@ public sealed class NpgsqlHealthCheck : IHealthCheck
         catch (Exception exception)
         {
             return HealthCheckResult.Unhealthy(
-                "PostgreSQL bağlantısı kontrol edilemedi.",
+                "PostgreSQL connection could not be checked.",
                 exception: exception,
                 data: new Dictionary<string, object>
                 {

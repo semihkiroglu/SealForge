@@ -2,42 +2,91 @@
 
 ## Overview
 
-SealForge uses a **component-isolation** security model. Each Docker Compose service has defined boundaries on which secrets, cryptographic material, and tools it may access.
+SealForge uses a **component-isolation** security model. Docker Compose service boundaries limit which component can reach signing secrets, cryptographic material, artifacts, state, and public traffic. These boundaries reduce blast radius; they are not a sandbox against a compromised Docker host or deployment administrator.
+
+This document distinguishes security invariants from known implementation gaps. A control is not treated as effective merely because a domain type or UI exists.
+
+## Threat Model
+
+### Protected Assets
+
+- PKCS#11 signing private keys and the token PIN
+- TLS private key used by the reverse proxy
+- SecretProtector key, DataProtection keys, protected MFA/LDAP data, password hashes, API-key hashes, recovery codes, and setup/reset material
+- Input and signed artifacts, artifact hashes, signing assignments, and job state
+- Audit/access records and PostgreSQL operational data
+
+### Threat Actors and Entry Points
+
+- Unauthenticated network clients targeting the reverse proxy, login/setup flows, and REST API
+- Authenticated API clients that are allowed to submit files but may submit malformed or malicious artifacts
+- Compromised Web or worker processes attempting to cross component boundaries
+- Operators or attackers with write access to mounted PIN, middleware, trust, TLS, or artifact paths
+- Credential-stuffing, API-key abuse, replay, resource-exhaustion, and artifact-tampering attempts
+
+### Trust Assumptions and Limits
+
+- The Docker host, Docker daemon, deployment configuration, image supply chain, and host administrators are trusted. Host-root or Docker-daemon compromise defeats container mount boundaries and is out of scope.
+- The PKCS#11 token, its firmware, and deployer-supplied vendor middleware are trusted. SealForge does not protect against a malicious PKCS#11 module or a physically compromised token.
+- Every CA certificate successfully imported from the worker trust mount is trusted by the worker. The base Compose host source is `${TRUST_DIR:-./trust}` and production Compose uses `./trust`; writers to the selected directory are therefore security administrators.
+- V1 is a single-host, single-worker deployment. API and interactive-login rate limiters are in memory and reset when the Web process restarts.
+- Artifact-volume and PostgreSQL encryption at rest are deployment responsibilities; SealForge does not provide transparent volume/database encryption.
+- `NoOpScanner` is the default scanner and returns `Skipped`. It is not malware protection; authorized submitters must be trusted accordingly or a real scanner must be supplied.
 
 ## Security Boundaries
 
 | Component | Can access | Must NOT access |
 |-----------|-----------|----------------|
-| `reverse-proxy` | HTTPS certificates (cert + private key), public URLs | Token PIN, PKCS#11 module, Jsign, signing private keys, worker secrets |
-| `sealforge-web` | REST API, Admin UI state, PostgreSQL (jobs, audit, users, config), SecretProtector key (`sealforge_protector_key`), **public TLS metadata only** | Token PIN, PKCS#11 module, Jsign, **TLS private key**, signing private keys, artifact internals |
-| `sealforge-worker-jsign` | Jsign executable, PKCS#11 middleware, token PIN file, trust certificates, artifact storage, **signing private keys (via PKCS#11 token)** | Public network ports, Admin UI, API key creation, SecretProtector key, **TLS private key** |
-| `postgres` | Jobs, audit, users, API clients, signing assignments, config | Token PIN, private keys (TLS or signing), artifact content |
+| `reverse-proxy` | Public HTTPS traffic and uploads in transit; TLS certificate/private key; public TLS metadata sent to Web | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
+| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; public TLS metadata; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, signing private keys |
+| `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; PIN file; worker trust store; shared artifact storage; signing key operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
+| `postgres` | Jobs, leases, audit/access events, users, API clients, protected MFA/LDAP data, signing assignments, and runtime config | Raw PIN, TLS/signing private keys, SecretProtector/DataProtection keys, artifact bytes, plaintext passwords/API keys/MFA or LDAP secrets |
 
 ## PIN / Secret Protection
 
-- **Token PIN must never** be stored in: database, appsettings, environment variables, Web/API memory, Admin UI state, logs, audit records, or API responses.
-- The PIN is provided to the worker only via a **read-only file mount** (`/run/secrets/token_pin`).
-- The PIN file must be **owner-only readable** (`chmod 0400`) and owned by the container's non-root user (UID 1654).
-- The `PlainFileSecretProvider` enforces this by rejecting group/other-readable files.
+- The **raw token PIN must never** be stored in database, appsettings, environment-variable values, Web/API memory, Admin UI state, logs, audit records, or API responses.
+- The canonical PIN path is a **read-only file mount** at `/run/secrets/token_pin`.
+- In `docker-compose.yml`, `${SECRETS_DIR:-./secrets}/token_pin` is the host source and `PIN_FILE` configures the in-container `Worker:PinSecretFilePath`; `PIN_FILE` is a path, never the PIN value. The mount target remains `/run/secrets/token_pin`, so changing only `PIN_FILE` breaks path alignment. Production Compose uses the canonical paths directly.
+- The recommended production mode is `0400`, owned by the worker runtime UID (currently 1654), with no group/other read permission.
+- The Jsign command receives `--storepass file:<configured-path>` (normally `file:/run/secrets/token_pin`); the raw PIN is not included in process arguments.
+- `PlainFileSecretProvider` rejects group/other-readable files when invoked, but it does not validate numeric ownership. The current signing path lets Jsign read the file directly, so host ownership and mode remain deployment controls rather than a complete application-enforced check.
+- See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details.
 
 ## Token / Key Protection
 
-- Private keys are never exported. Key selection uses certificate thumbprint.
-- If PKCS#11 access reports an error (physical, PIN, session, provider), the affected key access instance enters **admin-review soft-lock**.
-- The soft-lock blocks all signing using that key access instance, including automatic and manually approved signing.
+- Signing private keys are expected to remain in the PKCS#11 token; Jsign requests signing operations through deployer-supplied middleware.
+- Base Compose maps `PKCS11_MODULE` and `WORKER_CERT_THUMBPRINT` to `Worker:Pkcs11ModulePath` and `Worker:CertificateThumbprint`; `PKCS11_DIR` selects the host directory mounted read-only at `/usr/lib/pkcs11/`.
+- The current Jsign command passes `Worker:CertificateThumbprint` as its `--alias` argument.
+- `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase.
+- The intended fail-closed rule is: a locked key instance blocks new signing until an authorized admin reviews and re-enables it, with no automatic retry.
+- The current enforcement gaps for preflight, Jsign-originated token errors, and persisted lock state are listed under [Known Current Implementation Gaps](#known-current-implementation-gaps).
 
 ## Artifact Protection
 
+- The Web service writes uploaded inputs and serves gated outputs; the worker reads inputs and writes signed outputs. Both components therefore require the same artifact storage, and artifact storage is **shared**, not a worker-only secret mount.
 - Signed artifacts are **not downloadable** unless signing, timestamping, and verification all succeed.
-- Unverified output is never exposed to download.
+- `SigningJob.MarkReadyForDownload` and `DownloadGate` fail closed unless the job reaches `ReadyForDownload` after all three stages.
+- Verification/tool failure leaves the job non-downloadable; unverified output is never exposed through the download endpoint.
 - Failed, cancelled, verify-failed, and partially processed artifacts are cleaned per retention policy.
+- Artifact bytes remain readable to the Docker host and to each service with the shared volume mounted. Filesystem permissions, host encryption, backup handling, and volume isolation are deployment responsibilities.
 
 ## API Security
 
 - No synchronous `sign-and-wait` endpoint.
 - Status responses must not include `downloadAvailable` or `downloadUrl` convenience fields.
-- API clients authenticate via `Authorization: Bearer <api-key>` only.
+- API clients authenticate only through the Bearer scheme in the `Authorization` header; query-string and alternate-header API keys are not accepted.
+- Raw API keys are shown only at creation time and stored as hashes. API clients never receive interactive-admin claims.
+- Authentication checks key format/hash, enabled state, expiry, IP allowlist, and an in-memory per-client limit of 100 requests per 60 seconds.
 - API key authentication success/failure, malformed or missing Bearer credentials, rate-limit rejection, and IP allowlist rejection are recorded as access events.
+- Only the reverse proxy should expose the Web service. The current source-IP and scope enforcement limitations are documented under [Known Current Implementation Gaps](#known-current-implementation-gaps).
+
+## Bootstrap and Database Restore
+
+- `POST /api/setup/restore` is intentionally anonymous and has antiforgery disabled. It is available only while initial setup is required, but it does **not** require the one-time setup code in the current implementation.
+- Treat the pre-setup period as a privileged bootstrap window: restrict network access, complete setup or restore immediately, and do not expose an uninitialized deployment to an untrusted network.
+- The initial-setup restore path accepts a bounded PostgreSQL custom-format dump and runs `pg_restore`; successful restore marks setup complete. Error responses must contain sanitized output only.
+- Authenticated `/admin/backup/download` and `/admin/restore` routes require the interactive-admin policy. Database dumps contain operational and protected credential state and must be stored, transported, and destroyed as sensitive backups.
+- Restore operations enter maintenance mode and are audited, but the current admin restore route relies on the normal admin session policy rather than a separate five-minute MFA-freshness check.
 
 ## Realm-Based Interactive Authentication
 
@@ -65,13 +114,16 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 - Interactive password login success and failure are audited as `InteractiveLoginSuccess`/`InteractiveLoginFailure` with reason metadata.
 - TOTP validation failures and missing TOTP are audited as `InteractiveLoginTotpFailure`.
 - Recovery code login success and failure are audited as `InteractiveLoginRecoveryCodeSuccess`/`InteractiveLoginRecoveryCodeFailure`.
+- New interactive-login blocks are audited as `LoginRateLimitTriggered` without credential material. The manual-unlock audit gap is listed below.
 - MFA enrollment/re-enrollment success and verification failures are audited as `MfaEnrollmentSuccess`/`MfaEnrollmentFailure`.
+- PostgreSQL backup creation and restore start/success/failure are audited without dump content or raw subprocess output.
 - Interactive sessions enforce a 15-minute idle timeout and a 60-minute absolute lifetime; persistent login and sliding expiration are disabled.
 - Absolute session expiry is audited as `SessionTimeout`; idle expiry is audited as `IdleExpiry`, with only the safe user ID and expiry reason in metadata.
+- Bootstrap exception: a newly generated initial setup code is printed once directly to container stdout and is not sent through `ILogger` or audit/access storage. Operators must treat bootstrap logs as sensitive and complete setup promptly.
 
 ## Web / Admin UI Security
 
-- Mandatory MFA for all interactive users (password + TOTP).
+- Mandatory MFA for all interactive users: password plus TOTP, with a one-time recovery-code fallback for eligible local users. LDAP recovery-code login is rejected in V1.
 - **MFA freshness enforcement** for high-risk operations (token/key re-enable): the admin must have completed MFA verification within the last 5 minutes (`AuthConstants.HighRiskActionMfaFreshnessWindow`). Stale MFA sessions are rejected.
 - Admin UI does **not** collect or handle the token PIN.
 - Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration.
@@ -80,21 +132,38 @@ SealForge uses a **component-isolation** security model. Each Docker Compose ser
 
 ## Docker Compose Security Hardening
 
+- `reverse-proxy` is the only service with a published host port.
 - Worker exposes **no public ports**.
+- `docker-compose.yml` places the worker behind the opt-in `worker` profile, while `docker-compose.prod.yml` starts it without a profile guard. Profile selection controls startup only; it is not a security boundary.
 - Web container **must not mount** PIN file, PKCS#11 module, or Jsign.
 - `privileged: true` is **not the default** for any service. If required for token device access, it is documented as a last-resort option only.
-- All services use least-privilege user where possible.
+- The worker entrypoint starts as root to import CA certificates and normally resolves `APP_UID` before launching the long-running .NET worker as that non-root user. If `APP_UID` is absent or cannot be resolved, the current script warns and continues as root.
+- Read-only bind mounts limit container writes, but they do not protect against a compromised host or Docker daemon.
 
 ## Worker-Only Mounts
 
-The following paths are mounted **only** on the worker container:
+The following paths are mounted **only** on the worker container. Host-source overrides were introduced in `docker-compose.yml`; production Compose uses the literal default sources shown below.
 
-| Mount | Path (worker) | Purpose |
-|-------|--------------|---------|
-| PIN file | `/run/secrets/token_pin` | Token PIN (owner-readable only) |
-| PKCS#11 middleware | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
-| Trust certificates | `/etc/ssl/certs/sealforge/` | CA certificates for chain building |
-| Artifact storage | `/var/lib/sealforge/artifacts` | Shared volume for input/output artifacts |
+| Resource | Host source (`docker-compose.yml`) | Path (worker) | Purpose |
+|----------|------------------------------------|---------------|---------|
+| PIN file | `${SECRETS_DIR:-./secrets}/token_pin` | `/run/secrets/token_pin` | Token PIN (owner-readable only) |
+| PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | `/usr/lib/pkcs11/` | Vendor HSM/token middleware |
+| Trust certificates | `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge/` | Operator-approved CA certificates imported at startup |
+
+`PKCS11_MODULE` and `PIN_FILE` configure in-container file paths consumed by the worker; they do not change these bind-mount targets.
+
+The trust mount accepts only reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the actual `.crt` import behavior and verification limitation.
+
+## Shared Artifact Storage
+
+Artifact storage crosses the Web/worker boundary by design:
+
+| Component | Required access |
+|-----------|-----------------|
+| `sealforge-web` | Write uploaded inputs, inspect type, serve gated signed outputs, perform retention cleanup |
+| `sealforge-worker-jsign` | Read queued inputs, sign in place, write final outputs, perform retention cleanup |
+
+Both services must resolve artifact references against the same backing volume and compatible base path. The current Compose wiring gap is listed below; artifact storage must not be described as worker-only.
 
 ## TLS Private Key Boundary
 
@@ -122,15 +191,29 @@ When a TLS certificate is replaced:
 
 SealForge validates that the TLS certificate is internally consistent (cert + key match, valid dates, SAN matches public URL) but **cannot verify** that clients trust the issuing CA. For internal deployments with private/AD CS CAs, operators must deploy the issuing CA's root certificate to all client machines (browsers, CI/CD runners, API consumers).
 
-## Web-Only Secret
+## Web-Only Secret and Key State
 
-The SecretProtector key (`sealforge_protector_key`) is mounted **only** on the web container:
+The production deployment keeps the following material on the Web side only:
 
 | Mount | Path (web) | Purpose |
 |-------|-----------|---------|
-| SecretProtector key | `/run/secrets/sealforge_protector_key` | Protects DB-stored MFA/LDAP secrets |
+| SecretProtector key | `/run/secrets/sealforge_protector_key` | AES-256-GCM protection for DB-stored MFA/LDAP secret material |
+| DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` | ASP.NET Core cookie/DataProtection continuity across restarts |
 
-This key is never accessible to the worker container, just as the token PIN is never accessible to the web container.
+Neither path is mounted into the worker. Losing or rotating these keys without a migration/recovery plan can invalidate cookies or make protected database values unreadable.
+
+## Known Current Implementation Gaps
+
+The following gaps were verified against the current V1 code and Compose files. They are not security guarantees and must be resolved before treating the deployment as production-ready:
+
+1. **Artifact volume wiring:** Web code stores input artifacts and serves output artifacts, while worker code processes the same references. Both `docker-compose.yml` and `docker-compose.prod.yml` currently mount the artifact volume only into `sealforge-worker-jsign`; Web and worker therefore do not share the required backing storage. The non-production Compose file also leaves their base paths at different defaults (`/app/artifacts` for Web and `/var/lib/sealforge/artifacts` for worker).
+2. **Authenticode verifier mismatch:** `JsignVerificationTool` invokes `jsign --verify`, but the bundled Jsign 6.0 CLI does not provide a `--verify` option. Verification returns a tool error and the job fails closed rather than reaching `ReadyForDownload`; importing CA certificates cannot fix this command mismatch.
+3. **Soft-lock enforcement:** `Pkcs11KeyAccessProvider` currently validates only that a certificate selector is present; it does not open a PKCS#11 session. `SigningJobProcessor` also does not reject an already locked `KeyAccessState`, and a Jsign subprocess failure records a job failure without locking the key state. The intended token-error soft-lock and subsequent signing block are therefore not fully enforced.
+4. **Client source-IP trust:** `ApiKeyAuthenticationHandler` reads the first raw `X-Forwarded-For` value, while Nginx uses `$proxy_add_x_forwarded_for`. A client-supplied leading value can therefore influence IP-allowlist and audit decisions. Do not rely on the API IP allowlist until proxy/header processing is hardened.
+5. **API scopes:** Configured scopes are emitted as role claims, but all V1 API routes use the same API-client policy and authentication calls `ValidateAccess` with an empty required scope. Per-endpoint scope restrictions are not currently enforced.
+6. **Development fallback keys:** The non-production Compose file does not mount `sealforge_protector_key` or a persistent DataProtection volume. If the protector key file is absent, `FileBasedSecretProtector` derives a development-only machine/user key instead of failing startup; this behavior is not acceptable for production.
+7. **Trust-file suffix handling:** the worker entrypoint copies `.crt` and `.pem` files, but Debian `update-ca-certificates` activates only the copied `.crt` files. See [Trust Store Guide](trust-store-guide.md).
+8. **Manual rate-limit unlock audit:** `POST /admin/rate-limits/unlock` mutates in-memory block state but currently does not publish the defined `LoginRateLimitUnlocked` audit event.
 
 ## Legal / Packaging
 
@@ -144,3 +227,5 @@ This key is never accessible to the worker container, just as the token PIN is n
 - [Architecture](architecture.md)
 - [Deployment Guide](deployment-docker-compose.md)
 - [Operations Guide](operations.md)
+- [PIN File Guide](pin-file-guide.md)
+- [Trust Store Guide](trust-store-guide.md)
