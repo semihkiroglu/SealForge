@@ -145,8 +145,9 @@ builder.Services.AddSingleton<InitialSetupService>();
 // In production, provide key file path via configuration.
 var secretProtectorKeyPath = builder.Configuration.GetValue<string>("SecretProtector:KeyFilePath")
     ?? "/run/secrets/sealforge_protector_key";
+var secretProtectorFailOnMissingKey = builder.Configuration.GetValue<bool>("SecretProtector:FailOnMissingKey");
 builder.Services.AddSingleton<ISecretProtector>(sp =>
-    new FileBasedSecretProtector(secretProtectorKeyPath, sp.GetService<ILogger<FileBasedSecretProtector>>()));
+    new FileBasedSecretProtector(secretProtectorKeyPath, sp.GetService<ILogger<FileBasedSecretProtector>>(), secretProtectorFailOnMissingKey));
 
 // Register the admin action auth service BEFORE auth middleware so it's available
 builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionAuthorizationService>();
@@ -1027,7 +1028,9 @@ app.MapGet("/admin/rate-limits", (IInteractiveLoginRateLimiter rateLimiter) =>
 // POST /admin/rate-limits/unlock — manually unlock a blocked IP or username.
 app.MapPost("/admin/rate-limits/unlock", async (
     HttpRequest request,
-    IInteractiveLoginRateLimiter rateLimiter) =>
+    HttpContext httpContext,
+    IInteractiveLoginRateLimiter rateLimiter,
+    ILoginRateLimitAuditPublisher auditPublisher) =>
 {
     UnlockRequest? body;
     try
@@ -1046,6 +1049,16 @@ app.MapPost("/admin/rate-limits/unlock", async (
         return Results.BadRequest(new { error = "Type must be 'ip' or 'username'." });
 
     rateLimiter.Unlock(body.Value, entryType);
+
+    // Publish audit event for manual admin unlock
+    var adminUserId = GetInteractiveAdminUserId(httpContext.User)?.ToString();
+    var sourceIp = ResolveSourceIp(httpContext);
+    _ = auditPublisher.PublishAsync(new LoginRateLimitUnlocked(
+        AdminUserId: adminUserId,
+        UnlockedKey: body.Value,
+        EntryType: body.Type.ToLowerInvariant(),
+        SourceIp: sourceIp,
+        Timestamp: DateTimeOffset.UtcNow));
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
 })

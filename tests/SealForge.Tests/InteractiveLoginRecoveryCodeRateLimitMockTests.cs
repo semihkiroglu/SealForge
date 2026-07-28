@@ -472,6 +472,11 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             Events.Add(auditEvent);
             return Task.CompletedTask;
         }
+
+        public Task PublishAsync(
+            LoginRateLimitUnlocked auditEvent,
+            CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class NullAuditService : IAuditService

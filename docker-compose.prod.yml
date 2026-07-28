@@ -59,12 +59,15 @@ services:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
+      - SecretProtector__FailOnMissingKey=true
       - ForwardedHeaders__KnownProxies__0=172.30.0.2
     volumes:
       # Web-specific secret: protector key for DB-stored MFA/LDAP secrets
       - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
       # DataProtection key persistence (avoid ephemeral key warning)
       - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
+      # Shared artifact storage with worker (upload, processing, gated download)
+      - artifacts:/var/lib/sealforge/artifacts
     depends_on:
       postgres:
         condition: service_healthy

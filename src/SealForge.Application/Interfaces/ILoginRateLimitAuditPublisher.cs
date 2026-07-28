@@ -8,4 +8,8 @@ public interface ILoginRateLimitAuditPublisher
     Task PublishAsync(
         LoginRateLimitTriggered auditEvent,
         CancellationToken cancellationToken = default);
+
+    Task PublishAsync(
+        LoginRateLimitUnlocked auditEvent,
+        CancellationToken cancellationToken = default);
 }

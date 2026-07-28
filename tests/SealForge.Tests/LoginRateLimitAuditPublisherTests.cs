@@ -60,7 +60,8 @@ public sealed class LoginRateLimitAuditPublisherTests
     {
         var publisher = new LoginRateLimitAuditPublisher(new RecordingAuditService());
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => publisher.PublishAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            publisher.PublishAsync((LoginRateLimitTriggered)null!));
     }
 
     private sealed class RecordingAuditService : IAuditService
