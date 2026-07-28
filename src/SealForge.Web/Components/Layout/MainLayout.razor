@@ -30,9 +30,10 @@
         <AuthorizeView>
             <Authorized>
                 <MudMenu Class="sf-account-menu">
-                    <ActivatorContent>
+                    <ActivatorContent Context="menuCtx">
                         <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit"
-                                       title="Hesap" />
+                                       title="Hesap"
+                                       OnClick="@(async () => await menuCtx.ToggleAsync())" />
                     </ActivatorContent>
                     <ChildContent>
                         <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@context.User.Identity?.Name</MudText>
