@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Logging;
 
 namespace SealForge.Web.Security;
 
@@ -44,6 +45,47 @@ public static class TrustedProxyConfiguration
         }
 
         return options;
+    }
+
+    /// <summary>
+    /// Logs the effective forwarded-headers configuration for operational visibility.
+    /// Emits a warning if only loopback addresses are trusted (no external proxy configured).
+    /// </summary>
+    public static void LogConfiguration(ILogger logger, ForwardedHeadersOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var knownProxies = options.KnownProxies.Count > 0
+            ? string.Join(", ", options.KnownProxies.Select(ip => ip.ToString()))
+            : "(none)";
+        var knownNetworks = options.KnownIPNetworks.Count > 0
+            ? string.Join(", ", options.KnownIPNetworks.Select(n => n.ToString()))
+            : "(none)";
+
+        logger.LogInformation(
+            "ForwardedHeaders configuration: ForwardLimit={ForwardLimit}, " +
+            "KnownProxies=[{KnownProxies}], KnownNetworks=[{KnownNetworks}], Flags={Flags}",
+            options.ForwardLimit,
+            knownProxies,
+            knownNetworks,
+            options.ForwardedHeaders);
+
+        // Warn if no external proxies are configured — the app may be accessed
+        // directly without a reverse proxy, making forwarded headers untrusted.
+        var hasExternalProxy = options.KnownProxies.Any(ip =>
+            !IPAddress.IsLoopback(ip));
+        var hasExternalNetwork = options.KnownIPNetworks.Count > 0;
+
+        if (!hasExternalProxy && !hasExternalNetwork)
+        {
+            logger.LogWarning(
+                "No external proxy addresses or networks are configured in ForwardedHeaders. " +
+                "Forwarded headers (X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host) from " +
+                "any peer outside loopback will be silently ignored. If this application should " +
+                "accept headers from a reverse proxy, configure ForwardedHeaders:KnownProxies " +
+                "or ForwardedHeaders:KnownNetworks.");
+        }
     }
 
     private static int ParseForwardLimit(string? value)
