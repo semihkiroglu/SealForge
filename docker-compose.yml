@@ -45,6 +45,9 @@ services:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
       - ForwardedHeaders__KnownProxies__0=172.30.0.2
+    volumes:
+      - artifacts:/var/lib/sealforge/artifacts
+      - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,6 +114,7 @@ services:
 volumes:
   pgdata:
   artifacts:
+  dataprotection-keys:
   nginx-local-certs:
 
 networks:

@@ -37,14 +37,9 @@ The current container import path reliably supports:
 
 Important implementation details:
 
-- The entrypoint scans both `*.crt` and `*.pem`, but Debian's `update-ca-certificates` processes only files ending in `.crt` under `/usr/local/share/ca-certificates`. A copied `.pem` file is therefore not activated by the current script. Rename a single-certificate PEM file to `.crt` before mounting it.
-- DER certificates must be converted to PEM first:
-
-  ```bash
-  openssl x509 -inform DER -in root-ca.cer -out trust/root-ca.crt
-  ```
-
-- PKCS#7 (`.p7b`/`.p7c`) files and concatenated CA bundles are not direct inputs. Extract and review them, then save each certificate in its own `.crt` file. This matches `update-ca-certificates` requirements and avoids silently skipped certificates.
+- The entrypoint scans only `*.crt` files. Files with a `.pem` extension are rejected with a warning — Debian's `update-ca-certificates` processes only files ending in `.crt` under `/usr/local/share/ca-certificates`. Rename a single-certificate PEM file to `.crt` before mounting it.
+- Each `.crt` file is validated with `openssl x509 -noout` before import. Files that fail validation (DER, PKCS#7, private keys, multi-certificate bundles) are rejected without printing their contents.
+- Stale `sealforge-*` anchors from prior runs are cleaned before each import. This means removed or replaced certificates do not persist in the CA store across container restarts without requiring a full recreation.
 
 Do not place private keys, PKCS#12 files, token certificates containing private material, or unrelated secrets in `trust/`.
 
@@ -66,23 +61,25 @@ The worker image intentionally starts the entrypoint as root for trust-store mai
 
 At container startup, `deploy/docker/worker/entrypoint.sh`:
 
-1. Scans `/etc/ssl/certs/sealforge/` for `.crt` and `.pem` files.
-2. Copies matching files into `/usr/local/share/ca-certificates/` with a `sealforge-` prefix.
-3. Runs `update-ca-certificates --fresh` when at least one matching file was copied. The command rebuilds `/etc/ssl/certs/ca-certificates.crt` and runs installed distribution hooks.
-4. Resolves `APP_UID` to the runtime user and starts `SealForge.Worker.Jsign.dll` as that non-root user.
+1. Cleans up stale `sealforge-*` anchors in `/usr/local/share/ca-certificates/` and `/etc/ssl/certs/` from prior runs.
+2. Scans `/etc/ssl/certs/sealforge/` for `.crt` files only (`.pem` files are rejected with a warning).
+3. Validates each `.crt` with `openssl x509 -noout` — DER, PKCS#7, private keys, and multi-certificate bundles are rejected without printing their contents.
+4. Copies validated files into `/usr/local/share/ca-certificates/` with a `sealforge-` prefix.
+5. Runs `update-ca-certificates --fresh` when at least one certificate was imported. The command rebuilds `/etc/ssl/certs/ca-certificates.crt` and runs installed distribution hooks.
+6. Resolves `APP_UID` to the runtime user and starts `SealForge.Worker.Jsign.dll` as that non-root user.
 
 The read-only mount prevents the container from changing the host files. Root is required only for copying into the container trust store; the long-running worker is non-root.
 
 ## Apply Trust Changes
 
-Validate every new certificate, then recreate the worker:
+Validate every new certificate, then restart the worker:
 
 ```bash
-docker compose up -d --force-recreate sealforge-worker-jsign
+docker compose restart sealforge-worker-jsign
 docker compose logs sealforge-worker-jsign
 ```
 
-Use recreation rather than only `docker compose restart`. The entrypoint copies certificates into the container writable layer but does not delete old `sealforge-*` source files when a certificate is removed from the mount. A fresh container guarantees that removed trust anchors do not remain in `/usr/local/share/ca-certificates/`.
+The entrypoint cleans stale `sealforge-*` anchors before each import, so a restart is sufficient for adding, removing, or replacing certificates. Use `docker compose up -d --force-recreate sealforge-worker-jsign` only when you need a completely fresh container filesystem.
 
 ## Verify the Import
 

@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Services;
 using SealForge.Web.Auth;
 
 namespace SealForge.Tests;
@@ -238,7 +239,11 @@ public sealed class AdminRateLimitEndpointsTests
                         options.UseInMemoryDatabase($"rate-limit-admin-{Guid.NewGuid():N}"));
 
                     services.RemoveAll<IAuditService>();
-                    services.AddSingleton<IAuditService, NoOpAuditService>();
+                    services.AddSingleton<IAuditService>(new SpyAuditService());
+
+                    // Ensure LoginRateLimitAuditPublisher is registered (depends on IAuditService)
+                    services.RemoveAll<ILoginRateLimitAuditPublisher>();
+                    services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
 
                     var scheme = nonAdmin ? NonAdminTestAuthHandler.SchemeName : AdminTestAuthHandler.SchemeName;
                     var handlerType = nonAdmin ? typeof(NonAdminTestAuthHandler) : typeof(AdminTestAuthHandler);
@@ -373,12 +378,65 @@ public sealed class AdminRateLimitEndpointsTests
         }
     }
 
-    private sealed class NoOpAuditService : IAuditService
+    private sealed class SpyAuditService : IAuditService
     {
-        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        private readonly List<AuditRecord> _records = new();
+        public IReadOnlyList<AuditRecord> Records => _records;
+
+        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+        {
+            _records.Add(record);
+            return Task.CompletedTask;
+        }
+
         public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed record RateLimitsResponse(List<RateLimitEntry> Entries);
     private sealed record RateLimitEntry(string Key, string Type, DateTimeOffset BlockedUntil, int FailureCount);
+
+    [Fact]
+    public async Task PostUnlock_PublishesAuditEvent()
+    {
+        using var factory = CreateFactory();
+        PrePopulateBlock(factory);
+        var spy = (SpyAuditService)factory.Services.GetRequiredService<IAuditService>();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip",
+            value = IpUnderBlock
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var unlockRecord = spy.Records.FirstOrDefault(r =>
+            r.EventType == AuditEventTypes.LoginRateLimitUnlocked);
+        Assert.NotNull(unlockRecord);
+        Assert.Equal(AuditActorTypes.AdminUser, unlockRecord.ActorType);
+        Assert.Equal(AuditOutcomes.Success, unlockRecord.Outcome);
+        Assert.NotNull(unlockRecord.Metadata);
+        Assert.Equal(IpUnderBlock, unlockRecord.Metadata!["UnlockedKey"]);
+        Assert.Equal("ip", unlockRecord.Metadata!["EntryType"]);
+    }
+
+    [Fact]
+    public async Task PostUnlock_NoAuditEventForInvalidRequest()
+    {
+        using var factory = CreateFactory();
+        var spy = (SpyAuditService)factory.Services.GetRequiredService<IAuditService>();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "invalid",
+            value = "203.0.113.42"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        // No audit events should have been published for an invalid request.
+        Assert.DoesNotContain(spy.Records, r => r.EventType == AuditEventTypes.LoginRateLimitUnlocked);
+    }
 }

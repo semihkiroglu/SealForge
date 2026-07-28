@@ -37,4 +37,27 @@ public sealed class LoginRateLimitAuditPublisher : ILoginRateLimitAuditPublisher
             }),
             cancellationToken);
     }
+
+    public Task PublishAsync(
+        LoginRateLimitUnlocked auditEvent,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(auditEvent);
+
+        return _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.LoginRateLimitUnlocked,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: Guid.TryParse(auditEvent.AdminUserId, out var id) ? id : null,
+            SourceIp: auditEvent.SourceIp,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["UnlockedKey"] = auditEvent.UnlockedKey,
+                ["EntryType"] = auditEvent.EntryType,
+                ["AdminUserId"] = auditEvent.AdminUserId,
+                ["Timestamp"] = auditEvent.Timestamp
+            }),
+            cancellationToken);
+    }
 }

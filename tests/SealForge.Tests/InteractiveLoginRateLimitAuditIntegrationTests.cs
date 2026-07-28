@@ -123,6 +123,11 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
             Events.Add(auditEvent);
             return Task.CompletedTask;
         }
+
+        public Task PublishAsync(
+            LoginRateLimitUnlocked auditEvent,
+            CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     // ── Normalization ──────────────────────────────────────────────

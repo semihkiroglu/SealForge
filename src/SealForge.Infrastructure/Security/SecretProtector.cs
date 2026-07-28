@@ -6,14 +6,14 @@ namespace SealForge.Infrastructure.Security;
 /// <summary>
 /// File-based secret protector using AES-256-GCM.
 /// The encryption key is read from a file path provided at construction.
-/// Falls back to a development-only derived key if no file is found.
+/// Set failOnMissingKey=true in production to fail closed instead of falling back to a dev key.
 /// </summary>
 public class FileBasedSecretProtector : ISecretProtector
 {
     private readonly byte[] _key;
     private readonly ILogger? _logger;
 
-    public FileBasedSecretProtector(string keyFilePath, ILogger<FileBasedSecretProtector>? logger = null)
+    public FileBasedSecretProtector(string keyFilePath, ILogger<FileBasedSecretProtector>? logger = null, bool failOnMissingKey = false)
     {
         _logger = logger;
 
@@ -27,6 +27,13 @@ public class FileBasedSecretProtector : ISecretProtector
                 ? keyMaterial[..32]
                 : DeriveKey(keyMaterial);
             _logger?.LogInformation("SecretProtector initialized from key file: {Path}", keyFilePath);
+        }
+        else if (failOnMissingKey)
+        {
+            throw new InvalidOperationException(
+                $"SecretProtector key file not found at {keyFilePath}. " +
+                "The SecretProtector key is required in production. " +
+                "Generate it with: openssl rand -out secrets/sealforge_protector_key 32");
         }
         else
         {
