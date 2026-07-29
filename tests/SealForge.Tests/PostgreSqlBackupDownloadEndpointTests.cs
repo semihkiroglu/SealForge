@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Services;
 using SealForge.Web.Auth;
@@ -135,7 +136,7 @@ public sealed class PostgreSqlBackupDownloadEndpointTests
         IExternalProcessRunner processRunner,
         IPostgreSqlLogicalBackupWriter? logicalBackupWriter = null)
     {
-        return new WebApplicationFactory<Program>()
+        var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
                 builder.ConfigureServices(services =>
@@ -162,8 +163,10 @@ public sealed class PostgreSqlBackupDownloadEndpointTests
                     services.RemoveAll<SealForgeDbContext>();
                     services.RemoveAll<DbContextOptions<SealForgeDbContext>>();
                     services.RemoveAll<DbContextOptions>();
-                    services.AddDbContext<SealForgeDbContext>(options =>
-                        options.UseInMemoryDatabase($"backup-download-{Guid.NewGuid():N}"));
+                    var dbOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
+                        .UseInMemoryDatabase($"backup-download-{Guid.NewGuid():N}")
+                        .Options;
+                    services.AddScoped(_ => new SealForgeDbContext(dbOptions));
 
                     services.RemoveAll<IExternalProcessRunner>();
                     services.AddSingleton(processRunner);
@@ -205,6 +208,17 @@ public sealed class PostgreSqlBackupDownloadEndpointTests
                     });
                 });
             });
+
+        // Seed setup-complete data so SetupRedirectMiddleware passes through.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
+            db.SaveChanges();
+        }
+
+        return factory;
     }
 
     private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)

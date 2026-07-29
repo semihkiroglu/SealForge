@@ -113,6 +113,10 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         db.Database.EnsureCreated();
 
+        // Seed setup-complete data so SetupRedirectMiddleware passes through.
+        db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+        db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
+
         // Use explicit DateTimeOffset construction to avoid any conversion issues
         var now = DateTimeOffset.UtcNow;
         var day3 = new DateTimeOffset(now.Year, now.Month, now.Day, 0, 0, 0, TimeSpan.Zero);
