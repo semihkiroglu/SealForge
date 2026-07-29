@@ -442,6 +442,7 @@ public class InteractiveLoginService
     /// </summary>
     public async Task<InteractiveLoginResult> LoginWithRecoveryCodeAsync(
         string username,
+        string password,
         string recoveryCode,
         string? clientIp = null)
     {
@@ -460,6 +461,7 @@ public class InteractiveLoginService
         return await LoginWithRecoveryCodeAsync(
             localRealm.Id,
             username,
+            password,
             recoveryCode,
             clientIp: clientIp);
     }
@@ -471,6 +473,7 @@ public class InteractiveLoginService
     public async Task<InteractiveLoginResult> LoginWithRecoveryCodeAsync(
         Guid realmId,
         string username,
+        string password,
         string recoveryCode,
         CancellationToken cancellationToken = default,
         string? clientIp = null)
@@ -533,6 +536,30 @@ public class InteractiveLoginService
                 user?.Id,
                 "UserDisabled",
                 "User account is disabled",
+                cancellationToken);
+        }
+
+        // Verify password before accepting recovery code
+        if (string.IsNullOrWhiteSpace(identity.PasswordHash))
+        {
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user.Id,
+                "NoPasswordSet",
+                "Password authentication is not configured for this account",
+                cancellationToken);
+        }
+
+        var passwordResult = _passwordHasher.VerifyHashedPassword(user, identity.PasswordHash, password);
+        if (passwordResult == PasswordVerificationResult.Failed)
+        {
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user.Id,
+                "InvalidPassword",
+                "Invalid username or password",
                 cancellationToken);
         }
 
