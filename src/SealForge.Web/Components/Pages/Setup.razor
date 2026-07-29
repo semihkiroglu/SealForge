@@ -170,6 +170,26 @@
 </MudPaper>
 
 <style>
+/* ── GEN-034: Standardize button widths per step ──────────── */
+
+/* Step 1: Restore from Backup outlined button — full width to match Validate Setup Code */
+.setup-card .mud-fileupload .mud-button {
+    width: 100%;
+}
+
+/* Step 1 restore mode: side-by-side buttons — equal flex width */
+.setup-card .d-flex.gap-2 .mud-button {
+    flex: 1 1 0%;
+    min-width: 0;
+    text-align: center;
+}
+
+/* Step 4: Copy All + Done buttons — consistent full width */
+.setup-card .mud-step:last-child .mud-step-body > .mud-button,
+.setup-card .mud-step:last-child .mud-step-body > div > .mud-button {
+    width: 100%;
+}
+
 /* ── Setup Wizard — Layout & Spacing Cleanup ─────────────── */
 
 /* Step 1 restore button (last element when restore mode is off) */

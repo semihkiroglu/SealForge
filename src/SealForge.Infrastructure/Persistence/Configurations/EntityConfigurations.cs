@@ -252,5 +252,6 @@ public class RuntimeConfigurationConfiguration : IEntityTypeConfiguration<Runtim
         builder.HasIndex(e => e.Key).IsUnique();
         builder.Property(e => e.Value).HasMaxLength(4000).IsRequired();
         builder.Property(e => e.Description).HasMaxLength(1000);
+        builder.Property(e => e.IsRuntimeModifiable).IsRequired();
     }
 }

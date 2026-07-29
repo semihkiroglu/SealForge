@@ -9,16 +9,18 @@ public class RuntimeConfiguration
     public string Key { get; private set; } = null!;
     public string Value { get; private set; } = null!;
     public string? Description { get; private set; }
+    public bool IsRuntimeModifiable { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
     private RuntimeConfiguration() { } // EF Core
 
-    public RuntimeConfiguration(string key, string value, string? description = null)
+    public RuntimeConfiguration(string key, string value, string? description = null, bool isRuntimeModifiable = false)
     {
         Id = Guid.NewGuid();
         Key = key;
         Value = value;
         Description = description;
+        IsRuntimeModifiable = isRuntimeModifiable;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
