@@ -35,10 +35,19 @@
                     <ActivatorContent Context="menuCtx">
                         <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit"
                                        title="Account"
-                                       OnClick="@(async () => await menuCtx.ToggleAsync())" />
+                                       OnClick="@menuCtx.ToggleAsync" />
                     </ActivatorContent>
                     <ChildContent>
                         <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@context.User.Identity?.Name</MudText>
+                        <MudDivider Class="my-1" />
+                        <MudMenuItem Href="/profile">
+                            <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Class="mr-2" />
+                            Profile
+                        </MudMenuItem>
+                        <MudMenuItem Href="/settings">
+                            <MudIcon Icon="@Icons.Material.Filled.Settings" Size="Size.Small" Class="mr-2" />
+                            Settings
+                        </MudMenuItem>
                         <MudDivider Class="my-1" />
                         <MudMenuItem Href="/logout">
                             <MudIcon Icon="@Icons.Material.Filled.Logout" Size="Size.Small" Class="mr-2" />
@@ -56,7 +65,7 @@
         </div>
     </MudDrawer>
 
-    <MudMainContent Class="pa-6 mud-background-gray" Style="min-height: calc(100vh - 128px);">
+    <MudMainContent Class="pa-6 mud-background-gray sf-main-content">
         <MudContainer MaxWidth="MaxWidth.Large">
             @Body
         </MudContainer>
@@ -66,13 +75,24 @@
         <MudText Typo="Typo.caption" Class="mud-text-secondary">
             SealForge @(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")
             <span class="mx-2">·</span>
-            © @DateTime.Now.Year
+            &copy; @DateTime.Now.Year
         </MudText>
     </footer>
     <div id="blazor-error-ui"></div>
 </MudLayout>
 
 <style>
+/* -- Full-height layout: push footer to bottom ------------ */
+.mud-layout {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+.sf-main-content {
+    flex: 1 1 auto;
+}
+
+/* -- Utility hover elevation ------------------------------ */
 .hover-elevation {
     transition: box-shadow 0.2s ease-in-out, transform 0.2s ease-in-out;
 }
@@ -80,9 +100,11 @@
     box-shadow: 0 8px 25px -5px rgb(0 0 0 / 0.12), 0 4px 10px -6px rgb(0 0 0 / 0.08) !important;
     transform: translateY(-2px);
 }
+
+/* -- AppBar: glass blur with near-opaque background ------- */
 .sf-appbar {
     backdrop-filter: blur(8px);
-    background: rgba(var(--mud-palette-appbar-background-rgb), 0.85) !important;
+    background: rgba(var(--mud-palette-appbar-background-rgb), 0.96) !important;
     border-bottom: 1px solid var(--mud-palette-lines-default);
 }
 .sf-account-menu .mud-menu-activator {
