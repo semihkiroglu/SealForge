@@ -236,106 +236,132 @@ public class InitialSetupService
                            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName)
                        ?? throw new InvalidOperationException("Local auth realm not found — has the database been initialized?");
 
-        // Guard: verify setup is still required (idempotency guard)
-        // Use a transaction if supported (PostgreSQL) for concurrency safety.
-        // InMemory provider does not support transactions — proceed without.
+        // Require a transaction for atomicity on production databases.
+        // InMemory provider (tests only) does not support transactions — proceed with warning.
+        var providerName = db.Database.ProviderName ?? "";
+        var isInMemory = providerName.Contains("InMemory", StringComparison.OrdinalIgnoreCase);
+
         Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
-        try
+
+        if (!isInMemory)
         {
             transaction = await db.Database.BeginTransactionAsync();
         }
-        catch (InvalidOperationException)
-        {
-            // InMemory provider: transactions not supported, proceed without.
-        }
-
-        // Re-check setup status for concurrency safety
-        var existingCompleted = await db.RuntimeConfigurations
-            .FirstOrDefaultAsync(rc => rc.Key == "SetupCompleted");
-        if (existingCompleted?.Value == "true")
-        {
-            throw new InvalidOperationException("Setup has already been completed.");
-        }
-
-        // Re-check admin existence under transaction
-        var hasAdmin = await db.Users
-            .AnyAsync(u => u.IsAdmin && u.Enabled &&
-                db.UserIdentities.Any(ui =>
-                    ui.UserId == u.Id &&
-                    ui.AuthRealmId == localRealm.Id));
-        if (hasAdmin)
-        {
-            throw new InvalidOperationException("An interactive admin already exists — setup is not available.");
-        }
-
-        // 1. Create the admin user
-        var user = new User(displayName, email, isAdmin: true);
-        db.Users.Add(user);
-        await db.SaveChangesAsync();
-
-        var hasher = new PasswordHasher<User>();
-        var passwordHash = hasher.HashPassword(user, password);
-        var identity = new UserIdentity(username, localRealm, passwordHash);
-        user.AddIdentity(identity);
-        db.UserIdentities.Add(identity);
-        await db.SaveChangesAsync();
-
-        // 2. Enroll TOTP
-        var mfaState = new MfaState(user.Id);
-        var protectedSecret = _secretProtector.Protect(totpSecretBase32);
-        mfaState.SetProtectedTotpData(protectedSecret);
-        mfaState.MarkEnrolled();
-        db.MfaStates.Add(mfaState);
-        await db.SaveChangesAsync();
-
-        // 3. Generate 10 recovery codes
-        var passwordHasher = new PasswordHasher<User>();
-        var recoveryCodePlaintexts = new List<string>();
-        var recoveryCodes = new List<RecoveryCode>();
-
-        for (int i = 0; i < 10; i++)
-        {
-            var plaintext = GenerateRecoveryCode();
-            recoveryCodePlaintexts.Add(plaintext);
-            var codeHash = passwordHasher.HashPassword(user, plaintext);
-            var rc = new RecoveryCode(user.Id, codeHash);
-            recoveryCodes.Add(rc);
-        }
-
-        db.RecoveryCodes.AddRange(recoveryCodes);
-        await db.SaveChangesAsync();
-
-        // 4. Mark SetupCompleted
-        if (existingCompleted == null)
-        {
-            var setupCompletedConfig = new RuntimeConfiguration(
-                "SetupCompleted", "true",
-                "Indicates whether the initial setup flow has been completed.");
-            db.RuntimeConfigurations.Add(setupCompletedConfig);
-        }
         else
         {
-            // Should not happen after our check, but handle idempotently.
-            existingCompleted.SetValue("true");
+            _logger.LogWarning(
+                "InMemory database provider detected — proceeding without a transaction. Not suitable for production use.");
         }
 
-        // 5. Audit setup completion (no secrets/codes in audit)
-        var auditEvent = new AuditEvent("Setup", "Initial setup completed. Admin user created, TOTP enrolled, recovery codes generated.");
-        db.AuditEvents.Add(auditEvent);
-
-        await db.SaveChangesAsync();
-        if (transaction != null)
-            await transaction.CommitAsync();
-
-        // Clear in-memory setup code state
-        lock (_lock)
+        try
         {
-            _setupCodeHash = null;
+            // Re-check setup status for concurrency safety (under transaction if available)
+            var existingCompleted = await db.RuntimeConfigurations
+                .FirstOrDefaultAsync(rc => rc.Key == "SetupCompleted");
+            if (existingCompleted?.Value == "true")
+            {
+                throw new InvalidOperationException("Setup has already been completed.");
+            }
+
+            // Re-check admin existence under transaction
+            var hasAdmin = await db.Users
+                .AnyAsync(u => u.IsAdmin && u.Enabled &&
+                    db.UserIdentities.Any(ui =>
+                        ui.UserId == u.Id &&
+                        ui.AuthRealmId == localRealm.Id));
+            if (hasAdmin)
+            {
+                // Distinguish between normal re-entry and partial-complete scenario
+                if (existingCompleted?.Value != "true")
+                {
+                    throw new InvalidOperationException(
+                        "Setup appears partially complete. An admin account already exists but setup was not finalized. " +
+                        "You may try logging in with the credentials you provided. " +
+                        "If you cannot log in, reset the database and restart the setup process.");
+                }
+                throw new InvalidOperationException("An interactive admin already exists — setup is not available.");
+            }
+
+            // ---- Build all entities first, then save atomically in a single batch ----
+            // EF Core orders INSERTs correctly based on FK relationships.
+
+            // 1. Create the admin user
+            var user = new User(displayName, email, isAdmin: true);
+            db.Users.Add(user);
+
+            var hasher = new PasswordHasher<User>();
+            var passwordHash = hasher.HashPassword(user, password);
+            var identity = new UserIdentity(username, localRealm, passwordHash);
+            user.AddIdentity(identity);
+            db.UserIdentities.Add(identity);
+
+            // 2. Enroll TOTP
+            var mfaState = new MfaState(user.Id);
+            var protectedSecret = _secretProtector.Protect(totpSecretBase32);
+            mfaState.SetProtectedTotpData(protectedSecret);
+            mfaState.MarkEnrolled();
+            db.MfaStates.Add(mfaState);
+
+            // 3. Generate 10 recovery codes
+            var passwordHasher = new PasswordHasher<User>();
+            var recoveryCodePlaintexts = new List<string>();
+            var recoveryCodes = new List<RecoveryCode>();
+
+            for (int i = 0; i < 10; i++)
+            {
+                var plaintext = GenerateRecoveryCode();
+                recoveryCodePlaintexts.Add(plaintext);
+                var codeHash = passwordHasher.HashPassword(user, plaintext);
+                var rc = new RecoveryCode(user.Id, codeHash);
+                recoveryCodes.Add(rc);
+            }
+            db.RecoveryCodes.AddRange(recoveryCodes);
+
+            // 4. Mark SetupCompleted
+            if (existingCompleted == null)
+            {
+                var setupCompletedConfig = new RuntimeConfiguration(
+                    "SetupCompleted", "true",
+                    "Indicates whether the initial setup flow has been completed.");
+                db.RuntimeConfigurations.Add(setupCompletedConfig);
+            }
+            else
+            {
+                // Should not happen after our check, but handle idempotently.
+                existingCompleted.SetValue("true");
+            }
+
+            // 5. Audit setup completion (no secrets/codes in audit)
+            var auditEvent = new AuditEvent("Setup", "Initial setup completed. Admin user created, TOTP enrolled, recovery codes generated.");
+            db.AuditEvents.Add(auditEvent);
+
+            // ---- Single atomic save: all entities written in one batch ----
+            await db.SaveChangesAsync();
+
+            if (transaction != null)
+                await transaction.CommitAsync();
+
+            // Clear in-memory setup code state
+            lock (_lock)
+            {
+                _setupCodeHash = null;
+            }
+
+            _logger.LogInformation("Initial setup completed successfully by user {UserId}.", user.Id);
+
+            return new SetupCompletionResult(user.Id, recoveryCodePlaintexts);
         }
-
-        _logger.LogInformation("Initial setup completed successfully by user {UserId}.", user.Id);
-
-        return new SetupCompletionResult(user.Id, recoveryCodePlaintexts);
+        catch
+        {
+            if (transaction != null)
+                await transaction.RollbackAsync();
+            throw;
+        }
+        finally
+        {
+            if (transaction != null)
+                await transaction.DisposeAsync();
+        }
     }
 
     private static string GenerateCryptoRandomString(int byteLength)

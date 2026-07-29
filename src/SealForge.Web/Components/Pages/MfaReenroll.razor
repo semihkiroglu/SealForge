@@ -13,6 +13,7 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ISecretProtector SecretProtector
+@inject IJSRuntime JS
 
 <MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 560px;">
 
@@ -310,8 +311,16 @@
 
     private async Task CopySecret()
     {
-        SetMessage("Secret key copied! (simulated — use keyboard copy)", false);
-        await Task.CompletedTask;
+        if (string.IsNullOrEmpty(plaintextSecret))
+        {
+            SetMessage("No secret to copy. Please restart setup.", true);
+            return;
+        }
+
+        var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", plaintextSecret);
+        SetMessage(
+            success ? "Secret key copied to clipboard!" : "Could not copy automatically. Select and copy manually.",
+            !success);
     }
 
     private void RestartSetup()

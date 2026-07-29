@@ -20,10 +20,12 @@
 @inject ILogger<Setup> Logger
 @inject IJSRuntime JS
 
-<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 640px; overflow: visible;">
+<MudPaper Class="setup-card pa-8" Elevation="3" Style="width: 100%; max-width: 640px; overflow: visible;">
 
     @* ── Step Indicator ─────────────────────────── *@
-    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ShowResetButton="false" ShowSkip="false" Style="overflow-x: auto; max-width: 100%;">
+    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ScrollableNavigation="false"
+                CenterLabels="true" NavClass="setup-stepper-nav" Class="setup-stepper"
+                ShowResetButton="false" ShowSkip="false">
         <ActionContent />
         <ChildContent>
         <MudStep Title="🔐 Initial Setup">
@@ -510,15 +512,34 @@
 
     private async Task CopyTotpSecret()
     {
-        var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", TotpSecret);
-        InfoMessage = success
-            ? "Secret key copied to clipboard!"
-            : "Could not copy automatically. Select and copy manually.";
+        try
+        {
+            var success = await JS.InvokeAsync<bool>("sealForge.copyToClipboard", TotpSecret);
+            InfoMessage = success
+                ? "Secret key copied to clipboard!"
+                : "Secret key: " + TotpSecret;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to copy the TOTP secret to the clipboard.");
+            InfoMessage = "Secret key: " + TotpSecret;
+        }
     }
 
     private async Task CopyRecoveryCodes()
     {
-        InfoMessage = "Recovery codes:\n" + string.Join("\n", RecoveryCodesList);
-        await Task.CompletedTask;
+        var recoveryCodes = string.Join("\n", RecoveryCodesList);
+        try
+        {
+            var success = await JS.InvokeAsync<bool>("sealForge.copyToClipboard", recoveryCodes);
+            InfoMessage = success
+                ? "Recovery codes copied to clipboard!"
+                : "Recovery codes:\n" + recoveryCodes;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to copy recovery codes to the clipboard.");
+            InfoMessage = "Recovery codes:\n" + recoveryCodes;
+        }
     }
 }
