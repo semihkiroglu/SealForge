@@ -61,10 +61,17 @@ window.SealForge = {
 
         set: function (isDarkMode) {
             const mode = isDarkMode ? 'dark' : 'light';
+            const root = window.document.documentElement;
 
-            window.document.documentElement.dataset.themeMode = mode;
-            window.document.documentElement.style.colorScheme = mode;
+            root.dataset.themeMode = mode;
+            root.style.colorScheme = mode;
             window.document.cookie = `${themeCookieName}=${mode}; path=/; max-age=31536000; samesite=lax`;
+
+            // Keep .mud-theme-dark in sync without depending on Blazor JS interop.
+            // MudBlazor's MudThemeProvider also manages this class, but when the
+            // Blazor circuit is down (reconnect modal) we need it in the DOM
+            // independently so CSS selectors can style the reconnect dialog.
+            root.classList.toggle('mud-theme-dark', isDarkMode);
         },
 
         initialize: function () {
