@@ -29,6 +29,8 @@ public sealed class LoginSetupAccessTests
 
     private static WebApplicationFactory<Program> CreateFactory()
     {
+        var dbName = Guid.NewGuid().ToString("N");
+
         var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
             {
@@ -36,10 +38,10 @@ public sealed class LoginSetupAccessTests
 
                 var dataProtectionPath = Path.Combine(
                     Path.GetTempPath(),
-                    "sealforge-login-access-dp-" + Guid.NewGuid().ToString("N"));
+                    "sealforge-login-access-dp-" + dbName);
                 var artifactStoragePath = Path.Combine(
                     Path.GetTempPath(),
-                    "sealforge-login-access-artifacts-" + Guid.NewGuid().ToString("N"));
+                    "sealforge-login-access-artifacts-" + dbName);
                 Directory.CreateDirectory(dataProtectionPath);
                 Directory.CreateDirectory(artifactStoragePath);
                 builder.UseSetting("HealthChecks:DataProtectionKeysPath", dataProtectionPath);
@@ -47,14 +49,30 @@ public sealed class LoginSetupAccessTests
 
                 builder.ConfigureServices(services =>
                 {
+                    // Remove all EF Core provider extensions (Npgsql) before switching to InMemory.
+                    var efExtensions = services
+                        .Where(d => d.ServiceType.FullName != null &&
+                                    d.ServiceType.FullName.Contains("DbContextOptionsExtension"))
+                        .ToList();
+                    foreach (var ext in efExtensions)
+                        services.Remove(ext);
+
                     services.RemoveAll<SealForgeDbContext>();
                     services.RemoveAll<DbContextOptions<SealForgeDbContext>>();
                     services.RemoveAll<DbContextOptions>();
 
                     var options = new DbContextOptionsBuilder<SealForgeDbContext>()
-                        .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+                        .UseInMemoryDatabase(dbName)
                         .Options;
+
+                    // Register DbContext directly — avoids EF Core provider conflict
+                    // with Npgsql that AddDbContext<SealForgeDbContext> triggers.
                     services.AddScoped(_ => new SealForgeDbContext(options));
+
+                    // Also register IDbContextFactory — Login.razor now injects this
+                    // instead of SealForgeDbContext directly.
+                    services.AddSingleton<IDbContextFactory<SealForgeDbContext>>(
+                        new InMemoryDbContextFactory(options, dbName));
                 });
             });
 
@@ -65,5 +83,29 @@ public sealed class LoginSetupAccessTests
         db.SaveChanges();
 
         return factory;
+    }
+
+    /// <summary>
+    /// Simple IDbContextFactory that creates fresh InMemory DbContext instances
+    /// sharing the same database name so they see each other's data.
+    /// </summary>
+    private sealed class InMemoryDbContextFactory : IDbContextFactory<SealForgeDbContext>
+    {
+        private readonly DbContextOptions<SealForgeDbContext> _options;
+        private readonly string _dbName;
+
+        public InMemoryDbContextFactory(DbContextOptions<SealForgeDbContext> options, string dbName)
+        {
+            _options = options;
+            _dbName = dbName;
+        }
+
+        public SealForgeDbContext CreateDbContext()
+        {
+            var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+                .UseInMemoryDatabase(_dbName)
+                .Options;
+            return new SealForgeDbContext(options);
+        }
     }
 }
