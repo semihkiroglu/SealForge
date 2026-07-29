@@ -29,8 +29,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
-ARG JSIGN_VERSION=6.0
-ARG JSIGN_SHA256=05ca18d4ab7b8c2183289b5378d32860f0ea0f3bdab1f1b8cae5894fb225fa8a
+ARG JSIGN_VERSION=7.5
+ARG JSIGN_SHA256=602a51c3545a6dc4fb99bd2ea7152b26d1345916d0c93ddfbd5936cb735af91c
 
 RUN curl -fsSL -o /usr/local/bin/jsign.jar \
     "https://github.com/ebourg/jsign/releases/download/${JSIGN_VERSION}/jsign-${JSIGN_VERSION}.jar" \
