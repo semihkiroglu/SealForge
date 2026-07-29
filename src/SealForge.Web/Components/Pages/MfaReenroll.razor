@@ -26,7 +26,7 @@
 
     @if (state == ReenrollState.SetupComplete)
     {
-        <div @onkeydown="OnReenrollKeyDown" @onkeydown:preventDefault>
+        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">MFA Setup Complete</MudText>
         <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
             Your TOTP MFA has been re-enrolled successfully. Save your recovery codes before continuing to the application.
@@ -54,7 +54,7 @@
     }
     else if (state == ReenrollState.Verifying)
     {
-        <div @onkeydown="OnReenrollKeyDown" @onkeydown:preventDefault>
+        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">Step 2: Verify TOTP Code</MudText>
         <MudText Class="mb-4 mud-text-secondary">
             Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator),
@@ -99,7 +99,7 @@
     }
     else if (state == ReenrollState.SettingUp)
     {
-        <div @onkeydown="OnReenrollKeyDown" @onkeydown:preventDefault>
+        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">Step 1: Set Up Authenticator App</MudText>
 
         <MudAlert Severity="Severity.Info" Class="mb-4">
@@ -119,7 +119,7 @@
     }
     else
     {
-        <div @onkeydown="OnReenrollKeyDown" @onkeydown:preventDefault>
+        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">Access Restricted</MudText>
         <MudText Class="mb-4">
             You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.

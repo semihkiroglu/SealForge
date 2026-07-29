@@ -37,7 +37,7 @@
     }
 
     <MudForm>
-        <div @onkeydown="OnLoginKeyDown" @onkeydown:preventDefault>
+        <div @onkeydown="OnLoginKeyDown">
         @if (IsLoadingRealms)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
