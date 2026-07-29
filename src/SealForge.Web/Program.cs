@@ -311,7 +311,6 @@ builder.Services.AddDataProtection()
 var app = builder.Build();
 
 // Establish the correlation scope before any request-processing middleware.
-app.UseMiddleware<SetupRedirectMiddleware>();
 app.UseMiddleware<CorrelationIdMiddleware>();
 
 // ── TLS Metadata Middleware ───────────────────────────────────
@@ -398,7 +397,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+// Serve real static/component assets before the setup gate so fingerprinted
+// paths don't need brittle entries in SetupRedirectMiddleware.AllowList.
 app.UseStaticFiles();
+app.MapStaticAssets().ShortCircuit();
+app.UseMiddleware<SetupRedirectMiddleware>();
 
 // ── Public initial-setup restore endpoint (no auth/antiforgery required) ─
 app.MapInitialSetupRestoreEndpoint();
