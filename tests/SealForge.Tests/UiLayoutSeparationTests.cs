@@ -322,6 +322,33 @@ public class UiLayoutSeparationTests
         Assert.Contains("TryRedirectAfterLogin(result, \"/mfa-reenroll\"", content);
     }
 
+    [Fact]
+    public void MfaReenroll_GeneratesPngQrCodeDataUri()
+    {
+        var content = ReadFileFromWeb("Components/Pages/MfaReenroll.razor");
+
+        Assert.Contains("@using QRCoder", content);
+        Assert.Contains("PngByteQRCode", content);
+        Assert.Contains("data:image/png;base64,", content);
+    }
+
+    [Fact]
+    public void MfaReenroll_ContinueToApplicationRefreshesMfaSession()
+    {
+        var content = ReadFileFromWeb("Components/Pages/MfaReenroll.razor");
+
+        Assert.Contains("/auth/mfa-reenroll-complete", content);
+    }
+
+    [Fact]
+    public void Program_ProvidesMfaReenrollmentCompletionEndpoint()
+    {
+        var content = File.ReadAllText(Path.Combine(RepoRoot, "src", "SealForge.Web", "Program.cs"));
+
+        Assert.Contains("MapGet(\"/auth/mfa-reenroll-complete\"", content);
+        Assert.Contains("MfaAuthenticatedClaim", content);
+    }
+
     // ── No residual Microsoft scaffold in app.css ───────────
 
     // ── Modern UI layout classes (beta.3) ─────────────────────

@@ -1,0 +1,127 @@
+@page "/admin/health"
+<PageTitle>Health — SealForge</PageTitle>
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SealForge.Application.Interfaces
+@using SealForge.Web.Auth
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject IHealthWarningService HealthWarningService
+
+<MudText Typo="Typo.h4" GutterBottom="true">Health &amp; Security Warnings</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
+    System health warnings, security alerts, and operational notices.
+    Raw component health data is available at the
+    <MudLink Href="/health"><code>/health</code></MudLink> endpoint.
+</MudText>
+
+@if (_warnings is null)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
+}
+else if (_warnings.Count == 0)
+{
+    <MudAlert Severity="Severity.Success" Class="mb-4">
+        No health warnings. System is healthy.
+    </MudAlert>
+}
+else
+{
+    @foreach (var group in _grouped)
+    {
+        var severityColor = group.Key switch
+        {
+            HealthWarningSeverity.Critical => Severity.Error,
+            HealthWarningSeverity.Warning => Severity.Warning,
+            _ => Severity.Info
+        };
+        var severityIcon = group.Key switch
+        {
+            HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
+            HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
+            _ => Icons.Material.Filled.Info
+        };
+        var severityLabel = group.Key switch
+        {
+            HealthWarningSeverity.Critical => "Critical",
+            HealthWarningSeverity.Warning => "Warning",
+            _ => "Info"
+        };
+        var iconClass = GetSeverityIconClass(group.Key);
+
+        <MudText Typo="Typo.h6" Class="mt-4 mb-2 d-flex align-center">
+            <MudIcon Icon="@severityIcon" Size="Size.Small"
+                     Class="@iconClass" />
+            @severityLabel (@group.Count())
+        </MudText>
+
+        @foreach (var warning in group)
+        {
+            var alertSeverity = group.Key switch
+            {
+                HealthWarningSeverity.Critical => Severity.Error,
+                HealthWarningSeverity.Warning => Severity.Warning,
+                _ => Severity.Info
+            };
+            <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
+                <MudText Typo="Typo.subtitle2">
+                    <code>@warning.Code</code>
+                </MudText>
+                <MudText Typo="Typo.body2">
+                    @warning.Message
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    Reported: @warning.Timestamp.ToString("u")
+                </MudText>
+            </MudAlert>
+        }
+    }
+}
+
+<MudButton Variant="Variant.Outlined" Color="Color.Primary"
+           OnClick="RefreshAsync" Class="mt-4"
+           StartIcon="@Icons.Material.Filled.Refresh"
+           Disabled="@(_loading)">
+    @(_loading ? "Refreshing..." : "Refresh")
+</MudButton>
+
+@code {
+    private List<HealthWarning>? _warnings;
+    private bool _loading;
+    private List<IGrouping<HealthWarningSeverity, HealthWarning>> _grouped = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadWarningsAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        await LoadWarningsAsync();
+    }
+
+    private async Task LoadWarningsAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        try
+        {
+            _warnings = await HealthWarningService.GetWarningsAsync();
+            _grouped = _warnings
+                .OrderByDescending(w => w.Severity)
+                .ThenBy(w => w.Code)
+                .GroupBy(w => w.Severity)
+                .ToList();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string GetSeverityIconClass(HealthWarningSeverity severity) => severity switch
+    {
+        HealthWarningSeverity.Critical => "me-2 text-error",
+        HealthWarningSeverity.Warning => "me-2 text-warning",
+        _ => "me-2 text-info"
+    };
+}
