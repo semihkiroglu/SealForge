@@ -190,13 +190,13 @@ public class WorkerServiceRegistrationTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 2. Worker has no public HTTP port
+// 2. Worker exposes only an internal status API
 // ──────────────────────────────────────────────────────────────
 
-public class WorkerNoHttpPortTests
+public class WorkerStatusApiTests
 {
     [Fact]
-    public void WorkerProgramCs_DoesNotUseWebHostOrKestrel()
+    public void WorkerProgramCs_UsesInternalKestrelStatusApi()
     {
         var srcDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
             "src", "SealForge.Worker.Jsign");
@@ -206,38 +206,28 @@ public class WorkerNoHttpPortTests
             return; // In CI the source may not be accessible; skip assertion
 
         var content = File.ReadAllText(programCs);
-        var forbiddenTerms = new[]
-        {
-            "UseUrls",
-            "UseKestrel",
-            "UseHttpSys",
-            "WebHost",
-            "webBuilder",
-            "IWebHostBuilder",
-            "Kestrel",
-            "Listen",
-            "UseIIS"
-        };
-
-        foreach (var term in forbiddenTerms)
-        {
-            Assert.DoesNotContain(term, content, StringComparison.OrdinalIgnoreCase);
-        }
+        Assert.Contains("WebApplication.CreateBuilder", content);
+        Assert.Contains("ConfigureKestrel", content);
+        Assert.Contains("ListenAnyIP", content);
+        Assert.Contains("/api/v1/token-status", content);
     }
 
     [Fact]
-    public void WorkerProgramCs_UsesHostApplicationBuilder_NotWebApplicationBuilder()
+    public void WorkerCompose_ExposesStatusApiInternallyWithoutPublicPort()
     {
         var srcDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "src", "SealForge.Worker.Jsign");
-        var programCs = Path.Combine(srcDir, "Program.cs");
+            "");
+        var composePath = Path.Combine(srcDir, "docker-compose.yml");
 
-        if (!File.Exists(programCs))
+        if (!File.Exists(composePath))
             return;
 
-        var content = File.ReadAllText(programCs);
-        Assert.Contains("Host.CreateApplicationBuilder", content);
-        Assert.DoesNotContain("WebApplication.CreateBuilder", content);
+        var content = File.ReadAllText(composePath);
+        var workerStart = content.IndexOf("sealforge-worker-jsign:", StringComparison.Ordinal);
+        Assert.True(workerStart >= 0);
+        var workerSection = content[workerStart..];
+        Assert.Contains("expose:\n      - \"8081\"", workerSection);
+        Assert.DoesNotContain("ports:", workerSection, StringComparison.OrdinalIgnoreCase);
     }
 }
 

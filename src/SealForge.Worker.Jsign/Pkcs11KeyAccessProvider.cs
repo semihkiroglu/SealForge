@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Reflection;
 using Net.Pkcs11Interop.Common;
 using Net.Pkcs11Interop.HighLevelAPI;
 using SealForge.Application.Interfaces;
@@ -14,11 +13,6 @@ namespace SealForge.Worker.Jsign;
 /// </summary>
 public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 {
-    // Pkcs11Interop v5 imports the unversioned libdl name. Slim Debian images
-    // generally ship only libdl.so.2, so resolve that explicitly before the
-    // first PKCS#11 native call without adding a build-time libc-dev dependency.
-    private static readonly Lazy<bool> NativeLibraryResolverRegistered = new(RegisterNativeLibraryResolver);
-
     private readonly JsignOptions _options;
 
     public Pkcs11KeyAccessProvider(JsignOptions options)
@@ -55,7 +49,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 
         try
         {
-            _ = NativeLibraryResolverRegistered.Value;
+            Pkcs11NativeLibraryResolver.EnsureRegistered();
             var factories = new Pkcs11InteropFactories();
             using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
                 factories,
@@ -162,35 +156,4 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         }
     }
 
-    private static bool RegisterNativeLibraryResolver()
-    {
-        try
-        {
-            NativeLibrary.SetDllImportResolver(
-                typeof(Pkcs11InteropFactories).Assembly,
-                ResolvePkcs11InteropNativeLibrary);
-        }
-        catch (InvalidOperationException)
-        {
-            // A host may have registered a resolver already. Let that resolver
-            // handle native loading rather than replacing it.
-        }
-
-        return true;
-    }
-
-    private static IntPtr ResolvePkcs11InteropNativeLibrary(
-        string libraryName,
-        Assembly assembly,
-        DllImportSearchPath? searchPath)
-    {
-        if (OperatingSystem.IsLinux() &&
-            string.Equals(libraryName, "libdl", StringComparison.Ordinal) &&
-            NativeLibrary.TryLoad("libdl.so.2", out var handle))
-        {
-            return handle;
-        }
-
-        return IntPtr.Zero;
-    }
 }
