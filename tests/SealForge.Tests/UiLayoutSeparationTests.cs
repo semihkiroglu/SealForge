@@ -116,6 +116,21 @@ public class UiLayoutSeparationTests
         Assert.Contains("API Docs", userLinksSection);
     }
 
+    [Fact]
+    public void SignPage_ProvidesInteractiveUploadAndKeepsApiDocumentation()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
+
+        Assert.Contains("<MudFileUpload", content);
+        Assert.Contains("FilesChanged=\"OnFileSelected\"", content);
+        Assert.Contains("StoreInputAsync", content);
+        Assert.Contains("ArtifactTypeDetector.DetectAsync", content);
+        Assert.Contains("Db.SigningJobs.Add", content);
+        Assert.Contains("PollStatusAsync", content);
+        Assert.Contains("POST /api/v1/signing-jobs", content);
+        Assert.Contains("/api-docs", content);
+    }
+
     // ── Public pages use PublicLayout ───────────────────────
 
     [Theory]
