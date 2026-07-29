@@ -39,7 +39,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -83,7 +83,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -121,7 +121,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -148,7 +148,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -183,7 +183,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var success = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -198,7 +198,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var anotherAttempt = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -222,7 +222,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -244,7 +244,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "dummy-password",
+            "unused-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
@@ -266,7 +266,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "nonexistent",
-            "dummy-password",
+            "unused-password",
             "any-code",
             CancellationToken.None,
             clientIp: "10.0.0.77");
@@ -291,7 +291,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             await service.LoginWithRecoveryCodeAsync(
                 realm.Id,
                 "alice",
-            "dummy-password",
+            "unused-password",
                 "wrong-recovery-code",
             CancellationToken.None,
                 clientIp: "203.0.113.42");
@@ -319,7 +319,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             ldapRealm.Id,
             "bob",
-            "dummy-password",
+            "unused-password",
             "some-code",
             CancellationToken.None,
             clientIp: "10.20.30.40");
