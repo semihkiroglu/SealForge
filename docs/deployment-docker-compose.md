@@ -17,7 +17,7 @@ Two deployment paths are supported:
 |---------|-------|-------------|---------|
 | `reverse-proxy` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
 | `sealforge-web` | sealforge-web:latest | none (internal) | REST API, Admin UI |
-| `sealforge-worker-jsign` | sealforge-worker:latest | none | Jsign signing/verification |
+| `sealforge-worker-jsign` | sealforge-worker:latest | none (8081 internal only) | Jsign signing/verification and token status |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
 ## Proxy Trust Boundary

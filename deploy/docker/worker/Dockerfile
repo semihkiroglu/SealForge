@@ -55,6 +55,8 @@ RUN mkdir -p /var/lib/sealforge/artifacts && chown $APP_UID:$APP_UID /var/lib/se
 WORKDIR /app
 COPY --from=build /app/publish .
 
-# No public ports exposed
+# Port 8081 is the internal worker status API; compose exposes it only on the
+# private SealForge network and does not publish it to the host.
+EXPOSE 8081
 # Entrypoint runs as root for trust cert import, then drops to APP_UID
 ENTRYPOINT ["/usr/local/bin/sealforge-entrypoint.sh"]
