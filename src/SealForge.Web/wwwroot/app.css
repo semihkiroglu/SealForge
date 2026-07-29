@@ -432,7 +432,7 @@ html[data-theme-mode="light"] {
     border: none;
     border-radius: var(--mud-default-borderradius, 8px);
     background: var(--mud-palette-primary, #4f46e5);
-    color: var(--mud-palette-primary-text, #ffffff) !important;
+    color: var(--mud-palette-primary-text, #ffffff);
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.5;
