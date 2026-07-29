@@ -376,7 +376,7 @@ html[data-theme-mode="light"] {
 }
 
 /* ── Blazor Server reconnection modal (dark mode) ────────── */
-#components-reconnect-modal {
+.components-reconnect-overlay {
     position: fixed;
     top: 0;
     left: 0;
@@ -389,11 +389,11 @@ html[data-theme-mode="light"] {
     background: rgba(0, 0, 0, 0.5);
 }
 
-html[data-theme-mode="dark"] #components-reconnect-modal {
+html[data-theme-mode="dark"] .components-reconnect-overlay {
     background: rgba(0, 0, 0, 0.7);
 }
 
-#components-reconnect-modal > div {
+.components-reconnect-dialog {
     background: #fff;
     color: #1f2937;
     padding: 2rem 2.5rem;
@@ -404,25 +404,19 @@ html[data-theme-mode="dark"] #components-reconnect-modal {
     font-family: "Inter", system-ui, sans-serif;
 }
 
-html[data-theme-mode="dark"] #components-reconnect-modal > div {
+html[data-theme-mode="dark"] .components-reconnect-dialog {
     background: #1a1d23;
     color: #f3f4f6;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 
-#components-reconnect-modal p {
-    margin: 0.5rem 0;
+.components-reconnect-dialog p {
+    margin: 1rem 0;
     font-size: 0.9375rem;
     line-height: 1.5;
 }
 
-#components-reconnect-modal .reconnect-header {
-    font-weight: 600;
-    font-size: 1.1rem;
-    margin-bottom: 0.75rem;
-}
-
-#components-reconnect-modal button {
+.components-reconnect-dialog button {
     margin-top: 1rem;
     padding: 0.5rem 1.5rem;
     border: none;
@@ -435,17 +429,10 @@ html[data-theme-mode="dark"] #components-reconnect-modal > div {
     font-family: inherit;
 }
 
-html[data-theme-mode="dark"] #components-reconnect-modal button {
+html[data-theme-mode="dark"] .components-reconnect-dialog button {
     background: #6366f1;
 }
 
-#components-reconnect-modal button:hover {
+.components-reconnect-dialog button:hover {
     background: #4f46e5;
-}
-
-/* ── Setup Wizard — side-by-side buttons equal width ────── */
-.setup-card .d-flex.gap-2 .mud-button.flex-fill {
-    flex: 1 1 0%;
-    min-width: 0;
-    text-align: center;
 }
