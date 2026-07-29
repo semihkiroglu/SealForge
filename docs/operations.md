@@ -45,15 +45,52 @@ When starting the web container, verify:
 
 ## Logging
 
-- Application logs are written to stdout/stderr (Docker-friendly).
-- Audit events are stored in PostgreSQL `audit_events` (append-only).
-- High-volume API/access events are stored in PostgreSQL `access_events` (append-only).
-- Logs, audit events, and access events must not contain: API keys, passwords, setup codes, recovery codes, TOTP secrets, LDAP bind secrets, token PIN, private keys, artifact content, or full request bodies.
-- Worker signing attempts, sign/timestamp/verify outcomes, token soft-lock, and jobs blocked by token/key state are recorded as `audit_events` with secret-free metadata.
-- Admin password reset code generation, admin MFA reset, and artifact retention sweeps are recorded as `audit_events` with structured metadata.
-- Interactive session absolute expiry and idle expiry are recorded as `SessionTimeout` and `IdleExpiry` audit events with safe metadata.
-- Correlation via `jobId`, request id, and optional `clientCorrelationId`.
-- Bootstrap exception: the initial setup code may be printed directly to container stdout once during first setup. It must not be written through `ILogger` or audit/access records.
+SealForge uses three independent logging layers with distinct purposes:
+
+### 1. ILogger → stdout (Docker diagnostic)
+
+Application logs are written as one structured JSON object per line to
+stdout/stderr via `SealForgeJsonConsoleFormatter`. Each line contains:
+`timestamp`, `level`, `correlationId`, `sourceContext`, `message`, and
+`exception` (when present).
+
+**Per-request logging policy:**
+- Application routes (`/login`, `/setup`, `/admin/*`, `/api/*`, etc.) → `Information`
+- Diagnostic-noise paths (static assets, Blazor framework, health, favicon) → `Debug`
+- Noise paths: `/_framework/*`, `/_content/*`, `/_blazor/*`, `/health`,
+  `/app.js`, `/app.css`, `/favicon*`
+
+Requests to noise paths are invisible in normal `docker logs` output.
+Set `Logging:LogLevel:Default=Debug` in `appsettings.Development.json` to
+make them visible during development.
+
+**Secrets policy:** stdout must not contain API keys, passwords, setup codes,
+recovery codes, TOTP secrets, LDAP bind secrets, token PIN, private keys,
+artifact content, or full request bodies.
+
+**Bootstrap exception:** the initial setup code is printed once directly to
+container stdout via `Console.WriteLine`, not through `ILogger`. It must not
+be written through `ILogger` or audit/access records.
+
+**Getting the initial setup code:**
+```bash
+docker logs sealforge-web 2>&1 | grep "setup code"
+```
+
+### 2. IAuditService → PostgreSQL `audit_events` (security audit)
+
+Security audit events are stored in PostgreSQL `audit_events` (append-only).
+Covers: login success/failure, MFA events, admin actions, signing pipeline
+lifecycle, retention sweeps, rate-limit triggers, session expiry.
+~35 event types defined in `AuditEventTypes`. All metadata is sanitized
+through `SensitiveDataSanitizer` before persistence.
+
+### 3. IAuditService → PostgreSQL `access_events` (API access)
+
+High-volume API/access activity is stored separately in PostgreSQL
+`access_events` (append-only). Includes endpoint, method, status code,
+source IP, request id, API client id (when authenticated), job id, and
+client correlation id when available. Same sanitization contract as audit.
 
 ## Backup
 
