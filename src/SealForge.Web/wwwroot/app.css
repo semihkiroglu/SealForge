@@ -374,3 +374,71 @@ html[data-theme-mode="light"] {
         font-size: 0.6875rem;
     }
 }
+
+/* ── Blazor Server reconnection modal (dark mode) ────────── */
+#components-reconnect-modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal {
+    background: rgba(0, 0, 0, 0.7);
+}
+
+#components-reconnect-modal > div {
+    background: #fff;
+    color: #1f2937;
+    padding: 2rem 2.5rem;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+    text-align: center;
+    max-width: 420px;
+    font-family: "Inter", system-ui, sans-serif;
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal > div {
+    background: #1a1d23;
+    color: #f3f4f6;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+#components-reconnect-modal p {
+    margin: 0.5rem 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+}
+
+#components-reconnect-modal .reconnect-header {
+    font-weight: 600;
+    font-size: 1.1rem;
+    margin-bottom: 0.75rem;
+}
+
+#components-reconnect-modal button {
+    margin-top: 1rem;
+    padding: 0.5rem 1.5rem;
+    border: none;
+    border-radius: 8px;
+    background: #6366f1;
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal button {
+    background: #6366f1;
+}
+
+#components-reconnect-modal button:hover {
+    background: #4f46e5;
+}
