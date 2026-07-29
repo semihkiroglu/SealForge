@@ -45,7 +45,7 @@
             <MudTextField @bind-Value="SetupCodeInput" Label="Setup Code" Variant="Variant.Outlined"
                           Placeholder="Paste the setup code here" Margin="Margin.Dense" Class="font-monospace mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ValidateCodeAsync"
-                       Disabled="@IsProcessing" Class="mt-6 w-100">
+                       Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
             </MudButton>
 
@@ -64,7 +64,7 @@
                                Disabled="@IsProcessing"
                                StartIcon="@Icons.Material.Filled.UploadFile"
                                OnClick="@fileUpload.OpenFilePickerAsync"
-                               Class="w-100">
+                               FullWidth="true">
                         Restore from Backup
                     </MudButton>
                 </CustomContent>
@@ -109,7 +109,7 @@
             <MudTextField @bind-Value="ConfirmPassword" Label="Confirm Password" Variant="Variant.Outlined"
                           Margin="Margin.Dense" InputType="InputType.Password" Class="mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToTotpAsync"
-                       Disabled="@IsProcessing" Class="mt-6 w-100">
+                       Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
             </MudButton>
         </MudStep>
@@ -148,7 +148,7 @@
                 Enter the 6-digit code from your authenticator app to verify.
             </MudText>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="VerifyTotpAsync"
-                       Disabled="@IsProcessing" Class="mt-6 w-100">
+                       Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
             </MudButton>
         </MudStep>
@@ -167,11 +167,11 @@
                     <MudText Typo="Typo.body2" Class="font-monospace">@rc</MudText>
                 }
             </MudPaper>
-            <MudButton Variant="Variant.Outlined" OnClick="CopyRecoveryCodes" Class="w-100 mb-4">
+            <MudButton Variant="Variant.Outlined" OnClick="CopyRecoveryCodes" Class="mb-4" FullWidth="true">
                 📋 Copy All
             </MudButton>
             <div>
-                <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="FinishSetupAsync" Class="w-100">
+                <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="FinishSetupAsync" FullWidth="true">
                     ✅ Done — Go to Login
                 </MudButton>
             </div>
@@ -181,22 +181,6 @@
 </MudPaper>
 
 <style>
-/* ── Setup Wizard — Button & Layout Cleanup ─────────────── */
-
-/* All w-100 buttons inside step content must really fill the width */
-.mud-step-body > .mud-button.w-100,
-.mud-step-body .mud-fileupload .mud-button.w-100,
-.mud-step-body > div > .mud-button.w-100 {
-    width: 100% !important;
-}
-
-/* Step 1 restore mode side-by-side buttons */
-.mud-step-body .d-flex.gap-2 .mud-button.flex-fill {
-    flex: 1 1 0%;
-    min-width: 0;
-    text-align: center;
-}
-
 /* Caption texts inside step content — ensure block display */
 .mud-step-body .mud-typography-caption {
     display: block;
