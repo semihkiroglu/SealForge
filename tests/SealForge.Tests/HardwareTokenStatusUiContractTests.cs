@@ -3,10 +3,10 @@ namespace SealForge.Tests;
 public sealed class HardwareTokenStatusUiContractTests
 {
     [Fact]
-    public void AdminPage_ContainsHardwareTokenStatusContract()
+    public void HardwareTokenStatusCard_ContainsContract()
     {
         var page = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Web", "Components", "Pages", "Admin", "Index.razor"));
+            "src", "SealForge.Web", "Components", "Pages", "Admin", "HardwareTokenStatusCard.razor"));
 
         Assert.Contains("Hardware Token Status", page);
         Assert.Contains("Token label", page);

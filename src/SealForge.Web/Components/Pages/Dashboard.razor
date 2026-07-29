@@ -1,148 +1,135 @@
 @page "/dashboard"
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Enums
+@using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @inject AuthenticationStateProvider AuthStateProvider
+@inject SealForgeDbContext Db
 
 <PageTitle>Dashboard — SealForge</PageTitle>
 
 <MudText Typo="Typo.h4" GutterBottom="true">Welcome, @DisplayName</MudText>
-<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">Select a surface below to get started.</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">Monitor signing activity and platform health at a glance.</MudText>
 
-<MudGrid>
-    <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
-            <div class="d-flex align-center mb-4">
-                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-primary-hover);">
-                    <MudIcon Icon="@Icons.Material.Filled.Book" Size="Size.Medium" Color="Color.Primary" />
-                </MudPaper>
-                <div>
-                    <MudText Typo="Typo.h6">API Docs</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">API Reference — v1</MudText>
+@if (_statisticsError is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-6">
+        Dashboard statistics are currently unavailable. Please try again later.
+    </MudAlert>
+}
+else if (_statistics is null)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-6" />
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-total">
+                <div class="d-flex align-center mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.Assessment" Color="Color.Primary" Size="Size.Medium" Class="mr-3" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total signing jobs</MudText>
                 </div>
-            </div>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                View the in-app API reference for SealForge v1 endpoints.
-            </MudText>
-            <MudButton Href="/api-docs" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
-                View API Docs
-            </MudButton>
-        </MudPaper>
-    </MudItem>
+                <MudText Typo="Typo.h4">@_statistics.TotalJobs</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">All jobs submitted to the gateway.</MudText>
+            </MudPaper>
+        </MudItem>
 
-    <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
-            <div class="d-flex align-center mb-4">
-                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-primary-hover);">
-                    <MudIcon Icon="@Icons.Material.Filled.Edit" Size="Size.Medium" Color="Color.Primary" />
-                </MudPaper>
-                <div>
-                    <MudText Typo="Typo.h6">Sign</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Submit signing requests</MudText>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-ready">
+                <div class="d-flex align-center mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Medium" Class="mr-3" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Ready for download</MudText>
                 </div>
-            </div>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                Submit signing requests via the API.
-            </MudText>
-            <MudButton Href="/sign" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
-                Sign Artifacts
-            </MudButton>
-        </MudPaper>
-    </MudItem>
+                <MudText Typo="Typo.h4" Color="Color.Success">@_statistics.ReadyJobs</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Successfully signed artifacts.</MudText>
+            </MudPaper>
+        </MudItem>
 
-    <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
-            <div class="d-flex align-center mb-4">
-                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-primary-hover);">
-                    <MudIcon Icon="@Icons.Material.Filled.Checklist" Size="Size.Medium" Color="Color.Primary" />
-                </MudPaper>
-                <div>
-                    <MudText Typo="Typo.h6">Requests</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Track job status</MudText>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-progress">
+                <div class="d-flex align-center mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.PendingActions" Color="Color.Info" Size="Size.Medium" Class="mr-3" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">In progress</MudText>
                 </div>
-            </div>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                View your signing job requests and status.
-            </MudText>
-            <MudButton Href="/requests" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true">
-                View Requests
-            </MudButton>
-        </MudPaper>
-    </MudItem>
+                <MudText Typo="Typo.h4" Color="Color.Info">@_statistics.InProgressJobs</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Queued or currently processing.</MudText>
+            </MudPaper>
+        </MudItem>
 
-    <MudItem xs="12" sm="6" md="4">
-        <MudPaper Class="pa-6 hover-elevation sf-card" Elevation="1">
-            <div class="d-flex align-center mb-4">
-                <MudPaper Class="sf-card-icon d-flex align-center justify-center mr-3" Elevation="0" Style="width: 44px; height: 44px; border-radius: 12px; background: var(--mud-palette-tertiary-hover);">
-                    <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" Size="Size.Medium" Color="Color.Tertiary" />
-                </MudPaper>
-                <div>
-                    <MudText Typo="Typo.h6">Health</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">System status</MudText>
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-failed">
+                <div class="d-flex align-center mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Error" Size="Size.Medium" Class="mr-3" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Failed or blocked</MudText>
                 </div>
-            </div>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-                    <Authorized>View system health status.</Authorized>
-                    <NotAuthorized>System health monitoring is available to administrators.</NotAuthorized>
-                </AuthorizeView>
-            </MudText>
-            <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-                <Authorized>
-                    <MudButton Href="/admin/health" Variant="Variant.Outlined" Color="Color.Tertiary" FullWidth="true">
-                        View Health
-                    </MudButton>
-                </Authorized>
-                <NotAuthorized>
-                    <MudButton Variant="Variant.Outlined" Color="Color.Tertiary" FullWidth="true" Disabled="true">
-                        Health (Admin Only)
-                    </MudButton>
-                </NotAuthorized>
-            </AuthorizeView>
-        </MudPaper>
-    </MudItem>
-</MudGrid>
+                <MudText Typo="Typo.h4" Color="Color.Error">@_statistics.FailedJobs</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Jobs that require attention.</MudText>
+            </MudPaper>
+        </MudItem>
 
-<AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-    <Authorized>
-        <MudDivider Class="my-6" />
-        <MudText Typo="Typo.h5" GutterBottom="true">Administration</MudText>
-        <MudGrid>
-            <MudItem xs="12" sm="6" md="3">
-                <MudButton Href="/admin" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
-                           StartIcon="@Icons.Material.Filled.AdminPanelSettings">Admin Console</MudButton>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudButton Href="/admin/users" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
-                           StartIcon="@Icons.Material.Filled.Group">Users</MudButton>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudButton Href="/admin/api-clients" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
-                           StartIcon="@Icons.Material.Filled.Key">API Clients</MudButton>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudButton Href="/admin/token-review" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
-                           StartIcon="@Icons.Material.Filled.Shield">Token Review</MudButton>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudButton Href="/admin/audit" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
-                           StartIcon="@Icons.Material.Filled.History">Audit</MudButton>
-            </MudItem>
-            <MudItem xs="12" sm="6" md="3">
-                <MudButton Href="/admin/jobs" Variant="Variant.Outlined" Color="Color.Secondary" FullWidth="true"
-                           StartIcon="@Icons.Material.Filled.Work">Jobs</MudButton>
-            </MudItem>
-        </MudGrid>
-    </Authorized>
-</AuthorizeView>
+        <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
+            <Authorized>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-users">
+                        <div class="d-flex align-center mb-3">
+                            <MudIcon Icon="@Icons.Material.Filled.Group" Color="Color.Secondary" Size="Size.Medium" Class="mr-3" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Active users</MudText>
+                        </div>
+                        <MudText Typo="Typo.h4" Color="Color.Secondary">@_statistics.ActiveUsers</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Enabled interactive accounts.</MudText>
+                    </MudPaper>
+                </MudItem>
+            </Authorized>
+        </AuthorizeView>
+    </MudGrid>
+}
 
 @code {
     private string? DisplayName { get; set; }
+    private DashboardStatistics? _statistics;
+    private string? _statisticsError;
 
     protected override async Task OnInitializedAsync()
     {
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         DisplayName = authState.User.Identity?.Name ?? "User";
+
+        try
+        {
+            _statistics = await LoadStatisticsAsync();
+        }
+        catch
+        {
+            _statisticsError = "Statistics unavailable";
+        }
     }
+
+    private async Task<DashboardStatistics> LoadStatisticsAsync()
+    {
+        var jobs = Db.SigningJobs.AsNoTracking();
+
+        var totalJobs = await jobs.CountAsync();
+        var readyJobs = await jobs.CountAsync(job => job.Status == SigningJobStatus.ReadyForDownload);
+        var inProgressJobs = await jobs.CountAsync(job =>
+            job.Status == SigningJobStatus.Created ||
+            job.Status == SigningJobStatus.Queued ||
+            job.Status == SigningJobStatus.Processing);
+        var failedJobs = await jobs.CountAsync(job =>
+            job.Status == SigningJobStatus.Failed ||
+            job.Status == SigningJobStatus.BlockedByTokenState);
+        var activeUsers = await Db.Users.AsNoTracking().CountAsync(user => user.Enabled);
+
+        return new DashboardStatistics(totalJobs, readyJobs, inProgressJobs, failedJobs, activeUsers);
+    }
+
+    private sealed record DashboardStatistics(
+        int TotalJobs,
+        int ReadyJobs,
+        int InProgressJobs,
+        int FailedJobs,
+        int ActiveUsers);
 }
