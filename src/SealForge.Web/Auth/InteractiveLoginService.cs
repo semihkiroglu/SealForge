@@ -18,6 +18,12 @@ namespace SealForge.Web.Auth;
 /// </summary>
 public record InteractiveLoginResult(bool Success, string? FailureReason, ClaimsPrincipal? Principal);
 
+/// <summary>
+/// Result of validating the password stage of an interactive login.
+/// No authenticated principal is created until MFA verification succeeds.
+/// </summary>
+public record InteractiveCredentialValidationResult(bool Success, string? FailureReason);
+
 /// <summary>Safe realm option exposed to the login UI.</summary>
 public sealed record LoginRealmOption(Guid Id, string Name, string DisplayName);
 
@@ -58,6 +64,11 @@ public class InteractiveLoginService
     private readonly ILoginRateLimitAuditPublisher _rateLimitAuditPublisher;
 
     private const string RateLimitedFailureMessage = "Too many login attempts. Please try again later.";
+    private sealed record CredentialValidation(
+        bool Success,
+        string? FailureReason,
+        User? User,
+        AuthRealm? Realm);
 
     public InteractiveLoginService(
         SealForgeDbContext db,
@@ -119,30 +130,49 @@ public class InteractiveLoginService
         CancellationToken cancellationToken = default,
         string? clientIp = null)
     {
-        var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, cancellationToken);
-        if (rateLimitFailure != null)
+        var validation = await ValidateCredentialsCoreAsync(
+            realmId,
+            username,
+            password,
+            clientIp,
+            cancellationToken);
+
+        if (!validation.Success || validation.User is null || validation.Realm is null)
         {
-            return rateLimitFailure;
+            return Failure(validation.FailureReason ?? "Invalid username or password");
         }
 
-        var realm = await FindLoginRealmAsync(realmId, cancellationToken);
-        if (realm == null)
-        {
-            return await RecordLoginFailureAndReturnAsync(
-                clientIp,
-                username,
-                null,
-                "RealmUnavailable",
-                "Selected authentication realm is unavailable",
-                cancellationToken);
-        }
+        return await CompleteInteractiveLoginAsync(
+            validation.User,
+            validation.Realm,
+            username,
+            clientIp,
+            totpCode,
+            cancellationToken);
+    }
 
-        if (realm.IsLocal)
-        {
-            return await LoginLocalAsync(realm, username, password, totpCode, clientIp, cancellationToken);
-        }
+    /// <summary>
+    /// Validates only the selected realm, username, and password for the first
+    /// step of the interactive login UI. This method deliberately does not
+    /// validate TOTP, create claims, or complete an authenticated session.
+    /// </summary>
+    public async Task<InteractiveCredentialValidationResult> ValidateCredentialsAsync(
+        Guid realmId,
+        string username,
+        string password,
+        CancellationToken cancellationToken = default,
+        string? clientIp = null)
+    {
+        var validation = await ValidateCredentialsCoreAsync(
+            realmId,
+            username,
+            password,
+            clientIp,
+            cancellationToken);
 
-        return await LoginLdapAsync(realm, username, password, totpCode, clientIp, cancellationToken);
+        return new InteractiveCredentialValidationResult(
+            validation.Success,
+            validation.FailureReason);
     }
 
     /// <summary>
@@ -184,11 +214,41 @@ public class InteractiveLoginService
                 r.LoginEnabled,
                 cancellationToken);
 
-    private async Task<InteractiveLoginResult> LoginLocalAsync(
+    private async Task<CredentialValidation> ValidateCredentialsCoreAsync(
+        Guid realmId,
+        string username,
+        string password,
+        string? clientIp,
+        CancellationToken cancellationToken)
+    {
+        var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, cancellationToken);
+        if (rateLimitFailure != null)
+        {
+            return new CredentialValidation(false, rateLimitFailure.FailureReason, null, null);
+        }
+
+        var realm = await FindLoginRealmAsync(realmId, cancellationToken);
+        if (realm == null)
+        {
+            var failure = await RecordLoginFailureAndReturnAsync(
+                clientIp,
+                username,
+                null,
+                "RealmUnavailable",
+                "Selected authentication realm is unavailable",
+                cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
+        }
+
+        return realm.IsLocal
+            ? await ValidateLocalCredentialsAsync(realm, username, password, clientIp, cancellationToken)
+            : await ValidateLdapCredentialsAsync(realm, username, password, clientIp, cancellationToken);
+    }
+
+    private async Task<CredentialValidation> ValidateLocalCredentialsAsync(
         AuthRealm realm,
         string username,
         string password,
-        string? totpCode,
         string? clientIp,
         CancellationToken cancellationToken)
     {
@@ -202,48 +262,50 @@ public class InteractiveLoginService
 
         if (identity == null || string.IsNullOrWhiteSpace(identity.PasswordHash))
         {
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 null,
                 "UserNotFoundOrDisabled",
                 "Invalid username or password",
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
         if (user == null || !user.Enabled)
         {
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 identity.UserId,
                 "UserDisabled",
                 "User account is disabled",
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         var passwordResult = _passwordHasher.VerifyHashedPassword(user, identity.PasswordHash, password);
         if (passwordResult == PasswordVerificationResult.Failed)
         {
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 user.Id,
                 "InvalidPassword",
                 "Invalid username or password",
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
-        return await CompleteInteractiveLoginAsync(user, realm, username, clientIp, totpCode, cancellationToken);
+        return new CredentialValidation(true, null, user, realm);
     }
 
-    private async Task<InteractiveLoginResult> LoginLdapAsync(
+    private async Task<CredentialValidation> ValidateLdapCredentialsAsync(
         AuthRealm realm,
         string username,
         string password,
-        string? totpCode,
         string? clientIp,
         CancellationToken cancellationToken)
     {
@@ -259,13 +321,14 @@ public class InteractiveLoginService
 
         if (identity == null)
         {
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 null,
                 "LdapIdentityNotFound",
                 "Invalid username or password",
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         var user = await _db.Users
@@ -273,13 +336,14 @@ public class InteractiveLoginService
         var policyResult = _ldapLoginPolicy.CanLogin(user, identity);
         if (!policyResult.Allowed || user == null)
         {
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 user?.Id,
                 "LdapIdentityDenied",
                 policyResult.Reason,
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         // The provider is fail-closed when LDAP is unavailable. Crucially, this
@@ -292,13 +356,14 @@ public class InteractiveLoginService
         if (!ldapResult.Succeeded)
         {
             var failureMessage = ldapResult.FailureReason ?? "LDAP authentication failed";
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 user.Id,
                 "LdapAuthenticationFailed",
                 failureMessage,
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         // A provider must not silently authenticate a different directory object
@@ -309,16 +374,17 @@ public class InteractiveLoginService
                 identity.DistinguishedName,
                 StringComparison.OrdinalIgnoreCase))
         {
-            return await RecordLoginFailureAndReturnAsync(
+            var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
                 username,
                 user.Id,
                 "LdapIdentityMismatch",
                 "LDAP identity does not match the linked SealForge identity",
                 cancellationToken);
+            return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
-        return await CompleteInteractiveLoginAsync(user, realm, username, clientIp, totpCode, cancellationToken);
+        return new CredentialValidation(true, null, user, realm);
     }
 
     private async Task<InteractiveLoginResult> CompleteInteractiveLoginAsync(

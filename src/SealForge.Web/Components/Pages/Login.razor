@@ -17,6 +17,10 @@
         </MudText>
     </div>
 
+    <MudText Typo="Typo.caption" Align="Align.Center" Class="d-block mb-4 mud-text-secondary">
+        Step @((int)CurrentStep) of 2
+    </MudText>
+
     @if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
@@ -37,49 +41,83 @@
                 No authentication realm is available. Contact an administrator.
             </MudAlert>
         }
+        else if (CurrentStep == LoginStep.Credentials)
+        {
+            @if (LoginRealms.Count == 1)
+            {
+                var singleRealm = LoginRealms[0];
+                <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
+                    <MudIcon Icon="@Icons.Material.Filled.Domain" Size="Size.Small" Class="mr-1" />
+                    @singleRealm.DisplayName
+                </MudText>
+            }
+            else
+            {
+                <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Class="mb-2"
+                           AnchorOrigin="Origin.BottomCenter">
+                    @foreach (var realm in LoginRealms)
+                    {
+                        <MudSelectItem T="Guid" Value="@realm.Id">@realm.DisplayName</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+
+            <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Required="true" Immediate="true" />
+            <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Required="true" InputType="InputType.Password" />
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       OnClick="ValidateCredentials"
+                       Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)"
+                       Class="mb-4 sf-login-btn">
+                @(IsLoggingIn ? "Checking..." : "Sign In")
+            </MudButton>
+        }
         else
         {
-            <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
-                       Class="mb-4"
-                       AnchorOrigin="Origin.BottomCenter">
-                @foreach (var realm in LoginRealms)
-                {
-                    <MudSelectItem T="Guid" Value="@realm.Id">@realm.DisplayName</MudSelectItem>
-                }
-            </MudSelect>
+            <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">
+                <MudText><strong>MFA required</strong></MudText>
+                <MudText Class="mt-1">
+                    Credentials accepted for <strong>@Username</strong>. Enter your authenticator code to complete sign in.
+                </MudText>
+            </MudAlert>
+
+            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
+                Authentication realm: @SelectedRealmDisplayName
+            </MudText>
+            <MudTextField @bind-Value="TotpCode" Label="TOTP Code" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Placeholder="000000" MaxLength="6" />
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
+                Enter the 6-digit code from your authenticator app
+            </MudText>
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                       OnClick="VerifyTotpAndSignIn"
+                       Disabled="@IsLoggingIn"
+                       Class="mb-4 sf-login-btn">
+                @(IsLoggingIn ? "Verifying..." : "Verify & Sign In")
+            </MudButton>
+
+            <MudDivider Class="mb-4" />
+            <MudText Typo="Typo.overline" Class="mb-2">Recovery Access</MudText>
+            <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
+                       OnClick="LoginWithRecoveryCode"
+                       Disabled="@IsLoggingIn">
+                Use Recovery Code
+            </MudButton>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                Using a recovery code requires MFA re-enrollment
+            </MudText>
+
+            <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
+                       OnClick="BackToCredentials" Disabled="@IsLoggingIn" Class="mt-3">
+                Back to Credentials
+            </MudButton>
         }
-
-        <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
-                      Margin="Margin.Dense" Required="true" Immediate="true" Class="mb-4" />
-        <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
-                      Margin="Margin.Dense" Required="true" InputType="InputType.Password" Class="mb-4" />
-        <MudTextField @bind-Value="TotpCode" Label="TOTP Code" Variant="Variant.Outlined"
-                      Margin="Margin.Dense" Required="true" Placeholder="000000" MaxLength="6" Class="mb-4" />
-        <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
-            Enter the 6-digit code from your authenticator app
-        </MudText>
-
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
-                   OnClick="LoginWithPassword"
-                   Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)"
-                   Class="mb-4 sf-login-btn">
-            @(IsLoggingIn ? "Signing in..." : "Sign In")
-        </MudButton>
-
-        <MudDivider Class="mb-4" />
-        <MudText Typo="Typo.overline" Class="mb-2">Recovery Access</MudText>
-
-        <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
-                      Margin="Margin.Dense" Class="mb-4" />
-        <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
-                   OnClick="LoginWithRecoveryCode"
-                   Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)">
-            Use Recovery Code
-        </MudButton>
-        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
-            Using a recovery code requires MFA re-enrollment
-        </MudText>
     </MudForm>
 </MudPaper>
 
@@ -95,9 +133,16 @@
 </style>
 
 @code {
+    private enum LoginStep
+    {
+        Credentials = 1,
+        Mfa = 2
+    }
+
     private IReadOnlyList<LoginRealmOption> LoginRealms { get; set; } = Array.Empty<LoginRealmOption>();
     private Guid SelectedRealmId { get; set; }
     private bool IsLoadingRealms { get; set; } = true;
+    private LoginStep CurrentStep { get; set; } = LoginStep.Credentials;
     private string? Username { get; set; }
     private string? Password { get; set; }
     private string? TotpCode { get; set; }
@@ -105,6 +150,10 @@
     private string? ErrorMessage { get; set; }
     private string? Message { get; set; }
     private bool IsLoggingIn { get; set; }
+
+    private string SelectedRealmDisplayName =>
+        LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.DisplayName
+        ?? "Authentication realm";
 
     protected override async Task OnInitializedAsync()
     {
@@ -123,69 +172,7 @@
         }
     }
 
-    private async Task LoginWithRecoveryCode()
-    {
-        if (SelectedRealmId == Guid.Empty)
-        {
-            ErrorMessage = "Select an authentication realm.";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password) || string.IsNullOrWhiteSpace(RecoveryCode))
-        {
-            ErrorMessage = "Username, password and recovery code are required.";
-            return;
-        }
-
-        IsLoggingIn = true;
-        ErrorMessage = null;
-        Message = null;
-
-        try
-        {
-            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
-            var result = await LoginService.LoginWithRecoveryCodeAsync(
-                SelectedRealmId,
-                Username,
-                Password,
-                RecoveryCode,
-                clientIp: clientIp);
-
-            if (!result.Success)
-            {
-                ErrorMessage = result.FailureReason ?? "Recovery code login failed.";
-                return;
-            }
-
-            if (result.Principal == null)
-            {
-                ErrorMessage = "Recovery code login failed — no principal returned.";
-                return;
-            }
-
-            // Store principal in cache and redirect to sign-in endpoint
-            var cache = HttpContextAccessor.HttpContext?.RequestServices
-                .GetRequiredService<LoginResultCache>();
-            if (cache == null)
-            {
-                ErrorMessage = "Login failed — unable to create session.";
-                return;
-            }
-
-            var nonce = cache.Store(result.Principal);
-            Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination=/mfa-reenroll", forceLoad: true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Recovery code login error: {ex.Message}";
-        }
-        finally
-        {
-            IsLoggingIn = false;
-        }
-    }
-
-    private async Task LoginWithPassword()
+    private async Task ValidateCredentials()
     {
         if (SelectedRealmId == Guid.Empty)
         {
@@ -206,11 +193,10 @@
         try
         {
             var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
-            var result = await LoginService.LoginWithPasswordAsync(
+            var result = await LoginService.ValidateCredentialsAsync(
                 SelectedRealmId,
-                Username,
-                Password,
-                TotpCode,
+                Username!,
+                Password!,
                 clientIp: clientIp);
 
             if (!result.Success)
@@ -219,23 +205,11 @@
                 return;
             }
 
-            if (result.Principal == null)
-            {
-                ErrorMessage = "Login failed — no principal returned.";
-                return;
-            }
-
-            // Store principal in cache and redirect to sign-in endpoint
-            var cache = HttpContextAccessor.HttpContext?.RequestServices
-                .GetRequiredService<LoginResultCache>();
-            if (cache == null)
-            {
-                ErrorMessage = "Login failed — unable to create session.";
-                return;
-            }
-
-            var nonce = cache.Store(result.Principal);
-            Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination=/dashboard", forceLoad: true);
+            CurrentStep = LoginStep.Mfa;
+            TotpCode = null;
+            RecoveryCode = null;
+            ErrorMessage = null;
+            Message = null;
         }
         catch (Exception ex)
         {
@@ -245,5 +219,125 @@
         {
             IsLoggingIn = false;
         }
+    }
+
+    private async Task VerifyTotpAndSignIn()
+    {
+        if (CurrentStep != LoginStep.Mfa)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(TotpCode))
+        {
+            ErrorMessage = "TOTP code is required.";
+            return;
+        }
+
+        IsLoggingIn = true;
+        ErrorMessage = null;
+        Message = null;
+
+        try
+        {
+            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var result = await LoginService.LoginWithPasswordAsync(
+                SelectedRealmId,
+                Username!,
+                Password!,
+                TotpCode!,
+                clientIp: clientIp);
+
+            TryRedirectAfterLogin(result, "/dashboard", "Login failed.");
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"MFA verification error: {ex.Message}";
+        }
+        finally
+        {
+            IsLoggingIn = false;
+        }
+    }
+
+    private async Task LoginWithRecoveryCode()
+    {
+        if (CurrentStep != LoginStep.Mfa)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Username) ||
+            string.IsNullOrWhiteSpace(Password) ||
+            string.IsNullOrWhiteSpace(RecoveryCode))
+        {
+            ErrorMessage = "Recovery code is required.";
+            return;
+        }
+
+        IsLoggingIn = true;
+        ErrorMessage = null;
+        Message = null;
+
+        try
+        {
+            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var result = await LoginService.LoginWithRecoveryCodeAsync(
+                SelectedRealmId,
+                Username!,
+                Password!,
+                RecoveryCode!,
+                clientIp: clientIp);
+
+            TryRedirectAfterLogin(result, "/mfa-reenroll", "Recovery code login failed.");
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Recovery code login error: {ex.Message}";
+        }
+        finally
+        {
+            IsLoggingIn = false;
+        }
+    }
+
+    private void BackToCredentials()
+    {
+        CurrentStep = LoginStep.Credentials;
+        Password = null;
+        TotpCode = null;
+        RecoveryCode = null;
+        ErrorMessage = null;
+        Message = null;
+    }
+
+    private bool TryRedirectAfterLogin(
+        InteractiveLoginResult result,
+        string destination,
+        string failureMessage)
+    {
+        if (!result.Success)
+        {
+            ErrorMessage = result.FailureReason ?? failureMessage;
+            return false;
+        }
+
+        if (result.Principal is null)
+        {
+            ErrorMessage = $"{failureMessage.TrimEnd('.')} — no principal returned.";
+            return false;
+        }
+
+        var cache = HttpContextAccessor.HttpContext?.RequestServices
+            .GetService<LoginResultCache>();
+        if (cache is null)
+        {
+            ErrorMessage = "Login failed — unable to create session.";
+            return false;
+        }
+
+        var nonce = cache.Store(result.Principal);
+        Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination={destination}", forceLoad: true);
+        return true;
     }
 }
