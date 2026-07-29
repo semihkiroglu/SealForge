@@ -11,9 +11,6 @@ namespace SealForge.Web.Middleware;
 /// Blazor Server interactive circuits (SignalR) bypass middleware after the
 /// initial handshake, so individual pages (Login, Home, etc.) also perform
 /// their own setup-status check in <c>OnInitializedAsync</c>.
-///
-/// Redirect is <b>skipped in non-Production environments</b> so that integration
-/// tests and local development work without seeding setup-complete data.
 /// </summary>
 public sealed class SetupRedirectMiddleware
 {
@@ -40,25 +37,14 @@ public sealed class SetupRedirectMiddleware
     ];
 
     private readonly RequestDelegate _next;
-    private readonly IWebHostEnvironment _env;
 
-    public SetupRedirectMiddleware(RequestDelegate next, IWebHostEnvironment env)
+    public SetupRedirectMiddleware(RequestDelegate next)
     {
         _next = next;
-        _env = env;
     }
 
     public async Task InvokeAsync(HttpContext context, SealForgeDbContext db)
     {
-        // Skip redirect logic in non-production environments (dev, tests).
-        // WebApplicationFactory defaults to "Development", and integration
-        // tests don't need to seed setup-complete state just to avoid redirects.
-        if (!_env.IsProduction())
-        {
-            await _next(context);
-            return;
-        }
-
         var path = context.Request.Path;
 
         // Pass through allow-listed paths immediately
