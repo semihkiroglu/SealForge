@@ -65,7 +65,7 @@ docker compose up -d
 > - `chmod` does not work on Windows — file permissions (PIN file, SecretProtector key) are handled **inside the Linux container** via Dockerfile or entrypoint. The PEM file is read by the container process running as UID 1654.
 > - `tmpfs` mounts work in Linux container mode (used for `/run/nginx-certs`).
 > - Volume paths are translated automatically by Docker Desktop — Windows paths (`C:\...`) map correctly to Linux paths inside the container.
-> - The `platform: linux/amd64` directive is added to `sealforge-web` and `sealforge-worker-jsign` services for compatibility with ARM64 Windows hosts.
+> - Images are built as multi-arch (`linux/amd64`, `linux/arm64`) — Docker automatically selects the correct architecture for the host.
 > - If you encounter permission errors on bind-mounted files inside the container, ensure Docker Desktop has file sharing enabled for your project root.
 
 ## Directory Layout
