@@ -1,0 +1,161 @@
+@using Microsoft.AspNetCore.Authorization
+@using SealForge.Application.Dtos
+@using SealForge.Web.Auth
+@using SealForge.Web.Services
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject WorkerTokenStatusService WorkerTokenStatusService
+
+<MudPaper Class="pa-6 mt-6 sf-card" Elevation="1" data-testid="hardware-token-status">
+    <div class="d-flex justify-space-between align-start gap-3">
+        <div>
+            <MudText Typo="Typo.h6">Hardware Token Status</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">Live token metadata reported by the signing worker.</MudText>
+        </div>
+        <MudChip T="string" Color="@TokenStatusColor" Size="Size.Small">@TokenStatusLabel</MudChip>
+    </div>
+
+    @if (tokenStatus is null)
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-4">Loading token status...</MudText>
+    }
+    else
+    {
+        <MudGrid Class="mt-3">
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Token label</MudText>
+                <MudText Typo="Typo.body2">@DisplayValue(tokenStatus.TokenLabel)</MudText>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
+                <MudText Typo="Typo.body2">@DisplayValue(tokenStatus.TokenSerialNumber)</MudText>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Configured certificate thumbprint</MudText>
+                <MudText Typo="Typo.body2"><code>@DisplayValue(tokenStatus.ConfiguredCertificateThumbprint)</code></MudText>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Token certificate thumbprint</MudText>
+                @if (tokenStatus.TokenCertificateThumbprints.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">—</MudText>
+                }
+                else
+                {
+                    @foreach (var thumbprint in tokenStatus.TokenCertificateThumbprints)
+                    {
+                        <MudText Typo="Typo.body2"><code>@thumbprint</code></MudText>
+                    }
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificate thumbprint match</MudText>
+                <MudText Typo="Typo.body2" Color="@ThumbprintMatchColor">
+                    @(tokenStatus.CertificateThumbprintMatches switch
+                    {
+                        true => "✅ Match",
+                        false => "❌ Mismatch",
+                        _ => "— Not available"
+                    })
+                </MudText>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Token PIN configuration</MudText>
+                <MudText Typo="Typo.body2" Color="@PinStatusColor">@PinStatusLabel</MudText>
+            </MudItem>
+        </MudGrid>
+
+        @if (!tokenStatus.TokenDetected || !tokenStatus.ConfigurationComplete)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                Takılı bir token bulunamadı. USB token'ı taktığınızdan ve Worker__Pkcs11ModulePath ayarının doğru olduğundan emin olun.
+            </MudAlert>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(tokenStatus.Message))
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-3">@tokenStatus.Message</MudText>
+        }
+    }
+
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+               OnClick="RefreshTokenStatus" Disabled="@isTokenStatusLoading"
+               StartIcon="@Icons.Material.Filled.Refresh" Class="mt-4">
+        @(isTokenStatusLoading ? "Refreshing..." : "Refresh")
+    </MudButton>
+</MudPaper>
+
+@code {
+    private HardwareTokenStatusResponse? tokenStatus;
+    private bool isTokenStatusLoading;
+
+    private string TokenStatusLabel => tokenStatus?.Status switch
+    {
+        HardwareTokenStatusResponse.DetectedStatus => "Detected",
+        HardwareTokenStatusResponse.NotConfiguredStatus => "Not configured",
+        HardwareTokenStatusResponse.NotDetectedStatus => "Not detected",
+        _ => "Unavailable"
+    };
+
+    private Color TokenStatusColor => tokenStatus?.Status switch
+    {
+        HardwareTokenStatusResponse.DetectedStatus => Color.Success,
+        HardwareTokenStatusResponse.NotConfiguredStatus => Color.Warning,
+        HardwareTokenStatusResponse.NotDetectedStatus => Color.Error,
+        _ => Color.Default
+    };
+
+    private Color ThumbprintMatchColor => tokenStatus?.CertificateThumbprintMatches switch
+    {
+        true => Color.Success,
+        false => Color.Error,
+        _ => Color.Default
+    };
+
+    private string PinStatusLabel => tokenStatus is null
+        ? "Loading..."
+        : tokenStatus.Status == HardwareTokenStatusResponse.UnavailableStatus
+            ? "Unavailable"
+            : !tokenStatus.PinSecretFileConfigured
+            ? "Not configured"
+            : !tokenStatus.PinSecretFileExists
+                ? "File missing"
+                : !tokenStatus.PinSecretFileReadable
+                    ? "Not readable"
+                    : !tokenStatus.PinSecretFileOwnerOnly
+                        ? "Permissions are too broad"
+                        : !tokenStatus.PinSecretFileHasContent
+                            ? "File is empty"
+                            : "Configured and readable";
+
+    private Color PinStatusColor => tokenStatus is null ||
+        tokenStatus.Status == HardwareTokenStatusResponse.UnavailableStatus
+            ? Color.Default
+            : !tokenStatus.PinSecretFileConfigured ||
+              !tokenStatus.PinSecretFileExists ||
+              !tokenStatus.PinSecretFileReadable ||
+              !tokenStatus.PinSecretFileOwnerOnly ||
+              !tokenStatus.PinSecretFileHasContent
+                ? Color.Error
+                : Color.Success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshTokenStatus();
+    }
+
+    private async Task RefreshTokenStatus()
+    {
+        isTokenStatusLoading = true;
+        try
+        {
+            tokenStatus = await WorkerTokenStatusService.GetStatusAsync();
+        }
+        finally
+        {
+            isTokenStatusLoading = false;
+        }
+    }
+
+    private static string DisplayValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+}
