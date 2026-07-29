@@ -1,7 +1,9 @@
 @page "/login"
 <PageTitle>Login — SealForge</PageTitle>
 @layout PublicLayout
+@using Microsoft.AspNetCore.Authorization
 @using SealForge.Web.Auth
+@attribute [AllowAnonymous]
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
