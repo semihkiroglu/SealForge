@@ -311,6 +311,7 @@ builder.Services.AddDataProtection()
 var app = builder.Build();
 
 // Establish the correlation scope before any request-processing middleware.
+app.UseMiddleware<SetupRedirectMiddleware>();
 app.UseMiddleware<CorrelationIdMiddleware>();
 
 // ── TLS Metadata Middleware ───────────────────────────────────
