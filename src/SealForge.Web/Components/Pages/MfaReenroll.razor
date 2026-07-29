@@ -2,6 +2,7 @@
 <PageTitle>MFA Re-enroll — SealForge</PageTitle>
 @layout PublicLayout
 @using Microsoft.EntityFrameworkCore
+@using QRCoder
 @using SealForge.Application.Interfaces
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
@@ -56,11 +57,11 @@
             or manually enter the secret key.
         </MudText>
 
-        @if (!string.IsNullOrEmpty(qrCodeUri))
+        @if (!string.IsNullOrEmpty(qrCodeBase64))
         {
             <div class="text-center mb-4">
-                <img src="@qrCodeUri" alt="TOTP QR Code" style="width: 200px; height: 200px;"
-                     onerror="this.style.display='none'" />
+                <img src="data:image/png;base64,@qrCodeBase64" alt="TOTP QR Code"
+                     style="width: 200px; height: 200px; image-rendering: pixelated;" />
             </div>
         }
 
@@ -128,7 +129,7 @@
     private bool MessageIsError;
     private string? verificationCode;
     private bool isVerifying;
-    private string? qrCodeUri;
+    private string? qrCodeBase64;
     private string? plaintextSecret;
     private string recoveryCodesDisplay = "";
     private string? generatedSecret;
@@ -183,7 +184,11 @@
 
         var issuer = Uri.EscapeDataString("SealForge");
         var accountName = Uri.EscapeDataString(displayName);
-        qrCodeUri = $"otpauth://totp/{issuer}:{accountName}?secret={plaintextSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+        var otpauthUri = $"otpauth://totp/{issuer}:{accountName}?secret={plaintextSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+        using var qrGenerator = new QRCodeGenerator();
+        using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCodeGenerator.ECCLevel.M);
+        using var qrCode = new PngByteQRCode(qrData);
+        qrCodeBase64 = Convert.ToBase64String(qrCode.GetGraphic(4));
 
         state = ReenrollState.Verifying;
     }
@@ -327,16 +332,15 @@
     {
         generatedSecret = null;
         plaintextSecret = null;
-        qrCodeUri = null;
+        qrCodeBase64 = null;
         verificationCode = null;
         state = ReenrollState.SettingUp;
         Message = null;
     }
 
-    private async Task ProceedToApp()
+    private void ProceedToApp()
     {
-        Navigation.NavigateTo("/", forceLoad: true);
-        await Task.CompletedTask;
+        Navigation.NavigateTo("/auth/mfa-reenroll-complete", forceLoad: true);
     }
 
     private async Task Logout()
