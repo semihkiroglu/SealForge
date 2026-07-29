@@ -10,6 +10,7 @@ public class RuntimeConfiguration
     public string Value { get; private set; } = null!;
     public string? Description { get; private set; }
     public bool IsRuntimeModifiable { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
     private RuntimeConfiguration() { } // EF Core
@@ -21,6 +22,7 @@ public class RuntimeConfiguration
         Value = value;
         Description = description;
         IsRuntimeModifiable = isRuntimeModifiable;
+        CreatedAt = DateTimeOffset.UtcNow;
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 
