@@ -37,10 +37,20 @@
                 No authentication realm is available. Contact an administrator.
             </MudAlert>
         }
+        else if (LoginRealms.Count == 1)
+        {
+            var singleRealm = LoginRealms[0];
+            SelectedRealmId = singleRealm.Id;
+            <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">
+                <MudIcon Icon="@Icons.Material.Filled.Domain" Size="Size.Small" Class="mr-1" />
+                @singleRealm.DisplayName
+            </MudText>
+        }
         else
         {
             <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
-                       Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Class="mb-2">
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Required="true" Class="mb-2"
+                       AnchorOrigin="Origin.BottomCenter">
                 @foreach (var realm in LoginRealms)
                 {
                     <MudSelectItem T="Guid" Value="@realm.Id">@realm.DisplayName</MudSelectItem>
