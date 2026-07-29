@@ -26,6 +26,8 @@ public sealed class SetupRedirectMiddleware
         "/_blazor",       // Blazor Server SignalR hub
         "/_framework",    // Blazor JS resources
         "/_content",      // Static assets (MudBlazor, etc.)
+        "/app.js",
+        "/app.css",
         "/css",
         "/js",
         "/favicon",
