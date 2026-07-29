@@ -52,15 +52,19 @@
             <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
                 Continue from a PostgreSQL .sql backup instead of creating a new admin account.
             </MudText>
-            <InputFile id="@BackupInputId"
-                       OnChange="SelectBackup"
-                       accept=".sql"
-                       disabled="@IsProcessing"
-                       class="setup-backup-file-input" />
-            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="OpenBackupPickerAsync"
-                       Disabled="@IsProcessing" aria-controls="@BackupInputId">
-                Restore from Backup
-            </MudButton>
+            <MudFileUpload T="IBrowserFile"
+                           FilesChanged="@SelectBackupFile"
+                           Accept=".sql"
+                           Disabled="@IsProcessing">
+                <CustomContent Context="fileUpload">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                               Disabled="@IsProcessing"
+                               StartIcon="@Icons.Material.Filled.UploadFile"
+                               OnClick="@fileUpload.OpenFilePickerAsync">
+                        Restore from Backup
+                    </MudButton>
+                </CustomContent>
+            </MudFileUpload>
             @if (IsRestoreMode)
             {
                 @if (SelectedBackup is not null)
@@ -167,13 +171,6 @@
 <style>
 /* ── Setup Wizard — Layout & Spacing Cleanup ─────────────── */
 
-/* Step 1 restore section: file input should be block-level
-   so the "Restore from Backup" button doesn't sit beside it */
-.setup-backup-file-input {
-    display: block;
-    margin-bottom: 0.75rem;
-}
-
 /* Step 1 restore button (last element when restore mode is off) */
 .mud-step-body .mud-button-outlined:last-child {
     margin-top: 0.75rem;
@@ -208,7 +205,6 @@
 </style>
 
 @code {
-    private const string BackupInputId = "setup-backup-file";
     private MudStepper? _stepper;
     private int _activeIndex;
 
@@ -246,18 +242,10 @@
         InfoMessage = "A setup code has been printed to the Docker logs. Check the container logs to retrieve it.";
     }
 
-    private async Task OpenBackupPickerAsync()
+    private void SelectBackupFile(IBrowserFile file)
     {
         IsRestoreMode = true;
-        RestoreErrorMessage = null;
-        InfoMessage = "Select a PostgreSQL .sql backup file to restore.";
-        await JS.InvokeVoidAsync("sealForge.openFilePicker", BackupInputId);
-    }
-
-    private void SelectBackup(InputFileChangeEventArgs args)
-    {
-        IsRestoreMode = true;
-        SelectedBackup = args.File;
+        SelectedBackup = file;
         var validation = RestoreService.ValidateBackupFile(SelectedBackup.Name, SelectedBackup.Size);
         RestoreErrorMessage = validation.IsValid ? null : validation.ErrorMessage;
     }
