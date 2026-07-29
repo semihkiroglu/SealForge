@@ -3,6 +3,7 @@ const retryButton = document.getElementById("components-reconnect-button");
 const resumeButton = document.getElementById("components-resume-button");
 
 reconnectModal.addEventListener("components-reconnect-state-changed", handleReconnectStateChanged);
+reconnectModal.addEventListener("cancel", event => event.preventDefault());
 retryButton.addEventListener("click", retry);
 resumeButton.addEventListener("click", resume);
 
