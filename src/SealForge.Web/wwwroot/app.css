@@ -375,46 +375,54 @@ html[data-theme-mode="light"] {
     }
 }
 
-/* ── Blazor 10 ReconnectModal (dark mode) ────────────────── */
-/* Targets the built-in <dialog id="components-reconnect-modal"> */
-#components-reconnect-modal {
-    padding: 0;
-    border: 0;
-    border-radius: 12px;
+/* ── Blazor Server built-in reconnection overlay (dark mode) ── */
+/* Built-in Blazor 10 generates: .components-reconnect-overlay > .components-reconnect-dialog */
+.components-reconnect-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+html[data-theme-mode="dark"] .components-reconnect-overlay {
+    background: rgba(0, 0, 0, 0.7);
+}
+
+.components-reconnect-dialog {
     background: #fff;
     color: #1f2937;
+    padding: 2rem 2.5rem;
+    border-radius: 12px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+    text-align: center;
     max-width: 420px;
     font-family: "Inter", system-ui, sans-serif;
 }
 
-html[data-theme-mode="dark"] #components-reconnect-modal {
+html[data-theme-mode="dark"] .components-reconnect-dialog {
     background: #1e1e24;
     color: #f3f4f6;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 
-#components-reconnect-modal::backdrop {
-    background: rgba(0, 0, 0, 0.5);
-}
-
-html[data-theme-mode="dark"] #components-reconnect-modal::backdrop {
-    background: rgba(0, 0, 0, 0.7);
-}
-
-#components-reconnect-modal .components-reconnect-container {
-    padding: 2rem 2.5rem;
-    text-align: center;
-}
-
-#components-reconnect-modal p {
+.components-reconnect-dialog p {
     margin: 1rem 0;
     font-size: 0.9375rem;
     line-height: 1.5;
     color: inherit;
 }
 
-#components-reconnect-modal button {
+html[data-theme-mode="dark"] .components-reconnect-dialog p {
+    color: #e5e7eb;
+}
+
+.components-reconnect-dialog button {
     margin-top: 1rem;
     padding: 0.5rem 1.5rem;
     border: none;
@@ -427,23 +435,19 @@ html[data-theme-mode="dark"] #components-reconnect-modal::backdrop {
     font-family: inherit;
 }
 
-html[data-theme-mode="dark"] #components-reconnect-modal button {
-    background: #6366f1;
-}
-
-#components-reconnect-modal button:hover {
+.components-reconnect-dialog button:hover {
     background: #4f46e5;
 }
 
 /* Rejoining animation rings */
-#components-reconnect-modal .components-rejoining-animation {
+.components-rejoining-animation {
     display: flex;
     justify-content: center;
     gap: 8px;
     margin-bottom: 1rem;
 }
 
-#components-reconnect-modal .components-rejoining-animation div {
+.components-rejoining-animation div {
     width: 12px;
     height: 12px;
     border-radius: 50%;
@@ -451,7 +455,7 @@ html[data-theme-mode="dark"] #components-reconnect-modal button {
     animation: sf-reconnect-pulse 1.2s ease-in-out infinite;
 }
 
-#components-reconnect-modal .components-rejoining-animation div:nth-child(2) {
+.components-rejoining-animation div:nth-child(2) {
     animation-delay: 0.4s;
 }
 
@@ -460,28 +464,6 @@ html[data-theme-mode="dark"] #components-reconnect-modal button {
     40% { opacity: 1; transform: scale(1.1); }
 }
 
-html[data-theme-mode="dark"] #components-reconnect-modal .components-rejoining-animation div {
+html[data-theme-mode="dark"] .components-rejoining-animation div {
     background: #818cf8;
-}
-
-/* Text visibility — Blazor toggles these classes */
-#components-reconnect-modal .components-reconnect-first-attempt-visible,
-#components-reconnect-modal .components-reconnect-repeated-attempt-visible,
-#components-reconnect-modal .components-reconnect-failed-visible,
-#components-reconnect-modal .components-pause-visible,
-#components-reconnect-modal .components-resume-failed-visible {
-    display: none;
-}
-
-/* Keep existing visibility logic — Blazor handles show/hide via these classes */
-#components-reconnect-modal.components-reconnect-show .components-reconnect-first-attempt-visible,
-#components-reconnect-modal.components-reconnect-retrying .components-reconnect-repeated-attempt-visible,
-#components-reconnect-modal.components-reconnect-failed .components-reconnect-failed-visible,
-#components-reconnect-modal.components-pause .components-pause-visible,
-#components-reconnect-modal.components-resume-failed .components-resume-failed-visible {
-    display: block;
-}
-
-html[data-theme-mode="dark"] #components-reconnect-modal p {
-    color: #e5e7eb;
 }
