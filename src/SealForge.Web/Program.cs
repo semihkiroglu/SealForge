@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
@@ -156,6 +155,16 @@ builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionA
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();
+
+var workerStatusApiUrl = builder.Configuration["Worker:StatusApiUrl"]
+    ?? "http://sealforge-worker-jsign:8081/";
+var workerStatusApiTimeoutSeconds = builder.Configuration.GetValue(
+    "Worker:StatusApiTimeoutSeconds", 5);
+builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+});
 
 // ── Authentication ───────────────────────────────────────────────
 builder.Services
