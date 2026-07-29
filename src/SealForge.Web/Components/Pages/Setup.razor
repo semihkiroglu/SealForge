@@ -33,6 +33,7 @@
         <ActionContent />
         <ChildContent>
         <MudStep Title="Initial Setup">
+            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Welcome to SealForge. Enter the setup code from the Docker logs to begin.
             </MudText>
@@ -93,9 +94,11 @@
                     </MudButton>
                 </div>
             }
+            </div>
         </MudStep>
 
         <MudStep Title="Create Admin Account">
+            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Create the first administrative user for SealForge.
             </MudText>
@@ -114,9 +117,11 @@
                        Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
             </MudButton>
+            </div>
         </MudStep>
 
         <MudStep Title="Enroll TOTP">
+            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Set up two-factor authentication using an authenticator app.
             </MudText>
@@ -153,9 +158,11 @@
                        Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
             </MudButton>
+            </div>
         </MudStep>
 
         <MudStep Title="Recovery Codes">
+            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 MFA setup is complete. Save your recovery codes before continuing to login.
             </MudText>
@@ -183,6 +190,7 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="FinishSetupAsync" FullWidth="true">
                 Continue to Login
             </MudButton>
+            </div>
         </MudStep>
         </ChildContent>
     </MudStepper>
@@ -547,6 +555,28 @@
         {
             Logger.LogWarning(ex, "Unable to copy recovery codes to the clipboard.");
             InfoMessage = "Could not copy automatically. Select and copy manually.";
+        }
+    }
+
+    private async Task OnSetupKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            switch (_activeIndex)
+            {
+                case 0:
+                    await ValidateCodeAsync();
+                    break;
+                case 1:
+                    await ProceedToTotpAsync();
+                    break;
+                case 2:
+                    await VerifyTotpAsync();
+                    break;
+                case 3:
+                    await FinishSetupAsync();
+                    break;
+            }
         }
     }
 }
