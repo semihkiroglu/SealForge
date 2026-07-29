@@ -37,7 +37,7 @@
 
         <MudTextField @bind-Value="recoveryCodesDisplay" Label="Recovery Codes"
                       Variant="Variant.Outlined" Lines="5" ReadOnly="true"
-                      Class="mb-4 font-monospace" />
+                      Margin="Margin.Dense" Class="mb-4 font-monospace" />
 
         <div class="d-flex gap-2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToApp">
@@ -78,7 +78,8 @@
 
         <MudTextField @bind-Value="verificationCode" Label="Verification Code"
                       Variant="Variant.Outlined" MaxLength="6"
-                      Placeholder="000000" Disabled="@isVerifying" Class="mb-4" />
+                      Placeholder="000000" Disabled="@isVerifying"
+                      Margin="Margin.Dense" Required="true" Class="mb-4" />
 
         <div class="d-flex gap-2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary"
