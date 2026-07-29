@@ -1,6 +1,10 @@
 // SealForge — Admin UI helpers
-const themeStorageKey = 'sealforge-theme';
 const themeCookieName = 'sealforge-theme';
+
+function _getCookie(name) {
+    const match = document.cookie.match(new RegExp('(?:^| )' + name + '=([^;]+)'));
+    return match ? decodeURIComponent(match[1]) : null;
+}
 
 window.SealForge = {
     // ── Clipboard ───────────────────────────────────────
@@ -49,7 +53,7 @@ window.SealForge = {
     theme: {
         get: function () {
             try {
-                return window.localStorage.getItem(themeStorageKey) === 'dark';
+                return _getCookie(themeCookieName) === 'dark';
             } catch {
                 return false;
             }
@@ -57,12 +61,6 @@ window.SealForge = {
 
         set: function (isDarkMode) {
             const mode = isDarkMode ? 'dark' : 'light';
-
-            try {
-                window.localStorage.setItem(themeStorageKey, mode);
-            } catch {
-                // localStorage can be unavailable in privacy-restricted contexts.
-            }
 
             window.document.documentElement.dataset.themeMode = mode;
             window.document.documentElement.style.colorScheme = mode;
