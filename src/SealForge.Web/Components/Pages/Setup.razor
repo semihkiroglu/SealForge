@@ -33,7 +33,7 @@
         <ActionContent />
         <ChildContent>
         <MudStep Title="Initial Setup">
-            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
+            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Welcome to SealForge. Enter the setup code from the Docker logs to begin.
             </MudText>
@@ -98,7 +98,7 @@
         </MudStep>
 
         <MudStep Title="Create Admin Account">
-            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
+            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Create the first administrative user for SealForge.
             </MudText>
@@ -121,7 +121,7 @@
         </MudStep>
 
         <MudStep Title="Enroll TOTP">
-            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
+            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Set up two-factor authentication using an authenticator app.
             </MudText>
@@ -162,7 +162,7 @@
         </MudStep>
 
         <MudStep Title="Recovery Codes">
-            <div @onkeydown="OnSetupKeyDown" @onkeydown:preventDefault>
+            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 MFA setup is complete. Save your recovery codes before continuing to login.
             </MudText>
