@@ -282,3 +282,95 @@ h1:focus {
 .table-modern tbody tr:hover {
     background-color: rgba(79,70,229,0.03);
 }
+
+/* ── Theme persistence bootstrap ────────────────────────── */
+html[data-theme-mode="dark"] {
+    --sf-bg: #0f1117;
+    --sf-surface: #1a1d23;
+    --sf-border: #2a2d35;
+    --sf-text: #f3f4f6;
+    --sf-muted: #9ca3af;
+    --sf-accent: #818cf8;
+    --sf-accent-hover: #a5b4fc;
+    color-scheme: dark;
+}
+
+html[data-theme-mode="light"] {
+    color-scheme: light;
+}
+
+/* ── Initial setup step indicator ────────────────────────── */
+.setup-stepper {
+    min-width: 0;
+}
+
+.setup-stepper-nav {
+    display: flex;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden !important;
+}
+
+.setup-stepper-nav > .mud-step {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0.75rem 0.35rem;
+}
+
+.setup-stepper-nav > .mud-step .mud-step-label {
+    min-width: 0;
+}
+
+.setup-stepper-nav > .mud-step .mud-step-label-content {
+    min-width: 0;
+}
+
+.setup-stepper-nav > .mud-step .mud-step-label-content-title {
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.setup-stepper-nav > .mud-stepper-nav-connector {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-inline: -0.35rem;
+}
+
+@media (max-width: 600px) {
+    .setup-card {
+        padding: 1rem !important;
+    }
+
+    .setup-stepper-nav {
+        flex-wrap: wrap;
+        row-gap: 0.25rem;
+    }
+
+    .setup-stepper-nav > .mud-step {
+        flex: 1 1 50%;
+        max-width: 50%;
+        box-sizing: border-box;
+        padding: 0.5rem 0.25rem;
+    }
+
+    .setup-stepper-nav > .mud-stepper-nav-connector {
+        display: none;
+    }
+
+    .setup-stepper-nav > .mud-step .mud-step-label {
+        gap: 4px;
+    }
+
+    .setup-stepper-nav > .mud-step .mud-step-label-icon {
+        width: 20px;
+        height: 20px;
+        font-size: 10px;
+    }
+
+    .setup-stepper-nav > .mud-step .mud-step-label-content-title {
+        font-size: 0.6875rem;
+    }
+}

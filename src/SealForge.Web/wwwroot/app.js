@@ -1,6 +1,6 @@
 // SealForge — Admin UI helpers
-const themeStorageKey = 'sealforge-theme-mode';
-const themeCookieName = 'sealforge-theme-mode';
+const themeStorageKey = 'sealforge-theme';
+const themeCookieName = 'sealforge-theme';
 
 window.SealForge = {
     // ── Clipboard ───────────────────────────────────────

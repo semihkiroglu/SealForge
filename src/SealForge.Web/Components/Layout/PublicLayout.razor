@@ -1,6 +1,8 @@
 @inherits LayoutComponentBase
+@inject IJSRuntime JS
+@inject IHttpContextAccessor HttpContextAccessor
 
-<MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" ObserveSystemDarkModeChange="false" />
 <MudDialogProvider />
 <MudSnackbarProvider />
 
@@ -16,7 +18,7 @@
             <MudSpacer />
             <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                            Color="Color.Inherit"
-                           OnClick="@((e) => _isDarkMode = !_isDarkMode)" />
+                           OnClick="ToggleThemeAsync" />
         </MudContainer>
     </MudAppBar>
 
@@ -44,6 +46,36 @@
 </style>
 
 @code {
+    private const string ThemeCookieName = "sealforge-theme";
     private bool _isDarkMode;
     private readonly MudTheme _theme = SealForge.Web.Theme.AppTheme.Instance;
+
+    protected override void OnInitialized()
+    {
+        _isDarkMode = string.Equals(
+            HttpContextAccessor.HttpContext?.Request.Cookies[ThemeCookieName],
+            "dark",
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var storedDarkMode = await JS.InvokeAsync<bool>("SealForge.theme.get");
+        if (storedDarkMode != _isDarkMode)
+        {
+            _isDarkMode = storedDarkMode;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        _isDarkMode = !_isDarkMode;
+        await JS.InvokeVoidAsync("SealForge.theme.set", _isDarkMode);
+    }
 }
