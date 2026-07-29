@@ -219,7 +219,10 @@ public class UiLayoutSeparationTests
     public void ApiDocsPage_DoesNotUseArtifactTypeFormField()
     {
         var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        Assert.DoesNotContain("artifactType", content);
+        // ApiDocs contains example JSON with "artifactType" as a property name,
+        // which is the actual API schema response. Ensure there's no Blazor form
+        // field binding (MudSelect, MudTextField) that would indicate a live form control.
+        Assert.DoesNotContain("@bind-Value=\"artifactType", content);
     }
 
     [Fact]
@@ -352,5 +355,22 @@ public class UiLayoutSeparationTests
     // ── No residual Microsoft scaffold in app.css ───────────
 
     // ── Modern UI layout classes (beta.3) ─────────────────────
+
+    [Theory]
+    [InlineData("Setup.razor", "Continue to Login")]
+    [InlineData("MfaReenroll.razor", "Continue to Application")]
+    public void RecoveryCodeSetup_UsesConsistentPresentation(string pageFile, string completionText)
+    {
+        var content = ReadFileFromWeb($"Components/Pages/{pageFile}");
+
+        Assert.Contains("Label=\"Recovery Codes\"", content);
+        Assert.Contains("Lines=\"10\"", content);
+        Assert.Contains("Color=\"Color.Secondary\"", content);
+        Assert.Contains("Copy Recovery Codes", content);
+        Assert.Contains("FullWidth=\"true\"", content);
+        Assert.Contains(completionText, content);
+        Assert.DoesNotContain("📋", content);
+        Assert.DoesNotContain("✅", content);
+    }
 
 }
