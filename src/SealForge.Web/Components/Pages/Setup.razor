@@ -83,10 +83,10 @@
                 }
                 <div class="d-flex gap-2 mt-4">
                     <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="RestoreBackupAsync"
-                               Disabled="@(IsProcessing || SelectedBackup is null)" Class="flex-fill">
+                               Disabled="@(IsProcessing || SelectedBackup is null)" Style="flex: 1;">
                         @(IsProcessing ? "Restoring..." : "Restore Selected Backup")
                     </MudButton>
-                    <MudButton Variant="Variant.Text" OnClick="ReturnToFreshSetup" Disabled="@IsProcessing" Class="flex-fill">
+                    <MudButton Variant="Variant.Text" OnClick="ReturnToFreshSetup" Disabled="@IsProcessing" Style="flex: 1;">
                         Start from Scratch
                     </MudButton>
                 </div>
