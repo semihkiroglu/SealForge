@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Identity
 @using Microsoft.EntityFrameworkCore
 @using OtpNet
+@using QRCoder
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
@@ -123,13 +124,21 @@
             {
                 <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
             }
+            @if (!string.IsNullOrEmpty(TotpQrCodeBase64))
+            {
+                <div class="d-flex justify-center mb-4">
+                    <img src="data:image/png;base64,@TotpQrCodeBase64"
+                         alt="TOTP QR Code"
+                         style="width: 200px; height: 200px; image-rendering: pixelated;" />
+                </div>
+            }
             <MudTextField Value="@TotpSecret" Label="Secret Key" Variant="Variant.Outlined"
                           ReadOnly="true" Class="font-monospace mb-2" />
             <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-2">
                 Copy Secret
             </MudButton>
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-4 mb-6">
-                Enter this key into your authenticator app (e.g., Google Authenticator, Authy).
+                Scan the QR code with your authenticator app, or enter the secret key manually.
             </MudText>
             <MudTextField @bind-Value="TotpCodeInput" Label="Verification Code" Variant="Variant.Outlined"
                           Placeholder="000000" MaxLength="6" />
@@ -241,6 +250,7 @@
     private string? Password { get; set; }
     private string? ConfirmPassword { get; set; }
     private string TotpSecret { get; set; } = "";
+    private string? TotpQrCodeBase64 { get; set; }
     private string? TotpCodeInput { get; set; }
     private List<string> RecoveryCodesList { get; set; } = new();
     private bool IsRestoreMode { get; set; }
@@ -448,8 +458,17 @@
             var secretKey = KeyGeneration.GenerateRandomKey(20);
             TotpSecret = Base32Encoding.ToString(secretKey);
 
+            // Generate QR code for TOTP enrollment
+            var issuer = Uri.EscapeDataString("SealForge");
+            var account = Uri.EscapeDataString(AdminUsername ?? "admin");
+            var otpauthUri = $"otpauth://totp/{issuer}:{account}?secret={TotpSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+            using var qrGenerator = new QRCodeGenerator();
+            using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCodeGenerator.ECCLevel.M);
+            using var qrCode = new PngByteQRCode(qrData);
+            TotpQrCodeBase64 = Convert.ToBase64String(qrCode.GetGraphic(4));
+
             _activeIndex = 2;
-            InfoMessage = "Enter the secret key into your authenticator app.";
+            InfoMessage = "Scan the QR code with your authenticator app, or enter the secret key manually.";
         }
         catch (Exception ex)
         {
