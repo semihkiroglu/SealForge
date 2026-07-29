@@ -26,7 +26,6 @@
 
     @if (state == ReenrollState.SetupComplete)
     {
-        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">MFA Setup Complete</MudText>
         <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
             Your TOTP MFA has been re-enrolled successfully. Save your recovery codes before continuing to the application.
@@ -50,11 +49,9 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToApp" FullWidth="true">
             Continue to Application
         </MudButton>
-        </div>
     }
     else if (state == ReenrollState.Verifying)
     {
-        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">Step 2: Verify TOTP Code</MudText>
         <MudText Class="mb-4 mud-text-secondary">
             Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator),
@@ -84,7 +81,8 @@
         <MudTextField @bind-Value="verificationCode" Label="Verification Code"
                       Variant="Variant.Outlined" MaxLength="6"
                       Placeholder="000000" Disabled="@isVerifying"
-                      Margin="Margin.Dense" Required="true" Class="mb-4" />
+                      Margin="Margin.Dense" Required="true" Immediate="true"
+                      OnKeyDown="OnReenrollKeyDown" Class="mb-4" />
 
         <div class="d-flex gap-2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary"
@@ -95,11 +93,9 @@
                 Start Over
             </MudButton>
         </div>
-        </div>
     }
     else if (state == ReenrollState.SettingUp)
     {
-        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">Step 1: Set Up Authenticator App</MudText>
 
         <MudAlert Severity="Severity.Info" Class="mb-4">
@@ -115,11 +111,9 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BeginSetup" FullWidth="true">
             Begin Setup
         </MudButton>
-        </div>
     }
     else
     {
-        <div @onkeydown="OnReenrollKeyDown">
         <MudText Typo="Typo.h5" GutterBottom="true">Access Restricted</MudText>
         <MudText Class="mb-4">
             You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.
@@ -127,7 +121,6 @@
         <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" FullWidth="true">
             Log Out and Return to Login
         </MudButton>
-        </div>
     }
 </MudPaper>
 
@@ -364,21 +357,12 @@
 
     private async Task OnReenrollKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter" && !e.ShiftKey)
+        if (e.Key != "Enter" || e.ShiftKey || e.Repeat || isVerifying)
         {
-            switch (state)
-            {
-                case ReenrollState.SettingUp:
-                    await BeginSetup();
-                    break;
-                case ReenrollState.Verifying:
-                    await VerifyCode();
-                    break;
-                case ReenrollState.SetupComplete:
-                    ProceedToApp();
-                    break;
-            }
+            return;
         }
+
+        await VerifyCode();
     }
 
     private void ProceedToApp()

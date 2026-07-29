@@ -33,7 +33,6 @@
         <ActionContent />
         <ChildContent>
         <MudStep Title="Initial Setup">
-            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Welcome to SealForge. Enter the setup code from the Docker logs to begin.
             </MudText>
@@ -46,7 +45,8 @@
                 <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
             }
             <MudTextField @bind-Value="SetupCodeInput" Label="Setup Code" Variant="Variant.Outlined"
-                          Placeholder="Paste the setup code here" Margin="Margin.Dense" Class="font-monospace mb-4" />
+                          Placeholder="Paste the setup code here" Margin="Margin.Dense"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="font-monospace mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ValidateCodeAsync"
                        Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
@@ -94,11 +94,9 @@
                     </MudButton>
                 </div>
             }
-            </div>
         </MudStep>
 
         <MudStep Title="Create Admin Account">
-            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Create the first administrative user for SealForge.
             </MudText>
@@ -106,22 +104,25 @@
             {
                 <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
             }
-            <MudTextField @bind-Value="DisplayName" Label="Display Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
-            <MudTextField @bind-Value="Email" Label="Email" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
-            <MudTextField @bind-Value="AdminUsername" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
+            <MudTextField @bind-Value="DisplayName" Label="Display Name" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
+            <MudTextField @bind-Value="Email" Label="Email" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
+            <MudTextField @bind-Value="AdminUsername" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudTextField @bind-Value="Password" Label="Password (min. 12 characters)" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" InputType="InputType.Password" Class="mb-4" />
+                          Margin="Margin.Dense" InputType="InputType.Password"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudTextField @bind-Value="ConfirmPassword" Label="Confirm Password" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" InputType="InputType.Password" Class="mb-4" />
+                          Margin="Margin.Dense" InputType="InputType.Password"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToTotpAsync"
                        Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
             </MudButton>
-            </div>
         </MudStep>
 
         <MudStep Title="Enroll TOTP">
-            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 Set up two-factor authentication using an authenticator app.
             </MudText>
@@ -150,7 +151,8 @@
                 Scan the QR code with your authenticator app, or enter the secret key manually.
             </MudText>
             <MudTextField @bind-Value="TotpCodeInput" Label="Verification Code" Variant="Variant.Outlined"
-                          Placeholder="000000" MaxLength="6" Margin="Margin.Dense" Class="mb-4" />
+                          Placeholder="000000" MaxLength="6" Margin="Margin.Dense"
+                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-6">
                 Enter the 6-digit code from your authenticator app to verify.
             </MudText>
@@ -158,11 +160,9 @@
                        Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
             </MudButton>
-            </div>
         </MudStep>
 
         <MudStep Title="Recovery Codes">
-            <div @onkeydown="OnSetupKeyDown">
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 MFA setup is complete. Save your recovery codes before continuing to login.
             </MudText>
@@ -190,7 +190,6 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="FinishSetupAsync" FullWidth="true">
                 Continue to Login
             </MudButton>
-            </div>
         </MudStep>
         </ChildContent>
     </MudStepper>
@@ -560,23 +559,22 @@
 
     private async Task OnSetupKeyDown(KeyboardEventArgs e)
     {
-        if (e.Key == "Enter" && !e.ShiftKey)
+        if (e.Key != "Enter" || e.ShiftKey || e.Repeat || IsProcessing)
         {
-            switch (_activeIndex)
-            {
-                case 0:
-                    await ValidateCodeAsync();
-                    break;
-                case 1:
-                    await ProceedToTotpAsync();
-                    break;
-                case 2:
-                    await VerifyTotpAsync();
-                    break;
-                case 3:
-                    await FinishSetupAsync();
-                    break;
-            }
+            return;
+        }
+
+        switch (_activeIndex)
+        {
+            case 0:
+                await ValidateCodeAsync();
+                break;
+            case 1:
+                await ProceedToTotpAsync();
+                break;
+            case 2:
+                await VerifyTotpAsync();
+                break;
         }
     }
 }
