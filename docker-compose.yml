@@ -89,7 +89,11 @@ services:
       sealforge:
         ipv4_address: 172.30.0.4
     # No public ports exposed
-    # privileged: true  # LAST RESORT only — see docs
+    privileged: true    # USB eToken 5110+ CC passthrough (requires physical device)
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+    # On Windows Docker Desktop, install usbipd-win (https://github.com/dorssel/usbipd-win)
+    # and bind the eToken before starting the container: usbipd bind --busid <bus-id>
     logging: *default-logging
 
   postgres:
