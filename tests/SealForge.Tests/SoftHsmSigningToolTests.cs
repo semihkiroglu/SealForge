@@ -83,8 +83,8 @@ public class SoftHsmSigningToolTests
     [Fact]
     public void IsAvailable_ReturnsBoolean()
     {
-        var result = SoftHsmSigningTool.IsAvailable();
-        Assert.True(result is true or false);
+        // Verifies the method is callable and returns without throwing
+        _ = SoftHsmSigningTool.IsAvailable();
     }
 
     [Fact]
