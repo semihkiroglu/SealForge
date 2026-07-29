@@ -409,6 +409,39 @@ public class UiLayoutSeparationTests
         Assert.Contains("TryRedirectAfterLogin(result, \"/mfa-reenroll\"", content);
     }
 
+    [Theory]
+    [InlineData("Setup.razor", 7)]
+    [InlineData("Login.razor", 4)]
+    [InlineData("MfaReenroll.razor", 1)]
+    [InlineData("PasswordReset.razor", 3)]
+    public void EnterActions_AreScopedToInputsWithImmediateBinding(string pageFile, int expectedInputCount)
+    {
+        var content = ReadFileFromWeb($"Components/Pages/{pageFile}");
+        var inputHandlers = Regex.Matches(content, @"<MudTextField\b[\s\S]*?/>")
+            .Select(match => match.Value)
+            .Where(field => field.Contains("OnKeyDown=", StringComparison.Ordinal))
+            .ToList();
+
+        Assert.DoesNotContain("<div @onkeydown=", content);
+        Assert.Equal(expectedInputCount, inputHandlers.Count);
+        Assert.All(inputHandlers, field => Assert.Contains("Immediate=\"true\"", field));
+    }
+
+    [Fact]
+    public void Login_RecoveryCodeEnterUsesRecoveryCodeAction()
+    {
+        var content = ReadFileFromWeb("Components/Pages/Login.razor");
+        var recoveryCodeInput = Regex.Matches(content, @"<MudTextField\b[\s\S]*? />")
+            .Select(match => match.Value)
+            .SingleOrDefault(field => field.Contains("@bind-Value=\"RecoveryCode\"", StringComparison.Ordinal));
+
+        Assert.NotNull(recoveryCodeInput);
+        Assert.Contains("OnKeyDown=\"OnRecoveryCodeKeyDown\"", recoveryCodeInput);
+        Assert.Matches(
+            @"private async Task OnRecoveryCodeKeyDown\([\s\S]*?await LoginWithRecoveryCode\(\);",
+            content);
+    }
+
     [Fact]
     public void MfaReenroll_GeneratesPngQrCodeDataUri()
     {
