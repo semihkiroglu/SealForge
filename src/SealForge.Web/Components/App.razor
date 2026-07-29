@@ -10,10 +10,12 @@
     <script src="/app.js"></script>
     <link href="/_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
     <link href="/app.css" rel="stylesheet" />
+    <link href="@Assets["SealForge.Web.styles.css"]" rel="stylesheet" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 <body>
     <Routes @rendermode="InteractiveServer" />
+    <ReconnectModal />
     <script src="_framework/blazor.web.js"></script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
 </body>

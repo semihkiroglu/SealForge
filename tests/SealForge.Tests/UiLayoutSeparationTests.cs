@@ -436,6 +436,55 @@ public class UiLayoutSeparationTests
         Assert.Contains("MfaAuthenticatedClaim", content);
     }
 
+    // ── Blazor reconnect UI ──────────────────────────────────
+
+    [Fact]
+    public void App_ProvidesCustomReconnectModalInsteadOfFrameworkShadowDomFallback()
+    {
+        var content = ReadFileFromWeb("Components/App.razor");
+
+        Assert.Contains("@Assets[\"SealForge.Web.styles.css\"]", content);
+        Assert.Contains("<ReconnectModal />", content);
+    }
+
+    [Fact]
+    public void ReconnectModal_CoversEveryDotNet10ReconnectState()
+    {
+        var markup = ReadFileFromWeb("Components/Layout/ReconnectModal.razor");
+        var styles = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.css");
+        var script = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.js");
+
+        Assert.Contains("<dialog id=\"components-reconnect-modal\"", markup);
+        Assert.Contains("components-reconnect-first-attempt-visible", markup);
+        Assert.Contains("components-reconnect-repeated-attempt-visible", markup);
+        Assert.Contains("components-reconnect-failed-visible", markup);
+        Assert.Contains("components-pause-visible", markup);
+        Assert.Contains("components-resume-failed-visible", markup);
+
+        Assert.Contains("components-reconnect-show", styles);
+        Assert.Contains("components-reconnect-retrying", styles);
+        Assert.Contains("components-reconnect-failed", styles);
+        Assert.Contains("components-reconnect-paused", styles);
+        Assert.Contains("components-reconnect-resume-failed", styles);
+
+        Assert.Contains("Blazor.reconnect()", script);
+        Assert.Contains("Blazor.resumeCircuit()", script);
+        Assert.Contains("visibilitychange", script);
+    }
+
+    [Fact]
+    public void ReconnectModal_UsesPersistedMudBlazorThemeForLightAndDarkModes()
+    {
+        var styles = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.css");
+
+        Assert.Contains("#components-reconnect-modal", styles);
+        Assert.Contains("html[data-theme-mode=\"dark\"] #components-reconnect-modal", styles);
+        Assert.Contains("var(--mud-palette-surface", styles);
+        Assert.Contains("var(--mud-palette-text-primary", styles);
+        Assert.Contains("var(--mud-palette-primary", styles);
+        Assert.DoesNotContain("background-color: white", styles);
+    }
+
     // ── No residual Microsoft scaffold in app.css ───────────
 
     // ── Modern UI layout classes (beta.3) ─────────────────────
