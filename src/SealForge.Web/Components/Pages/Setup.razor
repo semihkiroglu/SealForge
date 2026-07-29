@@ -43,7 +43,7 @@
                 <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
             }
             <MudTextField @bind-Value="SetupCodeInput" Label="Setup Code" Variant="Variant.Outlined"
-                          Placeholder="Paste the setup code here" Class="font-monospace" />
+                          Placeholder="Paste the setup code here" Class="font-monospace mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ValidateCodeAsync"
                        Disabled="@IsProcessing" Class="mt-6 w-100">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
@@ -57,7 +57,8 @@
             <MudFileUpload T="IBrowserFile"
                            FilesChanged="@SelectBackupFile"
                            Accept=".sql"
-                           Disabled="@IsProcessing">
+                           Disabled="@IsProcessing"
+                           Style="width: 100%; display: block;">
                 <CustomContent Context="fileUpload">
                     <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
                                Disabled="@IsProcessing"
@@ -100,13 +101,13 @@
             {
                 <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
             }
-            <MudTextField @bind-Value="DisplayName" Label="Display Name" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="Email" Label="Email" Variant="Variant.Outlined" Margin="Margin.Dense" />
-            <MudTextField @bind-Value="AdminUsername" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            <MudTextField @bind-Value="DisplayName" Label="Display Name" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
+            <MudTextField @bind-Value="Email" Label="Email" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
+            <MudTextField @bind-Value="AdminUsername" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-4" />
             <MudTextField @bind-Value="Password" Label="Password (min. 12 characters)" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" InputType="InputType.Password" />
+                          Margin="Margin.Dense" InputType="InputType.Password" Class="mb-4" />
             <MudTextField @bind-Value="ConfirmPassword" Label="Confirm Password" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" InputType="InputType.Password" />
+                          Margin="Margin.Dense" InputType="InputType.Password" Class="mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToTotpAsync"
                        Disabled="@IsProcessing" Class="mt-6 w-100">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
@@ -134,15 +135,15 @@
                 </div>
             }
             <MudTextField Value="@TotpSecret" Label="Secret Key" Variant="Variant.Outlined"
-                          ReadOnly="true" Class="font-monospace mb-2" />
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-2">
+                          ReadOnly="true" Class="font-monospace mb-4" />
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-4">
                 Copy Secret
             </MudButton>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-4 mb-6">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">
                 Scan the QR code with your authenticator app, or enter the secret key manually.
             </MudText>
             <MudTextField @bind-Value="TotpCodeInput" Label="Verification Code" Variant="Variant.Outlined"
-                          Placeholder="000000" MaxLength="6" />
+                          Placeholder="000000" MaxLength="6" Class="mb-4" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-6">
                 Enter the 6-digit code from your authenticator app to verify.
             </MudText>
@@ -180,21 +181,20 @@
 </MudPaper>
 
 <style>
-/* ── Setup Wizard — Layout & Spacing Cleanup ─────────────── */
+/* ── Setup Wizard — Button & Layout Cleanup ─────────────── */
 
-/* Step 1 restore button (last element when restore mode is off) */
-.mud-step-body .mud-button-outlined:last-child {
-    margin-top: 0.75rem;
+/* All w-100 buttons inside step content must really fill the width */
+.mud-step-body > .mud-button.w-100,
+.mud-step-body .mud-fileupload .mud-button.w-100,
+.mud-step-body > div > .mud-button.w-100 {
+    width: 100% !important;
 }
 
-/* Step 3: Verify button — margin now set via inline Class="mt-6" */
-.mud-step-body .mud-button-filled.mud-button-primary:last-child {
-    margin-top: 0;
-}
-
-/* Step 4: Done button wrapped in a div — add top spacing */
-.mud-step-body > div:last-child > .mud-button.mud-button-filled.mud-button-success {
-    margin-top: 1.5rem;
+/* Step 1 restore mode side-by-side buttons */
+.mud-step-body .d-flex.gap-2 .mud-button.flex-fill {
+    flex: 1 1 0%;
+    min-width: 0;
+    text-align: center;
 }
 
 /* Caption texts inside step content — ensure block display */
