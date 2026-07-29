@@ -1118,7 +1118,7 @@ public class InteractiveLoginServiceContractTests
         var auditService = new RecordingAuditService();
         var service = new InteractiveLoginService(db, policy, protector, logger, auditService);
 
-        var result = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", "wrong-recovery-code");
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", "wrong-recovery-code");
 
         Assert.False(result.Success);
         Assert.Contains(auditService.AuditRecords, r =>
@@ -1690,7 +1690,7 @@ public class SecurityStampClaimTests
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
         var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
-        var result = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", "test-recovery-code");
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", "test-recovery-code");
 
         Assert.True(result.Success);
         Assert.NotNull(result.Principal);
@@ -3001,7 +3001,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
         var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
-        var result = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", codeValue);
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", codeValue);
 
         Assert.True(result.Success);
         Assert.NotNull(result.Principal);
@@ -3016,7 +3016,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
         var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
-        var result = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", "wrong-recovery-code");
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", "wrong-recovery-code");
 
         Assert.False(result.Success);
         Assert.Null(result.Principal);
@@ -3032,11 +3032,11 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
 
         // First use — should succeed
-        var firstResult = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", codeValue);
+        var firstResult = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", codeValue);
         Assert.True(firstResult.Success);
 
         // Re-use the same code — should fail because it is now marked used
-        var secondResult = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", codeValue);
+        var secondResult = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", codeValue);
         Assert.False(secondResult.Success);
         Assert.Null(secondResult.Principal);
     }
@@ -3053,7 +3053,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         var code = db.RecoveryCodes.First();
         Assert.Null(code.UsedAt); // Not yet used
 
-        await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", codeValue);
+        await service.LoginWithRecoveryCodeAsync("admin", "admin-password", codeValue);
 
         Assert.NotNull(code.UsedAt); // Now marked as used
     }
@@ -3070,7 +3070,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
 
         var user = db.Users.First(u => u.DisplayName == "Admin User");
 
-        var result = await service.LoginWithRecoveryCodeAsync("admin", "dummy-password", codeValue);
+        var result = await service.LoginWithRecoveryCodeAsync("admin", "admin-password", codeValue);
 
         Assert.True(result.Success);
 
