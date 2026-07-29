@@ -20,12 +20,15 @@ RUN dotnet publish src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj -c R
 # Runtime image. The SDK is required for `dotnet nuget verify --all`.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime
 
-# Install Java runtime (required by Jsign) and download Jsign
+# Install runtime dependencies for Jsign, Authenticode verification, and PKCS#11 token diagnostics
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     curl \
     ca-certificates \
     osslsigncode \
+    opensc \
+    opensc-pkcs11 \
+    pcscd \
     && rm -rf /var/lib/apt/lists/*
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
