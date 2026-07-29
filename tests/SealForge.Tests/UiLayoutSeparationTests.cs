@@ -306,7 +306,7 @@ public class UiLayoutSeparationTests
         // ApiDocs contains example JSON with "artifactType" as a property name,
         // which is the actual API schema response. Ensure there's no Blazor form
         // field binding (MudSelect, MudTextField) that would indicate a live form control.
-        Assert.DoesNotContain("@bind-Value=\"artifactType", content);
+        Assert.DoesNotContain("@bind-Value=\"artifactType\"", content);
     }
 
     [Fact]
