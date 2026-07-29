@@ -376,8 +376,10 @@ html[data-theme-mode="light"] {
 }
 
 /* ── Blazor Reconnect Overlay ──────────────────────────── */
-/* Uses only MudBlazor CSS variables (--mud-palette-*) so the overlay
-   automatically matches the active light/dark theme without media queries. */
+/* Two-layer fallback strategy:
+   1. MudBlazor CSS vars (--mud-palette-*) — used when available
+   2. .mud-theme-dark class selector + hardcoded fallbacks — circuit-down safe
+*/
 
 /* Full-screen backdrop */
 .components-reconnect-overlay {
@@ -390,25 +392,36 @@ html[data-theme-mode="light"] {
     background: var(--mud-palette-overlay-dark, rgba(0,0,0,0.5));
 }
 
+.mud-theme-dark .components-reconnect-overlay {
+    background: var(--mud-palette-overlay-dark, rgba(0,0,0,0.7));
+}
+
 /* Centered dialog card — mimics MudPaper look & feel */
 .components-reconnect-dialog {
-    background: var(--mud-palette-surface);
-    color: var(--mud-palette-text-primary);
+    background: var(--mud-palette-surface, #ffffff);
+    color: var(--mud-palette-text-primary, #1a1d23);
     padding: 2rem 2.5rem;
     border-radius: var(--mud-default-borderradius, 12px);
-    border: 1px solid var(--mud-palette-lines-default);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+    border: 1px solid var(--mud-palette-lines-default, #e2e4e9);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.12);
     text-align: center;
     max-width: 420px;
     width: 90%;
     font-family: inherit;
 }
 
+.mud-theme-dark .components-reconnect-dialog {
+    background: var(--mud-palette-surface, #1a1d23);
+    color: var(--mud-palette-text-primary, #f3f4f6);
+    border-color: var(--mud-palette-lines-default, #2a2d35);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+}
+
 .components-reconnect-dialog p {
     margin: 1rem 0;
     font-size: 0.9375rem;
     line-height: 1.5;
-    color: var(--mud-palette-text-primary);
+    color: inherit;
 }
 
 /* Dismiss / retry link styled like MudButton Filled Primary */
@@ -418,8 +431,8 @@ html[data-theme-mode="light"] {
     padding: 0.5rem 1.75rem;
     border: none;
     border-radius: var(--mud-default-borderradius, 8px);
-    background: var(--mud-palette-primary);
-    color: var(--mud-palette-primary-text) !important;
+    background: var(--mud-palette-primary, #4f46e5);
+    color: var(--mud-palette-primary-text, #ffffff) !important;
     font-size: 0.875rem;
     font-weight: 500;
     line-height: 1.5;
@@ -453,8 +466,12 @@ html[data-theme-mode="light"] {
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--mud-palette-primary);
+    background: var(--mud-palette-primary, #4f46e5);
     animation: sf-reconnect-pulse 1.2s ease-in-out infinite;
+}
+
+.mud-theme-dark .components-rejoining-animation div {
+    background: var(--mud-palette-primary, #818cf8);
 }
 
 .components-rejoining-animation div:nth-child(2) {
