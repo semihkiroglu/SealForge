@@ -1101,6 +1101,63 @@ app.MapGet("/auth/signin", async (
     return Results.Redirect(destination ?? "/");
 });
 
+app.MapGet("/auth/mfa-reenroll-complete", async (
+    HttpContext httpContext,
+    SealForgeDbContext db) =>
+{
+    var currentPrincipal = httpContext.User;
+    if (currentPrincipal.Identity?.IsAuthenticated != true ||
+        !currentPrincipal.HasClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive))
+    {
+        return Results.Redirect("/login");
+    }
+
+    var userIdValue = currentPrincipal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+    if (!Guid.TryParse(userIdValue, out var userId))
+    {
+        return Results.Redirect("/login");
+    }
+
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.Enabled);
+    var mfaState = user == null
+        ? null
+        : await db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
+    if (user == null ||
+        mfaState == null ||
+        !mfaState.Enrolled ||
+        mfaState.ResetRequired ||
+        mfaState.RecoveryCodeReenrollRequired)
+    {
+        return Results.Redirect("/login");
+    }
+
+    // The recovery session intentionally has no MFA/admin claims. Re-issue the
+    // cookie only after the newly enrolled TOTP has been verified and persisted.
+    var claims = currentPrincipal.Claims
+        .Where(claim =>
+            claim.Type != AuthConstants.MfaAuthenticatedClaim &&
+            claim.Type != AuthConstants.MfaVerifiedAtClaim &&
+            claim.Type != AuthConstants.AdminRoleClaim)
+        .ToList();
+    var now = DateTimeOffset.UtcNow;
+    claims.Add(new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue));
+    claims.Add(new(AuthConstants.MfaVerifiedAtClaim, now.ToString("O")));
+    if (user.IsAdmin)
+    {
+        claims.Add(new(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue));
+    }
+
+    var upgradedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
+        claims,
+        CookieAuthenticationDefaults.AuthenticationScheme));
+    await httpContext.SignInAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme,
+        upgradedPrincipal,
+        InteractiveLoginService.CreateSessionProperties());
+
+    return Results.Redirect("/dashboard");
+});
+
 app.MapGet("/auth/signout", async (
     HttpContext httpContext) =>
 {
