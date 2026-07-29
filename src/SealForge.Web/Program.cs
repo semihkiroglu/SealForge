@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Antiforgery;
@@ -136,6 +137,8 @@ builder.Services.AddScoped<ILdapAuthenticator, UnavailableLdapAuthenticator>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
+builder.Services.AddSingleton<LoginResultCache>();
+
 builder.Services.AddScoped<SecurityStampValidator>();
 builder.Services.AddScoped<SessionManagementService>();
 builder.Services.AddSingleton<InitialSetupService>();
@@ -1073,6 +1076,37 @@ app.MapPost("/admin/rate-limits/unlock", async (
 })
 .RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
 .WithName("UnlockRateLimit");
+
+// ── Auth Endpoints (Blazor Server SignIn/SignOut workaround) ────
+// Blazor Server interactive components cannot call HttpContext.SignInAsync
+// because the response has already started. These endpoints are called
+// via Navigation.NavigateTo(forceLoad=true) from the login/mfa pages.
+app.MapGet("/auth/signin", async (
+    HttpContext httpContext,
+    LoginResultCache cache,
+    string nonce,
+    string? destination) =>
+{
+    var principal = cache.Consume(nonce);
+    if (principal == null)
+    {
+        return Results.Redirect("/login?error=expired");
+    }
+
+    await httpContext.SignInAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme,
+        principal,
+        InteractiveLoginService.CreateSessionProperties());
+
+    return Results.Redirect(destination ?? "/");
+});
+
+app.MapGet("/auth/signout", async (
+    HttpContext httpContext) =>
+{
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/login");
+});
 
 // ── Health Check Endpoints ────────────────────────────────────────
 // ── Command-mode: recover-admin ──────────────────────────────────

@@ -22,18 +22,21 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
         var firstFailure = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.70");
         var thresholdFailure = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.70");
         var blockedFailure = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.70");
@@ -66,24 +69,28 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
         var firstFailure = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.70");
         var success = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             recoveryCode,
             CancellationToken.None,
             clientIp: "203.0.113.70");
         var firstFailureAfterReset = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.70");
         var thresholdAfterReset = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.70");
@@ -106,6 +113,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
 
         var result = await service.LoginWithRecoveryCodeAsync(
             "alice",
+            "dummy-password",
             "wrong-recovery-code",
             clientIp: "198.51.100.44");
 

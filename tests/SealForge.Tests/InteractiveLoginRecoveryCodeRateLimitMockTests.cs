@@ -39,7 +39,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "wrong-code",
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -82,7 +83,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            validRecoveryCode,
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -119,7 +121,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "wrong-code",
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -145,7 +148,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var result = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            recoveryCode,
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -179,7 +183,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var success = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            recoveryCode,
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
         Assert.True(success.Success);
@@ -193,7 +198,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         var anotherAttempt = await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "wrong-code",
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
         // Not blocked — goes through to validation, fails on wrong code
@@ -216,7 +222,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "wrong-code",
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -237,7 +244,8 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "alice",
-            "wrong-code",
+            "dummy-password",
+            "wrong-recovery-code",
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -258,6 +266,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             realm.Id,
             "nonexistent",
+            "dummy-password",
             "any-code",
             CancellationToken.None,
             clientIp: "10.0.0.77");
@@ -282,8 +291,9 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             await service.LoginWithRecoveryCodeAsync(
                 realm.Id,
                 "alice",
-                "wrong-code",
-                CancellationToken.None,
+            "dummy-password",
+                "wrong-recovery-code",
+            CancellationToken.None,
                 clientIp: "203.0.113.42");
         }
 
@@ -309,6 +319,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
         await service.LoginWithRecoveryCodeAsync(
             ldapRealm.Id,
             "bob",
+            "dummy-password",
             "some-code",
             CancellationToken.None,
             clientIp: "10.20.30.40");

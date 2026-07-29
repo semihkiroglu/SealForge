@@ -1,8 +1,6 @@
 @page "/mfa-reenroll"
 <PageTitle>MFA Re-enroll — SealForge</PageTitle>
 @layout PublicLayout
-@using Microsoft.AspNetCore.Authentication
-@using Microsoft.AspNetCore.Authentication.Cookies
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
 @using SealForge.Infrastructure.Persistence
@@ -12,9 +10,9 @@
 @inject SealForgeDbContext Db
 @inject IAuditService AuditService
 @inject NavigationManager Navigation
-@inject IHttpContextAccessor HttpContextAccessor
 @inject ISecretProtector SecretProtector
 @inject IJSRuntime JS
+@inject IHttpContextAccessor HttpContextAccessor
 
 <MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 560px;">
 
@@ -342,12 +340,8 @@
 
     private async Task Logout()
     {
-        var httpContext = HttpContextAccessor.HttpContext;
-        if (httpContext != null)
-        {
-            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        }
-        Navigation.NavigateTo("/login", forceLoad: true);
+        Navigation.NavigateTo("/auth/signout", forceLoad: true);
+        await Task.CompletedTask;
     }
 
     private void SetMessage(string message, bool isError)

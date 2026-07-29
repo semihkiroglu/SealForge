@@ -23,16 +23,9 @@
     </MudAppBar>
 
     <MudMainContent Class="mud-background-gray">
-        <MudContainer MaxWidth="MaxWidth.Small" Class="d-flex align-center justify-center" Style="min-height: calc(100vh - 64px - 40px);">
+        <MudContainer MaxWidth="MaxWidth.Small" Class="d-flex align-center justify-center" Style="min-height: calc(100vh - 64px);">
             @Body
         </MudContainer>
-        <footer class="d-flex justify-center align-center pa-2 mud-text-secondary" style="font-size: .75rem; height: 40px;">
-            <MudLink Href="/login" Typo="Typo.caption" Color="Color.Inherit" Class="mx-1">Login</MudLink>
-            <span class="mx-1">·</span>
-            <MudLink Href="/setup" Typo="Typo.caption" Color="Color.Inherit" Class="mx-1">Setup</MudLink>
-            <span class="mx-1">·</span>
-            <MudLink Href="/" Typo="Typo.caption" Color="Color.Inherit" Class="mx-1">Home</MudLink>
-        </footer>
         <div id="blazor-error-ui"></div>
     </MudMainContent>
 </MudLayout>

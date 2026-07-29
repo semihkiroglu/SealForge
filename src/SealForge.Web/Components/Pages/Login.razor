@@ -1,8 +1,6 @@
 @page "/login"
 <PageTitle>Login — SealForge</PageTitle>
 @layout PublicLayout
-@using Microsoft.AspNetCore.Authentication
-@using Microsoft.AspNetCore.Authentication.Cookies
 @using SealForge.Web.Auth
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
@@ -123,6 +121,68 @@
         }
     }
 
+    private async Task LoginWithRecoveryCode()
+    {
+        if (SelectedRealmId == Guid.Empty)
+        {
+            ErrorMessage = "Select an authentication realm.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password) || string.IsNullOrWhiteSpace(RecoveryCode))
+        {
+            ErrorMessage = "Username, password and recovery code are required.";
+            return;
+        }
+
+        IsLoggingIn = true;
+        ErrorMessage = null;
+        Message = null;
+
+        try
+        {
+            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+            var result = await LoginService.LoginWithRecoveryCodeAsync(
+                SelectedRealmId,
+                Username,
+                Password,
+                RecoveryCode,
+                clientIp: clientIp);
+
+            if (!result.Success)
+            {
+                ErrorMessage = result.FailureReason ?? "Recovery code login failed.";
+                return;
+            }
+
+            if (result.Principal == null)
+            {
+                ErrorMessage = "Recovery code login failed — no principal returned.";
+                return;
+            }
+
+            // Store principal in cache and redirect to sign-in endpoint
+            var cache = HttpContextAccessor.HttpContext?.RequestServices
+                .GetRequiredService<LoginResultCache>();
+            if (cache == null)
+            {
+                ErrorMessage = "Login failed — unable to create session.";
+                return;
+            }
+
+            var nonce = cache.Store(result.Principal);
+            Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination=/mfa-reenroll", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Recovery code login error: {ex.Message}";
+        }
+        finally
+        {
+            IsLoggingIn = false;
+        }
+    }
+
     private async Task LoginWithPassword()
     {
         if (SelectedRealmId == Guid.Empty)
@@ -163,90 +223,21 @@
                 return;
             }
 
-            if (result.FailureReason != null)
+            // Store principal in cache and redirect to sign-in endpoint
+            var cache = HttpContextAccessor.HttpContext?.RequestServices
+                .GetRequiredService<LoginResultCache>();
+            if (cache == null)
             {
-                Message = result.FailureReason;
+                ErrorMessage = "Login failed — unable to create session.";
+                return;
             }
 
-            var httpContext = HttpContextAccessor.HttpContext;
-            if (httpContext != null)
-            {
-                await httpContext.SignInAsync(
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    result.Principal,
-                    InteractiveLoginService.CreateSessionProperties());
-
-                Navigation.NavigateTo("/dashboard", forceLoad: true);
-            }
+            var nonce = cache.Store(result.Principal);
+            Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination=/dashboard", forceLoad: true);
         }
         catch (Exception ex)
         {
             ErrorMessage = $"Login error: {ex.Message}";
-        }
-        finally
-        {
-            IsLoggingIn = false;
-        }
-    }
-
-    private async Task LoginWithRecoveryCode()
-    {
-        if (SelectedRealmId == Guid.Empty)
-        {
-            ErrorMessage = "Select an authentication realm.";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(RecoveryCode))
-        {
-            ErrorMessage = "Username and recovery code are required.";
-            return;
-        }
-
-        IsLoggingIn = true;
-        ErrorMessage = null;
-        Message = null;
-
-        try
-        {
-            var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
-            var result = await LoginService.LoginWithRecoveryCodeAsync(
-                SelectedRealmId,
-                Username,
-                RecoveryCode,
-                clientIp: clientIp);
-
-            if (!result.Success)
-            {
-                ErrorMessage = result.FailureReason ?? "Recovery code login failed.";
-                return;
-            }
-
-            if (result.Principal == null)
-            {
-                ErrorMessage = "Recovery code login failed — no principal returned.";
-                return;
-            }
-
-            if (result.FailureReason != null)
-            {
-                Message = result.FailureReason;
-            }
-
-            var httpContext = HttpContextAccessor.HttpContext;
-            if (httpContext != null)
-            {
-                await httpContext.SignInAsync(
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    result.Principal,
-                    InteractiveLoginService.CreateSessionProperties());
-
-                Navigation.NavigateTo("/mfa-reenroll", forceLoad: true);
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Recovery code login error: {ex.Message}";
         }
         finally
         {
