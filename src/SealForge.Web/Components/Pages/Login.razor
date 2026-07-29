@@ -33,6 +33,7 @@
     }
 
     <MudForm>
+        <div @onkeydown="OnLoginKeyDown" @onkeydown:preventDefault>
         @if (IsLoadingRealms)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
@@ -47,7 +48,7 @@
         {
             <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
-                       Class="mb-2"
+                       Class="mb-4"
                        AnchorOrigin="Origin.BottomCenter">
                 @foreach (var realm in LoginRealms)
                 {
@@ -56,9 +57,9 @@
             </MudSelect>
 
             <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" Required="true" Immediate="true" />
+                          Margin="Margin.Dense" Required="true" Immediate="true" Class="mb-4" />
             <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" Required="true" InputType="InputType.Password" />
+                          Margin="Margin.Dense" Required="true" InputType="InputType.Password" Class="mb-4" />
 
             <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                        OnClick="ValidateCredentials"
@@ -80,7 +81,7 @@
                 Authentication realm: @SelectedRealmDisplayName
             </MudText>
             <MudTextField @bind-Value="TotpCode" Label="TOTP Code" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" Placeholder="000000" MaxLength="6" />
+                          Margin="Margin.Dense" Placeholder="000000" MaxLength="6" Class="mb-4" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
                 Enter the 6-digit code from your authenticator app
             </MudText>
@@ -95,7 +96,7 @@
             <MudDivider Class="mb-4" />
             <MudText Typo="Typo.overline" Class="mb-2">Recovery Access</MudText>
             <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" />
+                          Margin="Margin.Dense" Class="mb-4" />
             <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
                        OnClick="LoginWithRecoveryCode"
                        Disabled="@IsLoggingIn">
@@ -110,6 +111,7 @@
                 Back to Credentials
             </MudButton>
         }
+        </div>
     </MudForm>
 </MudPaper>
 
@@ -301,6 +303,21 @@
         RecoveryCode = null;
         ErrorMessage = null;
         Message = null;
+    }
+
+    private async Task OnLoginKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            if (CurrentStep == LoginStep.Credentials)
+            {
+                await ValidateCredentials();
+            }
+            else
+            {
+                await VerifyTotpAndSignIn();
+            }
+        }
     }
 
     private bool TryRedirectAfterLogin(

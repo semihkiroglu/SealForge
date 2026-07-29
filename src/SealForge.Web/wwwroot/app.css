@@ -436,3 +436,34 @@ html[data-theme-mode="dark"] .components-reconnect-dialog button {
 .components-reconnect-dialog button:hover {
     background: #4f46e5;
 }
+
+.components-reconnect-dialog h1 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 0.75rem;
+}
+
+html[data-theme-mode="dark"] .components-reconnect-dialog h1 {
+    color: #f3f4f6;
+}
+
+.components-reconnect-rejoining progress {
+    accent-color: #6366f1;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    margin-bottom: 0.5rem;
+}
+
+html[data-theme-mode="dark"] .components-reconnect-rejoining progress {
+    accent-color: #818cf8;
+}
+
+.components-reconnect-rejoining span {
+    font-size: 0.875rem;
+    display: block;
+}
+
+html[data-theme-mode="dark"] .components-reconnect-rejoining span {
+    color: #9ca3af;
+}
