@@ -50,7 +50,7 @@ public sealed class SealForgeJsonConsoleFormatterTests
         Assert.Equal("Job 42 failed", root.GetProperty("message").GetString());
         Assert.Contains("InvalidOperationException", root.GetProperty("exception").GetString());
         Assert.True(DateTimeOffset.TryParse(root.GetProperty("timestamp").GetString(), out _));
-        Assert.Equal(42, root.GetProperty("properties").GetProperty("JobId").GetInt32());
+        Assert.False(root.TryGetProperty("properties", out _));
     }
 
     [Fact]
