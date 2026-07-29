@@ -6,11 +6,30 @@ namespace SealForge.Web.Middleware;
 /// <summary>
 /// Assigns a fresh correlation ID to every HTTP request, exposes it in the
 /// response, and keeps all logs emitted during the request in the same scope.
+///
+/// Requests to diagnostic-noise paths (static assets, health, framework) are
+/// logged at Debug level so they don't clutter operator-facing docker logs.
+/// Application routes remain at Information for operational visibility.
 /// </summary>
 public sealed class CorrelationIdMiddleware
 {
     public const string HeaderName = "X-Correlation-ID";
     public const string ItemKey = "SealForge.CorrelationId";
+
+    /// <summary>
+    /// Path prefixes that produce no useful diagnostic signal at Information level.
+    /// Logged at Debug instead — visible when needed, silent by default.
+    /// </summary>
+    private static readonly PathString[] NoisePaths =
+    [
+        "/health",
+        "/_blazor",
+        "/_framework",
+        "/_content",
+        "/app.js",
+        "/app.css",
+        "/favicon"
+    ];
 
     private readonly RequestDelegate _next;
     private readonly ILogger<CorrelationIdMiddleware> _logger;
@@ -42,12 +61,27 @@ public sealed class CorrelationIdMiddleware
         finally
         {
             stopwatch.Stop();
-            _logger.LogInformation(
+            var level = IsNoisePath(context.Request.Path)
+                ? LogLevel.Debug
+                : LogLevel.Information;
+
+            _logger.Log(level,
                 "HTTP {Method} {Path} completed with status code {StatusCode} in {ElapsedMs} ms",
                 context.Request.Method,
                 context.Request.Path,
                 context.Response.StatusCode,
                 stopwatch.Elapsed.TotalMilliseconds);
         }
+    }
+
+    private static bool IsNoisePath(PathString path)
+    {
+        foreach (var noise in NoisePaths)
+        {
+            if (path.StartsWithSegments(noise, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 }
