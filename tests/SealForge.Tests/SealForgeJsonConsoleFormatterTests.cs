@@ -67,7 +67,7 @@ public sealed class SealForgeJsonConsoleFormatterTests
             logger);
         var context = new DefaultHttpContext();
         context.Request.Method = "GET";
-        context.Request.Path = "/health";
+        context.Request.Path = "/login";
 
         await middleware.InvokeAsync(context);
 
