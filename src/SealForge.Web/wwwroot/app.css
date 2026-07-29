@@ -378,7 +378,9 @@ html[data-theme-mode="light"] {
 /* ── Blazor Reconnect Overlay ──────────────────────────── */
 /* Two-layer fallback strategy:
    1. MudBlazor CSS vars (--mud-palette-*) — used when available
-   2. .mud-theme-dark class selector + hardcoded fallbacks — circuit-down safe
+   2. .mud-theme-dark / [data-theme-mode="dark"] selectors + hardcoded fallbacks
+      — circuit-down safe. Both selectors cover the same rule to maximise
+      compatibility regardless of how the dark class/attr lands in the DOM.
 */
 
 /* Full-screen backdrop */
@@ -392,7 +394,8 @@ html[data-theme-mode="light"] {
     background: var(--mud-palette-overlay-dark, rgba(0,0,0,0.5));
 }
 
-.mud-theme-dark .components-reconnect-overlay {
+.mud-theme-dark .components-reconnect-overlay,
+html[data-theme-mode="dark"] .components-reconnect-overlay {
     background: var(--mud-palette-overlay-dark, rgba(0,0,0,0.7));
 }
 
@@ -410,7 +413,8 @@ html[data-theme-mode="light"] {
     font-family: inherit;
 }
 
-.mud-theme-dark .components-reconnect-dialog {
+.mud-theme-dark .components-reconnect-dialog,
+html[data-theme-mode="dark"] .components-reconnect-dialog {
     background: var(--mud-palette-surface, #1a1d23);
     color: var(--mud-palette-text-primary, #f3f4f6);
     border-color: var(--mud-palette-lines-default, #2a2d35);
@@ -470,7 +474,8 @@ html[data-theme-mode="light"] {
     animation: sf-reconnect-pulse 1.2s ease-in-out infinite;
 }
 
-.mud-theme-dark .components-rejoining-animation div {
+.mud-theme-dark .components-rejoining-animation div,
+html[data-theme-mode="dark"] .components-rejoining-animation div {
     background: var(--mud-palette-primary, #818cf8);
 }
 
