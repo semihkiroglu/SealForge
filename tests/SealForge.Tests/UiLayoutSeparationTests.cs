@@ -92,6 +92,41 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
+    public void NavMenu_DoesNotExposeRemovedAdminConsole()
+    {
+        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+
+        Assert.DoesNotContain("Admin Console", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Href=\"/admin\"", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NavMenu_ContainsEveryAdminSurfaceFromRemovedConsole()
+    {
+        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        var expectedRoutes = new[]
+        {
+            "/admin/health",
+            "/admin/users",
+            "/admin/api-clients",
+            "/admin/signing-assignments",
+            "/admin/jobs",
+            "/admin/audit",
+            "/admin/mfa-reset",
+            "/admin/ldap-realms",
+            "/admin/token-review",
+            "/admin/backup",
+            "/admin/db-restore",
+            "/admin/login-limits"
+        };
+
+        foreach (var route in expectedRoutes)
+        {
+            Assert.Contains($"Href=\"{route}\"", content, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void NavMenu_AdminSectionNotVisibleToUnauthenticated()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
@@ -153,7 +188,6 @@ public class UiLayoutSeparationTests
     // ── Admin pages still use default MainLayout ────────────
 
     [Theory]
-    [InlineData("Admin/Index.razor")]
     [InlineData("Admin/Users/Index.razor")]
     [InlineData("Admin/MfaReset/Index.razor")]
     [InlineData("Admin/ApiClients/Index.razor")]
@@ -209,14 +243,49 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void DashboardPage_AdminLinksGuarded()
+    public void DashboardPage_ShowsStatisticsInsteadOfNavigationCopy()
     {
         var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
-        // Admin-only links should be inside AuthorizeView
-        Assert.Contains("admin/api-clients", content);
-        Assert.Contains("admin/token-review", content);
-        Assert.Contains("admin/audit", content);
-        Assert.Contains("admin/jobs", content);
+        Assert.Contains("Total signing jobs", content);
+        Assert.Contains("Ready for download", content);
+        Assert.Contains("In progress", content);
+        Assert.Contains("Failed or blocked", content);
+        Assert.Contains("Db.SigningJobs", content);
+        Assert.Contains("CountAsync", content);
+        Assert.DoesNotContain("Admin Console", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Href=\"/admin\"", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdminConsolePage_IsRemoved()
+    {
+        var adminConsolePath = Path.Combine(
+            WebProjectDir,
+            "Components",
+            "Pages",
+            "Admin",
+            "Index.razor");
+
+        Assert.False(File.Exists(adminConsolePath));
+    }
+
+    [Fact]
+    public void MainLayout_AccountMenuProvidesProfileSettingsAndLogout()
+    {
+        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+
+        Assert.Contains("OnClick=\"@menuCtx.ToggleAsync\"", content, StringComparison.Ordinal);
+        Assert.Contains("Href=\"/profile\"", content, StringComparison.Ordinal);
+        Assert.Contains("Href=\"/settings\"", content, StringComparison.Ordinal);
+        Assert.Contains("Href=\"/auth/signout\"", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AccountMenuTargetsHaveRoutedPages()
+    {
+        Assert.Contains("@page \"/profile\"", ReadFileFromWeb("Components/Pages/Profile.razor"));
+        Assert.Contains("@page \"/settings\"", ReadFileFromWeb("Components/Pages/Settings.razor"));
+        Assert.Contains("MapGet(\"/auth/signout\"", ReadFileFromWeb("Program.cs"));
     }
 
     // ── ApiDocs page ────────────────────────────────────────

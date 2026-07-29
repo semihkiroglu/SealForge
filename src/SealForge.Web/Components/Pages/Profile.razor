@@ -1,0 +1,50 @@
+@page "/profile"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using SealForge.Web.Auth
+@attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Profile — SealForge</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Profile</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
+    Review the identity and authentication context for your current session.
+</MudText>
+
+<MudPaper Class="pa-6 sf-card" Elevation="1">
+    <MudText Typo="Typo.h6" GutterBottom="true">Account</MudText>
+    <MudText Typo="Typo.body1" Class="mb-2">@DisplayName</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">Account ID: @UserId</MudText>
+    <MudChip T="string" Color="@(IsAdmin ? Color.Error : Color.Primary)" Size="Size.Small">
+        @(IsAdmin ? "Administrator" : "User")
+    </MudChip>
+
+    <MudDivider Class="my-5" />
+
+    <MudText Typo="Typo.subtitle2">Authentication realm</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">@AuthRealm</MudText>
+    <MudButton Href="/settings" Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.Settings">
+        Account Settings
+    </MudButton>
+</MudPaper>
+
+@code {
+    private string DisplayName { get; set; } = "User";
+    private string UserId { get; set; } = "—";
+    private string AuthRealm { get; set; } = "—";
+    private bool IsAdmin { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        DisplayName = user.Identity?.Name ?? "User";
+        UserId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "—";
+        AuthRealm = user.FindFirst(AuthConstants.AuthRealmNameClaim)?.Value ?? "—";
+        IsAdmin = user.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+    }
+}
