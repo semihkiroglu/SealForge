@@ -45,6 +45,7 @@ services:
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
       - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - HealthChecks__DataProtectionKeysPath=/var/lib/sealforge/dataprotection-keys
+      - Worker__StatusApiUrl=http://172.30.0.4:8081/
       - ForwardedHeaders__KnownProxies__0=172.30.0.2
     volumes:
       - artifacts:/var/lib/sealforge/artifacts
@@ -74,6 +75,7 @@ services:
       - Worker__VerificationTrustStorePath=/etc/ssl/certs/ca-certificates.crt
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - Worker__SecretsDirectory=/run/secrets
+      - Worker__StatusApiPort=8081
     volumes:
       # Worker-only mounts — PIN, PKCS#11, trust certs, artifact storage
       - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro
@@ -83,10 +85,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    expose:
+      - "8081"
     networks:
       sealforge:
         ipv4_address: 172.30.0.4
-    # No public ports exposed
+    # The status API is available only to services on the internal network.
     privileged: true    # USB eToken 5110+ CC passthrough (requires physical device)
     devices:
       - /dev/bus/usb:/dev/bus/usb

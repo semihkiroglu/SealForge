@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
@@ -8,12 +11,18 @@ using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Worker.Jsign;
 
-// SealForge Worker — no public HTTP port (pure background service).
-// This is a pure BackgroundService worker that processes signing jobs
-// from the PostgreSQL queue using Jsign for signing and supported external
-// tools for verification.
+// SealForge Worker — background signing service with an internal status API.
+// The status API is exposed only on the Docker network; it is not published
+// through a host port or the reverse proxy.
 
-var builder = Host.CreateApplicationBuilder(args);
+internal static class WorkerProgram
+{
+    public static void Main(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+
+var statusApiPort = builder.Configuration.GetValue("Worker:StatusApiPort", 8081);
+builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(statusApiPort));
 
 // Keep background-service stdout in the same structured JSON format as Web.
 builder.Logging.AddSealForgeJsonConsole();
@@ -53,6 +62,7 @@ var jsignOptions = new JsignOptions
 };
 builder.Services.AddSingleton(jsignOptions);
 builder.Services.AddSingleton<JsignCommandBuilder>();
+builder.Services.AddSingleton<HardwareTokenStatusProbe>();
 
 var verificationOptions = new AuthenticodeVerificationOptions
 {
@@ -67,11 +77,10 @@ builder.Services.AddSingleton(verificationOptions);
 
 // ── Key Access ───────────────────────────────────────────────
 builder.Services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
-// Register the key selector from configured thumbprint (required — fail closed if missing)
-var thumbprint = builder.Configuration["Worker:CertificateThumbprint"]
-    ?? throw new InvalidOperationException(
-        "Worker:CertificateThumbprint configuration is required but was not provided. "
-        + "Set this to the certificate thumbprint used for signing.");
+// Register the key selector from the configured thumbprint. An empty value is
+// intentionally allowed so the status API can report an unconfigured worker;
+// Pkcs11KeyAccessProvider still fails closed for signing in that case.
+var thumbprint = builder.Configuration["Worker:CertificateThumbprint"] ?? string.Empty;
 builder.Services.AddSingleton<KeySelector>(sp =>
     new KeySelector.ThumbprintSelector(thumbprint));
 
@@ -90,5 +99,20 @@ builder.Services.AddHostedService<Worker>();
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
 builder.Services.AddHostedService(sp => (ArtifactRetentionService)sp.GetRequiredService<IArtifactRetentionService>());
 
-var host = builder.Build();
-host.Run();
+var app = builder.Build();
+
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "Healthy",
+    service = "SealForge Worker"
+})).WithName("WorkerHealth");
+
+app.MapGet(
+    "/api/v1/token-status",
+    (HardwareTokenStatusProbe probe, CancellationToken cancellationToken) =>
+        probe.GetStatusAsync(cancellationToken))
+    .WithName("WorkerTokenStatus");
+
+        app.Run();
+    }
+}

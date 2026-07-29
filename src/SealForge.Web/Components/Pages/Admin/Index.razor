@@ -1,7 +1,10 @@
 @page "/admin"
+@using SealForge.Application.Dtos
 @using Microsoft.AspNetCore.Authorization
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject WorkerTokenStatusService WorkerTokenStatusService
 
 <div class="dashboard-page">
     <div class="page-header">
@@ -127,4 +130,165 @@
             </div>
         </div>
     </div>
+    <div class="row">
+        <div class="col-12 mb-3">
+            <div class="dashboard-card" data-testid="hardware-token-status">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start gap-3">
+                        <div>
+                            <h5 class="card-title">Hardware Token Status</h5>
+                            <p class="card-text">Live token metadata reported by the signing worker.</p>
+                        </div>
+                        <span class="badge @TokenStatusBadgeClass">@TokenStatusLabel</span>
+                    </div>
+
+                    @if (tokenStatus is null)
+                    {
+                        <p class="text-muted mb-0">Loading token status...</p>
+                    }
+                    else
+                    {
+                        <dl class="row mb-3">
+                            <dt class="col-sm-4">Token label</dt>
+                            <dd class="col-sm-8">@DisplayValue(tokenStatus.TokenLabel)</dd>
+
+                            <dt class="col-sm-4">Serial number</dt>
+                            <dd class="col-sm-8">@DisplayValue(tokenStatus.TokenSerialNumber)</dd>
+
+                            <dt class="col-sm-4">Configured certificate thumbprint</dt>
+                            <dd class="col-sm-8"><code>@DisplayValue(tokenStatus.ConfiguredCertificateThumbprint)</code></dd>
+
+                            <dt class="col-sm-4">Token certificate thumbprint</dt>
+                            <dd class="col-sm-8">
+                                @if (tokenStatus.TokenCertificateThumbprints.Count == 0)
+                                {
+                                    <span>—</span>
+                                }
+                                else
+                                {
+                                    <ul class="list-unstyled mb-0">
+                                        @foreach (var thumbprint in tokenStatus.TokenCertificateThumbprints)
+                                        {
+                                            <li><code>@thumbprint</code></li>
+                                        }
+                                    </ul>
+                                }
+                            </dd>
+
+                            <dt class="col-sm-4">Certificate thumbprint match</dt>
+                            <dd class="col-sm-8">
+                                <span class="@ThumbprintMatchClass">
+                                    @(tokenStatus.CertificateThumbprintMatches switch
+                                    {
+                                        true => "✅ Match",
+                                        false => "❌ Mismatch",
+                                        _ => "— Not available"
+                                    })
+                                </span>
+                            </dd>
+
+                            <dt class="col-sm-4">Token PIN configuration</dt>
+                            <dd class="col-sm-8">
+                                <span class="@PinStatusClass">@PinStatusLabel</span>
+                            </dd>
+                        </dl>
+
+                        @if (!tokenStatus.TokenDetected || !tokenStatus.ConfigurationComplete)
+                        {
+                            <p class="text-muted mb-3">
+                                Takılı bir token bulunamadı. USB token'ı taktığınızdan ve Worker__Pkcs11ModulePath ayarının doğru olduğundan emin olun.
+                            </p>
+                        }
+
+                        @if (!string.IsNullOrWhiteSpace(tokenStatus.Message))
+                        {
+                            <p class="text-muted small">@tokenStatus.Message</p>
+                        }
+                    }
+
+                    <button type="button" class="btn btn-outline-primary btn-sm"
+                            @onclick="RefreshTokenStatus" disabled="@isTokenStatusLoading">
+                        @(isTokenStatusLoading ? "Refreshing..." : "Refresh")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
+
+@code {
+    private HardwareTokenStatusResponse? tokenStatus;
+    private bool isTokenStatusLoading;
+
+    private string TokenStatusLabel => tokenStatus?.Status switch
+    {
+        HardwareTokenStatusResponse.DetectedStatus => "Detected",
+        HardwareTokenStatusResponse.NotConfiguredStatus => "Not configured",
+        HardwareTokenStatusResponse.NotDetectedStatus => "Not detected",
+        _ => "Unavailable"
+    };
+
+    private string TokenStatusBadgeClass => tokenStatus?.Status switch
+    {
+        HardwareTokenStatusResponse.DetectedStatus => "bg-success",
+        HardwareTokenStatusResponse.NotConfiguredStatus => "bg-warning text-dark",
+        HardwareTokenStatusResponse.NotDetectedStatus => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private string ThumbprintMatchClass => tokenStatus?.CertificateThumbprintMatches switch
+    {
+        true => "text-success",
+        false => "text-danger",
+        _ => "text-muted"
+    };
+
+    private string PinStatusLabel => tokenStatus is null
+        ? "Loading..."
+        : tokenStatus.Status == HardwareTokenStatusResponse.UnavailableStatus
+            ? "Unavailable"
+            : !tokenStatus.PinSecretFileConfigured
+            ? "Not configured"
+            : !tokenStatus.PinSecretFileExists
+                ? "File missing"
+                : !tokenStatus.PinSecretFileReadable
+                    ? "Not readable"
+                    : !tokenStatus.PinSecretFileOwnerOnly
+                        ? "Permissions are too broad"
+                        : !tokenStatus.PinSecretFileHasContent
+                            ? "File is empty"
+                            : "Configured and readable";
+
+    private string PinStatusClass => tokenStatus is null ||
+        tokenStatus.Status == HardwareTokenStatusResponse.UnavailableStatus
+            ? "text-muted"
+            :
+        !tokenStatus.PinSecretFileConfigured ||
+        !tokenStatus.PinSecretFileExists ||
+        !tokenStatus.PinSecretFileReadable ||
+        !tokenStatus.PinSecretFileOwnerOnly ||
+        !tokenStatus.PinSecretFileHasContent
+            ? "text-danger"
+            : "text-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshTokenStatus();
+    }
+
+    private async Task RefreshTokenStatus()
+    {
+        isTokenStatusLoading = true;
+        try
+        {
+            tokenStatus = await WorkerTokenStatusService.GetStatusAsync();
+        }
+        finally
+        {
+            isTokenStatusLoading = false;
+        }
+    }
+
+    private static string DisplayValue(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
+}

@@ -132,7 +132,7 @@ docker compose up -d sealforge-worker-jsign
 
 ## Monitoring
 
-- **Health endpoint** — Poll `/health`; use `/admin/health` for operator-facing security warnings
+- **Health endpoint** — Poll `/health`; use `/admin/health` for operator-facing security warnings. The Admin dashboard's Hardware Token Status card reads the worker's internal `/api/v1/token-status` endpoint.
 - **Worker logs** — `docker compose logs sealforge-worker-jsign -f`
 - **Web logs** — `docker compose logs sealforge-web -f`
 - **PostgreSQL** — Standard PostgreSQL monitoring practices
