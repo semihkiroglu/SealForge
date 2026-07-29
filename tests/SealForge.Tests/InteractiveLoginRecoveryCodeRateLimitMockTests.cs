@@ -149,7 +149,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             realm.Id,
             "alice",
             "unused-password",
-            "wrong-recovery-code",
+            recoveryCode,
             CancellationToken.None,
             clientIp: "203.0.113.42");
 
@@ -184,7 +184,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             realm.Id,
             "alice",
             "unused-password",
-            "wrong-recovery-code",
+            recoveryCode,
             CancellationToken.None,
             clientIp: "203.0.113.42");
         Assert.True(success.Success);

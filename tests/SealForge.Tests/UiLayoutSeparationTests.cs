@@ -312,14 +312,14 @@ public class UiLayoutSeparationTests
     public void Login_PasswordSuccessRedirectsToDashboard()
     {
         var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        Assert.Contains("NavigateTo(\"/dashboard\"", content);
+        Assert.Contains("TryRedirectAfterLogin(result, \"/dashboard\"", content);
     }
 
     [Fact]
     public void Login_RecoveryCodeRedirectsToMfaReenroll()
     {
         var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        Assert.Contains("NavigateTo(\"/mfa-reenroll\"", content);
+        Assert.Contains("TryRedirectAfterLogin(result, \"/mfa-reenroll\"", content);
     }
 
     // ── No residual Microsoft scaffold in app.css ───────────
