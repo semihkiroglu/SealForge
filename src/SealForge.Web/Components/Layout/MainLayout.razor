@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using SealForge.Web.Auth
 @using System.Reflection
+@inject IJSRuntime JS
 
 <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" />
 <MudDialogProvider />
@@ -25,7 +26,7 @@
         </AuthorizeView>
         <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                        Color="Color.Inherit"
-                       OnClick="@((e) => _isDarkMode = !_isDarkMode)"
+                       OnClick="ToggleDarkMode"
                        title="@(_isDarkMode ? "Switch to light mode" : "Switch to dark mode")" />
         <AuthorizeView>
             <Authorized>
@@ -93,6 +94,24 @@
     private bool _drawerOpen = true;
     private bool _isDarkMode;
     private readonly MudTheme _theme = SealForge.Web.Theme.AppTheme.Instance;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var theme = await JS.InvokeAsync<string?>("sealForge.getTheme");
+        _isDarkMode = string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase);
+        StateHasChanged();
+    }
+
+    private async Task ToggleDarkMode()
+    {
+        _isDarkMode = !_isDarkMode;
+        await JS.InvokeVoidAsync("sealForge.setTheme", _isDarkMode ? "dark" : "light");
+    }
 
     private void DrawerToggle()
     {
