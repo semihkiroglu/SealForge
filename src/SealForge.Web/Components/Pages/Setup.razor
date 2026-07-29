@@ -43,7 +43,7 @@
                 <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
             }
             <MudTextField @bind-Value="SetupCodeInput" Label="Setup Code" Variant="Variant.Outlined"
-                          Placeholder="Paste the setup code here" Class="font-monospace mb-4" />
+                          Placeholder="Paste the setup code here" Margin="Margin.Dense" Class="font-monospace mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ValidateCodeAsync"
                        Disabled="@IsProcessing" Class="mt-6 w-100">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
@@ -135,7 +135,7 @@
                 </div>
             }
             <MudTextField Value="@TotpSecret" Label="Secret Key" Variant="Variant.Outlined"
-                          ReadOnly="true" Class="font-monospace mb-4" />
+                          ReadOnly="true" Margin="Margin.Dense" Class="font-monospace mb-4" />
             <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-4">
                 Copy Secret
             </MudButton>
@@ -143,7 +143,7 @@
                 Scan the QR code with your authenticator app, or enter the secret key manually.
             </MudText>
             <MudTextField @bind-Value="TotpCodeInput" Label="Verification Code" Variant="Variant.Outlined"
-                          Placeholder="000000" MaxLength="6" Class="mb-4" />
+                          Placeholder="000000" MaxLength="6" Margin="Margin.Dense" Class="mb-4" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-6">
                 Enter the 6-digit code from your authenticator app to verify.
             </MudText>
