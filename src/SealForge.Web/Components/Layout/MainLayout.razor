@@ -134,11 +134,18 @@
             return;
         }
 
-        var storedDarkMode = await JS.InvokeAsync<bool>("SealForge.theme.get");
-        if (storedDarkMode != _isDarkMode)
+        try
         {
-            _isDarkMode = storedDarkMode;
-            StateHasChanged();
+            var storedDarkMode = await JS.InvokeAsync<bool>("SealForge.theme.get");
+            if (storedDarkMode != _isDarkMode)
+            {
+                _isDarkMode = storedDarkMode;
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            // SealForge.theme JS interop unavailable — cookie fallback is sufficient.
         }
     }
 
