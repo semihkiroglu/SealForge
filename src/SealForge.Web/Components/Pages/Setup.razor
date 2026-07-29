@@ -154,27 +154,33 @@
         </MudStep>
 
         <MudStep Title="Recovery Codes">
+            <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
+                MFA setup is complete. Save your recovery codes before continuing to login.
+            </MudText>
             <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
-                ⚠️ These codes will not be shown again. Store them safely.
+                <MudText><strong>Save these recovery codes in a secure location.</strong></MudText>
+                <MudText Class="mt-1">
+                    Each code is single-use and can be used to regain access if you lose your authenticator device.
+                </MudText>
             </MudAlert>
             @if (!string.IsNullOrEmpty(SuccessMessage))
             {
                 <MudAlert Severity="Severity.Success" Class="mb-4" Dense="true">@SuccessMessage</MudAlert>
             }
-            <MudPaper Class="pa-4 mb-4" Elevation="0">
-                @foreach (var rc in RecoveryCodesList)
-                {
-                    <MudText Typo="Typo.body2" Class="font-monospace">@rc</MudText>
-                }
-            </MudPaper>
-            <MudButton Variant="Variant.Outlined" OnClick="CopyRecoveryCodes" Class="mb-4" FullWidth="true">
-                📋 Copy All
+            @if (!string.IsNullOrEmpty(InfoMessage))
+            {
+                <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
+            }
+            <MudTextField Value="@RecoveryCodesDisplay" Label="Recovery Codes"
+                          Variant="Variant.Outlined" Lines="10" ReadOnly="true"
+                          Margin="Margin.Dense" Class="mb-4 font-monospace" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                       OnClick="CopyRecoveryCodes" Class="mb-4" FullWidth="true">
+                Copy Recovery Codes
             </MudButton>
-            <div>
-                <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="FinishSetupAsync" FullWidth="true">
-                    ✅ Done — Go to Login
-                </MudButton>
-            </div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="FinishSetupAsync" FullWidth="true">
+                Continue to Login
+            </MudButton>
         </MudStep>
         </ChildContent>
     </MudStepper>
@@ -218,6 +224,7 @@
     private string? TotpQrCodeBase64 { get; set; }
     private string? TotpCodeInput { get; set; }
     private List<string> RecoveryCodesList { get; set; } = new();
+    private string RecoveryCodesDisplay => string.Join(Environment.NewLine, RecoveryCodesList);
     private bool IsRestoreMode { get; set; }
     private IBrowserFile? SelectedBackup { get; set; }
     private string? RestoreErrorMessage { get; set; }
@@ -512,7 +519,7 @@
     {
         try
         {
-            var success = await JS.InvokeAsync<bool>("sealForge.copyToClipboard", TotpSecret);
+            var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", TotpSecret);
             InfoMessage = success
                 ? "Secret key copied to clipboard!"
                 : "Secret key: " + TotpSecret;
@@ -526,18 +533,18 @@
 
     private async Task CopyRecoveryCodes()
     {
-        var recoveryCodes = string.Join("\n", RecoveryCodesList);
+        var recoveryCodes = RecoveryCodesDisplay;
         try
         {
-            var success = await JS.InvokeAsync<bool>("sealForge.copyToClipboard", recoveryCodes);
+            var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", recoveryCodes);
             InfoMessage = success
                 ? "Recovery codes copied to clipboard!"
-                : "Recovery codes:\n" + recoveryCodes;
+                : "Could not copy automatically. Select and copy manually.";
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Unable to copy recovery codes to the clipboard.");
-            InfoMessage = "Recovery codes:\n" + recoveryCodes;
+            InfoMessage = "Could not copy automatically. Select and copy manually.";
         }
     }
 }

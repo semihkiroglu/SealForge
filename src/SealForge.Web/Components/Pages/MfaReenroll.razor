@@ -26,28 +26,29 @@
 
     @if (state == ReenrollState.SetupComplete)
     {
-        <MudText Typo="Typo.h5" GutterBottom="true">Re-Enrollment Successful</MudText>
-        <MudText Class="mb-4">
-            Your TOTP MFA has been re-enrolled successfully. New recovery codes have been generated.
+        <MudText Typo="Typo.h5" GutterBottom="true">MFA Setup Complete</MudText>
+        <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
+            Your TOTP MFA has been re-enrolled successfully. Save your recovery codes before continuing to the application.
         </MudText>
 
-        <MudAlert Severity="Severity.Warning" Class="mb-4">
-            <strong>Save these recovery codes in a secure location.</strong>
-            Each code is single-use and can be used to regain access if you lose your authenticator device.
+        <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
+            <MudText><strong>Save these recovery codes in a secure location.</strong></MudText>
+            <MudText Class="mt-1">
+                Each code is single-use and can be used to regain access if you lose your authenticator device.
+            </MudText>
         </MudAlert>
 
-        <MudTextField @bind-Value="recoveryCodesDisplay" Label="Recovery Codes"
-                      Variant="Variant.Outlined" Lines="5" ReadOnly="true"
+        <MudTextField Value="@recoveryCodesDisplay" Label="Recovery Codes"
+                      Variant="Variant.Outlined" Lines="10" ReadOnly="true"
                       Margin="Margin.Dense" Class="mb-4 font-monospace" />
 
-        <div class="d-flex gap-2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToApp">
-                Continue to Application
-            </MudButton>
-            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="CopyRecoveryCodes">
-                Copy Recovery Codes
-            </MudButton>
-        </div>
+        <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+                   OnClick="CopyRecoveryCodes" Class="mb-4" FullWidth="true">
+            Copy Recovery Codes
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToApp" FullWidth="true">
+            Continue to Application
+        </MudButton>
     }
     else if (state == ReenrollState.Verifying)
     {
@@ -310,8 +311,23 @@
 
     private async Task CopyRecoveryCodes()
     {
-        SetMessage("Recovery codes displayed above. Copy and store them securely.", false);
-        await Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(recoveryCodesDisplay))
+        {
+            SetMessage("No recovery codes are available. Please restart setup.", true);
+            return;
+        }
+
+        try
+        {
+            var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", recoveryCodesDisplay);
+            SetMessage(
+                success ? "Recovery codes copied to clipboard!" : "Could not copy automatically. Select and copy manually.",
+                !success);
+        }
+        catch
+        {
+            SetMessage("Could not copy automatically. Select and copy manually.", true);
+        }
     }
 
     private async Task CopySecret()
