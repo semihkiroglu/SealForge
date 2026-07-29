@@ -1,0 +1,88 @@
+/* ── ReconnectModal — dark mode aware ──────────────────── */
+
+#components-reconnect-modal {
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: #fff;
+    color: #1f2937;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+    max-width: 420px;
+    font-family: "Inter", system-ui, sans-serif;
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal {
+    background: #1e1e24;
+    color: #f3f4f6;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+#components-reconnect-modal::backdrop {
+    background: rgba(0, 0, 0, 0.5);
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal::backdrop {
+    background: rgba(0, 0, 0, 0.7);
+}
+
+#components-reconnect-modal .components-reconnect-container {
+    padding: 2rem 2.5rem;
+    text-align: center;
+}
+
+#components-reconnect-modal p {
+    margin: 1rem 0;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: inherit;
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal p {
+    color: #e5e7eb;
+}
+
+#components-reconnect-modal button {
+    margin-top: 1rem;
+    padding: 0.5rem 1.5rem;
+    border: none;
+    border-radius: 8px;
+    background: #6366f1;
+    color: #fff;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+#components-reconnect-modal button:hover {
+    background: #4f46e5;
+}
+
+/* Rejoining animation rings */
+#components-reconnect-modal .components-rejoining-animation {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 1rem;
+}
+
+#components-reconnect-modal .components-rejoining-animation div {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #6366f1;
+    animation: sf-reconnect-pulse 1.2s ease-in-out infinite;
+}
+
+#components-reconnect-modal .components-rejoining-animation div:nth-child(2) {
+    animation-delay: 0.4s;
+}
+
+@keyframes sf-reconnect-pulse {
+    0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
+    40% { opacity: 1; transform: scale(1.1); }
+}
+
+html[data-theme-mode="dark"] #components-reconnect-modal .components-rejoining-animation div {
+    background: #818cf8;
+}
