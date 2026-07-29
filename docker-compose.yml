@@ -60,7 +60,6 @@ services:
     # Web must NOT mount TLS cert/key files or sensitive worker resources
 
   sealforge-worker-jsign:
-    profiles: ["worker"]
     platform: linux/amd64
     build:
       context: .
