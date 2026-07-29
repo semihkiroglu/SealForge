@@ -485,6 +485,26 @@ public class UiLayoutSeparationTests
         Assert.DoesNotContain("background-color: white", styles);
     }
 
+    [Fact]
+    public void ReconnectModal_CannotBeDismissedByUserCloseRequest()
+    {
+        var markup = ReadFileFromWeb("Components/Layout/ReconnectModal.razor");
+        var script = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.js");
+
+        Assert.Contains("closedby=\"none\"", markup);
+        Assert.Contains("addEventListener(\"cancel\"", script);
+        Assert.Contains("event.preventDefault()", script);
+    }
+
+    [Fact]
+    public void ReconnectModal_RemovesContainerFocusRingButKeepsButtonFocusIndicator()
+    {
+        var styles = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.css");
+
+        Assert.Contains("outline: none;", styles);
+        Assert.Contains("#components-reconnect-modal button:focus-visible", styles);
+    }
+
     // ── No residual Microsoft scaffold in app.css ───────────
 
     // ── Modern UI layout classes (beta.3) ─────────────────────

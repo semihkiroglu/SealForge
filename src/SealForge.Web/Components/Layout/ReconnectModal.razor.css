@@ -25,6 +25,7 @@
     padding: 2rem;
     border: 1px solid var(--mud-palette-lines-default, var(--sf-border, #e2e4e9));
     border-radius: var(--mud-default-borderradius, var(--sf-radius, 10px));
+    outline: none;
     background: var(--mud-palette-surface, var(--sf-surface, #ffffff));
     color: var(--mud-palette-text-primary, var(--sf-text, #1a1d23));
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
