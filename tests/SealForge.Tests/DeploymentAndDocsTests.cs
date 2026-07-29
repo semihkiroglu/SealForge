@@ -533,15 +533,15 @@ public class WorkerDockerfileJsignChecksumTests
         }
         Assert.NotNull(shaLine);
         var shaValue = shaLine!.Split('=', 2)[1].Trim();
-        // Known SHA256 of jsign-6.0.jar as published on GitHub Releases
-        Assert.Equal("05ca18d4ab7b8c2183289b5378d32860f0ea0f3bdab1f1b8cae5894fb225fa8a", shaValue);
+        // Known SHA256 of jsign-7.5.jar as published on GitHub Releases
+        Assert.Equal("602a51c3545a6dc4fb99bd2ea7152b26d1345916d0c93ddfbd5936cb735af91c", shaValue);
     }
 
     [Fact]
     public void Dockerfile_HasJsignVersionPinned()
     {
         var content = ReadDockerfile();
-        Assert.Contains("ARG JSIGN_VERSION=6.0", content);
+        Assert.Contains("ARG JSIGN_VERSION=7.5", content);
     }
 
     [Fact]
