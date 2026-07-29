@@ -442,3 +442,10 @@ html[data-theme-mode="dark"] #components-reconnect-modal button {
 #components-reconnect-modal button:hover {
     background: #4f46e5;
 }
+
+/* ── Setup Wizard — side-by-side buttons equal width ────── */
+.setup-card .d-flex.gap-2 .mud-button.flex-fill {
+    flex: 1 1 0%;
+    min-width: 0;
+    text-align: center;
+}
