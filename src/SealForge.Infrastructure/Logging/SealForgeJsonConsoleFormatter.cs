@@ -44,7 +44,6 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
         var correlationId = _options.CurrentValue.IncludeScopes
             ? FindCorrelationId(scopeProvider)
             : null;
-        var properties = ExtractProperties(logEntry.State);
 
         var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -55,9 +54,6 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
             ["message"] = message,
             ["exception"] = logEntry.Exception?.ToString()
         };
-
-        if (properties.Count > 0)
-            payload["properties"] = properties;
 
         try
         {
@@ -103,24 +99,6 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
         }, state: 0);
 
         return correlationId ?? Activity.Current?.TraceId.ToString();
-    }
-
-    private static Dictionary<string, object?> ExtractProperties<TState>(TState state)
-    {
-        var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
-
-        if (state is not IEnumerable<KeyValuePair<string, object?>> values)
-            return properties;
-
-        foreach (var pair in values)
-        {
-            if (string.Equals(pair.Key, "{OriginalFormat}", StringComparison.Ordinal))
-                continue;
-
-            properties[pair.Key] = pair.Value;
-        }
-
-        return properties;
     }
 }
 
