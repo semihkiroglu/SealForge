@@ -343,6 +343,21 @@ public class SetupNoReopenTests
         Assert.False(result);
     }
 
+    [Theory]
+    [InlineData("TRUE")]
+    [InlineData(" True ")]
+    public async Task IsSetupCompletedAsync_TreatsTrueValueCaseInsensitivelyAndIgnoresWhitespace(
+        string storedValue)
+    {
+        var db = CreateEmptyDbContext();
+        db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", storedValue));
+        db.SaveChanges();
+
+        var result = await InitialSetupService.IsSetupCompletedAsync(db);
+
+        Assert.True(result);
+    }
+
     [Fact]
     public async Task HasInteractiveAdminAsync_ReturnsFalse_WhenNoUsers()
     {

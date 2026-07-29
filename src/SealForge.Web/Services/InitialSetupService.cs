@@ -186,7 +186,7 @@ public class InitialSetupService
     {
         var config = await db.RuntimeConfigurations
             .FirstOrDefaultAsync(rc => rc.Key == "SetupCompleted");
-        return config?.Value == "true";
+        return string.Equals(config?.Value?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
