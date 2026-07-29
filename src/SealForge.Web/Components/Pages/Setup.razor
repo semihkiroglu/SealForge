@@ -23,7 +23,7 @@
 <MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 640px; overflow: visible;">
 
     @* ── Step Indicator ─────────────────────────── *@
-    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ShowResetButton="false" ShowSkip="false" Style="overflow: visible;">
+    <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ShowResetButton="false" ShowSkip="false" Style="overflow-x: auto; max-width: 100%;">
         <ActionContent />
         <ChildContent>
         <MudStep Title="🔐 Initial Setup">
@@ -41,7 +41,7 @@
             <MudTextField @bind-Value="SetupCodeInput" Label="Setup Code" Variant="Variant.Outlined"
                           Placeholder="Paste the setup code here" Class="font-monospace" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ValidateCodeAsync"
-                       Disabled="@IsProcessing" Class="mt-4">
+                       Disabled="@IsProcessing" Class="mt-6 w-100">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
             </MudButton>
 
@@ -99,7 +99,7 @@
             <MudTextField @bind-Value="ConfirmPassword" Label="Confirm Password" Variant="Variant.Outlined"
                           Margin="Margin.Dense" InputType="InputType.Password" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToTotpAsync"
-                       Disabled="@IsProcessing" Class="mt-4">
+                       Disabled="@IsProcessing" Class="mt-6 w-100">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
             </MudButton>
         </MudStep>
@@ -118,19 +118,19 @@
             }
             <MudTextField Value="@TotpSecret" Label="Secret Key" Variant="Variant.Outlined"
                           ReadOnly="true" Class="font-monospace mb-2" />
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-4">
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-2">
                 Copy Secret
             </MudButton>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-4 mb-6">
                 Enter this key into your authenticator app (e.g., Google Authenticator, Authy).
             </MudText>
             <MudTextField @bind-Value="TotpCodeInput" Label="Verification Code" Variant="Variant.Outlined"
                           Placeholder="000000" MaxLength="6" />
-            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-6">
                 Enter the 6-digit code from your authenticator app to verify.
             </MudText>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="VerifyTotpAsync"
-                       Disabled="@IsProcessing">
+                       Disabled="@IsProcessing" Class="mt-6 w-100">
                 @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
             </MudButton>
         </MudStep>
@@ -161,6 +161,44 @@
         </ChildContent>
     </MudStepper>
 </MudPaper>
+
+<style>
+/* ── Setup Wizard — Layout & Spacing Cleanup ─────────────── */
+
+/* Step 1 restore section: file input should be block-level
+   so the "Restore from Backup" button doesn't sit beside it */
+.setup-backup-file-input {
+    display: block;
+    margin-bottom: 0.75rem;
+}
+
+/* Step 1 restore button (last element when restore mode is off) */
+.mud-step-body .mud-button-outlined:last-child {
+    margin-top: 0.75rem;
+}
+
+/* Step 3: Verify button — margin now set via inline Class="mt-6" */
+.mud-step-body .mud-button-filled.mud-button-primary:last-child {
+    margin-top: 0;
+}
+
+/* Step 4: Done button wrapped in a div — add top spacing */
+.mud-step-body > div:last-child > .mud-button.mud-button-filled.mud-button-success {
+    margin-top: 1.5rem;
+}
+
+/* Caption texts inside step content — ensure block display */
+.mud-step-body .mud-typography-caption {
+    display: block;
+}
+
+/* MudStepper step label ellipsis — prevent horizontal scroll on narrow containers */
+::deep .mud-step-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+</style>
 
 @code {
     private const string BackupInputId = "setup-backup-file";
@@ -472,8 +510,10 @@
 
     private async Task CopyTotpSecret()
     {
-        InfoMessage = "Secret key: " + TotpSecret;
-        await Task.CompletedTask;
+        var success = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", TotpSecret);
+        InfoMessage = success
+            ? "Secret key copied to clipboard!"
+            : "Could not copy automatically. Select and copy manually.";
     }
 
     private async Task CopyRecoveryCodes()
