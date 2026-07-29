@@ -753,6 +753,19 @@ public class PageAccessProtectionTests
     }
 
     [Fact]
+    public void LoginPage_ExplicitlyAllowsAnonymousAccess()
+    {
+        var loginType = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName != null &&
+                t.FullName.Equals("SealForge.Web.Components.Pages.Login", StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(loginType);
+
+        var hasAllowAnonymous = loginType.GetCustomAttributes(true)
+            .Any(a => a.GetType().Name.Equals("AllowAnonymousAttribute", StringComparison.Ordinal));
+        Assert.True(hasAllowAnonymous, "Login page must explicitly allow anonymous access");
+    }
+
+    [Fact]
     public void AccessDeniedPage_DoesNotHaveAuthorizeAttribute()
     {
         // Access denied page must be reachable without auth

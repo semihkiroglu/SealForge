@@ -1,6 +1,7 @@
 @page "/setup"
 <PageTitle>Setup — SealForge</PageTitle>
 @layout PublicLayout
+@using Microsoft.AspNetCore.Authorization
 @using System.Security.Cryptography
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Authentication.Cookies
@@ -13,6 +14,7 @@
 @using SealForge.Infrastructure.Security
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@attribute [AllowAnonymous]
 @inject InitialSetupService SetupService
 @inject InitialSetupRestoreService RestoreService
 @inject SealForgeDbContext Db
