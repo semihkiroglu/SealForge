@@ -104,11 +104,11 @@ public sealed class NotificationServiceTests
             .Where(notification => notification.Source == NotificationSource.Signing)
             .ToList();
         Assert.Equal(5, notifications.Count);
-        Assert.Contains(notifications, notification => notification.Message == "İmza tamamlandı: ready.exe");
-        Assert.Contains(notifications, notification => notification.Message == "İmzalama başarısız: failed.dll");
-        Assert.Contains(notifications, notification => notification.Message == "İmza iptal edildi: cancelled.msi");
-        Assert.Contains(notifications, notification => notification.Message == "Token durumu nedeniyle bloke: blocked.nupkg");
-        Assert.Contains(notifications, notification => notification.Message == "İmza süresi doldu: expired.exe");
+        Assert.Contains(notifications, notification => notification.Message == "Signing completed: ready.exe");
+        Assert.Contains(notifications, notification => notification.Message == "Signing failed: failed.dll");
+        Assert.Contains(notifications, notification => notification.Message == "Signing cancelled: cancelled.msi");
+        Assert.Contains(notifications, notification => notification.Message == "Blocked by token state: blocked.nupkg");
+        Assert.Contains(notifications, notification => notification.Message == "Signing expired: expired.exe");
         Assert.DoesNotContain(notifications, notification => notification.Message.Contains("other-user.exe", StringComparison.Ordinal));
         Assert.All(notifications, notification => Assert.Equal("/requests", notification.TargetUrl));
     }
@@ -135,8 +135,8 @@ public sealed class NotificationServiceTests
             .Where(notification => notification.Source == NotificationSource.Signing)
             .ToList();
         Assert.Equal(2, signingNotifications.Count);
-        Assert.Contains(signingNotifications, notification => notification.Message == "İmza tamamlandı: sample.exe");
-        Assert.Contains(signingNotifications, notification => notification.Message == "İmza süresi doldu: sample.exe");
+        Assert.Contains(signingNotifications, notification => notification.Message == "Signing completed: sample.exe");
+        Assert.Contains(signingNotifications, notification => notification.Message == "Signing expired: sample.exe");
     }
 
     [Fact]

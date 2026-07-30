@@ -67,7 +67,7 @@
         @if (!tokenStatus.TokenDetected || !tokenStatus.ConfigurationComplete)
         {
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                Takılı bir token bulunamadı. USB token'ı taktığınızdan ve Worker__Pkcs11ModulePath ayarının doğru olduğundan emin olun.
+                No token found. Make sure a USB token is plugged in and Worker__Pkcs11ModulePath is configured correctly.
             </MudAlert>
         }
 
