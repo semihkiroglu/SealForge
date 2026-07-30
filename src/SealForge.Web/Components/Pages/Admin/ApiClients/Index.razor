@@ -115,7 +115,7 @@ else
                 <MudTextField Variant="Variant.Outlined" FullWidth="true"
                               Value="@plaintextKey" ReadOnly="true"
                               Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
-                              AdornmentClick="@((MouseEventArgs e) => CopyKeyToClipboard())" />
+                              OnAdornmentClick="@((MouseEventArgs e) => CopyKeyToClipboard())" />
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
                 Store this key securely. For security, SealForge only stores a hash
