@@ -20,12 +20,12 @@
 
 services:
   nginx:
-    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: ~
+    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
 
   sealforge-web:
-    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: ~
+    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     environment:
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
@@ -33,5 +33,5 @@ services:
       - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
 
   sealforge-worker-jsign:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: ~
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
