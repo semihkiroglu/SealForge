@@ -153,15 +153,15 @@ public sealed class NotificationService : INotificationService
         var (kind, message) = job.Status switch
         {
             SigningJobStatus.ReadyForDownload =>
-                (NotificationKind.Success, $"İmza tamamlandı: {fileName}"),
+                (NotificationKind.Success, $"Signing completed: {fileName}"),
             SigningJobStatus.Failed =>
-                (NotificationKind.Error, $"İmzalama başarısız: {fileName}"),
+                (NotificationKind.Error, $"Signing failed: {fileName}"),
             SigningJobStatus.Cancelled =>
-                (NotificationKind.Warning, $"İmza iptal edildi: {fileName}"),
+                (NotificationKind.Warning, $"Signing cancelled: {fileName}"),
             SigningJobStatus.BlockedByTokenState =>
-                (NotificationKind.Critical, $"Token durumu nedeniyle bloke: {fileName}"),
+                (NotificationKind.Critical, $"Blocked by token state: {fileName}"),
             SigningJobStatus.Expired =>
-                (NotificationKind.Warning, $"İmza süresi doldu: {fileName}"),
+                (NotificationKind.Warning, $"Signing expired: {fileName}"),
             _ => (NotificationKind.Info, string.Empty)
         };
 

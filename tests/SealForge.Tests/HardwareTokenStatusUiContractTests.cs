@@ -15,7 +15,7 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("✅ Match", page);
         Assert.Contains("❌ Mismatch", page);
         Assert.Contains(
-            "Takılı bir token bulunamadı. USB token'ı taktığınızdan ve Worker__Pkcs11ModulePath ayarının doğru olduğundan emin olun.",
+            "No token found. Make sure a USB token is plugged in and Worker__Pkcs11ModulePath is configured correctly.",
             page);
         Assert.Contains("Token PIN configuration", page);
         Assert.Contains("WorkerTokenStatusService", page);
