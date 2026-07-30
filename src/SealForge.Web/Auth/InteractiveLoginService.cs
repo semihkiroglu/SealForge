@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -64,6 +65,8 @@ public class InteractiveLoginService
     private readonly ITotpVerificationService _totpVerificationService;
 
     private const string RateLimitedFailureMessage = "Too many login attempts. Please try again later.";
+    private const string InMemoryProviderName = "Microsoft.EntityFrameworkCore.InMemory";
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> NonRelationalRecoveryCodeConsumptionLocks = new();
 
     /// <summary>
     /// Formats a rate-limit failure message with the remaining block time.
@@ -669,6 +672,7 @@ public class InteractiveLoginService
         }
 
         var storedCodes = await _db.RecoveryCodes
+            .AsNoTracking()
             .Where(rc => rc.UserId == user.Id && rc.UsedAt == null)
             .ToListAsync(cancellationToken);
 
@@ -706,17 +710,20 @@ public class InteractiveLoginService
                 cancellationToken);
         }
 
-        matchedCode.MarkUsed();
-
-        var mfaState = await _db.MfaStates
-            .FirstOrDefaultAsync(ms => ms.UserId == user.Id, cancellationToken);
-        if (mfaState == null)
+        if (!await ConsumeRecoveryCodeAndStartMfaReenrollmentAsync(
+                matchedCode,
+                user,
+                realm,
+                cancellationToken))
         {
-            mfaState = new MfaState(user.Id);
-            _db.MfaStates.Add(mfaState);
+            return await RecordRecoveryFailureAndReturnAsync(
+                clientIp,
+                username,
+                user.Id,
+                "RecoveryCodeAlreadyConsumed",
+                "Invalid recovery code",
+                cancellationToken);
         }
-
-        mfaState.MarkRecoveryCodeReenrollRequired();
 
         var now = DateTimeOffset.UtcNow;
         var claims = new List<Claim>
@@ -738,7 +745,125 @@ public class InteractiveLoginService
         var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity_);
 
-        await _auditService.RecordAuditAsync(new AuditRecord(
+        ResetRateLimit(clientIp, username);
+
+        _logger.LogWarning("Recovery code used for user {UserId} in realm {Realm} — MFA re-enrollment required", user.Id, realm.Name);
+
+        return new InteractiveLoginResult(true, "MFA re-enrollment required after recovery code use", principal);
+    }
+
+    private async Task<bool> ConsumeRecoveryCodeAndStartMfaReenrollmentAsync(
+        RecoveryCode matchedCode,
+        User user,
+        AuthRealm realm,
+        CancellationToken cancellationToken)
+    {
+        // EF Core's InMemory provider does not implement ExecuteUpdate. Preserve
+        // deterministic unit-test behavior without weakening relational production
+        // semantics, where the guarded update below is the authoritative operation.
+        if (string.Equals(_db.Database.ProviderName, InMemoryProviderName, StringComparison.Ordinal))
+        {
+            return await ConsumeRecoveryCodeForInMemoryProviderAsync(
+                matchedCode,
+                user,
+                realm,
+                cancellationToken);
+        }
+
+        // A non-relational provider cannot make this one-time-use operation safe
+        // across application instances, so fail closed rather than issuing access.
+        if (!_db.Database.IsRelational())
+        {
+            return false;
+        }
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var usedAt = DateTimeOffset.UtcNow;
+            var consumed = await _db.RecoveryCodes
+                .Where(code =>
+                    code.Id == matchedCode.Id &&
+                    code.UserId == user.Id &&
+                    code.UsedAt == null)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(code => code.UsedAt, (DateTimeOffset?)usedAt),
+                    cancellationToken);
+            if (consumed != 1)
+            {
+                return false;
+            }
+
+            await StartMfaReenrollmentAndRotateSecurityStampAsync(user, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+            await RecordRecoverySuccessAsync(user, realm, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<bool> ConsumeRecoveryCodeForInMemoryProviderAsync(
+        RecoveryCode matchedCode,
+        User user,
+        AuthRealm realm,
+        CancellationToken cancellationToken)
+    {
+        var consumptionLock = NonRelationalRecoveryCodeConsumptionLocks.GetOrAdd(
+            matchedCode.Id,
+            _ => new SemaphoreSlim(1, 1));
+        await consumptionLock.WaitAsync(cancellationToken);
+        try
+        {
+            var currentCode = await _db.RecoveryCodes.SingleOrDefaultAsync(
+                code =>
+                    code.Id == matchedCode.Id &&
+                    code.UserId == user.Id &&
+                    code.UsedAt == null,
+                cancellationToken);
+            if (currentCode == null)
+            {
+                return false;
+            }
+
+            currentCode.MarkUsed();
+            await StartMfaReenrollmentAndRotateSecurityStampAsync(user, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+            await RecordRecoverySuccessAsync(user, realm, cancellationToken);
+            return true;
+        }
+        finally
+        {
+            consumptionLock.Release();
+        }
+    }
+
+    private async Task StartMfaReenrollmentAndRotateSecurityStampAsync(
+        User user,
+        CancellationToken cancellationToken)
+    {
+        var mfaState = await _db.MfaStates
+            .FirstOrDefaultAsync(state => state.UserId == user.Id, cancellationToken);
+        if (mfaState == null)
+        {
+            mfaState = new MfaState(user.Id);
+            _db.MfaStates.Add(mfaState);
+        }
+
+        mfaState.MarkRecoveryCodeReenrollRequired();
+        user.RotateSecurityStamp();
+    }
+
+    private Task RecordRecoverySuccessAsync(
+        User user,
+        AuthRealm realm,
+        CancellationToken cancellationToken)
+    {
+        return _auditService.RecordAuditAsync(new AuditRecord(
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginRecoveryCodeSuccess,
             AuditOutcomes.Success,
@@ -750,14 +875,6 @@ public class InteractiveLoginService
                 ["RecoveryCodeUsed"] = true
             }),
             cancellationToken);
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        ResetRateLimit(clientIp, username);
-
-        _logger.LogWarning("Recovery code used for user {UserId} in realm {Realm} — MFA re-enrollment required", user.Id, realm.Name);
-
-        return new InteractiveLoginResult(true, "MFA re-enrollment required after recovery code use", principal);
     }
 
     private async Task RecordRecoveryFailureAsync(
