@@ -2,7 +2,8 @@ namespace SealForge.Infrastructure.Security;
 
 /// <summary>
 /// Protects sensitive configuration values at rest (e.g. LDAP bind secrets).
-/// V1 ships with a no-op implementation; real encryption is deployment-specific.
+/// Implementations must protect values with authenticated encryption and fail closed
+/// when key material or protected payloads are invalid.
 /// </summary>
 public interface ISecretProtector
 {
