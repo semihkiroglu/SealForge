@@ -1,116 +1,338 @@
 @page "/admin/health"
-<PageTitle>Health — SealForge</PageTitle>
+@using System.Globalization
 @using Microsoft.AspNetCore.Authorization
-@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Diagnostics.HealthChecks
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@inject HealthCheckService HealthCheckService
 @inject IHealthWarningService HealthWarningService
+@inject ITlsCertificateMetadataService TlsCertificateMetadataService
+@inject ILogger<Index> Logger
 
-<MudText Typo="Typo.h4" GutterBottom="true">Health &amp; Security Warnings</MudText>
-<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
-    System health warnings, security alerts, and operational notices.
-    Raw component health data is available at the
-    <MudLink Href="/health"><code>/health</code></MudLink> endpoint.
-</MudText>
+<PageTitle>Health — SealForge</PageTitle>
 
-@if (_warnings is null)
-{
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
-}
-else if (_warnings.Count == 0)
-{
-    <MudAlert Severity="Severity.Success" Class="mb-4">
-        No health warnings. System is healthy.
-    </MudAlert>
-}
-else
-{
-    @foreach (var group in _grouped)
+<div class="sf-health-page">
+    <div class="sf-health-header">
+        <div>
+            <MudText Typo="Typo.h4" GutterBottom="true">System health</MudText>
+            <MudText Typo="Typo.body1" Class="mud-text-secondary">
+                Live dependency metrics for the database, worker, storage volumes, and TLS certificate.
+            </MudText>
+        </div>
+        <div class="sf-health-actions">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                       OnClick="RefreshAsync"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="@_loading"
+                       data-testid="health-refresh">
+                @(_loading ? "Refreshing..." : "Refresh")
+            </MudButton>
+            <MudButton Href="/health" Variant="Variant.Text" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.OpenInNew"
+                       data-testid="health-endpoint-link">
+                Open /health endpoint
+            </MudButton>
+        </div>
+    </div>
+
+    @if (_loading && _healthReport is null)
     {
-        var severityColor = group.Key switch
-        {
-            HealthWarningSeverity.Critical => Severity.Error,
-            HealthWarningSeverity.Warning => Severity.Warning,
-            _ => Severity.Info
-        };
-        var severityIcon = group.Key switch
-        {
-            HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
-            HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
-            _ => Icons.Material.Filled.Info
-        };
-        var severityLabel = group.Key switch
-        {
-            HealthWarningSeverity.Critical => "Critical",
-            HealthWarningSeverity.Warning => "Warning",
-            _ => "Info"
-        };
-        var iconClass = GetSeverityIconClass(group.Key);
-
-        <MudText Typo="Typo.h6" Class="mt-4 mb-2 d-flex align-center">
-            <MudIcon Icon="@severityIcon" Size="Size.Small"
-                     Class="@iconClass" />
-            @severityLabel (@group.Count())
-        </MudText>
-
-        @foreach (var warning in group)
-        {
-            var alertSeverity = group.Key switch
-            {
-                HealthWarningSeverity.Critical => Severity.Error,
-                HealthWarningSeverity.Warning => Severity.Warning,
-                _ => Severity.Info
-            };
-            <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
-                <MudText Typo="Typo.subtitle2">
-                    <code>@warning.Code</code>
-                </MudText>
-                <MudText Typo="Typo.body2">
-                    @warning.Message
-                </MudText>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                    Reported: @warning.Timestamp.ToString("u")
-                </MudText>
-            </MudAlert>
-        }
+        <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
     }
-}
 
-<MudButton Variant="Variant.Outlined" Color="Color.Primary"
-           OnClick="RefreshAsync" Class="mt-4"
-           StartIcon="@Icons.Material.Filled.Refresh"
-           Disabled="@(_loading)">
-    @(_loading ? "Refreshing..." : "Refresh")
-</MudButton>
+    @if (_loadError is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-5" Dense="true">
+            Health data could not be loaded. Refresh to try again.
+        </MudAlert>
+    }
+
+    @if (_healthReport is not null)
+    {
+        <MudGrid Class="sf-health-grid" Spacing="3">
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0" data-testid="health-card-postgres">
+                    <div class="sf-health-card__body">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">PostgreSQL</span>
+                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(PostgresEntry)" Size="Size.Small">
+                                @GetStatusLabel(PostgresEntry)
+                            </MudChip>
+                        </div>
+                        <span class="sf-health-card__value">@GetDatabaseValue(PostgresEntry)</span>
+                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                            @GetDescription(PostgresEntry)
+                        </MudText>
+                        <div class="sf-health-detail-grid">
+                            <div>
+                                <span>Provider</span>
+                                <strong>@GetDataString(PostgresEntry, "provider")</strong>
+                            </div>
+                            <div>
+                                <span>Check</span>
+                                <strong>Connection</strong>
+                            </div>
+                        </div>
+                        <div class="sf-health-card__updated">
+                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                            Updated @LastUpdatedLabel
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0" data-testid="health-card-worker">
+                    <div class="sf-health-card__body">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">Worker</span>
+                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(WorkerEntry)" Size="Size.Small">
+                                @GetStatusLabel(WorkerEntry)
+                            </MudChip>
+                        </div>
+                        <span class="sf-health-card__value">@GetWorkerValue()</span>
+                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                            @GetDescription(WorkerEntry)
+                        </MudText>
+                        <div class="sf-health-detail-grid">
+                            <div>
+                                <span>Active leases</span>
+                                <strong>@GetDataNumber(WorkerEntry, "activeLeases")</strong>
+                            </div>
+                            <div>
+                                <span>Stale leases</span>
+                                <strong>@GetDataNumber(WorkerEntry, "staleLeases")</strong>
+                            </div>
+                        </div>
+                        <div class="sf-health-card__updated">
+                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                            Heartbeat @GetHeartbeatLabel()
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0" data-testid="health-card-disk">
+                    <div class="sf-health-card__body">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">Disk</span>
+                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(DiskEntry)" Size="Size.Small">
+                                @GetStatusLabel(DiskEntry)
+                            </MudChip>
+                        </div>
+                        <span class="sf-health-card__value">@GetDiskValue()</span>
+                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                            Artifact storage and DataProtection key capacity.
+                        </MudText>
+                        <div class="sf-health-volume-list">
+                            @foreach (var volume in _volumes)
+                            {
+                                <div class="sf-health-volume @GetVolumeClass(volume)">
+                                    <div class="sf-health-volume__header">
+                                        <span>@volume.Label</span>
+                                        <strong>@FormatPercentage(volume.UsedPercentage)</strong>
+                                    </div>
+                                    <div class="sf-health-progress" role="progressbar"
+                                         aria-valuemin="0" aria-valuemax="100"
+                                         aria-valuenow="@GetPercentageValue(volume.UsedPercentage)">
+                                        <span style="width:@FormatPercentageCss(volume.UsedPercentage)"></span>
+                                    </div>
+                                    <div class="sf-health-volume__meta">
+                                        <span>Total @FormatBytes(volume.TotalBytes)</span>
+                                        <span>Available @FormatBytes(volume.AvailableBytes)</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                        <div class="sf-health-card__updated">
+                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                            Updated @LastUpdatedLabel
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0" data-testid="health-card-tls">
+                    <div class="sf-health-card__body">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">TLS certificate</span>
+                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(TlsEntry)" Size="Size.Small">
+                                @GetStatusLabel(TlsEntry)
+                            </MudChip>
+                        </div>
+                        <span class="sf-health-card__value">@GetTlsValue()</span>
+                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                            @GetDescription(TlsEntry)
+                        </MudText>
+                        <div class="sf-health-detail-grid">
+                            <div>
+                                <span>Mode</span>
+                                <strong>@GetTlsMode()</strong>
+                            </div>
+                            <div>
+                                <span>Self-signed</span>
+                                <strong>@GetTlsSelfSignedLabel()</strong>
+                            </div>
+                            <div>
+                                <span>Valid until</span>
+                                <strong>@GetTlsExpiryLabel()</strong>
+                            </div>
+                            <div>
+                                <span>Fingerprint</span>
+                                <strong class="sf-health-fingerprint">@GetTlsFingerprintLabel()</strong>
+                            </div>
+                        </div>
+                        @if (GetTlsFingerprintChanged())
+                        {
+                            <MudAlert Severity="Severity.Error" Dense="true" Class="sf-health-inline-alert">
+                                Certificate fingerprint changed; restart required.
+                            </MudAlert>
+                        }
+                        <div class="sf-health-card__updated">
+                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                            Updated @LastUpdatedLabel
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+    }
+
+    @if (_warnings is not null)
+    {
+        <section class="sf-health-warnings" data-testid="health-warning-list">
+            <div class="sf-health-section-header">
+                <div>
+                    <MudText Typo="Typo.h6">Health warnings</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Security and operational notices are shown below the live system metrics.
+                    </MudText>
+                </div>
+                <MudChip T="string" Color="@(_warnings.Count == 0 ? Color.Success : Color.Warning)" Size="Size.Small">
+                    @_warnings.Count notice(s)
+                </MudChip>
+            </div>
+
+            @if (_warnings.Count == 0)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
+                    No health warnings. System is healthy.
+                </MudAlert>
+            }
+            else
+            {
+                @foreach (var group in _grouped)
+                {
+                    var severityIcon = group.Key switch
+                    {
+                        HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
+                        HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
+                        _ => Icons.Material.Filled.Info
+                    };
+                    var severityLabel = group.Key switch
+                    {
+                        HealthWarningSeverity.Critical => "Critical",
+                        HealthWarningSeverity.Warning => "Warning",
+                        _ => "Info"
+                    };
+                    var alertSeverity = GetWarningSeverity(group.Key);
+
+                    <MudText Typo="Typo.subtitle1" Class="mt-5 mb-2 d-flex align-center">
+                        <MudIcon Icon="@severityIcon" Size="Size.Small"
+                                 Class="@GetSeverityIconClass(group.Key)" />
+                        @severityLabel (@group.Count())
+                    </MudText>
+
+                    @foreach (var warning in group)
+                    {
+                        <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
+                            <MudText Typo="Typo.subtitle2">
+                                <code>@warning.Code</code>
+                            </MudText>
+                            <MudText Typo="Typo.body2">
+                                @warning.Message
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
+                            </MudText>
+                        </MudAlert>
+                    }
+                }
+            }
+        </section>
+    }
+</div>
 
 @code {
+    private HealthReport? _healthReport;
     private List<HealthWarning>? _warnings;
-    private bool _loading;
     private List<IGrouping<HealthWarningSeverity, HealthWarning>> _grouped = [];
+    private IReadOnlyList<VolumeMetric> _volumes = [];
+    private TlsCertificateMetadataStatus? _tlsStatus;
+    private DateTimeOffset? _lastUpdatedAt;
+    private string? _loadError;
+    private bool _loading;
+
+    private HealthReportEntry? PostgresEntry => GetEntry("postgres");
+    private HealthReportEntry? WorkerEntry => GetEntry("worker");
+    private HealthReportEntry? DiskEntry => GetEntry("disk-space");
+    private HealthReportEntry? TlsEntry => GetEntry("tls_certificate");
+    private string LastUpdatedLabel => _lastUpdatedAt.HasValue
+        ? _lastUpdatedAt.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+        : "—";
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadWarningsAsync();
+        await LoadAsync();
     }
 
     private async Task RefreshAsync()
     {
-        await LoadWarningsAsync();
+        await LoadAsync();
     }
 
-    private async Task LoadWarningsAsync()
+    private async Task LoadAsync()
     {
-        if (_loading) return;
+        if (_loading)
+            return;
+
         _loading = true;
         try
         {
-            _warnings = await HealthWarningService.GetWarningsAsync();
-            _grouped = _warnings
-                .OrderByDescending(w => w.Severity)
-                .ThenBy(w => w.Code)
-                .GroupBy(w => w.Severity)
+            var report = await HealthCheckService.CheckHealthAsync();
+            var warnings = await HealthWarningService.GetWarningsAsync();
+
+            _healthReport = report;
+            _warnings = warnings;
+            _grouped = warnings
+                .OrderByDescending(warning => warning.Severity)
+                .ThenBy(warning => warning.Code)
+                .GroupBy(warning => warning.Severity)
                 .ToList();
+            _volumes = BuildVolumeMetrics(DiskEntry);
+            _tlsStatus = TlsCertificateMetadataService.GetStatus();
+            _lastUpdatedAt = DateTimeOffset.UtcNow;
+            _loadError = null;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not load admin health dashboard data.");
+            _loadError = exception.Message;
         }
         finally
         {
@@ -118,10 +340,292 @@ else
         }
     }
 
+    private HealthReportEntry? GetEntry(string name)
+    {
+        if (_healthReport is null)
+            return null;
+
+        return _healthReport.Entries.TryGetValue(name, out var entry) ? entry : null;
+    }
+
+    private static HealthStatus GetStatus(HealthReportEntry? entry) => entry?.Status ?? HealthStatus.Unhealthy;
+
+    private static Color GetStatusColor(HealthReportEntry? entry) => GetStatus(entry) switch
+    {
+        HealthStatus.Healthy => Color.Success,
+        HealthStatus.Degraded => Color.Warning,
+        _ => Color.Error
+    };
+
+    private static string GetStatusLabel(HealthReportEntry? entry) => GetStatus(entry).ToString();
+
+    private static string GetCardClass(HealthReportEntry? entry) =>
+        $"sf-health-card sf-health-card--{GetStatus(entry).ToString().ToLowerInvariant()}";
+
+    private static string GetDescription(HealthReportEntry? entry) =>
+        entry?.Description ?? "Component health data is unavailable.";
+
+    private string GetDatabaseValue(HealthReportEntry? entry) => GetStatus(entry) switch
+    {
+        HealthStatus.Healthy => "Connected",
+        HealthStatus.Degraded => "Attention",
+        _ => "Unavailable"
+    };
+
+    private string GetWorkerValue()
+    {
+        var activeLeases = GetDataLong(WorkerEntry, "activeLeases");
+        return activeLeases.HasValue ? $"{activeLeases.Value} active" : "Unavailable";
+    }
+
+    private string GetDiskValue()
+    {
+        var highestUsage = _volumes
+            .Where(volume => volume.UsedPercentage.HasValue)
+            .Select(volume => volume.UsedPercentage!.Value)
+            .DefaultIfEmpty()
+            .Max();
+
+        return _volumes.Any(volume => volume.UsedPercentage.HasValue)
+            ? FormatPercentage(highestUsage)
+            : "Unavailable";
+    }
+
+    private string GetTlsValue()
+    {
+        if (GetTlsFingerprintChanged())
+            return "Fingerprint changed";
+        if (GetStatus(TlsEntry) == HealthStatus.Degraded)
+            return "Expiry warning";
+
+        var mode = GetTlsMode();
+        return mode == "Not observed" ? mode : "Certificate valid";
+    }
+
+    private string GetHeartbeatLabel() =>
+        FormatTimestamp(GetDataString(WorkerEntry, "lastHeartbeat"));
+
+    private static string GetDataString(HealthReportEntry? entry, string key) =>
+        GetDataString(entry?.Data, key) ?? "—";
+
+    private static string? GetDataString(IReadOnlyDictionary<string, object>? data, string key)
+    {
+        var value = GetDataValue(data, key);
+        return value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
+    }
+
+    private static string GetDataNumber(HealthReportEntry? entry, string key) =>
+        GetDataLong(entry, key)?.ToString(CultureInfo.CurrentCulture) ?? "—";
+
+    private static long? GetDataLong(HealthReportEntry? entry, string key) =>
+        GetDataLong(entry?.Data, key);
+
+    private static long? GetDataLong(IReadOnlyDictionary<string, object>? data, string key)
+    {
+        var value = GetDataValue(data, key);
+        if (value is null)
+            return null;
+        if (value is long longValue)
+            return longValue;
+        if (value is int intValue)
+            return intValue;
+
+        return long.TryParse(
+            Convert.ToString(value, CultureInfo.InvariantCulture),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var parsed)
+            ? parsed
+            : null;
+    }
+
+    private static double? GetDataDouble(IReadOnlyDictionary<string, object>? data, string key)
+    {
+        var value = GetDataValue(data, key);
+        if (value is null)
+            return null;
+        if (value is double doubleValue)
+            return doubleValue;
+        if (value is float floatValue)
+            return floatValue;
+        if (value is decimal decimalValue)
+            return (double)decimalValue;
+
+        return double.TryParse(
+            Convert.ToString(value, CultureInfo.InvariantCulture),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out var parsed)
+            ? parsed
+            : null;
+    }
+
+    private static bool? GetDataBoolean(IReadOnlyDictionary<string, object>? data, string key)
+    {
+        var value = GetDataValue(data, key);
+        if (value is bool boolValue)
+            return boolValue;
+
+        return bool.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), out var parsed)
+            ? parsed
+            : null;
+    }
+
+    private static object? GetDataValue(IReadOnlyDictionary<string, object>? data, string key) =>
+        data is not null && data.TryGetValue(key, out var value) ? value : null;
+
+    private static IReadOnlyDictionary<string, object>? GetNestedData(
+        HealthReportEntry? entry,
+        string key)
+    {
+        var value = GetDataValue(entry?.Data, key);
+        if (value is IReadOnlyDictionary<string, object> readOnlyDictionary)
+            return readOnlyDictionary;
+        if (value is IDictionary<string, object> dictionary)
+            return new Dictionary<string, object>(dictionary);
+
+        return null;
+    }
+
+    private static IReadOnlyList<VolumeMetric> BuildVolumeMetrics(HealthReportEntry? entry)
+    {
+        var volumeData = GetNestedData(entry, "volumes");
+        var volumes = new List<VolumeMetric>();
+
+        foreach (var (key, label) in new[]
+        {
+            ("artifactStorage", "Artifact storage"),
+            ("dataProtectionKeys", "DataProtection keys")
+        })
+        {
+            var data = GetNestedData(volumeData, key);
+            volumes.Add(new VolumeMetric(
+                label,
+                GetDataString(data, "path") ?? "—",
+                GetDataLong(data, "totalBytes"),
+                GetDataLong(data, "availableBytes"),
+                GetDataDouble(data, "usedPercentage")));
+        }
+
+        return volumes;
+    }
+
+    private static IReadOnlyDictionary<string, object>? GetNestedData(
+        IReadOnlyDictionary<string, object>? data,
+        string key)
+    {
+        var value = GetDataValue(data, key);
+        if (value is IReadOnlyDictionary<string, object> readOnlyDictionary)
+            return readOnlyDictionary;
+        if (value is IDictionary<string, object> dictionary)
+            return new Dictionary<string, object>(dictionary);
+
+        return null;
+    }
+
+    private string GetTlsMode() =>
+        _tlsStatus?.CachedMetadata?.Mode
+        ?? GetDataString(TlsEntry, "mode")
+        ?? "Not observed";
+
+    private string GetTlsExpiryLabel()
+    {
+        var value = _tlsStatus?.CachedMetadata?.NotAfter ?? GetDataString(TlsEntry, "notAfter");
+        return FormatTimestamp(value);
+    }
+
+    private string GetTlsSelfSignedLabel() =>
+        _tlsStatus?.CachedMetadata is null
+            ? "—"
+            : _tlsStatus.CachedMetadata.SelfSigned ? "Yes" : "No";
+
+    private string GetTlsFingerprintLabel()
+    {
+        var fingerprint = _tlsStatus?.CachedMetadata?.FingerprintSha256;
+        return string.IsNullOrWhiteSpace(fingerprint) ? "Not observed" : fingerprint;
+    }
+
+    private bool GetTlsFingerprintChanged() =>
+        _tlsStatus?.FingerprintChanged
+        ?? GetDataBoolean(TlsEntry?.Data, "fingerprintChanged")
+        ?? false;
+
+    private static string FormatTimestamp(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "Not recorded";
+        if (!DateTimeOffset.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var timestamp))
+            return value;
+
+        return timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+    }
+
+    private static string FormatPercentage(double? value) =>
+        value.HasValue ? $"{value.Value:0.##}%" : "—";
+
+    private static string FormatPercentageCss(double? value) =>
+        value.HasValue
+            ? $"{Math.Clamp(value.Value, 0d, 100d).ToString("0.##", CultureInfo.InvariantCulture)}%"
+            : "0%";
+
+    private static string GetPercentageValue(double? value) =>
+        value.HasValue
+            ? Math.Clamp(value.Value, 0d, 100d).ToString("0.##", CultureInfo.InvariantCulture)
+            : "0";
+
+    private static string FormatBytes(long? bytes)
+    {
+        if (!bytes.HasValue)
+            return "—";
+
+        var value = bytes.Value;
+        if (value < 1024)
+            return $"{value} B";
+
+        var size = (double)value;
+        var unit = "B";
+        foreach (var candidate in new[] { "KB", "MB", "GB", "TB", "PB" })
+        {
+            size /= 1024d;
+            unit = candidate;
+            if (size < 1024d)
+                break;
+        }
+
+        return $"{size:0.##} {unit}";
+    }
+
+    private static string GetVolumeClass(VolumeMetric volume)
+    {
+        if (!volume.UsedPercentage.HasValue)
+            return "sf-health-volume--unavailable";
+        return volume.UsedPercentage.Value >= 90d
+            ? "sf-health-volume--warning"
+            : "sf-health-volume--healthy";
+    }
+
+    private static Severity GetWarningSeverity(HealthWarningSeverity severity) => severity switch
+    {
+        HealthWarningSeverity.Critical => Severity.Error,
+        HealthWarningSeverity.Warning => Severity.Warning,
+        _ => Severity.Info
+    };
+
     private static string GetSeverityIconClass(HealthWarningSeverity severity) => severity switch
     {
         HealthWarningSeverity.Critical => "me-2 text-error",
         HealthWarningSeverity.Warning => "me-2 text-warning",
         _ => "me-2 text-info"
     };
+
+    private sealed record VolumeMetric(
+        string Label,
+        string Path,
+        long? TotalBytes,
+        long? AvailableBytes,
+        double? UsedPercentage);
 }

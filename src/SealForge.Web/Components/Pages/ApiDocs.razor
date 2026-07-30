@@ -283,14 +283,14 @@
                         <div class="sf-endpoint-title-group">
                             <span class="sf-method sf-method-get">GET</span>
                             <div>
-                                <MudText Typo="Typo.h6">Health check</MudText>
+                                <MudText Typo="Typo.h6">Health check (public)</MudText>
                                 <code class="sf-endpoint-path">/health</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-public">Public</span>
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        Check dependency health for Docker and orchestrator probes. This endpoint does not require an API key and never returns secrets.
+                        Minimal health check for Docker and orchestrator probes. This endpoint does not require authentication and reveals no internal details.
                     </MudText>
                     <div class="sf-endpoint-grid sf-health-grid">
                         <div>
@@ -300,6 +300,44 @@
                             <div class="sf-health-status-list">
                                 <div><span class="sf-status sf-status-success">200 OK</span><span>Healthy or Degraded</span></div>
                                 <div><span class="sf-status sf-status-error">503 Service Unavailable</span><span>Unhealthy</span></div>
+                            </div>
+                        </div>
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Response</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">application/json</MudText>
+                            <pre class="sf-code-block"><code>{
+  "status": "Healthy"
+}</code></pre>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                                For detailed component health, use the admin endpoint.
+                            </MudText>
+                        </div>
+                    </div>
+                </article>
+
+                <article class="sf-endpoint-card sf-endpoint-card-admin mt-4">
+                    <header class="sf-endpoint-header">
+                        <div class="sf-endpoint-title-group">
+                            <span class="sf-method sf-method-get">GET</span>
+                            <div>
+                                <MudText Typo="Typo.h6">Health check (admin details)</MudText>
+                                <code class="sf-endpoint-path">/admin/api/health</code>
+                            </div>
+                        </div>
+                        <span class="sf-status sf-status-admin">Admin</span>
+                    </header>
+                    <MudText Typo="Typo.body2" Class="sf-endpoint-description">
+                        Detailed component health breakdown. Requires an active admin session (cookie auth with MFA). Returns status, timing, and per-component data for all registered health checks.
+                    </MudText>
+                    <div class="sf-endpoint-grid sf-health-grid">
+                        <div>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Request</MudText>
+                            <pre class="sf-code-block"><code>curl --request GET \
+  --url https://your-sealforge-host/admin/api/health \
+  --cookie "sealforge-auth=..."</code></pre>
+                            <div class="sf-health-status-list">
+                                <div><span class="sf-status sf-status-success">200 OK</span><span>Full report</span></div>
+                                <div><span class="sf-status sf-status-error">401 Unauthorized</span><span>Not authenticated</span></div>
                             </div>
                         </div>
                         <div>
@@ -775,6 +813,11 @@
     .sf-status-public {
         background: var(--mud-palette-primary-hover);
         color: var(--mud-palette-primary);
+    }
+
+    .sf-status-admin {
+        background: rgba(168, 85, 247, .15);
+        color: rgb(168, 85, 247);
     }
 
     .sf-response-footer {
