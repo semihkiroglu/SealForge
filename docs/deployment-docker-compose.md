@@ -133,7 +133,11 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
 ## SecretProtector Key
 
-The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets, LDAP bind credentials, etc.). Generate it before first deployment:
+The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets, LDAP bind credentials, etc.). Generate it before first deployment.
+
+The key must be **exactly 32 raw random bytes**. PEM, Base64, hex, or text formats are rejected.
+
+### Linux
 
 ```bash
 # Generate 32 random raw bytes for the secret file
@@ -142,7 +146,29 @@ sudo chown 1654:1654 secrets/sealforge_protector_key
 sudo chmod 0400 secrets/sealforge_protector_key
 ```
 
-This key is mounted into the web container only — the worker does not access it.
+### Windows (PowerShell)
+
+```powershell
+# Create secrets directory if it doesn't exist
+New-Item -ItemType Directory -Force -Path secrets
+
+# Generate 32 random raw bytes
+$key = [byte[]]::new(32)
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
+[System.IO.File]::WriteAllBytes("$pwd\secrets\sealforge_protector_key", $key)
+```
+
+> File permissions are handled inside the Linux container — the bind-mounted file on the Windows host does not need `chmod`/`chown`. See the Windows notes above.
+
+### Verification
+
+```bash
+# Confirm the file is exactly 32 bytes
+wc -c secrets/sealforge_protector_key
+# Expected output: 32 secrets/sealforge_protector_key
+```
+
+This key is mounted into the web container only — the worker does not access it. **Keep this key safe.** If lost, existing TOTP secrets and LDAP bind credentials become unrecoverable.
 
 ## DataProtection Key Persistence
 
@@ -166,6 +192,8 @@ echo -n 'your-pin-here' > secrets/token_pin
 sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin
 openssl rand -out secrets/sealforge_protector_key 32
 sudo chown 1654:1654 secrets/sealforge_protector_key && sudo chmod 0400 secrets/sealforge_protector_key
+
+> **Windows (PowerShell):** Replace `echo -n` with `'your-pin-here' | Out-File -NoNewline secrets/token_pin`. For the key file, use the PowerShell snippet from the [SecretProtector Key](#secretprotector-key) section above. File permissions are handled inside the container.
 
 # 4. Place PKCS#11 middleware
 cp /path/to/libeToken.so pkcs11/
