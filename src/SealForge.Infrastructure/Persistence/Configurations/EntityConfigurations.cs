@@ -18,6 +18,7 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.InputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.OutputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
+        builder.Property(e => e.UserId);
         builder.Property(e => e.LeasedBy).HasMaxLength(255);
         builder.Property(e => e.AttemptCount).HasDefaultValue(0);
         builder.Property(e => e.DownloadedAt);
@@ -32,6 +33,8 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.Navigation(e => e.Events).HasField("_events");
+
+        builder.HasIndex(e => e.UserId);
     }
 }
 
