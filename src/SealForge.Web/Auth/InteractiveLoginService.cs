@@ -486,6 +486,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Name, user.DisplayName),
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
+            new(AuthConstants.MfaStateIdClaim, mfaState.Id.ToString()),
             new(AuthConstants.DisplayNameClaim, user.DisplayName),
             new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
             new(AuthConstants.AuthRealmIdClaim, realm.Id.ToString()),
@@ -921,16 +922,18 @@ public class InteractiveLoginService
     }
 
     /// <summary>
-    /// Creates a cookie authentication properties with absolute lifetime (60 minutes).
-    /// Idle timeout is enforced via cookie OnValidatePrincipal using the last_activity_at claim.
-    /// No remember-me/persistent login in V1.
+    /// Creates cookie authentication properties with the session's fixed absolute
+    /// lifetime. When the original creation time is supplied, a session refresh
+    /// cannot extend that absolute lifetime.
     /// </summary>
-    public static AuthenticationProperties CreateSessionProperties()
+    public static AuthenticationProperties CreateSessionProperties(
+        DateTimeOffset? sessionCreatedAt = null)
     {
+        var sessionStart = sessionCreatedAt ?? DateTimeOffset.UtcNow;
         return new AuthenticationProperties
         {
             IsPersistent = false,
-            ExpiresUtc = DateTimeOffset.UtcNow.Add(AuthConstants.SessionAbsoluteLifetime),
+            ExpiresUtc = sessionStart.Add(AuthConstants.SessionAbsoluteLifetime),
             AllowRefresh = false,
         };
     }

@@ -35,6 +35,9 @@ public static class AuthConstants
     /// <summary>Claim value indicating MFA is authenticated.</summary>
     public const string MfaAuthenticatedValue = "true";
 
+    /// <summary>Claim type for the MFA state identifier used by step-up verification.</summary>
+    public const string MfaStateIdClaim = "sealforge:mfa_state_id";
+
     /// <summary>Claim type for the last MFA verification timestamp (ISO 8601 UTC).</summary>
     public const string MfaVerifiedAtClaim = "sealforge:mfa_verified_at";
 
