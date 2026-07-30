@@ -78,7 +78,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
         var afterLogin = DateTimeOffset.UtcNow;
 
         Assert.False(result.Success);
-        Assert.Contains("Too many login attempts", result.FailureReason, StringComparison.Ordinal);
+        Assert.Contains("Too many attempts. Try again in", result.FailureReason, StringComparison.Ordinal);
 
         var auditEvent = Assert.Single(publisher.Events);
         Assert.Equal("203.0.113.70", auditEvent.IP);
@@ -222,7 +222,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
             clientIp: "203.0.113.80");
 
         Assert.False(result.Success);
-        Assert.DoesNotContain("Too many login attempts", result.FailureReason!);
+        Assert.DoesNotContain("Too many attempts. Try again in", result.FailureReason!);
         // Username null → not tracked. Only IP is tracked.
         // Only 1 failure from IP — not yet blocked.
     }
@@ -348,7 +348,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
             clientIp: "203.0.113.50");
 
         Assert.False(result.Success);
-        Assert.Contains("Too many login attempts", result.FailureReason, StringComparison.Ordinal);
+        Assert.Contains("Too many attempts. Try again in", result.FailureReason, StringComparison.Ordinal);
         // Two audit events published: one for IP+Username block on first call,
         // one for the rate-limited attempt on second call.
         Assert.True(publisher.Events.Count >= 2);

@@ -46,7 +46,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", result.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", result.FailureReason);
 
         // Verify increment was called
         Assert.Contains("203.0.113.42", limiter.IncrementedIps);
@@ -90,7 +90,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", result.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", result.FailureReason);
 
         // The limiter was never asked to increment (block check happened first)
         Assert.Empty(limiter.IncrementedIps);
@@ -128,7 +128,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", result.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", result.FailureReason);
         Assert.Single(publisher.Events);
         Assert.Equal("Ip", publisher.Events[0].BlockType);
     }
@@ -204,7 +204,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             clientIp: "203.0.113.42");
         // Not blocked — goes through to validation, fails on wrong code
         Assert.False(anotherAttempt.Success);
-        Assert.NotEqual("Too many login attempts. Please try again later.", anotherAttempt.FailureReason);
+        Assert.NotEqual("Too many attempts. Try again in 5 minutes.", anotherAttempt.FailureReason);
     }
 
     // ── Failed attempts increment counters ──────────────────────
