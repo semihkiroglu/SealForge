@@ -61,7 +61,10 @@ builder.Services.Configure<FormOptions>(options =>
 var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealForgeDb") ??
     "Host=localhost;Database=sealforge;Username=postgres;Password=postgres";
 
-builder.Services.AddDbContext<SealForgeDbContext>(options =>
+// AddDbContextFactory registers both IDbContextFactory<SealForgeDbContext>
+// (as Singleton) and SealForgeDbContext itself (as Scoped) for all existing
+// @inject SealForgeDbContext consumers in Blazor components.
+builder.Services.AddDbContextFactory<SealForgeDbContext>(options =>
     options.UseNpgsql(sealForgeConnectionString));
 
 // PostgreSQL backup/restore runs in the Web container through the native
@@ -319,7 +322,7 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 // and fingerprint change detection.
 // MUST RUN BEFORE forwarded headers middleware so that
 // HttpContext.Connection.RemoteIpAddress still holds the direct
-// Nginx / reverse-proxy peer IP, not the external client IP
+// Nginx peer IP, not the external client IP
 // that UseForwardedHeaders will inject from X-Forwarded-For.
 // Trusted-header validation (IsTrustedRemoteIp) relies on the
 // real peer address, not the forwarded client IP.
