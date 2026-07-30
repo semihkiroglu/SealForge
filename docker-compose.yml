@@ -6,6 +6,7 @@ x-logging: &default-logging
 
 services:
   nginx:
+    image: sealforge-nginx
     build:
       context: .
       dockerfile: deploy/nginx/Dockerfile
@@ -32,6 +33,7 @@ services:
     logging: *default-logging
 
   sealforge-web:
+    image: sealforge-web
     build:
       context: .
       dockerfile: deploy/docker/web/Dockerfile
@@ -59,6 +61,7 @@ services:
     logging: *default-logging
 
   sealforge-worker-jsign:
+    image: sealforge-worker-jsign
     build:
       context: .
       dockerfile: deploy/docker/worker/Dockerfile
