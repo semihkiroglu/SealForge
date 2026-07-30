@@ -38,14 +38,14 @@
             <Authorized>
                 <MudMenu Class="sf-notification-menu">
                     <ActivatorContent Context="menuCtx">
-                        <span class="sf-notification-activator" title="Bildirimler">
+                        <span class="sf-notification-activator" title="Notifications">
                             <MudIconButton Icon="@Icons.Material.Filled.Notifications"
                                            Color="Color.Inherit"
-                                           aria-label="Bildirimler"
+                                           aria-label="Notifications"
                                            OnClick="@menuCtx.ToggleAsync" />
                             @if (NotificationService.UnreadCount > 0)
                             {
-                                <span class="sf-notification-badge" aria-label="@($"{NotificationService.UnreadCount} okunmamış bildirim")">
+                                <span class="sf-notification-badge" aria-label="@($"{NotificationService.UnreadCount} unread notifications")">
                                     @UnreadBadgeText
                                 </span>
                             }
@@ -54,13 +54,13 @@
                     <ChildContent>
                         <div class="sf-notification-panel">
                             <div class="sf-notification-header">
-                                <MudText Typo="Typo.subtitle1">Bildirimler</MudText>
+                                <MudText Typo="Typo.subtitle1">Notifications</MudText>
                                 <MudButton Variant="Variant.Text"
                                            Color="Color.Primary"
                                            Size="Size.Small"
                                            Disabled="@(NotificationService.UnreadCount == 0)"
                                            OnClick="MarkAllNotificationsAsRead">
-                                    Tümünü işaretle
+                                    Mark all as read
                                 </MudButton>
                             </div>
                             <MudDivider />
@@ -72,7 +72,7 @@
                             {
                                 <div class="sf-notification-empty">
                                     <MudIcon Icon="@Icons.Material.Outlined.NotificationsNone" Size="Size.Medium" />
-                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Bildirim yok</MudText>
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No notifications</MudText>
                                 </div>
                             }
                             else
@@ -96,7 +96,7 @@
                                                 </div>
                                                 @if (!notification.IsRead)
                                                 {
-                                                    <span class="sf-notification-unread-dot" aria-label="Okunmadı"></span>
+                                                    <span class="sf-notification-unread-dot" aria-label="Unread"></span>
                                                 }
                                             </div>
                                         </MudMenuItem>
@@ -405,13 +405,13 @@
             elapsed = TimeSpan.Zero;
 
         if (elapsed.TotalSeconds < 60)
-            return "Az önce";
+            return "Just now";
         if (elapsed.TotalMinutes < 60)
-            return $"{(int)elapsed.TotalMinutes} dk önce";
+            return $"{(int)elapsed.TotalMinutes} min ago";
         if (elapsed.TotalHours < 24)
-            return $"{(int)elapsed.TotalHours} sa önce";
+            return $"{(int)elapsed.TotalHours} hr ago";
         if (elapsed.TotalDays < 7)
-            return $"{(int)elapsed.TotalDays} gün önce";
+            return $"{(int)elapsed.TotalDays} days ago";
 
         return timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     }
