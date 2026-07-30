@@ -42,11 +42,11 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
             clientIp: "203.0.113.70");
 
         Assert.False(firstFailure.Success);
-        Assert.NotEqual("Too many login attempts. Please try again later.", firstFailure.FailureReason);
+        Assert.NotEqual("Too many attempts. Try again in 5 minutes.", firstFailure.FailureReason);
         Assert.False(thresholdFailure.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", thresholdFailure.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", thresholdFailure.FailureReason);
         Assert.False(blockedFailure.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", blockedFailure.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", blockedFailure.FailureReason);
 
         Assert.Equal(2, publisher.Events.Count);
         Assert.All(publisher.Events, auditEvent =>
@@ -98,9 +98,9 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
         Assert.False(firstFailure.Success);
         Assert.True(success.Success);
         Assert.False(firstFailureAfterReset.Success);
-        Assert.NotEqual("Too many login attempts. Please try again later.", firstFailureAfterReset.FailureReason);
+        Assert.NotEqual("Too many attempts. Try again in 5 minutes.", firstFailureAfterReset.FailureReason);
         Assert.False(thresholdAfterReset.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", thresholdAfterReset.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", thresholdAfterReset.FailureReason);
         Assert.Single(publisher.Events);
     }
 
@@ -118,7 +118,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
             clientIp: "198.51.100.44");
 
         Assert.False(result.Success);
-        Assert.Equal("Too many login attempts. Please try again later.", result.FailureReason);
+        Assert.Equal("Too many attempts. Try again in 5 minutes.", result.FailureReason);
         var auditEvent = Assert.Single(publisher.Events);
         Assert.Equal("198.51.100.44", auditEvent.IP);
         Assert.Equal("alice", auditEvent.Username);

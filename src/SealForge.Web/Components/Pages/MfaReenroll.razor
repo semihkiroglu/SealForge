@@ -218,7 +218,7 @@
             var secretBytes = OtpNet.Base32Encoding.ToBytes(generatedSecret);
             var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
             long timeWindowUsed;
-            if (!totp.VerifyTotp(verificationCode, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 1, future: 1)))
+            if (!totp.VerifyTotp(verificationCode, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 2, future: 1)))
             {
                 SetMessage("Invalid code. Please try again or generate a new secret.", true);
                 await AuditService.RecordAuditAsync(new AuditRecord(
