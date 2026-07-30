@@ -6,62 +6,55 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject IInteractiveLoginRateLimiter RateLimiter
 
-<h3>Admin — Rate Limits</h3>
+<MudText Typo="Typo.h5" GutterBottom="true">Admin — Rate Limits</MudText>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
-    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
-    </div>
+    </MudAlert>
 }
 
 @if (entries is null)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (entries.Count == 0)
 {
-    <p>No IPs or users are currently blocked.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No IPs or users are currently blocked.</MudText>
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Key</th>
-                <th>Type</th>
-                <th>Failures</th>
-                <th>Blocked Until</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var entry in entries)
-            {
-                <tr>
-                    <td><code>@entry.Key</code></td>
-                    <td>
-                        <span class="badge @(entry.Type == BlockedEntryType.Ip ? "bg-primary" : "bg-secondary")">
-                            @entry.Type
-                        </span>
-                    </td>
-                    <td>@entry.FailureCount</td>
-                    <td>@entry.BlockedUntil.ToString("g")</td>
-                    <td>
-                        <button class="btn btn-sm btn-warning"
-                                @onclick="() => UnlockAsync(entry.Type, entry.Key)">
-                            Unlock
-                        </button>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@entries" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Key</MudTh>
+            <MudTh>Type</MudTh>
+            <MudTh>Failures</MudTh>
+            <MudTh>Blocked Until</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="entry">
+            <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
+            <MudTd DataLabel="Type">
+                <MudChip T="string" Color="@(entry.Type == BlockedEntryType.Ip ? Color.Primary : Color.Secondary)" Size="Size.Small">
+                    @entry.Type
+                </MudChip>
+            </MudTd>
+            <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
+            <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                           OnClick="@(() => UnlockAsync(entry.Type, entry.Key))">
+                    Unlock
+                </MudButton>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
 
-    <button class="btn btn-outline-secondary btn-sm mt-2"
-            @onclick="RefreshAsync">
+    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2"
+               OnClick="@RefreshAsync">
         Refresh
-    </button>
+    </MudButton>
 }
 
 @code {

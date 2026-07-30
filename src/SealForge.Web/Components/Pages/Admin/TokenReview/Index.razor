@@ -14,106 +14,103 @@
 @inject InteractiveMfaFreshnessService MfaFreshness
 @inject IHttpContextAccessor HttpContextAccessor
 
-<h3>Admin — Token / Key Access Review</h3>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Token / Key Access Review</MudText>
 
 <HardwareTokenStatusCard />
 
 @if (keyStates is null)
 {
-    <p><em>Loading token states...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (!keyStates.Any())
 {
-    <p>No token key access states found.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No token key access states found.</MudText>
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Key Instance</th>
-                <th>Display Name</th>
-                <th>Locked</th>
-                <th>Can Sign</th>
-                <th>Sanitized Summary</th>
-                <th>Locked At</th>
-                <th>Re-enabled By</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var state in keyStates)
-            {
-                <tr class="@(state.IsLocked ? "table-danger" : "")">
-                    <td><code>@state.KeyInstanceId</code></td>
-                    <td>@state.DisplayName</td>
-                    <td>@(state.IsLocked ? "🔒 Yes" : "No")</td>
-                    <td>@(state.CanSign ? "✓" : "✗")</td>
-                    <td>@(state.SanitizedSummary ?? "—")</td>
-                    <td>@(state.LockedAt?.ToString("g") ?? "—")</td>
-                    <td>@(state.ReEnabledBy ?? "—")</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@keyStates" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Key Instance</MudTh>
+            <MudTh>Display Name</MudTh>
+            <MudTh>Locked</MudTh>
+            <MudTh>Can Sign</MudTh>
+            <MudTh>Sanitized Summary</MudTh>
+            <MudTh>Locked At</MudTh>
+            <MudTh>Re-enabled By</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTr Class="@(context.IsLocked ? "locked-row" : "")">
+                <MudTd DataLabel="Key Instance"><code>@context.KeyInstanceId</code></MudTd>
+                <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
+                <MudTd DataLabel="Locked">@(context.IsLocked ? "🔒 Yes" : "No")</MudTd>
+                <MudTd DataLabel="Can Sign">@(context.CanSign ? "✓" : "✗")</MudTd>
+                <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
+                <MudTd DataLabel="Locked At">@(context.LockedAt?.ToString("g") ?? "—")</MudTd>
+                <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
+            </MudTr>
+        </RowTemplate>
+    </MudTable>
 
     @if (selectedState != null && selectedState.IsLocked)
     {
-        <div class="card mt-4">
-            <div class="card-header">
-                <h5>Re-enable Token: @selectedState.DisplayName</h5>
-            </div>
-            <div class="card-body">
+        <MudCard Class="mt-4">
+            <MudCardHeader>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h5">Re-enable Token: @selectedState.DisplayName</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
                 @if (!adminAuthResult.IsMfaAuthenticated)
                 {
-                    <div class="alert alert-warning">
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                         <strong>Authentication required.</strong>
                         Token re-enable requires a current MFA-authenticated admin session.
                         The re-enable action is unavailable until an authenticated admin session is established.
-                    </div>
+                    </MudAlert>
                 }
                 else if (!_isMfaFresh)
                 {
-                    <div class="alert alert-warning">
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                         <strong>MFA session is stale.</strong>
                         Token re-enable requires fresh MFA verification (within
                         @AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes minutes).
                         Please log out and log in again, or visit the MFA re-verification page.
-                    </div>
+                    </MudAlert>
                 }
 
                 <div class="mb-3">
-                    <label for="confirmationPhrase" class="form-label">Confirmation Phrase</label>
-                    <input id="confirmationPhrase" type="text"
-                           @bind="ConfirmationPhrase"
-                           class="form-control"
-                           placeholder="Enter the required confirmation phrase to re-enable..." />
-                    <small class="form-text text-muted">
+                    <MudText Typo="Typo.body2">Confirmation Phrase</MudText>
+                    <MudTextField @bind-Value="ConfirmationPhrase" Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                  Placeholder="Enter the required confirmation phrase to re-enable..." />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
                         Required phrase: <code>@KeyAccessState.ReEnableConfirmationPhrase</code>
-                    </small>
+                    </MudText>
                 </div>
 
                 @if (!string.IsNullOrEmpty(Message))
                 {
-                    <div class="alert @(MessageIsError ? "alert-danger" : "alert-success")">@Message</div>
+                    <MudAlert Severity="@(MessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                        @Message
+                    </MudAlert>
                 }
 
-                <button class="btn btn-warning" @onclick="ReEnableToken" disabled="@(!CanSubmit())">
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" @onclick="ReEnableToken" Disabled="@(!CanSubmit())">
                     Re-enable Token
-                </button>
-            </div>
-        </div>
+                </MudButton>
+            </MudCardContent>
+        </MudCard>
     }
 
     @if (keyStates.Any(s => s.IsLocked))
     {
         <div class="mt-3">
-            <h5>Locked Tokens</h5>
+            <MudText Typo="Typo.h5">Locked Tokens</MudText>
             @foreach (var state in keyStates.Where(s => s.IsLocked))
             {
-                <button class="btn btn-outline-danger btn-sm me-2 mb-2"
-                        @onclick="() => SelectToken(state)">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Class="me-2 mb-2"
+                           @onclick="() => SelectToken(state)">
                     Review @state.DisplayName
-                </button>
+                </MudButton>
             }
         </div>
     }

@@ -16,97 +16,86 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject NavigationManager Navigation
 
-<h3>Admin — Users</h3>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
-    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
-    </div>
+    </MudAlert>
 }
 
 @if (users is null)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Display Name</th>
-                <th>Email</th>
-                <th>Enabled</th>
-                <th>IsAdmin</th>
-                <th>MFA Enrolled</th>
-                <th>Created</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var user in users)
-            {
-                <tr>
-                    <td>@user.DisplayName</td>
-                    <td>@user.Email</td>
-                    <td>@(user.Enabled ? "Yes" : "No")</td>
-                    <td>@(user.IsAdmin ? "Yes" : "No")</td>
-                    <td>@(user.MfaEnrolled ? "Yes" : "No")</td>
-                    <td>@user.CreatedAt.ToString("g")</td>
-                    <td>
-                        <button class="btn btn-sm @(user.Enabled ? "btn-danger" : "btn-success")"
-                                @onclick="() => ToggleEnable(user.Id, !user.Enabled)">
-                            @(user.Enabled ? "Disable" : "Enable")
-                        </button>
-                        <button class="btn btn-sm @(user.IsAdmin ? "btn-warning" : "btn-outline-primary") ms-1"
-                                @onclick="() => ToggleAdmin(user.Id, !user.IsAdmin)">
-                            @(user.IsAdmin ? "Revoke Admin" : "Make Admin")
-                        </button>
-                        <button class="btn btn-warning btn-sm ms-1"
-                                @onclick="() => GenerateResetCode(user.Id, user.DisplayName)">
-                            Generate Reset Code
-                        </button>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@users" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Display Name</MudTh>
+            <MudTh>Email</MudTh>
+            <MudTh>Enabled</MudTh>
+            <MudTh>IsAdmin</MudTh>
+            <MudTh>MFA Enrolled</MudTh>
+            <MudTh>Created</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
+            <MudTd DataLabel="Email">@context.Email</MudTd>
+            <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="IsAdmin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                           Color="@(context.Enabled ? Color.Error : Color.Success)"
+                           @onclick="() => ToggleEnable(context.Id, !context.Enabled)">
+                    @(context.Enabled ? "Disable" : "Enable")
+                </MudButton>
+                <MudButton Size="Size.Small"
+                           Variant="@(context.IsAdmin ? Variant.Filled : Variant.Outlined)"
+                           Color="@(context.IsAdmin ? Color.Warning : Color.Primary)" Class="ms-1"
+                           @onclick="() => ToggleAdmin(context.Id, !context.IsAdmin)">
+                    @(context.IsAdmin ? "Revoke Admin" : "Make Admin")
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ms-1"
+                           @onclick="() => GenerateResetCode(context.Id, context.DisplayName)">
+                    Generate Reset Code
+                </MudButton>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
 }
 
 @if (showResetCodeDialog)
 {
-    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Password Reset Code Generated</h5>
-                </div>
-                <div class="modal-body">
-                    <div class="alert alert-warning">
-                        <strong>Important:</strong> This code will only be shown once.
-                        Copy it now — it cannot be retrieved later.
-                    </div>
-                    <p>
-                        Reset code for <strong>@resetCodeTargetUser</strong>:
-                    </p>
-                    <div class="input-group mb-3">
-                        <input type="text" class="form-control font-monospace"
-                               value="@generatedPlaintextCode" readonly />
-                        <button class="btn btn-outline-secondary" @onclick="CopyCodeToClipboard">
-                            Copy
-                        </button>
-                    </div>
-                    <p class="text-muted small">
-                        This code expires in 30 minutes and can only be used once.
-                        Share it with the user through a secure channel.
-                    </p>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-primary" @onclick="DismissResetCodeDialog">Done</button>
-                </div>
+    <MudOverlay Visible="@showResetCodeDialog">
+        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+            <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                <strong>Important:</strong> This code will only be shown once.
+                Copy it now — it cannot be retrieved later.
+            </MudAlert>
+            <MudText Typo="Typo.body1">
+                Reset code for <strong>@resetCodeTargetUser</strong>:
+            </MudText>
+            <div class="mb-3">
+                <MudTextField Variant="Variant.Outlined" FullWidth="true"
+                              Value="@generatedPlaintextCode" ReadOnly="true" Class="font-monospace"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                              AdornmentClick="@((MouseEventArgs e) => CopyCodeToClipboard())" />
             </div>
-        </div>
-    </div>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                This code expires in 30 minutes and can only be used once.
+                Share it with the user through a secure channel.
+            </MudText>
+            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissResetCodeDialog">Done</MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
 }
 
 @code {

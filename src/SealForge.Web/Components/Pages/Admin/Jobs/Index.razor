@@ -9,45 +9,38 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 
-<h3>Admin — Signing Jobs</h3>
+<MudText Typo="Typo.h5" GutterBottom="true">Admin — Signing Jobs</MudText>
 
 @if (jobs is null)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (!jobs.Any())
 {
-    <p>No signing jobs found.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No signing jobs found.</MudText>
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>External Job ID</th>
-                <th>File Name</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th>Created</th>
-                <th>Leased By</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var job in jobs)
-            {
-                <tr>
-                    <td><code>@job.ExternalJobId</code></td>
-                    <td>@job.FileName</td>
-                    <td>@job.ArtifactType</td>
-                    <td>
-                        <span class="badge @GetStatusBadgeClass(job.Status)">@job.Status</span>
-                    </td>
-                    <td>@job.CreatedAt.ToString("g")</td>
-                    <td>@(job.LeasedBy ?? "—")</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@jobs" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>External Job ID</MudTh>
+            <MudTh>File Name</MudTh>
+            <MudTh>Type</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Created</MudTh>
+            <MudTh>Leased By</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="job">
+            <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
+            <MudTd DataLabel="File Name">@job.FileName</MudTd>
+            <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Color="@GetStatusChipColor(job.Status)" Size="Size.Small">@job.Status</MudChip>
+            </MudTd>
+            <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
+            <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
+        </RowTemplate>
+    </MudTable>
 }
 
 @code {
@@ -69,5 +62,15 @@ else
         SigningJobStatus.Expired => "bg-warning text-dark",
         SigningJobStatus.BlockedByTokenState => "bg-danger",
         _ => "bg-info"
+    };
+
+    private Color GetStatusChipColor(SigningJobStatus status) => status switch
+    {
+        SigningJobStatus.ReadyForDownload => Color.Success,
+        SigningJobStatus.Failed => Color.Error,
+        SigningJobStatus.Cancelled => Color.Secondary,
+        SigningJobStatus.Expired => Color.Warning,
+        SigningJobStatus.BlockedByTokenState => Color.Error,
+        _ => Color.Info
     };
 }
