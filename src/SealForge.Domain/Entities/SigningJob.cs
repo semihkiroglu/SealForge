@@ -20,6 +20,11 @@ public class SigningJob
     public string? InputArtifactReference { get; private set; }
     public string? OutputArtifactReference { get; private set; }
     public string? ClientCorrelationId { get; private set; }
+    /// <summary>
+    /// Interactive user who submitted the job. API-client jobs intentionally keep
+    /// this value null because they belong to the system/API-client scope.
+    /// </summary>
+    public Guid? UserId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
 
@@ -63,6 +68,16 @@ public class SigningJob
         if (string.IsNullOrWhiteSpace(inputArtifactReference))
             throw new ArgumentException("InputArtifactReference must not be null or empty.", nameof(inputArtifactReference));
         InputArtifactReference = inputArtifactReference;
+    }
+
+    /// <summary>
+    /// Associates an interactive signing job with its submitting user.
+    /// </summary>
+    public void AssignToUser(Guid userId)
+    {
+        if (userId == Guid.Empty)
+            throw new ArgumentException("UserId must not be empty.", nameof(userId));
+        UserId = userId;
     }
 
     /// <summary>
