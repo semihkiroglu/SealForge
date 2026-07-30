@@ -2,17 +2,22 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Dtos
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
+@using System.Security.Claims
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @inject AuthenticationStateProvider AuthStateProvider
 @inject SealForgeDbContext Db
+@inject WorkerTokenStatusService WorkerTokenStatusService
+@inject ILogger<Dashboard> Logger
 
 <PageTitle>Dashboard — SealForge</PageTitle>
 
 <MudText Typo="Typo.h4" GutterBottom="true">Welcome, @DisplayName</MudText>
-<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">Monitor signing activity and platform health at a glance.</MudText>
+<MudText Typo="Typo.body1" Class="mud-text-secondary mb-5">Monitor signing activity and platform health at a glance.</MudText>
 
 @if (_statisticsError is not null)
 {
@@ -26,92 +31,233 @@ else if (_statistics is null)
 }
 else
 {
-    <MudGrid>
+    <div class="sf-dashboard-section-header mt-0">
+        <div>
+            <div class="sf-dashboard-section-header__title">Your signing activity</div>
+            <div class="sf-dashboard-section-header__subtitle">Only jobs submitted by @DisplayName are included.</div>
+        </div>
+        <MudChip T="string" Color="Color.Primary" Size="Size.Small" Variant="Variant.Outlined">Personal scope</MudChip>
+    </div>
+
+    <MudGrid Class="sf-stat-grid" Spacing="3">
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-total">
-                <div class="d-flex align-center mb-3">
-                    <MudIcon Icon="@Icons.Material.Filled.Assessment" Color="Color.Primary" Size="Size.Medium" Class="mr-3" />
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Total signing jobs</MudText>
+            <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" data-testid="dashboard-stat-total">
+                <div class="sf-stat-card__body">
+                    <div class="sf-stat-card__header">
+                        <span class="sf-stat-card__label">Total signing jobs</span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Assessment" Size="Size.Small" /></span>
+                    </div>
+                    <span class="sf-stat-card__value">@_statistics.Personal.TotalJobs</span>
+                    <div class="sf-stat-card__meta">
+                        <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                        <span>@_statistics.Personal.Last24HourJobs in the last 24 hours</span>
+                    </div>
                 </div>
-                <MudText Typo="Typo.h4">@_statistics.TotalJobs</MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">All jobs submitted to the gateway.</MudText>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-ready">
-                <div class="d-flex align-center mb-3">
-                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Medium" Class="mr-3" />
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Ready for download</MudText>
+            <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-ready">
+                <div class="sf-stat-card__body">
+                    <div class="sf-stat-card__header">
+                        <span class="sf-stat-card__label">Ready for download</span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" /></span>
+                    </div>
+                    <span class="sf-stat-card__value">@_statistics.Personal.ReadyJobs</span>
+                    <div class="sf-stat-card__meta">Successfully signed artifacts</div>
                 </div>
-                <MudText Typo="Typo.h4" Color="Color.Success">@_statistics.ReadyJobs</MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Successfully signed artifacts.</MudText>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-progress">
-                <div class="d-flex align-center mb-3">
-                    <MudIcon Icon="@Icons.Material.Filled.PendingActions" Color="Color.Info" Size="Size.Medium" Class="mr-3" />
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">In progress</MudText>
+            <MudPaper Class="sf-stat-card sf-stat-card--info" Elevation="0" data-testid="dashboard-stat-progress">
+                <div class="sf-stat-card__body">
+                    <div class="sf-stat-card__header">
+                        <span class="sf-stat-card__label">In progress</span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.PendingActions" Size="Size.Small" /></span>
+                    </div>
+                    <span class="sf-stat-card__value">@_statistics.Personal.InProgressJobs</span>
+                    <div class="sf-stat-card__meta">Queued or currently processing</div>
                 </div>
-                <MudText Typo="Typo.h4" Color="Color.Info">@_statistics.InProgressJobs</MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Queued or currently processing.</MudText>
             </MudPaper>
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-failed">
-                <div class="d-flex align-center mb-3">
-                    <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Error" Size="Size.Medium" Class="mr-3" />
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Failed or blocked</MudText>
+            <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-failed">
+                <div class="sf-stat-card__body">
+                    <div class="sf-stat-card__header">
+                        <span class="sf-stat-card__label">Failed or blocked</span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" /></span>
+                    </div>
+                    <span class="sf-stat-card__value">@_statistics.Personal.FailedJobs</span>
+                    <div class="sf-stat-card__meta">Jobs that require attention</div>
                 </div>
-                <MudText Typo="Typo.h4" Color="Color.Error">@_statistics.FailedJobs</MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Jobs that require attention.</MudText>
             </MudPaper>
         </MudItem>
-
-        <AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-            <Authorized>
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="pa-5 hover-elevation sf-card" Elevation="1" data-testid="dashboard-stat-users">
-                        <div class="d-flex align-center mb-3">
-                            <MudIcon Icon="@Icons.Material.Filled.Group" Color="Color.Secondary" Size="Size.Medium" Class="mr-3" />
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Active users</MudText>
-                        </div>
-                        <MudText Typo="Typo.h4" Color="Color.Secondary">@_statistics.ActiveUsers</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">Enabled interactive accounts.</MudText>
-                    </MudPaper>
-                </MudItem>
-            </Authorized>
-        </AuthorizeView>
     </MudGrid>
+
+    @if (IsAdmin && _statistics.SystemWide is not null)
+    {
+        <div class="sf-dashboard-section-header">
+            <div>
+                <div class="sf-dashboard-section-header__title">System overview</div>
+                <div class="sf-dashboard-section-header__subtitle">All signing jobs and enabled interactive accounts.</div>
+            </div>
+            <MudChip T="string" Color="Color.Error" Size="Size.Small" Variant="Variant.Outlined">Admin scope</MudChip>
+        </div>
+
+        <MudGrid Class="sf-stat-grid" Spacing="3">
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-system-total">
+                    <div class="sf-stat-card__body">
+                        <div class="sf-stat-card__header">
+                            <span class="sf-stat-card__label">System signing jobs</span>
+                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Public" Size="Size.Small" /></span>
+                        </div>
+                        <span class="sf-stat-card__value">@_statistics.SystemWide.TotalJobs</span>
+                        <div class="sf-stat-card__meta">Interactive and API-client jobs</div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-system-ready">
+                    <div class="sf-stat-card__body">
+                        <div class="sf-stat-card__header">
+                            <span class="sf-stat-card__label">System successful</span>
+                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" /></span>
+                        </div>
+                        <span class="sf-stat-card__value">@_statistics.SystemWide.ReadyJobs</span>
+                        <div class="sf-stat-card__meta">Ready-for-download artifacts</div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" data-testid="dashboard-stat-system-failed">
+                    <div class="sf-stat-card__body">
+                        <div class="sf-stat-card__header">
+                            <span class="sf-stat-card__label">System attention</span>
+                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Rule" Size="Size.Small" /></span>
+                        </div>
+                        <span class="sf-stat-card__value">@_statistics.SystemWide.FailedJobs</span>
+                        <div class="sf-stat-card__meta">Failed or token-blocked jobs</div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-users">
+                    <div class="sf-stat-card__body">
+                        <div class="sf-stat-card__header">
+                            <span class="sf-stat-card__label">Active users</span>
+                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Group" Size="Size.Small" /></span>
+                        </div>
+                        <span class="sf-stat-card__value">@_statistics.ActiveUsers</span>
+                        <div class="sf-stat-card__meta">Enabled interactive accounts</div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+
+        @if (_tokenStatus is not null)
+        {
+            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" data-testid="dashboard-token-status">
+                <div class="d-flex justify-space-between align-center gap-3">
+                    <div class="sf-dashboard-token-card__status">
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" /></span>
+                        <div>
+                            <MudText Typo="Typo.subtitle1">Hardware token</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Signing worker availability</MudText>
+                        </div>
+                    </div>
+                    <MudChip T="string" Color="@TokenStatusColor" Size="Size.Small">@TokenStatusLabel</MudChip>
+                </div>
+                <div class="sf-dashboard-token-card__footer">
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        @(_tokenStatus.Message ?? (_tokenStatus.TokenDetected ? _tokenStatus.TokenLabel ?? "Token detected." : "No hardware token detected."))
+                    </MudText>
+                    <MudButton Href="/admin/token-review" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
+                        View details
+                    </MudButton>
+                </div>
+            </MudPaper>
+        }
+    }
 }
 
 @code {
     private string? DisplayName { get; set; }
     private DashboardStatistics? _statistics;
+    private HardwareTokenStatusResponse? _tokenStatus;
     private string? _statisticsError;
+    private Guid? _userId;
+    private bool IsAdmin { get; set; }
+
+    private string TokenStatusLabel => _tokenStatus?.Status switch
+    {
+        HardwareTokenStatusResponse.DetectedStatus => "Detected",
+        HardwareTokenStatusResponse.NotDetectedStatus => "Not detected",
+        HardwareTokenStatusResponse.NotConfiguredStatus => "Not configured",
+        HardwareTokenStatusResponse.UnavailableStatus => "Unavailable",
+        _ => "Unknown"
+    };
+
+    private Color TokenStatusColor => _tokenStatus?.Status switch
+    {
+        HardwareTokenStatusResponse.DetectedStatus => Color.Success,
+        HardwareTokenStatusResponse.NotDetectedStatus => Color.Warning,
+        HardwareTokenStatusResponse.NotConfiguredStatus => Color.Warning,
+        HardwareTokenStatusResponse.UnavailableStatus => Color.Error,
+        _ => Color.Default
+    };
 
     protected override async Task OnInitializedAsync()
     {
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         DisplayName = authState.User.Identity?.Name ?? "User";
+        IsAdmin = authState.User.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+        _userId = ParseUserId(authState.User);
 
         try
         {
             _statistics = await LoadStatisticsAsync();
+            if (IsAdmin)
+                _tokenStatus = await WorkerTokenStatusService.GetStatusAsync();
         }
-        catch
+        catch (Exception ex)
         {
+            Logger.LogError(ex, "Could not load dashboard statistics.");
             _statisticsError = "Statistics unavailable";
         }
     }
 
     private async Task<DashboardStatistics> LoadStatisticsAsync()
     {
-        var jobs = Db.SigningJobs.AsNoTracking();
+        if (!_userId.HasValue)
+            throw new InvalidOperationException("The authenticated user identity could not be resolved.");
 
+        var cutoff = DateTimeOffset.UtcNow.AddHours(-24);
+        var personalJobs = Db.SigningJobs
+            .AsNoTracking()
+            .Where(job => job.UserId == _userId.Value);
+        var personal = await LoadScopeStatisticsAsync(personalJobs, cutoff);
+
+        ScopeStatistics? systemWide = null;
+        int? activeUsers = null;
+        if (IsAdmin)
+        {
+            systemWide = await LoadScopeStatisticsAsync(Db.SigningJobs.AsNoTracking(), cutoff);
+            activeUsers = await Db.Users.AsNoTracking().CountAsync(user => user.Enabled);
+        }
+
+        return new DashboardStatistics(personal, systemWide, activeUsers);
+    }
+
+    private static async Task<ScopeStatistics> LoadScopeStatisticsAsync(
+        IQueryable<SealForge.Domain.Entities.SigningJob> jobs,
+        DateTimeOffset cutoff)
+    {
         var totalJobs = await jobs.CountAsync();
         var readyJobs = await jobs.CountAsync(job => job.Status == SigningJobStatus.ReadyForDownload);
         var inProgressJobs = await jobs.CountAsync(job =>
@@ -121,15 +267,26 @@ else
         var failedJobs = await jobs.CountAsync(job =>
             job.Status == SigningJobStatus.Failed ||
             job.Status == SigningJobStatus.BlockedByTokenState);
-        var activeUsers = await Db.Users.AsNoTracking().CountAsync(user => user.Enabled);
+        var last24HourJobs = await jobs.CountAsync(job => job.CreatedAt >= cutoff);
 
-        return new DashboardStatistics(totalJobs, readyJobs, inProgressJobs, failedJobs, activeUsers);
+        return new ScopeStatistics(totalJobs, readyJobs, inProgressJobs, failedJobs, last24HourJobs);
+    }
+
+    private static Guid? ParseUserId(ClaimsPrincipal principal)
+    {
+        var value = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(value, out var userId) ? userId : null;
     }
 
     private sealed record DashboardStatistics(
+        ScopeStatistics Personal,
+        ScopeStatistics? SystemWide,
+        int? ActiveUsers);
+
+    private sealed record ScopeStatistics(
         int TotalJobs,
         int ReadyJobs,
         int InProgressJobs,
         int FailedJobs,
-        int ActiveUsers);
+        int Last24HourJobs);
 }

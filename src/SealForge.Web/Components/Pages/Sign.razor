@@ -234,6 +234,11 @@
         try
         {
             userId = await GetCurrentUserIdAsync();
+            if (!userId.HasValue)
+            {
+                SetError("The authenticated user identity could not be resolved.");
+                return;
+            }
 
             var tlsStatus = TlsMetadata.GetStatus();
             if (tlsStatus.FingerprintChanged)
@@ -301,6 +306,7 @@
                 Guid.NewGuid().ToString("N"),
                 fileName,
                 detection.DetectedType!.Value);
+            job.AssignToUser(userId.Value);
             job.SetInputArtifactReference(inputArtifactReference);
             job.Enqueue();
 
