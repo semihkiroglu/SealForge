@@ -10,10 +10,9 @@
 @inject SealForgeDbContext Db
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Jobs</MudText>
-
-<div class="d-flex justify-space-between align-center gap-3 mb-4">
-    <MudText Typo="Typo.body1" Class="mud-text-secondary">Review recent signing jobs and their processing status.</MudText>
-</div>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Review recent signing jobs and their current processing status.
+</MudText>
 
 @if (jobs is null)
 {

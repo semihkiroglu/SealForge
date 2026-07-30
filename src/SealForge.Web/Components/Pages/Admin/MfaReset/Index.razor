@@ -16,6 +16,9 @@
 @inject NavigationManager Navigation
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — MFA Reset</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Reset a user's MFA enrollment when fresh verification is required.
+</MudText>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {

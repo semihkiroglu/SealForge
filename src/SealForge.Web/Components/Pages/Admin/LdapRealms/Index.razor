@@ -9,10 +9,9 @@
 @inject SealForgeDbContext Db
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — LDAP Realms</MudText>
-
-<div class="d-flex justify-space-between align-center gap-3 mb-4">
-    <MudText Typo="Typo.body1" Class="mud-text-secondary">Review configured local and LDAP authentication realms.</MudText>
-</div>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Review the configured LDAP authentication realms and their connection settings.
+</MudText>
 
 @if (realms is null)
 {
