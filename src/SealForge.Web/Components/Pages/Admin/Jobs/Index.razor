@@ -54,16 +54,6 @@ else
             .ToListAsync();
     }
 
-    private string GetStatusBadgeClass(SigningJobStatus status) => status switch
-    {
-        SigningJobStatus.ReadyForDownload => "bg-success",
-        SigningJobStatus.Failed => "bg-danger",
-        SigningJobStatus.Cancelled => "bg-secondary",
-        SigningJobStatus.Expired => "bg-warning text-dark",
-        SigningJobStatus.BlockedByTokenState => "bg-danger",
-        _ => "bg-info"
-    };
-
     private Color GetStatusChipColor(SigningJobStatus status) => status switch
     {
         SigningJobStatus.ReadyForDownload => Color.Success,
