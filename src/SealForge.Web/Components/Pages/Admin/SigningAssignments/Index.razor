@@ -30,12 +30,12 @@
         </MudText>
     </MudCardHeader>
     <MudCardContent>
-        <div class="row g-2">
-            <div class="col-md-3">
+        <MudGrid>
+            <MudItem md="3">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Name</MudText>
                 <MudTextField @bind-Value="formName" Variant="Variant.Outlined" FullWidth="true" />
-            </div>
-            <div class="col-md-2">
+            </MudItem>
+            <MudItem md="2">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">User</MudText>
                 <MudSelect T="string" @bind-Value="formUserId" Variant="Variant.Outlined" FullWidth="true">
                     <MudSelectItem T="string" Value="@("")">— None —</MudSelectItem>
@@ -44,8 +44,8 @@
                         <MudSelectItem T="string" Value="@u.Id.ToString()">@u.DisplayName (@u.Email)</MudSelectItem>
                     }
                 </MudSelect>
-            </div>
-            <div class="col-md-2">
+            </MudItem>
+            <MudItem md="2">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">API Client</MudText>
                 <MudSelect T="string" @bind-Value="formApiClientId" Variant="Variant.Outlined" FullWidth="true">
                     <MudSelectItem T="string" Value="@("")">— None —</MudSelectItem>
@@ -54,16 +54,16 @@
                         <MudSelectItem T="string" Value="@c.Id.ToString()">@c.Name</MudSelectItem>
                     }
                 </MudSelect>
-            </div>
-            <div class="col-md-2">
+            </MudItem>
+            <MudItem md="2">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Thumbprint</MudText>
                 <MudTextField @bind-Value="formThumbprint" Variant="Variant.Outlined" FullWidth="true" Placeholder="Optional" />
-            </div>
-            <div class="col-md-1">
+            </MudItem>
+            <MudItem md="1">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Enabled</MudText>
                 <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Class="mt-2" />
-            </div>
-            <div class="col-md-2 d-flex align-items-end">
+            </MudItem>
+            <MudItem md="2" Class="d-flex align-items-end">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" Class="me-1">
                     @(editingAssignmentId.HasValue ? "Update" : "Create")
                 </MudButton>
@@ -71,8 +71,8 @@
                 {
                     <MudButton Variant="Variant.Outlined" OnClick="@CancelEdit">Cancel</MudButton>
                 }
-            </div>
-        </div>
+            </MudItem>
+        </MudGrid>
     </MudCardContent>
 </MudCard>
 
