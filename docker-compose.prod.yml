@@ -1,144 +1,37 @@
-# SealForge Production Docker Compose (standalone)
+# SealForge Production Docker Compose (override)
 #
-# Standalone production compose file using pre-built images from Docker Hub.
-# Does NOT build locally — all images come from Docker Hub.
+# Production override for pre-built images from Docker Hub.
+# Combines with docker-compose.yml — does NOT build locally.
 #
 # Usage:
-#   docker compose -f docker-compose.prod.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
 # Environment variables (set in .env or shell):
 #   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.3)
-#   Image naming: docker.io/semihkiroglu/sealforge:web-${TAG}
-#                  docker.io/semihkiroglu/sealforge:worker-jsign-${TAG}
-#                  docker.io/semihkiroglu/sealforge:nginx-${TAG}
+#
+# Image naming:
+#   docker.io/semihkiroglu/sealforge:web-${TAG}
+#   docker.io/semihkiroglu/sealforge:worker-jsign-${TAG}
+#   docker.io/semihkiroglu/sealforge:nginx-${TAG}
 #
 # Example:
 #   SEALFORGE_IMAGE_TAG=v1.0.0 \
-#   docker compose -f docker-compose.prod.yml up -d
-
-x-logging: &default-logging
-  driver: "json-file"
-  options:
-    max-size: "10m"
-    max-file: "3"
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 services:
-  reverse-proxy:
+  nginx:
     image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
-    container_name: sealforge-reverse-proxy
-    restart: unless-stopped
-    ports:
-      - "443:443"
-    volumes:
-      - ./certs:/etc/nginx/certs:ro
-      - nginx-local-certs:/var/lib/sealforge/nginx-certs
-    tmpfs:
-      - /run/nginx-certs
-    environment:
-      - SEALFORGE_TLS_MODE=${SEALFORGE_TLS_MODE:-external}
-      - SEALFORGE_PUBLIC_URL=${SEALFORGE_PUBLIC_URL:-https://sealforge.example.com}
-      - SEALFORGE_TLS_CERT_FILE=${SEALFORGE_TLS_CERT_FILE:-/etc/nginx/certs/fullchain.pem}
-      - SEALFORGE_TLS_KEY_FILE=${SEALFORGE_TLS_KEY_FILE:-/etc/nginx/certs/key.pem}
-      - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}
-    depends_on:
-      - sealforge-web
-    networks:
-      sealforge:
-        ipv4_address: 172.30.0.2
-    logging: *default-logging
+    build: ~
 
   sealforge-web:
     image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
-    container_name: sealforge-web
-    restart: unless-stopped
-    expose:
-      - "8080"
+    build: ~
     environment:
-      - ASPNETCORE_URLS=http://+:8080
-      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
-      - SEALFORGE_MAX_UPLOAD_SIZE=1024m
-      - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts
-      - HealthChecks__DataProtectionKeysPath=/var/lib/sealforge/dataprotection-keys
-      - Worker__StatusApiUrl=http://172.30.0.4:8081/
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
-      - ForwardedHeaders__KnownProxies__0=172.30.0.2
     volumes:
-      # Web-specific secret: protector key for DB-stored MFA/LDAP secrets
       - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
-      # DataProtection key persistence (avoid ephemeral key warning)
-      - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
-      # Shared artifact storage with worker (upload, processing, gated download)
-      - artifacts:/var/lib/sealforge/artifacts
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      sealforge:
-        ipv4_address: 172.30.0.3
-    logging: *default-logging
-    # Web must NOT mount TLS cert/key files or sensitive worker resources (PIN, PKCS#11, Jsign, etc.)
 
   sealforge-worker-jsign:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
-    container_name: sealforge-worker-jsign
-    restart: unless-stopped
-    environment:
-      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
-      - Worker__Pkcs11ModulePath=/usr/lib/pkcs11/libeToken.so
-      - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
-      - Worker__PinSecretFilePath=/run/secrets/token_pin
-      - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}
-      - Worker__VerificationTrustStorePath=/etc/ssl/certs/ca-certificates.crt
-      - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
-      - Worker__SecretsDirectory=/run/secrets
-      - Worker__StatusApiPort=8081
-    volumes:
-      # Worker-only mounts — PIN, PKCS#11, trust certs, artifact storage
-      - ./secrets/token_pin:/run/secrets/token_pin:ro
-      - ./pkcs11:/usr/lib/pkcs11:ro
-      - ./trust:/etc/ssl/certs/sealforge:ro
-      - artifacts:/var/lib/sealforge/artifacts
-    depends_on:
-      postgres:
-        condition: service_healthy
-    expose:
-      - "8081"
-    networks:
-      sealforge:
-        ipv4_address: 172.30.0.4
-    # The status API is available only to services on the internal network.
-    # privileged: true  # LAST RESORT only — see docs
-    logging: *default-logging
-
-  postgres:
-    image: postgres:16-alpine
-    container_name: sealforge-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: sealforge
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    networks:
-      sealforge:
-        ipv4_address: 172.30.0.5
-    logging: *default-logging
-
-volumes:
-  pgdata:
-  artifacts:
-  dataprotection-keys:
-  nginx-local-certs:
-
-networks:
-  sealforge:
-    ipam:
-      config:
-        - subnet: 172.30.0.0/24
+    build: ~

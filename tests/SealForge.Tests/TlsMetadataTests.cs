@@ -878,7 +878,7 @@ public class ProgramCsForwardedHeadersHostTests
         Assert.True(middlewareIndex < forwardedIndex,
             "TlsMetadataMiddleware must be registered before ForwardedHeaders middleware " +
             "so that HttpContext.Connection.RemoteIpAddress still holds the direct " +
-            "Nginx/reverse-proxy peer IP for trusted-header validation.");
+            "Nginx peer IP for trusted-header validation.");
     }
 }
 

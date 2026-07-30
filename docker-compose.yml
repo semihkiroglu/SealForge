@@ -5,11 +5,10 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
-  reverse-proxy:
+  nginx:
     build:
       context: .
       dockerfile: deploy/nginx/Dockerfile
-    container_name: sealforge-reverse-proxy
     restart: unless-stopped
     ports:
       - "443:443"
@@ -35,7 +34,6 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/web/Dockerfile
-    container_name: sealforge-web
     restart: unless-stopped
     expose:
       - "8080"
@@ -57,13 +55,11 @@ services:
       sealforge:
         ipv4_address: 172.30.0.3
     logging: *default-logging
-    # Web must NOT mount TLS cert/key files or sensitive worker resources
 
   sealforge-worker-jsign:
     build:
       context: .
       dockerfile: deploy/docker/worker/Dockerfile
-    container_name: sealforge-worker-jsign
     restart: unless-stopped
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
@@ -91,16 +87,10 @@ services:
       sealforge:
         ipv4_address: 172.30.0.4
     # The status API is available only to services on the internal network.
-    privileged: true    # USB eToken 5110+ CC passthrough (requires physical device)
-    devices:
-      - /dev/bus/usb:/dev/bus/usb
-    # On Windows Docker Desktop, install usbipd-win (https://github.com/dorssel/usbipd-win)
-    # and bind the eToken before starting the container: usbipd bind --busid <bus-id>
     logging: *default-logging
 
   postgres:
     image: postgres:16-alpine
-    container_name: sealforge-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}

@@ -53,7 +53,7 @@ sealforge-worker-jsign:
     - ${TRUST_DIR:-./trust}:/etc/ssl/certs/sealforge:ro
 ```
 
-`docker-compose.prod.yml` uses `./trust:/etc/ssl/certs/sealforge:ro`. The Web and reverse-proxy containers do not mount this worker trust directory.
+`docker-compose.prod.yml` uses `./trust:/etc/ssl/certs/sealforge:ro`. The Web and nginx containers do not mount this worker trust directory.
 
 ## Worker Startup Import
 

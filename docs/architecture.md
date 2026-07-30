@@ -2,14 +2,14 @@
 
 ## System Overview
 
-SealForge uses a layered .NET codebase deployed as four Docker Compose services. `reverse-proxy` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
+SealForge uses a layered .NET codebase deployed as four Docker Compose services. `nginx` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
 
 ```
                               Public HTTPS
                                     │
                           ┌─────────▼──────────┐
-                          │   reverse-proxy    │
-                          │ TLS / Web routing  │
+                          │        nginx        │
+                          │ TLS / Web routing   │
                           └─────────┬──────────┘
                                     │ HTTP :8080
                           ┌─────────▼──────────┐
@@ -35,7 +35,7 @@ The artifact connection above is required by the application design. The current
 
 ## Components
 
-### reverse-proxy
+### nginx
 
 - **Role**: Public-facing HTTPS termination and request routing.
 - **Technology**: Nginx.

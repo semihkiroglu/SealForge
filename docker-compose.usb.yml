@@ -1,0 +1,18 @@
+# SealForge USB eToken passthrough (optional override)
+#
+# Use this override when running locally with a physical SafeNet eToken 5110+
+# CC connected via USB (or usbipd-win on Windows Docker Desktop).
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
+#
+# On Windows Docker Desktop:
+#   1. Install usbipd-win (https://github.com/dorssel/usbipd-win)
+#   2. Bind the eToken:   usbipd bind --busid <bus-id>
+#   3. Start compose:     docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
+
+services:
+  sealforge-worker-jsign:
+    privileged: true
+    devices:
+      - /dev/bus/usb:/dev/bus/usb

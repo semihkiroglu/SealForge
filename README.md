@@ -84,7 +84,7 @@ SealForge V1 is **single-worker, single-host** and intentionally keeps scope nar
 
 | Component | Accesses | Must NOT access |
 |-----------|----------|----------------|
-| `reverse-proxy` | HTTPS termination, routing | Token, PIN, PKCS#11, Jsign |
+| `nginx` | HTTPS termination, routing | Token, PIN, PKCS#11, Jsign |
 | `sealforge-web` | REST API, Admin UI, DB | Token, PIN, PKCS#11, Jsign |
 | `sealforge-worker-jsign` | Jsign, PKCS#11, PIN file, artifacts, internal token status API | No public ports |
 | `postgres` | Jobs, audit, users, config | Token PIN |
