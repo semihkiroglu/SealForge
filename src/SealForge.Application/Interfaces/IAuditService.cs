@@ -59,6 +59,8 @@ public static class AuditEventTypes
     public const string JobBlockedByTokenState = "JobBlockedByTokenState";
     public const string PasswordResetCodeGenerated = "PasswordResetCodeGenerated";
     public const string PasswordResetCodeGeneratedDenied = "PasswordResetCodeGeneratedDenied";
+    public const string PasswordChanged = "PasswordChanged";
+    public const string PasswordChangeFailed = "PasswordChangeFailed";
     public const string RetentionSweepStarted = "RetentionSweepStarted";
     public const string RetentionSweepCompleted = "RetentionSweepCompleted";
     public const string RetentionSweepFailed = "RetentionSweepFailed";

@@ -138,6 +138,7 @@ builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
 builder.Services.AddScoped<ILdapAuthenticator, UnavailableLdapAuthenticator>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
+builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
 builder.Services.AddSingleton<LoginResultCache>();
 
@@ -1181,6 +1182,28 @@ app.MapGet("/auth/signout", async (
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
 });
+
+// Password changes are also available as a small JSON endpoint for clients that
+// are not running inside the Blazor circuit. The profile page calls AccountService
+// directly so it does not create a loopback HTTP request from the server circuit.
+app.MapPost(AccountService.ChangePasswordEndpoint, async (
+    HttpContext httpContext,
+    ChangePasswordRequest request,
+    AccountService accountService,
+    CancellationToken cancellationToken) =>
+{
+    var result = await accountService.ChangePasswordAsync(
+        httpContext.User,
+        request.CurrentPassword,
+        request.NewPassword,
+        cancellationToken);
+
+    return result.Success
+        ? Results.Ok(new { message = "Password changed successfully. Please sign in again." })
+        : Results.BadRequest(new { error = result.FailureReason });
+})
+.RequireAuthorization(AuthConstants.InteractiveUserPolicy)
+.WithName("ChangePassword");
 
 // ── Health Check Endpoints ────────────────────────────────────────
 // ── Command-mode: recover-admin ──────────────────────────────────
