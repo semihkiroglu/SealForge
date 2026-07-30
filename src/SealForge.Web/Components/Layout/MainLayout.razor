@@ -277,6 +277,51 @@
     min-height: 120px;
     padding: 1rem;
 }
+
+/* -- Account menu: clean dropdown items, no link styling ----------- */
+.sf-account-menu .mud-menu-item {
+    cursor: pointer;
+    text-decoration: none !important;
+    color: inherit !important;
+}
+.sf-account-menu .mud-menu-item:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-account-menu .mud-menu-item .mud-icon-size-small {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+}
+
+/* -- Notification menu items: full-row clickable, no link look ------ */
+.sf-notification-menu .mud-menu-item {
+    cursor: pointer;
+    text-decoration: none !important;
+    color: inherit !important;
+}
+.sf-notification-menu .mud-menu-item:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-notification-menu-item .mud-menu-item {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+}
+/* Prevent nested link-style inside notification items */
+.sf-notification-item :is(a),
+.sf-notification-item :is(a):hover {
+    text-decoration: none !important;
+    color: inherit !important;
+}
+/* Icon-text alignment in notification items */
+.sf-notification-item__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    margin-top: .125rem;
+}
 </style>
 
 @code {
