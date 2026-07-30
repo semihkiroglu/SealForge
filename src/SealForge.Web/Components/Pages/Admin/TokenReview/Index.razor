@@ -74,7 +74,7 @@ else
                         <strong>MFA session is stale.</strong>
                         Token re-enable requires fresh MFA verification (within
                         @AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes minutes).
-                        Please log out and log in again, or visit the MFA re-verification page.
+                        Click "Re-enable Token" to verify your TOTP code before continuing.
                     </MudAlert>
                 }
 
@@ -116,6 +116,12 @@ else
     }
 }
 
+<_MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private List<KeyAccessState>? keyStates;
     private KeyAccessState? selectedState;
@@ -124,6 +130,9 @@ else
     private bool _isMfaFresh;
     private string? Message { get; set; }
     private bool MessageIsError { get; set; }
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingMfaAction;
 
     protected override async Task OnInitializedAsync()
     {
@@ -162,8 +171,6 @@ else
             return false;
         if (!adminAuthResult.IsMfaAuthenticated)
             return false;
-        if (!_isMfaFresh)
-            return false;
         if (string.IsNullOrEmpty(adminAuthResult.AdminUserId))
             return false;
         if (!string.Equals(ConfirmationPhrase, KeyAccessState.ReEnableConfirmationPhrase, StringComparison.Ordinal))
@@ -176,15 +183,52 @@ else
         if (selectedState == null || !CanSubmit())
             return;
 
+        var currentAuthorization = await AdminAuth.GetCurrentAsync();
+        if (!currentAuthorization.IsAdmin ||
+            !currentAuthorization.IsMfaAuthenticated ||
+            string.IsNullOrEmpty(currentAuthorization.AdminUserId))
+        {
+            Message = "Current administrator authentication is no longer valid.";
+            MessageIsError = true;
+            return;
+        }
+
+        adminAuthResult = currentAuthorization;
+        if (!currentAuthorization.IsMfaFresh)
+        {
+            _isMfaFresh = false;
+            _pendingMfaAction = ReEnableTokenCore;
+            _mfaActionDescription = "re-enabling this token";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        _isMfaFresh = true;
+        await ReEnableTokenCore();
+    }
+
+    private async Task ReEnableTokenCore()
+    {
+        if (selectedState == null)
+            return;
+
         try
         {
-            // Re-check freshness at execution time for defense-in-depth
-            if (!_isMfaFresh)
+            // Re-check authorization at execution time for defense-in-depth.
+            var currentAuthorization = await AdminAuth.GetCurrentAsync();
+            if (!currentAuthorization.IsAdmin ||
+                !currentAuthorization.IsMfaAuthenticated ||
+                !currentAuthorization.IsMfaFresh ||
+                string.IsNullOrEmpty(currentAuthorization.AdminUserId))
             {
-                Message = "Your MFA session is stale. Please log out and log in again, or visit the MFA re-verification page to re-enable this token.";
+                _isMfaFresh = false;
+                Message = "Fresh MFA verification is required to re-enable this token.";
                 MessageIsError = true;
                 return;
             }
+
+            adminAuthResult = currentAuthorization;
+            _isMfaFresh = true;
 
             selectedState.AdminReEnable(
                 adminMfaAuthenticated: adminAuthResult.IsMfaAuthenticated,
@@ -218,5 +262,27 @@ else
             Message = $"Error: {ex.Message}";
             MessageIsError = true;
         }
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        return Task.CompletedTask;
     }
 }
