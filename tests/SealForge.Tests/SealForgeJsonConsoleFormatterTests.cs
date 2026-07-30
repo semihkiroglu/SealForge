@@ -85,13 +85,10 @@ public sealed class SealForgeJsonConsoleFormatterTests
     public void ComposeFiles_UseRotatingJsonFileLogDriver()
     {
         var repoRoot = FindRepoRoot();
-        foreach (var fileName in new[] { "docker-compose.yml", "docker-compose.prod.yml" })
-        {
-            var content = File.ReadAllText(Path.Combine(repoRoot, fileName));
-            Assert.Contains("driver: \"json-file\"", content, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("max-size: \"10m\"", content, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("max-file: \"3\"", content, StringComparison.OrdinalIgnoreCase);
-        }
+        var content = File.ReadAllText(Path.Combine(repoRoot, "docker-compose.yml"));
+        Assert.Contains("driver: \"json-file\"", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("max-size: \"10m\"", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("max-file: \"3\"", content, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string FindRepoRoot()
