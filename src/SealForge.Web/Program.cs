@@ -61,10 +61,9 @@ builder.Services.Configure<FormOptions>(options =>
 var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealForgeDb") ??
     "Host=localhost;Database=sealforge;Username=postgres;Password=postgres";
 
-// AddDbContextFactory registers both IDbContextFactory<SealForgeDbContext>
-// (as Singleton) and SealForgeDbContext itself (as Scoped) for all existing
-// @inject SealForgeDbContext consumers in Blazor components.
-builder.Services.AddDbContextFactory<SealForgeDbContext>(options =>
+// AddSealForgeDbContext registers SealForgeDbContext as Scoped (Blazor-compatible).
+// Simplest approach — avoids EF Core 10's IDbContextFactory singleton→scoped DI conflict.
+builder.Services.AddDbContext<SealForgeDbContext>(options =>
     options.UseNpgsql(sealForgeConnectionString));
 
 // PostgreSQL backup/restore runs in the Web container through the native
