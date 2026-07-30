@@ -64,6 +64,25 @@ public class InteractiveLoginService
     private readonly ILoginRateLimitAuditPublisher _rateLimitAuditPublisher;
 
     private const string RateLimitedFailureMessage = "Too many login attempts. Please try again later.";
+
+    /// <summary>
+    /// Formats a rate-limit failure message with the remaining block time.
+    /// </summary>
+    private static string RateLimitedMessage(TimeSpan blockDuration)
+    {
+        var totalSeconds = (int)Math.Ceiling(blockDuration.TotalSeconds);
+        if (totalSeconds <= 0)
+            return RateLimitedFailureMessage;
+
+        if (totalSeconds < 60)
+            return $"Too many attempts. Try again in {totalSeconds} second{(totalSeconds == 1 ? "" : "s")}.";
+
+        var minutes = totalSeconds / 60;
+        var remainderSeconds = totalSeconds % 60;
+        return remainderSeconds > 0
+            ? $"Too many attempts. Try again in {minutes} minute{(minutes == 1 ? "" : "s")} and {remainderSeconds} second{(remainderSeconds == 1 ? "" : "s")}."
+            : $"Too many attempts. Try again in {minutes} minute{(minutes == 1 ? "" : "s")}.";
+    }
     private sealed record CredentialValidation(
         bool Success,
         string? FailureReason,
@@ -787,9 +806,9 @@ public class InteractiveLoginService
             var secretBytes = Base32Encoding.ToBytes(plaintextSecret);
             var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
 
-            // Validate with 1-step window (forward/backward) per RFC 6238
+            // Validate with 2-step backward window per RFC 6238 (120s tolerance for clock drift)
             long timeWindowUsed;
-            return totp.VerifyTotp(totpCode, out timeWindowUsed, new VerificationWindow(previous: 1, future: 1));
+            return totp.VerifyTotp(totpCode, out timeWindowUsed, new VerificationWindow(previous: 2, future: 1));
         }
         catch (Exception ex)
         {
@@ -906,7 +925,7 @@ public class InteractiveLoginService
             },
             cancellationToken);
 
-        return Failure(RateLimitedFailureMessage);
+        return Failure(RateLimitedMessage(blockDuration));
     }
 
     private void ResetRateLimit(string? clientIp, string? username)

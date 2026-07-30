@@ -254,7 +254,7 @@ else
                 var secretBytes = OtpNet.Base32Encoding.ToBytes(plaintextSecret);
                 var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
                 long timeWindowUsed;
-                if (!totp.VerifyTotp(totpCodeInput, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 1, future: 1)))
+                if (!totp.VerifyTotp(totpCodeInput, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 2, future: 1)))
                 {
                     SetStatus("Invalid TOTP code — please try again.", true);
                     await AuditService.RecordAuditAsync(new AuditRecord(
