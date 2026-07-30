@@ -1,0 +1,175 @@
+@using Microsoft.JSInterop
+@using SealForge.Web.Services
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@if (Visible)
+{
+    <MudOverlay Visible="true">
+        <MudPaper Class="pa-6" Style="max-width: 420px; margin: 10vh auto;" data-testid="mfa-reverification-modal">
+            <MudText Typo="Typo.h5">Fresh MFA verification required</MudText>
+            <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">
+                Enter the 6-digit TOTP code to continue with @ActionDescription.
+            </MudText>
+
+            @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                    @ErrorMessage
+                </MudAlert>
+            }
+
+            <MudTextField @bind-Value="Code"
+                          Label="TOTP code"
+                          Placeholder="000000"
+                          Variant="Variant.Outlined"
+                          InputType="InputType.Text"
+                          MaxLength="6"
+                          Immediate="true"
+                          FullWidth="true"
+                          Class="mt-4"
+                          Disabled="@IsVerifying"
+                          OnKeyDown="HandleKeyDown" />
+
+            <MudText Typo="Typo.caption" Class="mt-2 mud-text-secondary">
+                Invalid attempts: @AttemptCount/@MfaReVerificationService.MaxAttempts
+            </MudText>
+
+            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Text"
+                           Color="Color.Default"
+                           Disabled="@IsVerifying"
+                           OnClick="CancelAsync">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Disabled="@(IsVerifying || Code.Length != 6)"
+                           OnClick="VerifyAsync">
+                    @(IsVerifying ? "Verifying..." : "Verify")
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@code {
+    [Parameter]
+    public bool Visible { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> VisibleChanged { get; set; }
+
+    [Parameter]
+    public string ActionDescription { get; set; } = "this action";
+
+    [Parameter]
+    public EventCallback OnVerified { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancelled { get; set; }
+
+    private string _code = string.Empty;
+    private bool _wasVisible;
+    private bool IsVerifying;
+    private int AttemptCount;
+    private string? ErrorMessage;
+
+    private string Code
+    {
+        get => _code;
+        set => _code = new string((value ?? string.Empty)
+            .Where(character => character is >= '0' and <= '9')
+            .Take(6)
+            .ToArray());
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Visible && !_wasVisible)
+        {
+            ResetState();
+        }
+
+        _wasVisible = Visible;
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (IsVerifying || Code.Length != 6)
+        {
+            return;
+        }
+
+        IsVerifying = true;
+        ErrorMessage = null;
+        try
+        {
+            var response = await JSRuntime.InvokeAsync<MfaReVerificationClientResult>(
+                "SealForge.mfaReverify",
+                Code);
+
+            if (response.Success)
+            {
+                await SetVisibleAsync(false);
+                await OnVerified.InvokeAsync();
+                return;
+            }
+
+            if (response.Terminated)
+            {
+                Navigation.NavigateTo("/login?error=session-terminated", forceLoad: true);
+                return;
+            }
+
+            AttemptCount = response.Attempt;
+            ErrorMessage = response.Message;
+            Code = string.Empty;
+        }
+        catch (JSException)
+        {
+            ErrorMessage = "Unable to verify MFA at this time. Please try again.";
+        }
+        finally
+        {
+            IsVerifying = false;
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        if (IsVerifying)
+        {
+            return;
+        }
+
+        await SetVisibleAsync(false);
+        await OnCancelled.InvokeAsync();
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            await VerifyAsync();
+        }
+        else if (args.Key == "Escape")
+        {
+            await CancelAsync();
+        }
+    }
+
+    private async Task SetVisibleAsync(bool visible)
+    {
+        Visible = visible;
+        await VisibleChanged.InvokeAsync(visible);
+    }
+
+    private void ResetState()
+    {
+        _code = string.Empty;
+        AttemptCount = 0;
+        ErrorMessage = null;
+        IsVerifying = false;
+    }
+}

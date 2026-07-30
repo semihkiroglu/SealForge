@@ -117,6 +117,45 @@ window.SealForge = {
         a.click();
         a.remove();
         URL.revokeObjectURL(objectUrl);
+    },
+
+    // Verify a stale MFA session and let the server refresh the HttpOnly cookie.
+    // The response contains no secret or authentication claims.
+    mfaReverify: async function (code) {
+        try {
+            const response = await fetch('/auth/mfa-reverify', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ code: String(code ?? '') })
+            });
+
+            let payload = {};
+            try {
+                payload = await response.json();
+            } catch {
+                // Preserve a useful client-side message for a non-JSON failure.
+            }
+
+            return {
+                success: response.ok && payload.success === true,
+                terminated: payload.terminated === true || response.status === 401,
+                attempt: payload.attempt ?? 0,
+                attemptsRemaining: payload.attemptsRemaining ?? 0,
+                message: payload.message || (response.statusText || 'MFA verification failed.')
+            };
+        } catch {
+            return {
+                success: false,
+                terminated: false,
+                attempt: 0,
+                attemptsRemaining: 0,
+                message: 'Unable to contact the MFA verification endpoint.'
+            };
+        }
     }
 };
 
