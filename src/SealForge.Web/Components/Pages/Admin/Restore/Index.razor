@@ -13,33 +13,33 @@
 @inject MaintenanceModeService MaintenanceMode
 @inject PostgreSqlBackupRestoreService BackupRestoreService
 
-<h3>Admin — PostgreSQL Restore</h3>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — PostgreSQL Restore</MudText>
 
-<p class="text-muted mb-4">
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
     Upload a custom-format <code>.dump</code> file to restore the database.
     The application will be placed in maintenance mode while the restore runs.
-</p>
+</MudText>
 
 @if (MaintenanceMode.IsEnabled)
 {
-    <div class="alert alert-warning" role="status">
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
         <strong>Maintenance mode:</strong> @MaintenanceMode.Reason
-    </div>
+    </MudAlert>
 }
 
 @if (!string.IsNullOrWhiteSpace(StatusMessage))
 {
-    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")" role="alert">
+    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
-    </div>
+    </MudAlert>
 }
 
-<div class="card">
-    <div class="card-body">
-        <h5 class="card-title">Select Restore File</h5>
-        <p class="card-text">
+<MudCard Class="mb-4">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" GutterBottom="true">Select Restore File</MudText>
+        <MudText Typo="Typo.body2" Class="mb-4">
             Only <code>.dump</code> files created by this application's backup feature are supported.
-        </p>
+        </MudText>
 
         <InputFile OnChange="OnFileSelected"
                    accept=".dump,application/octet-stream"
@@ -47,60 +47,51 @@
 
         @if (SelectedFile is not null)
         {
-            <div class="mt-3 p-3 border rounded bg-light">
-                <p class="mb-1">
+            <MudPaper Class="pa-4 mt-4" Elevation="0" Style="border: 1px solid #e0e0e0; background-color: #f5f5f5;">
+                <MudText Class="mb-1">
                     <strong>Selected file:</strong> @SelectedFile.Name
-                </p>
-                <p class="mb-0 text-muted small">
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-0">
                     @FormatBytes(SelectedFile.Size)
-                </p>
-            </div>
+                </MudText>
+            </MudPaper>
         }
 
-        <button class="btn btn-danger mt-3"
-                @onclick="RequestRestore"
-                disabled="@(IsBusy || SelectedFile is null)">
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Class="mt-4"
+                   Disabled="@(IsBusy || SelectedFile is null)"
+                   OnClick="@RequestRestore">
             @if (IsBusy)
             {
-                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
                 <span>Restoring…</span>
             }
             else
             {
                 <span>Restore Database</span>
             }
-        </button>
-    </div>
-</div>
+        </MudButton>
+    </MudCardContent>
+</MudCard>
 
-@if (ShowRestoreConfirmation)
-{
-    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="restore-confirm-title">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 id="restore-confirm-title" class="modal-title">Confirm Database Restore</h5>
-                </div>
-                <div class="modal-body">
-                    <p class="mb-0">
-                        <strong>All data will be deleted, are you sure?</strong>
-                    </p>
-                    <p class="text-danger mt-2 mb-0">
-                        <strong>This action cannot be undone.</strong> All current data will be replaced
-                        with the contents of the uploaded backup.
-                    </p>
-                    <p class="text-muted small mt-2 mb-0">
-                        The application will remain in maintenance mode while the restore runs.
-                    </p>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" @onclick="CancelRestore" disabled="@IsBusy">Cancel</button>
-                    <button class="btn btn-danger" @onclick="ConfirmRestoreAsync" disabled="@IsBusy">Confirm Restore</button>
-                </div>
-            </div>
+<MudOverlay Visible="@ShowRestoreConfirmation" OnClick="@CancelRestore">
+    <MudPaper Class="pa-6" Style="max-width: 550px; margin: 10vh auto;">
+        <MudText Typo="Typo.h5" GutterBottom="true">Confirm Database Restore</MudText>
+        <MudText Class="mb-0">
+            <strong>All data will be deleted, are you sure?</strong>
+        </MudText>
+        <MudText Class="mud-text-error mt-2 mb-0">
+            <strong>This action cannot be undone.</strong> All current data will be replaced
+            with the contents of the uploaded backup.
+        </MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 mb-0">
+            The application will remain in maintenance mode while the restore runs.
+        </MudText>
+        <div class="d-flex justify-end gap-2 mt-4">
+            <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@IsBusy" OnClick="@CancelRestore">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@IsBusy" OnClick="@ConfirmRestoreAsync">Confirm Restore</MudButton>
         </div>
-    </div>
-}
+    </MudPaper>
+</MudOverlay>
 
 @code {
     private IBrowserFile? SelectedFile;

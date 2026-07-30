@@ -15,120 +15,103 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject NavigationManager Navigation
 
-<h3>Admin — MFA Reset</h3>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — MFA Reset</MudText>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
-    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
-    </div>
+    </MudAlert>
 }
 
 @if (mfaStates is null)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (!mfaStates.Any())
 {
-    <p>No MFA states found. All users have MFA configured.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No MFA states found. All users have MFA configured.</MudText>
 }
 else
 {
-    <div class="alert alert-info">
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
         <strong>Note:</strong> MFA reset requires fresh MFA verification (within
         @AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes minutes).
         If your MFA is stale, you will be prompted to re-verify.
-    </div>
+    </MudAlert>
 
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>User ID</th>
-                <th>Display Name</th>
-                <th>Enrolled</th>
-                <th>Reset Required</th>
-                <th>Recovery Re-enroll Required</th>
-                <th>Updated</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var mfa in mfaStates)
-            {
-                var userName = GetUserDisplayName(mfa.UserId);
-                <tr>
-                    <td>@mfa.UserId</td>
-                    <td>@userName</td>
-                    <td>@(mfa.Enrolled ? "Yes" : "No")</td>
-                    <td>@(mfa.ResetRequired ? "Yes" : "No")</td>
-                    <td>@(mfa.RecoveryCodeReenrollRequired ? "Yes" : "No")</td>
-                    <td>@mfa.UpdatedAt.ToString("g")</td>
-                    <td>
-                        @if (mfa.Enrolled)
-                        {
-                            <button class="btn btn-warning btn-sm"
-                                    @onclick="() => ConfirmReset(mfa.UserId)">
-                                Reset MFA
-                            </button>
-                        }
-                        else
-                        {
-                            <span class="text-muted">Not enrolled</span>
-                        }
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@mfaStates" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>User ID</MudTh>
+            <MudTh>Display Name</MudTh>
+            <MudTh>Enrolled</MudTh>
+            <MudTh>Reset Required</MudTh>
+            <MudTh>Recovery Re-enroll Required</MudTh>
+            <MudTh>Updated</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="User ID">@context.UserId</MudTd>
+            <MudTd DataLabel="Display Name">@GetUserDisplayName(context.UserId)</MudTd>
+            <MudTd DataLabel="Enrolled">@(context.Enrolled ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Reset Required">@(context.ResetRequired ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Recovery Re-enroll Required">@(context.RecoveryCodeReenrollRequired ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Updated">@context.UpdatedAt.ToString("g")</MudTd>
+            <MudTd DataLabel="Actions">
+                @if (context.Enrolled)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                               @onclick="() => ConfirmReset(context.UserId)">
+                        Reset MFA
+                    </MudButton>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Not enrolled</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
 }
 
 @if (showConfirmDialog)
 {
-    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Confirm MFA Reset</h5>
-                </div>
-                <div class="modal-body">
-                    <p>
-                        Are you sure you want to reset MFA for user <strong>@resetUserId</strong>?
-                    </p>
-                    <p class="text-warning">
-                        This will invalidate the user's current TOTP enrollment and recovery codes.
-                        The user will be required to re-enroll TOTP before normal access.
-                    </p>
-                    <p>
-                        <strong>Fresh MFA is required</strong> to perform this action.
-                        @if (!isFreshlyVerified)
-                        {
-                            <span class="text-danger">
-                                Your MFA session is stale. Please re-verify with TOTP below.
-                            </span>
-                        }
-                    </p>
+    <MudOverlay Visible="@showConfirmDialog">
+        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+            <MudText Typo="Typo.h5">Confirm MFA Reset</MudText>
+            <MudText Typo="Typo.body1">
+                Are you sure you want to reset MFA for user <strong>@resetUserId</strong>?
+            </MudText>
+            <MudText Typo="Typo.body2" Class="mud-warning-text" Style="color: var(--mud-palette-warning);">
+                This will invalidate the user's current TOTP enrollment and recovery codes.
+                The user will be required to re-enroll TOTP before normal access.
+            </MudText>
+            <MudText Typo="Typo.body1">
+                <strong>Fresh MFA is required</strong> to perform this action.
+                @if (!isFreshlyVerified)
+                {
+                    <span class="mud-error-text">Your MFA session is stale. Please re-verify with TOTP below.</span>
+                }
+            </MudText>
 
-                    @if (!isFreshlyVerified)
-                    {
-                        <div class="mb-3">
-                            <label for="totpCode" class="form-label">TOTP Code (fresh verification)</label>
-                            <input type="text" id="totpCode" class="form-control"
-                                   @bind="totpCodeInput" placeholder="000000"
-                                   maxlength="6" />
-                        </div>
-                    }
+            @if (!isFreshlyVerified)
+            {
+                <div class="mb-3">
+                    <MudTextField @bind-Value="totpCodeInput" Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                  Label="TOTP Code (fresh verification)" Placeholder="000000" />
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" @onclick="CancelReset">Cancel</button>
-                    <button class="btn btn-danger"
-                            @onclick="ExecuteReset"
-                            disabled="@(!isFreshlyVerified && string.IsNullOrWhiteSpace(totpCodeInput))">
-                        Confirm Reset
-                    </button>
-                </div>
+            }
+
+            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CancelReset">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error"
+                           @onclick="ExecuteReset"
+                           Disabled="@(!isFreshlyVerified && string.IsNullOrWhiteSpace(totpCodeInput))">
+                    Confirm Reset
+                </MudButton>
             </div>
-        </div>
-    </div>
+        </MudPaper>
+    </MudOverlay>
 }
 
 @code {

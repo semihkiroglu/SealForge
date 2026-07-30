@@ -10,146 +10,122 @@
 @inject SealForgeDbContext Db
 @inject AdminApiClientService ApiClientService
 
-<h3>Admin — API Clients</h3>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
-    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
-        <button type="button" class="btn-close" @onclick="ClearStatus"></button>
-    </div>
+    </MudAlert>
 }
 
 <div class="mb-3">
-    <button class="btn btn-primary" @onclick="OpenCreateDialog">
-        + Create API Client
-    </button>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
+        Create API Client
+    </MudButton>
 </div>
 
 @if (clients is null)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (!clients.Any())
 {
-    <p>No API clients configured. Click "Create API Client" to add one.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No API clients configured. Click "Create API Client" to add one.</MudText>
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Key Prefix</th>
-                <th>Enabled</th>
-                <th>Scopes</th>
-                <th>IP Allowlist</th>
-                <th>Expires</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var client in clients)
-            {
-                <tr>
-                    <td>@client.Name</td>
-                    <td><code>@client.KeyPrefix...</code></td>
-                    <td>@(client.Enabled ? "Yes" : "No")</td>
-                    <td>@(client.Scopes ?? "—")</td>
-                    <td>@(client.IpAllowlist ?? "—")</td>
-                    <td>@(client.ExpiresAt?.ToString("g") ?? "—")</td>
-                    <td>
-                        <button class="btn btn-sm @(client.Enabled ? "btn-danger" : "btn-success")"
-                                @onclick="() => ToggleEnable(client.Id, !client.Enabled)">
-                            @(client.Enabled ? "Disable" : "Enable")
-                        </button>
-                        <button class="btn btn-warning btn-sm ms-1"
-                                @onclick="() => RotateKey(client.Id, client.Name)">
-                            Rotate Key
-                        </button>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@clients" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Key Prefix</MudTh>
+            <MudTh>Enabled</MudTh>
+            <MudTh>Scopes</MudTh>
+            <MudTh>IP Allowlist</MudTh>
+            <MudTh>Expires</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Name">@context.Name</MudTd>
+            <MudTd DataLabel="Key Prefix"><code>@context.KeyPrefix...</code></MudTd>
+            <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
+            <MudTd DataLabel="IP Allowlist">@(context.IpAllowlist ?? "—")</MudTd>
+            <MudTd DataLabel="Expires">@(context.ExpiresAt?.ToString("g") ?? "—")</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                           Color="@(context.Enabled ? Color.Error : Color.Success)"
+                           @onclick="() => ToggleEnable(context.Id, !context.Enabled)">
+                    @(context.Enabled ? "Disable" : "Enable")
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ms-1"
+                           @onclick="() => RotateKey(context.Id, context.Name)">
+                    Rotate Key
+                </MudButton>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
 }
 
 @* ── Create Dialog ── *@
 @if (showCreateDialog)
 {
-    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Create API Client</h5>
-                </div>
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label">Name</label>
-                        <input type="text" class="form-control" @bind="createName" placeholder="e.g. CI Pipeline" />
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Scopes (semicolon-separated)</label>
-                        <input type="text" class="form-control" @bind="createScopes" placeholder="e.g. sign;download" />
-                        <small class="text-muted">Leave empty for default scope. Separate with semicolons.</small>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Expiry (optional)</label>
-                        <input type="date" class="form-control" @bind="createExpiry" />
-                        <small class="text-muted">Leave empty for no expiry.</small>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">IP Allowlist (semicolon-separated, optional)</label>
-                        <input type="text" class="form-control" @bind="createIpAllowlist" placeholder="e.g. 10.0.0.1;192.168.1.100" />
-                        <small class="text-muted">Leave empty to allow all IPs.</small>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary" @onclick="CloseCreateDialog">Cancel</button>
-                    <button class="btn btn-primary" @onclick="CreateClient" disabled="@isCreating">
-                        @(isCreating ? "Creating..." : "Create")
-                    </button>
-                </div>
+    <MudOverlay Visible="@showCreateDialog">
+        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+            <MudText Typo="Typo.h5">Create API Client</MudText>
+            <div class="mb-3">
+                <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
             </div>
-        </div>
-    </div>
+            <div class="mb-3">
+                <MudTextField @bind-Value="createScopes" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Scopes (semicolon-separated)" Placeholder="e.g. sign;download" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty for default scope. Separate with semicolons.</MudText>
+            </div>
+            <div class="mb-3">
+                <MudDatePicker @bind-Date="createExpiry" Variant="Variant.Outlined" Label="Expiry (optional)" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty for no expiry.</MudText>
+            </div>
+            <div class="mb-3">
+                <MudTextField @bind-Value="createIpAllowlist" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="IP Allowlist (semicolon-separated, optional)" Placeholder="e.g. 10.0.0.1;192.168.1.100" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty to allow all IPs.</MudText>
+            </div>
+            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CreateClient" Disabled="@isCreating">
+                    @(isCreating ? "Creating..." : "Create")
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
 }
 
 @* ── Key Display Dialog (shown once after Create or Rotate) ── *@
 @if (showKeyDialog)
 {
-    <div class="modal d-block" style="background: rgba(0,0,0,0.5);">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">@keyDialogTitle</h5>
-                </div>
-                <div class="modal-body">
-                    <div class="alert alert-warning">
-                        <strong>Important:</strong> This key will only be shown once.
-                        Copy it now — it cannot be retrieved later.
-                    </div>
-                    <p>
-                        API key for <strong>@keyDialogClientName</strong>:
-                    </p>
-                    <div class="input-group mb-3">
-                        <input type="text" class="form-control font-monospace"
-                               value="@plaintextKey" readonly />
-                        <button class="btn btn-outline-secondary" @onclick="CopyKeyToClipboard">
-                            Copy
-                        </button>
-                    </div>
-                    <p class="text-muted small">
-                        Store this key securely. For security, SealForge only stores a hash
-                        of this key — the plaintext cannot be recovered.
-                    </p>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-primary" @onclick="CloseKeyDialog">Done</button>
-                </div>
+    <MudOverlay Visible="@showKeyDialog">
+        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+            <MudText Typo="Typo.h5">@keyDialogTitle</MudText>
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                <strong>Important:</strong> This key will only be shown once.
+                Copy it now — it cannot be retrieved later.
+            </MudAlert>
+            <MudText Typo="Typo.body1">
+                API key for <strong>@keyDialogClientName</strong>:
+            </MudText>
+            <div class="mb-3">
+                <MudTextField Variant="Variant.Outlined" FullWidth="true"
+                              Value="@plaintextKey" ReadOnly="true"
+                              Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
+                              AdornmentClick="@((MouseEventArgs e) => CopyKeyToClipboard())" />
             </div>
-        </div>
-    </div>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                Store this key securely. For security, SealForge only stores a hash
+                of this key — the plaintext cannot be recovered.
+            </MudText>
+            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CloseKeyDialog">Done</MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
 }
 
 @code {

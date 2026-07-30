@@ -13,122 +13,117 @@
 @inject InteractiveMfaFreshnessService MfaFreshness
 @inject IHttpContextAccessor HttpContextAccessor
 
-<h3>Admin — Signing Assignments</h3>
+<MudText Typo="Typo.h5" GutterBottom="true">Admin — Signing Assignments</MudText>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
-    <div class="alert @(StatusMessageIsError ? "alert-danger" : "alert-success")">
+    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
-    </div>
+    </MudAlert>
 }
 
 @* ── Create New Assignment ── *@
-<div class="card mb-4">
-    <div class="card-header">
-        <strong>@(editingAssignmentId.HasValue ? "Edit Assignment" : "New Assignment")</strong>
-    </div>
-    <div class="card-body">
+<MudCard Class="mb-4">
+    <MudCardHeader>
+        <MudText Typo="Typo.subtitle1">
+            <strong>@(editingAssignmentId.HasValue ? "Edit Assignment" : "New Assignment")</strong>
+        </MudText>
+    </MudCardHeader>
+    <MudCardContent>
         <div class="row g-2">
             <div class="col-md-3">
-                <label class="form-label">Name</label>
-                <input type="text" class="form-control" @bind="formName" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Name</MudText>
+                <MudTextField @bind-Value="formName" Variant="Variant.Outlined" FullWidth="true" />
             </div>
             <div class="col-md-2">
-                <label class="form-label">User</label>
-                <select class="form-select" @bind="formUserId">
-                    <option value="">— None —</option>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">User</MudText>
+                <MudSelect T="string" @bind-Value="formUserId" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelectItem T="string" Value="@("")">— None —</MudSelectItem>
                     @foreach (var u in availableUsers)
                     {
-                        <option value="@u.Id">@u.DisplayName (@u.Email)</option>
+                        <MudSelectItem T="string" Value="@u.Id.ToString()">@u.DisplayName (@u.Email)</MudSelectItem>
                     }
-                </select>
+                </MudSelect>
             </div>
             <div class="col-md-2">
-                <label class="form-label">API Client</label>
-                <select class="form-select" @bind="formApiClientId">
-                    <option value="">— None —</option>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">API Client</MudText>
+                <MudSelect T="string" @bind-Value="formApiClientId" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelectItem T="string" Value="@("")">— None —</MudSelectItem>
                     @foreach (var c in availableApiClients)
                     {
-                        <option value="@c.Id">@c.Name</option>
+                        <MudSelectItem T="string" Value="@c.Id.ToString()">@c.Name</MudSelectItem>
                     }
-                </select>
+                </MudSelect>
             </div>
             <div class="col-md-2">
-                <label class="form-label">Thumbprint</label>
-                <input type="text" class="form-control" @bind="formThumbprint" placeholder="Optional" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Thumbprint</MudText>
+                <MudTextField @bind-Value="formThumbprint" Variant="Variant.Outlined" FullWidth="true" Placeholder="Optional" />
             </div>
             <div class="col-md-1">
-                <label class="form-label">Enabled</label>
-                <div class="form-check mt-2">
-                    <input type="checkbox" class="form-check-input" @bind="formEnabled" />
-                </div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Enabled</MudText>
+                <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Class="mt-2" />
             </div>
             <div class="col-md-2 d-flex align-items-end">
-                <button class="btn btn-primary me-1" @onclick="SaveAssignment">@(editingAssignmentId.HasValue ? "Update" : "Create")</button>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" Class="me-1">
+                    @(editingAssignmentId.HasValue ? "Update" : "Create")
+                </MudButton>
                 @if (editingAssignmentId.HasValue)
                 {
-                    <button class="btn btn-secondary" @onclick="CancelEdit">Cancel</button>
+                    <MudButton Variant="Variant.Outlined" OnClick="@CancelEdit">Cancel</MudButton>
                 }
             </div>
         </div>
-    </div>
-</div>
+    </MudCardContent>
+</MudCard>
 
 @* ── Assignment List ── *@
 @if (assignments is null)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (!assignments.Any())
 {
-    <p>No signing assignments configured.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No signing assignments configured.</MudText>
 }
 else
 {
-    <table class="table table-striped">
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Assigned To</th>
-                <th>Type</th>
-                <th>Certificate Thumbprint</th>
-                <th>Enabled</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var assignment in assignments)
-            {
-                <tr>
-                    <td>@assignment.Name</td>
-                    <td>
-                        @if (assignment.ApiClient != null)
-                        {
-                            @assignment.ApiClient.Name
-                        }
-                        else if (assignment.UserId.HasValue)
-                        {
-                            var user = availableUsers.FirstOrDefault(u => u.Id == assignment.UserId.Value);
-                            @(user?.DisplayName ?? assignment.UserId.ToString())
-                        }
-                        else
-                        {
-                            @("—")
-                        }
-                    </td>
-                    <td>@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</td>
-                    <td><code>@(assignment.CertificateThumbprint ?? "—")</code></td>
-                    <td>@(assignment.Enabled ? "Yes" : "No")</td>
-                    <td>
-                        <button class="btn btn-sm btn-outline-primary"
-                                @onclick="() => StartEdit(assignment)">
-                            Edit
-                        </button>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <MudTable Items="@assignments" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Assigned To</MudTh>
+            <MudTh>Type</MudTh>
+            <MudTh>Certificate Thumbprint</MudTh>
+            <MudTh>Enabled</MudTh>
+            <MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="assignment">
+            <MudTd DataLabel="Name">@assignment.Name</MudTd>
+            <MudTd DataLabel="Assigned To">
+                @if (assignment.ApiClient != null)
+                {
+                    @assignment.ApiClient.Name
+                }
+                else if (assignment.UserId.HasValue)
+                {
+                    var user = availableUsers.FirstOrDefault(u => u.Id == assignment.UserId.Value);
+                    @(user?.DisplayName ?? assignment.UserId.ToString())
+                }
+                else
+                {
+                    @("—")
+                }
+            </MudTd>
+            <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
+            <MudTd DataLabel="Certificate Thumbprint"><code>@(assignment.CertificateThumbprint ?? "—")</code></MudTd>
+            <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                           OnClick="@(() => StartEdit(assignment))">
+                    Edit
+                </MudButton>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
 }
 
 @code {

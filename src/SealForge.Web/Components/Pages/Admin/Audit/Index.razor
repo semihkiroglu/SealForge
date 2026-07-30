@@ -11,101 +11,88 @@
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 
-<h3>Admin — Audit Log</h3>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Audit Log</MudText>
 
-<div class="card mb-4">
-    <div class="card-body">
-        <h5 class="card-title">Export Audit Log</h5>
-        <div class="row g-3 align-items-end">
-            <div class="col-12 col-lg-3">
-                <label class="form-label" for="audit-from">From (UTC)</label>
-                <input id="audit-from" class="form-control" type="date" @bind="fromDate" @bind:format="yyyy-MM-dd" />
-            </div>
-            <div class="col-12 col-lg-3">
-                <label class="form-label" for="audit-to">To (UTC)</label>
-                <input id="audit-to" class="form-control" type="date" @bind="toDate" @bind:format="yyyy-MM-dd" />
-            </div>
-            <div class="col-12 col-lg-3">
-                <label class="form-label" for="audit-event-type">Event type</label>
-                <select id="audit-event-type" class="form-select" @bind="eventTypeFilter">
-                    <option value="">All event types</option>
+<MudCard Class="mb-4">
+    <MudCardContent>
+        <MudText Typo="Typo.h6" GutterBottom="true">Export Audit Log</MudText>
+        <MudGrid>
+            <MudItem xs="12" lg="3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">From (UTC)</MudText>
+                <MudDatePicker @bind-Date="fromDate" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" lg="3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">To (UTC)</MudText>
+                <MudDatePicker @bind-Date="toDate" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" lg="3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Event type</MudText>
+                <MudSelect @bind-Value="eventTypeFilter" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelectItem Value="@string.Empty">All event types</MudSelectItem>
                     @foreach (var eventType in eventTypes)
                     {
-                        <option value="@eventType">@eventType</option>
+                        <MudSelectItem Value="@eventType">@eventType</MudSelectItem>
                     }
-                </select>
-            </div>
-            <div class="col-12 col-lg-3">
-                <label class="form-label" for="audit-outcome">Outcome</label>
-                <select id="audit-outcome" class="form-select" @bind="outcomeFilter">
-                    <option value="">All outcomes</option>
-                    <option value="Success">Success</option>
-                    <option value="Failure">Failure</option>
-                </select>
-            </div>
-            <div class="col-12 col-lg-3">
-                <label class="form-label" for="audit-format">Export format</label>
-                <select id="audit-format" class="form-select" @bind="exportFormat">
-                    <option value="csv">CSV</option>
-                    <option value="json">JSON</option>
-                </select>
-            </div>
-        </div>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" lg="3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Outcome</MudText>
+                <MudSelect @bind-Value="outcomeFilter" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
+                    <MudSelectItem Value="@("Success")">Success</MudSelectItem>
+                    <MudSelectItem Value="@("Failure")">Failure</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" lg="3">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Export format</MudText>
+                <MudSelect @bind-Value="exportFormat" Variant="Variant.Outlined" FullWidth="true">
+                    <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
+                    <MudSelectItem Value="@("json")">JSON</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
         <div class="mt-3 d-flex flex-wrap gap-2">
-            <button class="btn btn-secondary" type="button" @onclick="LoadEventsAsync" disabled="@isLoading">
-                Apply filters
-            </button>
-            <button class="btn btn-primary" type="button" @onclick="ExportAuditLog" disabled="@isLoading">
-                Export Audit Log
-            </button>
+            <MudButton Variant="Variant.Filled" Color="Color.Default" Disabled="@isLoading" OnClick="@LoadEventsAsync">Apply filters</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading" OnClick="@ExportAuditLog">Export Audit Log</MudButton>
         </div>
-        <p class="text-muted small mt-2 mb-0">
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
             Export is limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) records.
             Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
-        </p>
+        </MudText>
         @if (!string.IsNullOrWhiteSpace(validationMessage))
         {
-            <div class="alert alert-warning mt-3 mb-0" role="alert">@validationMessage</div>
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@validationMessage</MudAlert>
         }
-    </div>
-</div>
+    </MudCardContent>
+</MudCard>
 
 @if (events is null || isLoading)
 {
-    <p><em>Loading...</em></p>
+    <MudProgressLinear Indeterminate="true" />
 }
 else if (!events.Any())
 {
-    <p>No audit events recorded for the selected filters.</p>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No audit events recorded for the selected filters.</MudText>
 }
 else
 {
-    <p class="text-muted">Showing the latest @events.Count.ToString("N0", CultureInfo.InvariantCulture) matching records.</p>
-    <div class="table-responsive">
-        <table class="table table-striped">
-            <thead>
-                <tr>
-                    <th>Time (UTC)</th>
-                    <th>Event type</th>
-                    <th>Outcome</th>
-                    <th>Actor</th>
-                    <th>Sanitized Data</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var evt in events)
-                {
-                    <tr>
-                        <td>@evt.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</td>
-                        <td>@(evt.EventType ?? evt.Category)</td>
-                        <td>@evt.Outcome</td>
-                        <td>@evt.ActorType</td>
-                        <td><code>@evt.SanitizedData</code></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Showing the latest @events.Count.ToString("N0", CultureInfo.InvariantCulture) matching records.</MudText>
+    <MudTable Items="@events" Hover="true" Striped="true" Dense="true">
+        <HeaderContent>
+            <MudTh>Time (UTC)</MudTh>
+            <MudTh>Event type</MudTh>
+            <MudTh>Outcome</MudTh>
+            <MudTh>Actor</MudTh>
+            <MudTh>Sanitized Data</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Time (UTC)">@context.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</MudTd>
+            <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
+            <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
+            <MudTd DataLabel="Actor">@context.ActorType</MudTd>
+            <MudTd DataLabel="Sanitized Data"><code>@context.SanitizedData</code></MudTd>
+        </RowTemplate>
+    </MudTable>
 }
 
 @code {
