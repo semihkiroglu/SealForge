@@ -6,11 +6,9 @@ x-logging: &default-logging
 
 services:
   nginx:
-    image: sealforge-nginx
     build:
       context: .
       dockerfile: deploy/nginx/Dockerfile
-    container_name: sealforge-nginx
     restart: unless-stopped
     ports:
       - "443:443"
@@ -33,11 +31,9 @@ services:
     logging: *default-logging
 
   sealforge-web:
-    image: sealforge-web
     build:
       context: .
       dockerfile: deploy/docker/web/Dockerfile
-    container_name: sealforge-web
     restart: unless-stopped
     expose:
       - "8080"
@@ -61,11 +57,9 @@ services:
     logging: *default-logging
 
   sealforge-worker-jsign:
-    image: sealforge-worker-jsign
     build:
       context: .
       dockerfile: deploy/docker/worker/Dockerfile
-    container_name: sealforge-worker-jsign
     restart: unless-stopped
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
@@ -97,7 +91,6 @@ services:
 
   postgres:
     image: postgres:16-alpine
-    container_name: sealforge-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
