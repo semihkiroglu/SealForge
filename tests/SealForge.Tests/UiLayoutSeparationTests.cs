@@ -281,6 +281,23 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
+    public void MainLayout_MainContentReservesAppBarSpace()
+    {
+        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+
+        Assert.Contains("<MudMainContent Class=\"px-6 pt-14 pt-sm-16 pb-6", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("<MudMainContent Class=\"pa-6", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PublicLayout_MainContentReservesAppBarSpace()
+    {
+        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+
+        Assert.Contains("<MudMainContent Class=\"pt-14 pt-sm-16", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AccountMenuTargetsHaveRoutedPages()
     {
         Assert.Contains("@page \"/profile\"", ReadFileFromWeb("Components/Pages/Profile.razor"));
