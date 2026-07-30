@@ -415,38 +415,49 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<MaintenanceModeMiddleware>();
 
-// ── Detailed dependency health endpoint ─────────────────────────
-// Public endpoint for Docker/orchestrator probes. Admin/security warnings
-// remain available at /admin/health and are intentionally separate.
-// Default ASP.NET Core HealthChecks format: status (string), totalDuration
-// (TimeSpan), entries (map of component → { status, description, duration, data }).
+// ── Public health endpoint (minimal) ────────────────────────────
+// Docker/orchestrator probes only: returns {"status":"Healthy"} or 503
+// {"status":"Unhealthy"}. No component details, version, or path info.
+// Detailed health data requires authentication (see /admin/api/health).
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
     ResponseWriter = async (context, report) =>
     {
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";
-
-        var components = report.Entries
-            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-            .Select(entry => new
-            {
-                name = entry.Key,
-                status = entry.Value.Status.ToString(),
-                duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
-                description = entry.Value.Description,
-                data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
-            })
-            .ToArray();
-
         await context.Response.WriteAsJsonAsync(new
         {
-            status = report.Status.ToString(),
-            duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
-            components
+            status = report.Status.ToString()
         });
     }
 });
+
+// ── Authenticated detailed health endpoint ──────────────────────
+// Admin-only: returns the full component breakdown with status,
+// duration, description, and data for each registered health check.
+app.MapGet("/admin/api/health", async (HealthCheckService healthCheckService) =>
+{
+    var report = await healthCheckService.CheckHealthAsync();
+    var components = report.Entries
+        .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+        .Select(entry => new
+        {
+            name = entry.Key,
+            status = entry.Value.Status.ToString(),
+            duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
+            description = entry.Value.Description,
+            data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
+        })
+        .ToArray();
+
+    return Results.Ok(new
+    {
+        status = report.Status.ToString(),
+        duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
+        components
+    });
+}).RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
+.WithName("GetAdminHealthDetails");
 
 // ─────────────────────────────────────────────────────────────────
 // V1 Blazor Admin UI — component routing with per-page auth
