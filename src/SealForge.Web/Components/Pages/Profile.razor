@@ -1,50 +1,214 @@
 @page "/profile"
-@using System.Security.Claims
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Web
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @inject AuthenticationStateProvider AuthStateProvider
+@inject AccountService AccountService
+@inject ISnackbar Snackbar
 
 <PageTitle>Profile — SealForge</PageTitle>
 
 <MudText Typo="Typo.h4" GutterBottom="true">Profile</MudText>
 <MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
-    Review the identity and authentication context for your current session.
+    Review your account details and manage authentication settings.
 </MudText>
 
-<MudPaper Class="pa-6 sf-card" Elevation="1">
-    <MudText Typo="Typo.h6" GutterBottom="true">Account</MudText>
-    <MudText Typo="Typo.body1" Class="mb-2">@DisplayName</MudText>
-    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">Account ID: @UserId</MudText>
-    <MudChip T="string" Color="@(IsAdmin ? Color.Error : Color.Primary)" Size="Size.Small">
-        @(IsAdmin ? "Administrator" : "User")
-    </MudChip>
+@if (_isLoading)
+{
+    <MudPaper Class="pa-6 sf-card" Elevation="1">
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    </MudPaper>
+}
+else if (_profile is null)
+{
+    <MudAlert Severity="Severity.Error" Dense="true">
+        The current account could not be loaded. Please sign in again.
+    </MudAlert>
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="5">
+            <MudPaper Class="pa-6 sf-card h-100" Elevation="1">
+                <div class="d-flex align-center mb-5">
+                    <MudAvatar Color="Color.Primary" Size="Size.Large" Class="mr-3">
+                        <MudIcon Icon="@Icons.Material.Filled.Person" />
+                    </MudAvatar>
+                    <div>
+                        <MudText Typo="Typo.h6">@_profile.DisplayName</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@_profile.Username</MudText>
+                    </div>
+                </div>
 
-    <MudDivider Class="my-5" />
+                <MudText Typo="Typo.subtitle2">Email</MudText>
+                <MudText Typo="Typo.body2" Class="mb-4">@_profile.Email</MudText>
 
-    <MudText Typo="Typo.subtitle2">Authentication realm</MudText>
-    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">@AuthRealm</MudText>
-    <MudButton Href="/settings" Variant="Variant.Filled" Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.Settings">
-        Account Settings
-    </MudButton>
-</MudPaper>
+                <MudText Typo="Typo.subtitle2">Authentication realm</MudText>
+                <MudText Typo="Typo.body2" Class="mb-4">@_profile.AuthRealm</MudText>
+
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Roles</MudText>
+                <div class="d-flex flex-wrap gap-2 mb-5">
+                    @foreach (var role in _profile.Roles)
+                    {
+                        <MudChip T="string" Color="@RoleColor(role)" Size="Size.Small">
+                            @role
+                        </MudChip>
+                    }
+                </div>
+
+                <MudDivider Class="mb-4" />
+                <MudButton Href="/mfa-reenroll" Variant="Variant.Outlined" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Security" FullWidth="true" Class="mb-3">
+                    MFA Settings
+                </MudButton>
+                <MudButton Href="/auth/signout" Variant="Variant.Text" Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.Logout" FullWidth="true">
+                    Logout
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="7">
+            <MudPaper id="change-password" Class="pa-6 sf-card h-100" Elevation="1">
+                <MudText Typo="Typo.h6" GutterBottom="true">Change Password</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                    Use at least @PasswordPolicy.MinimumLength characters. Changing your password signs out existing sessions.
+                </MudText>
+
+                @if (!string.IsNullOrWhiteSpace(_statusMessage))
+                {
+                    <MudAlert Severity="@(_statusIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                        @_statusMessage
+                    </MudAlert>
+                }
+
+                @if (!_profile.CanChangePassword)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">
+                        Password changes are managed by your external authentication provider for this account.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_currentPassword" Label="Current password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
+                                  Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
+                    <MudTextField @bind-Value="_newPassword" Label="New password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
+                                  Placeholder="At least 12 characters" Immediate="true"
+                                  OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
+                    <MudTextField @bind-Value="_confirmPassword" Label="Confirm new password"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
+                                  Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                               OnClick="SubmitPasswordChange" Disabled="@_isChangingPassword"
+                               StartIcon="@Icons.Material.Filled.LockReset">
+                        @(_isChangingPassword ? "Changing..." : "Change Password")
+                    </MudButton>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
 
 @code {
-    private string DisplayName { get; set; } = "User";
-    private string UserId { get; set; } = "—";
-    private string AuthRealm { get; set; } = "—";
-    private bool IsAdmin { get; set; }
+    private AccountProfile? _profile;
+    private bool _isLoading = true;
+    private bool _isChangingPassword;
+    private string? _currentPassword;
+    private string? _newPassword;
+    private string? _confirmPassword;
+    private string? _statusMessage;
+    private bool _statusIsError;
 
     protected override async Task OnInitializedAsync()
     {
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
-        var user = authState.User;
+        _profile = await AccountService.GetCurrentProfileAsync(authState.User);
+        _isLoading = false;
+    }
 
-        DisplayName = user.Identity?.Name ?? "User";
-        UserId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "—";
-        AuthRealm = user.FindFirst(AuthConstants.AuthRealmNameClaim)?.Value ?? "—";
-        IsAdmin = user.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
+    private async Task SubmitPasswordChange()
+    {
+        SetStatus(null, isError: false);
+
+        if (_profile?.CanChangePassword != true)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_currentPassword))
+        {
+            SetStatus("Current password is required.", isError: true);
+            return;
+        }
+
+        var passwordError = PasswordPolicy.ValidateNewPassword(_newPassword);
+        if (passwordError is not null)
+        {
+            SetStatus(passwordError, isError: true);
+            return;
+        }
+
+        if (!string.Equals(_newPassword, _confirmPassword, StringComparison.Ordinal))
+        {
+            SetStatus("Passwords do not match.", isError: true);
+            return;
+        }
+
+        _isChangingPassword = true;
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var result = await AccountService.ChangePasswordAsync(
+                authState.User,
+                _currentPassword,
+                _newPassword,
+                CancellationToken.None);
+
+            if (!result.Success)
+            {
+                SetStatus(result.FailureReason ?? "Password change failed.", isError: true);
+                return;
+            }
+
+            _currentPassword = null;
+            _newPassword = null;
+            _confirmPassword = null;
+            SetStatus("Password changed successfully. Use Logout and sign in again to refresh this session.", isError: false);
+            Snackbar.Add("Password changed successfully.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Password change failed: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _isChangingPassword = false;
+        }
+    }
+
+    private async Task OnPasswordKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter" || e.ShiftKey || e.Repeat || _isChangingPassword)
+        {
+            return;
+        }
+
+        await SubmitPasswordChange();
+    }
+
+    private Color RoleColor(string role) =>
+        _profile?.IsAdmin == true && string.Equals(role, "Administrator", StringComparison.OrdinalIgnoreCase)
+            ? Color.Error
+            : Color.Primary;
+
+    private void SetStatus(string? message, bool isError)
+    {
+        _statusMessage = message;
+        _statusIsError = isError;
     }
 }
