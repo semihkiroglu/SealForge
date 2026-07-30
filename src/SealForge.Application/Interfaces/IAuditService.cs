@@ -69,6 +69,9 @@ public static class AuditEventTypes
     public const string MfaResetDenied = "MfaResetDenied";
     public const string MfaResetStepUpLockout = "MfaResetStepUpLockout";
     public const string MfaResetSucceeded = "MfaResetSucceeded";
+    public const string MfaReVerificationSucceeded = "MfaReVerificationSucceeded";
+    public const string MfaReVerificationFailed = "MfaReVerificationFailed";
+    public const string MfaReVerificationLockout = "MfaReVerificationLockout";
     public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";
     public const string InteractiveLoginFailure = "InteractiveLoginFailure";
     public const string InteractiveLoginTotpFailure = "InteractiveLoginTotpFailure";

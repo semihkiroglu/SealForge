@@ -149,6 +149,7 @@ builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
 builder.Services.AddScoped<AdminMfaResetStepUpService>();
+builder.Services.AddScoped<MfaReVerificationService>();
 builder.Services.AddSingleton<LoginResultCache>();
 
 builder.Services.AddScoped<SecurityStampValidator>();
@@ -1139,6 +1140,76 @@ app.MapGet("/auth/signin", async (
     return Results.Redirect(destination ?? "/");
 });
 
+app.MapPost("/auth/mfa-reverify", async (
+    HttpContext httpContext,
+    MfaReVerificationService mfaReVerificationService,
+    MfaReVerificationRequest request,
+    CancellationToken cancellationToken) =>
+{
+    var result = await mfaReVerificationService.VerifyAsync(
+        httpContext.User,
+        request.Code,
+        cancellationToken);
+
+    if (result.IsAccepted)
+    {
+        var verifiedAt = result.VerifiedAt ?? DateTimeOffset.UtcNow;
+        var refreshedPrincipal = MfaReVerificationService.RefreshMfaFreshnessClaim(
+            httpContext.User,
+            verifiedAt);
+        SessionManagementService.RefreshLastActivityClaim(refreshedPrincipal, verifiedAt);
+
+        await httpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            refreshedPrincipal,
+            MfaReVerificationService.CreateSessionProperties(refreshedPrincipal));
+
+        return Results.Ok(new MfaReVerificationClientResult(
+            Success: true,
+            Terminated: false,
+            Attempt: 0,
+            AttemptsRemaining: MfaReVerificationService.MaxAttempts,
+            Message: "MFA verification accepted."));
+    }
+
+    if (result.ShouldTerminateSession)
+    {
+        await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return Results.Json(
+            new MfaReVerificationClientResult(
+                Success: false,
+                Terminated: true,
+                Attempt: result.AttemptCount,
+                AttemptsRemaining: 0,
+                Message: "Session terminated — too many invalid attempts."),
+            statusCode: StatusCodes.Status429TooManyRequests);
+    }
+
+    if (result.Outcome == MfaReVerificationOutcome.SessionUnavailable)
+    {
+        return Results.Json(
+            new MfaReVerificationClientResult(
+                Success: false,
+                Terminated: true,
+                Attempt: result.AttemptCount,
+                AttemptsRemaining: 0,
+                Message: "Session unavailable. Please sign in again."),
+            statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var message = result.Outcome == MfaReVerificationOutcome.CredentialUnavailable
+        ? "MFA credential is unavailable."
+        : $"Invalid code. Attempt {result.AttemptCount}/{MfaReVerificationService.MaxAttempts}.";
+    return Results.Ok(new MfaReVerificationClientResult(
+        Success: false,
+        Terminated: false,
+        Attempt: result.AttemptCount,
+        AttemptsRemaining: result.AttemptsRemaining,
+        Message: message));
+})
+.RequireAuthorization(AuthConstants.InteractiveUserPolicy)
+.WithName("MfaReVerification");
+
 app.MapGet("/auth/mfa-reenroll-complete", async (
     HttpContext httpContext,
     SealForgeDbContext db) =>
@@ -1178,6 +1249,7 @@ app.MapGet("/auth/mfa-reenroll-complete", async (
             claim.Type != AuthConstants.AdminRoleClaim)
         .ToList();
     var now = DateTimeOffset.UtcNow;
+    claims.Add(new(AuthConstants.MfaStateIdClaim, mfaState.Id.ToString()));
     claims.Add(new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue));
     claims.Add(new(AuthConstants.MfaVerifiedAtClaim, now.ToString("O")));
     if (user.IsAdmin)
@@ -1239,6 +1311,12 @@ if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalI
 
 app.Run();
 return 0;
+
+/// <summary>Request body for the interactive MFA re-verification endpoint.</summary>
+internal sealed record MfaReVerificationRequest
+{
+    public string Code { get; init; } = string.Empty;
+}
 
 /// <summary>Request body for the admin rate-limit unlock endpoint.</summary>
 internal sealed record UnlockRequest

@@ -6,6 +6,7 @@
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Services
 @using SealForge.Web.Auth
+@using Microsoft.AspNetCore.WebUtilities
 @attribute [AllowAnonymous]
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
@@ -172,6 +173,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        SetInitialMessageFromQuery();
+
         // If setup is required, redirect to /setup — login is not available until
         // an initial admin has been created. The middleware handles HTTP requests,
         // but Blazor Server interactive navigation needs its own check here.
@@ -194,6 +197,22 @@
         {
             IsLoadingRealms = false;
         }
+    }
+
+    private void SetInitialMessageFromQuery()
+    {
+        var query = QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query);
+        if (!query.TryGetValue("error", out var error))
+        {
+            return;
+        }
+
+        ErrorMessage = error.ToString() switch
+        {
+            "session-terminated" => "Session terminated — too many invalid attempts.",
+            "expired" => "The login session expired. Please sign in again.",
+            _ => null
+        };
     }
 
     private async Task ValidateCredentials()
