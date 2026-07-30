@@ -111,6 +111,7 @@ builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPub
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
 
 
 // Singleton: TLS certificate metadata caching from trusted proxy headers
