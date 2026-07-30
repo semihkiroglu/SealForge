@@ -2,24 +2,62 @@
 
 ## Health Endpoints
 
-SealForge exposes a public machine-readable dependency endpoint at `GET /health`.
-It returns HTTP 200 for `Healthy` and `Degraded`, and HTTP 503 when the aggregate
-status is `Unhealthy`. The JSON response contains the aggregate `status`, total
-`duration` in milliseconds, and a `components` array. Each component entry has a
-`name`, `status`, `duration`, `description`, and safe diagnostic `data`.
+### Public Health Endpoint (`GET /health`)
 
-The `/health` components are:
+SealForge exposes a minimal public health endpoint at `GET /health` for Docker
+and orchestrator probes. It returns HTTP 200 for `Healthy` and `Degraded`, and
+HTTP 503 when the aggregate status is `Unhealthy`.
 
+**Response format:**
+```json
+{"status": "Healthy"}
+```
+
+No component details, version, path, or internal state information is exposed.
+For detailed component health, use the authenticated admin endpoint below.
+
+Example probe:
+```bash
+curl -k https://localhost/health
+```
+
+### Authenticated Health Endpoint (`GET /admin/api/health`)
+
+The detailed health breakdown is available at `GET /admin/api/health`, protected
+by the `InteractiveAdminPolicy` (cookie auth + MFA + admin role). Returns the
+aggregate `status`, total `duration` in milliseconds, and a `components` array.
+Each component entry has a `name`, `status`, `duration`, `description`, and
+safe diagnostic `data`.
+
+**Components:**
 - **postgresql** — Npgsql-backed PostgreSQL connectivity
 - **worker** — active signing-job lease/heartbeat state
 - **disk** — artifact storage and DataProtection key volume capacity
 - **tls_certificate** — trusted proxy TLS metadata, fingerprint blocker, and expiry
 
-Example probe:
-
-```bash
-curl -k https://localhost/health | jq
+**Response format:**
+```json
+{
+  "status": "Healthy",
+  "duration": 15.3,
+  "components": [
+    {
+      "name": "postgres",
+      "status": "Healthy",
+      "duration": 8.2,
+      "description": "PostgreSQL connection pool OK",
+      "data": {}
+    }
+  ]
+}
 ```
+
+Example probe:
+```bash
+curl -k https://localhost/admin/api/health -b sealforge-auth=...
+```
+
+### Admin Health Warnings UI (`/admin/health`)
 
 The Admin UI at `/admin/health` remains the operator-facing security warning page and reports:
 
@@ -169,7 +207,7 @@ docker compose up -d sealforge-worker-jsign
 
 ## Monitoring
 
-- **Health endpoint** — Poll `/health`; use `/admin/health` for operator-facing security warnings. The Admin dashboard's Hardware Token Status card reads the worker's internal `/api/v1/token-status` endpoint.
+- **Health endpoint** — Poll `/health` (minimal); use `/admin/api/health` (authenticated) for detailed component health. The Admin dashboard's Hardware Token Status card reads the worker's internal `/api/v1/token-status` endpoint.
 - **Worker logs** — `docker compose logs sealforge-worker-jsign -f`
 - **Web logs** — `docker compose logs sealforge-web -f`
 - **PostgreSQL** — Standard PostgreSQL monitoring practices
