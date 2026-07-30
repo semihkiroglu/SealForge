@@ -9,6 +9,7 @@
 @using Microsoft.EntityFrameworkCore
 @using OtpNet
 @using QRCoder
+@using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
@@ -21,6 +22,7 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ISecretProtector SecretProtector
+@inject ITotpVerificationService TotpVerificationService
 @inject ILogger<Setup> Logger
 @inject IJSRuntime JS
 
@@ -478,12 +480,11 @@
         StateHasChanged();
         try
         {
-            var secretBytes = Base32Encoding.ToBytes(TotpSecret);
-            var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
-            long timeWindowUsed;
-            var isValid = totp.VerifyTotp(TotpCodeInput, out timeWindowUsed, new VerificationWindow(previous: 2, future: 1));
-
-            if (!isValid)
+            // Enrollment confirmation intentionally validates without consuming
+            // the step: the credential has not been persisted yet, and the user
+            // must be able to use the same current step for their first login.
+            var verification = TotpVerificationService.VerifyEnrollmentCode(TotpSecret, TotpCodeInput);
+            if (verification.Outcome != TotpVerificationOutcome.Accepted)
             {
                 ErrorMessage = "Invalid TOTP code. Make sure your authenticator app is set up correctly and try again.";
                 IsProcessing = false;
@@ -502,13 +503,13 @@
             _activeIndex = 3;
             SuccessMessage = "Setup completed successfully! Please save your recovery codes.";
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException)
         {
-            ErrorMessage = ex.Message;
+            ErrorMessage = "Unable to complete setup. Please review the entered details and try again.";
         }
-        catch (Exception ex)
+        catch
         {
-            Logger.LogError(ex, "Error completing setup");
+            Logger.LogError("Error completing setup");
             ErrorMessage = "An error occurred while completing setup.";
         }
         finally

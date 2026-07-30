@@ -67,6 +67,7 @@ public static class AuditEventTypes
     public const string InputCleanupStarted = "InputCleanupStarted";
     public const string InputCleanupCompleted = "InputCleanupCompleted";
     public const string MfaResetDenied = "MfaResetDenied";
+    public const string MfaResetStepUpLockout = "MfaResetStepUpLockout";
     public const string MfaResetSucceeded = "MfaResetSucceeded";
     public const string InteractiveLoginSuccess = "InteractiveLoginSuccess";
     public const string InteractiveLoginFailure = "InteractiveLoginFailure";

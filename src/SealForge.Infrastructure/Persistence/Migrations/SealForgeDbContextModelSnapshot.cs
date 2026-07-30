@@ -330,12 +330,21 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Enrolled")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("LastAcceptedReplayStateVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("LastAcceptedTimeStep")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("MfaProtectedData")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
                     b.Property<bool>("RecoveryCodeReenrollRequired")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid>("ReplayStateVersion")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("ResetRequired")
                         .HasColumnType("boolean");
