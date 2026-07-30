@@ -48,7 +48,7 @@
             </MudItem>
             <MudItem xs="12" lg="3">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Export format</MudText>
-                <MudSelect @bind-Value="exportFormat" Variant="Variant.Outlined" FullWidth="true">
+                <MudSelect id="audit-format" @bind-Value="exportFormat" Variant="Variant.Outlined" FullWidth="true">
                     <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
                     <MudSelectItem Value="@("json")">JSON</MudSelectItem>
                 </MudSelect>
