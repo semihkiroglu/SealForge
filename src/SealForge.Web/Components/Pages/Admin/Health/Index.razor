@@ -113,7 +113,7 @@
                         </div>
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Heartbeat @GetHeartbeatLabel()
+                            Updated @LastUpdatedLabel · Heartbeat @GetHeartbeatLabel()
                         </div>
                     </div>
                 </MudPaper>
@@ -523,10 +523,11 @@
         return null;
     }
 
-    private string GetTlsMode() =>
-        _tlsStatus?.CachedMetadata?.Mode
-        ?? GetDataString(TlsEntry, "mode")
-        ?? "Not observed";
+    private string GetTlsMode()
+    {
+        var mode = _tlsStatus?.CachedMetadata?.Mode ?? GetDataString(TlsEntry, "mode");
+        return string.IsNullOrWhiteSpace(mode) ? "Not observed" : mode;
+    }
 
     private string GetTlsExpiryLabel()
     {
