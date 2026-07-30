@@ -4,18 +4,33 @@
 
 SealForge ships with a reference Docker Compose configuration for single-host deployment.
 
-Two deployment paths are supported:
+| Path | Use case |
+|------|----------|
+| `docker-compose.yml` (base) | Development, testing, custom builds |
+| `docker-compose.prod.yml` (override) | Production — pre-built images from Docker Hub |
+| `docker-compose.usb.yml` (optional override) | Physical SafeNet eToken 5110+ CC passthrough |
 
-| Path | Compose file(s) | Use case |
-|------|-----------------|----------|
-| **Local / test (build)** | `docker-compose.yml` | Development, testing, custom builds |
-| **Production (Docker Hub)** | `docker-compose.prod.yml` (standalone) | Pre-built images from Docker Hub |
+**Usage:**
+
+```bash
+# Local / test (build from source)
+docker compose up -d
+
+# Local / test with USB token
+docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
+
+# Production (Docker Hub images)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+# Production with USB token
+docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
+```
 
 ## Services
 
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
-| `reverse-proxy` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
+| `nginx` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
 | `sealforge-web` | sealforge-web:latest | none (internal) | REST API, Admin UI |
 | `sealforge-worker-jsign` | sealforge-worker:latest | none (8081 internal only) | Jsign signing/verification and token status |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
@@ -73,7 +88,7 @@ docker compose up -d
 ```
 sealforge-deployment/
 ├── docker-compose.yml
-├── docker-compose.prod.yml    (standalone — production Docker Hub images)
+├── docker-compose.prod.yml    (override — Docker Hub images)
 ├── .env
 ├── certs/
 │   ├── fullchain.pem        (HTTPS certificate — production; see TLS section)
@@ -112,7 +127,7 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust
 
-# Docker Hub images (only used with docker-compose.prod.yml)
+# Docker Hub images (only used with docker-compose.prod.yml override)
 # SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
 ```
 
@@ -184,10 +199,10 @@ cd sealforge
 export SEALFORGE_IMAGE_TAG=v1.0.0
 
 # 4. Start using pre-built Docker Hub images
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 # 5. Verify
-docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
 curl -k https://localhost/health
 ```
 
@@ -205,7 +220,7 @@ Example overriding the tag:
 
 ```bash
 SEALFORGE_IMAGE_TAG=v2.0.0 \
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
 ## Worker-Only Mounts
@@ -288,15 +303,15 @@ All checks are **fail-closed**: any failure prevents Nginx from starting, ensuri
 At startup, Nginx copies the validated certificate and key to `/run/nginx-certs/` (a tmpfs mount). Nginx uses these runtime copies, **not** the live-mounted input files. This means:
 
 - **File changes after startup are not hot-applied.** If you replace the certificate files in `./certs/`, Nginx does not pick them up automatically.
-- **To replace a certificate:** restart the reverse-proxy container **and** the sealforge-web container. If only Nginx restarts with a new certificate, the Web/API detects the changed TLS fingerprint and blocks signing jobs until sealforge-web also restarts (see [TLS Metadata Cache](#tls-metadata-cache)).
+- **To replace a certificate:** restart the nginx container **and** the sealforge-web container. If only Nginx restarts with a new certificate, the Web/API detects the changed TLS fingerprint and blocks signing jobs until sealforge-web also restarts (see [TLS Metadata Cache](#tls-metadata-cache)).
 
 ### TLS Private Key Boundary
 
-**Only the reverse-proxy container** mounts the TLS private key:
+**Only the nginx container** mounts the TLS private key:
 
 | Container | TLS cert/key access |
 |-----------|-------------------|
-| `reverse-proxy` | Mounts `./certs/` (read-only). Accesses cert and key for TLS termination. |
+| `nginx` | Mounts `./certs/` (read-only). Accesses cert and key for TLS termination. |
 | `sealforge-web` | **Never** mounts TLS cert or key files. Receives only public metadata via proxy headers. |
 | `sealforge-worker-jsign` | **Never** mounts TLS cert or key files. No TLS key access. |
 
@@ -330,7 +345,7 @@ The Web container caches TLS certificate metadata from the first trusted proxied
 - The blocker message reads: *"TLS certificate changed after SealForge Web startup. Restart sealforge-web so the application can re-validate and cache the active TLS certificate before signing resumes."*
 - To clear the blocker, restart both:
   ```bash
-  docker compose restart reverse-proxy sealforge-web
+  docker compose restart nginx sealforge-web
   ```
 - Certificate expiry within 30 days also produces a health dashboard warning (non-blocking).
 

@@ -65,7 +65,7 @@ sealforge-worker-jsign:
     - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro
 ```
 
-`docker-compose.prod.yml` uses the fixed host path `./secrets/token_pin` with the same container path. The Web and reverse-proxy services must never mount this file.
+`docker-compose.prod.yml` uses the fixed host path `./secrets/token_pin` with the same container path. The Web and nginx services must never mount this file.
 
 ## Configuration Paths
 
@@ -109,7 +109,7 @@ Recreating the container guarantees that the bind mount points to the replacemen
 - Never pass a raw PIN with Jsign's `--storepass` option.
 - Never export the PIN as an environment variable.
 - Never commit the PIN file or include it in container images, archives, or database backups.
-- Never expose the PIN file to the Web/API or reverse-proxy containers.
+- Never expose the PIN file to the Web/API or nginx containers.
 - Never collect or display the PIN in the Admin UI.
 - Restrict write access to the host `secrets/` directory to deployment administrators.
 

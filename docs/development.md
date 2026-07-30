@@ -5,7 +5,7 @@ SealForge has four components that run together:
 | Component | Role | How to debug |
 |---|---|---|
 | **PostgreSQL 16** | Database | Docker container (always) |
-| **reverse-proxy** | nginx TLS termination | Docker container |
+| **nginx** | nginx TLS termination | Docker container |
 | **sealforge-web** | Blazor Server UI + REST API | VS F5 / `dotnet run` |
 | **sealforge-worker-jsign** | Background signing worker | Docker container (or `dotnet run`) |
 
@@ -50,7 +50,7 @@ overridable via `.env`** so you can point them at SoftHSM for local dev.
 │  │  + PKCS#11 token     │──► artifacts/ volume   │
 │  └──────────────────────┘                        │
 │  ┌──────────────────────┐                        │
-│  │  reverse-proxy       │──► web:8080            │
+│  │  nginx              │──► web:8080            │
 │  │  https://localhost    │                        │
 │  └──────────────────────┘                        │
 └──────────────────────────────────────────────────┘
@@ -492,7 +492,7 @@ Restart Visual Studio after setting.
 | **sealforge-web** | Visual Studio (your Windows desktop) | Browser at `https://localhost:7291` |
 | **PostgreSQL** 16 | Docker container (`sealforge-postgres`) | `localhost:5432` (from Windows) |
 | **sealforge-worker-jsign** | Docker container | Picks up signing jobs from DB |
-| **reverse-proxy** (nginx) | Docker container | `https://localhost` (port 443) |
+| **nginx** | Docker container | `https://localhost` (port 443) |
 
 The web app connects to PostgreSQL directly via `localhost:5432`. The worker
 reads the same DB from inside Docker (via the `postgres` Docker network hostname).

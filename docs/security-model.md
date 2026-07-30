@@ -37,7 +37,7 @@ This document distinguishes security invariants from known implementation gaps. 
 
 | Component | Can access | Must NOT access |
 |-----------|-----------|----------------|
-| `reverse-proxy` | Public HTTPS traffic and uploads in transit; TLS certificate/private key; public TLS metadata sent to Web | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
+| `nginx` | Public HTTPS traffic and uploads in transit; TLS certificate/private key; public TLS metadata sent to Web | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
 | `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; public TLS metadata; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, signing private keys |
 | `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; PIN file; worker trust store; shared artifact storage; signing key operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
 | `postgres` | Jobs, leases, audit/access events, users, API clients, protected MFA/LDAP data, signing assignments, and runtime config | Raw PIN, TLS/signing private keys, SecretProtector/DataProtection keys, artifact bytes, plaintext passwords/API keys/MFA or LDAP secrets |
@@ -141,7 +141,7 @@ This document distinguishes security invariants from known implementation gaps. 
 
 ## Docker Compose Security Hardening
 
-- `reverse-proxy` is the only service with a published host port.
+- `nginx` is the only service with a published host port.
 - Worker exposes **no public ports**.
 - `docker-compose.yml` places the worker behind the opt-in `worker` profile, while `docker-compose.prod.yml` starts it without a profile guard. Profile selection controls startup only; it is not a security boundary.
 - Web container **must not mount** PIN file, PKCS#11 module, or Jsign.
@@ -176,11 +176,11 @@ Both services must resolve artifact references against the same backing volume a
 
 ## TLS Private Key Boundary
 
-**Only the reverse-proxy container (`reverse-proxy`) may access the TLS private key.** The TLS certificate and key files are mounted into Nginx via `./certs/:/etc/nginx/certs:ro`. No other container mounts any path from `./certs/`.
+**Only the nginx container (`nginx`) may access the TLS private key.** The TLS certificate and key files are mounted into Nginx via `./certs/:/etc/nginx/certs:ro`. No other container mounts any path from `./certs/`.
 
 | Container | TLS key access | Mechanism |
 |-----------|---------------|-----------|
-| `reverse-proxy` | **Yes** — mounts `./certs/` ro, reads cert + key | Nginx reads from `/etc/nginx/certs/` |
+| `nginx` | **Yes** — mounts `./certs/` ro, reads cert + key | Nginx reads from `/etc/nginx/certs/` |
 | `sealforge-web` | **No** — never mounts certs/ | Receives only public metadata via HTTP headers |
 | `sealforge-worker-jsign` | **No** — never mounts certs/ | No TLS key access at all |
 
@@ -189,11 +189,11 @@ The Web container receives **public-only** TLS metadata (mode, subject, issuer, 
 ### Certificate Replacement
 
 When a TLS certificate is replaced:
-1. The reverse-proxy container must be restarted to pick up the new cert (runtime copies under `/run/nginx-certs/` are not hot-applied).
-2. `sealforge-web` must also be restarted. If only the reverse-proxy restarts with a new cert, the Web container detects the changed fingerprint and blocks signing jobs with a blocker message.
+1. The nginx container must be restarted to pick up the new cert (runtime copies under `/run/nginx-certs/` are not hot-applied).
+2. `sealforge-web` must also be restarted. If only nginx restarts with a new cert, the Web container detects the changed fingerprint and blocks signing jobs with a blocker message.
 3. Both containers should be restarted together:
    ```bash
-   docker compose restart reverse-proxy sealforge-web
+   docker compose restart nginx sealforge-web
    ```
 
 ## Client Trust

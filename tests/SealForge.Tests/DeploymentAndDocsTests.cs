@@ -71,10 +71,10 @@ public class DockerComposeFileTests
     }
 
     [Fact]
-    public void ComposeFile_ContainsReverseProxyService()
+    public void ComposeFile_ContainsNginxService()
     {
         var content = ReadCompose();
-        Assert.Contains("reverse", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("nginx:", content, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -681,31 +681,12 @@ public class DockerComposeProdTests
     }
 
     [Fact]
-    public void ProdCompose_WebHasSecretProtectorKeyEnv()
-    {
-        var content = ReadProdCompose();
-        var webSection = string.Join("\n", GetProdWebSection(content));
-        Assert.Contains("SecretProtector__KeyFilePath", webSection);
-        Assert.Contains("/run/secrets/sealforge_protector_key", webSection);
-    }
-
-    [Fact]
     public void ProdCompose_WebHasSecretProtectorKeyMount()
     {
         var content = ReadProdCompose();
         var webSection = GetProdWebSection(content);
         var joined = string.Join("\n", webSection);
         Assert.Contains("sealforge_protector_key", joined);
-    }
-
-    [Fact]
-    public void ProdCompose_HasDataProtectionVolume()
-    {
-        var content = ReadProdCompose();
-        // Named volume declared at top level
-        Assert.Contains("dataprotection-keys:", content);
-        // Mounted in web service
-        Assert.Contains("/var/lib/sealforge/dataprotection-keys", content);
     }
 
     /// <summary>Extract lines belonging to the sealforge-web section
@@ -1657,8 +1638,8 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxBuildsFromDockerfile()
     {
         var content = ReadCompose();
-        // The reverse-proxy section should have build: context + dockerfile
-        var proxySection = GetReverseProxySection(content);
+        // The nginx section should have build: context + dockerfile
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("deploy/nginx/Dockerfile", proxyText);
         Assert.DoesNotContain("image: nginx:alpine", proxyText);
@@ -1668,7 +1649,7 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxHasTmpfs()
     {
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("tmpfs", proxyText);
         Assert.Contains("/run/nginx-certs", proxyText);
@@ -1678,7 +1659,7 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxHasLocalCertsVolume()
     {
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("nginx-local-certs", proxyText);
         Assert.Contains("/var/lib/sealforge/nginx-certs", proxyText);
@@ -1691,7 +1672,7 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxHasTlsEnvVars()
     {
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("SEALFORGE_TLS_MODE", proxyText);
         Assert.Contains("SEALFORGE_PUBLIC_URL", proxyText);
@@ -1704,7 +1685,7 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxDefaultModeExternal()
     {
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("SEALFORGE_TLS_MODE:-external}", proxyText);
     }
@@ -1713,7 +1694,7 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxOnlyPort443()
     {
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         // Must not have port 80
         Assert.DoesNotContain("\"80:", proxyText);
@@ -1729,7 +1710,7 @@ public class NginxComposeIntegrationTests
     public void Compose_NginxCertsMount()
     {
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("./certs:/etc/nginx/certs:ro", proxyText);
     }
@@ -1764,42 +1745,9 @@ public class NginxComposeIntegrationTests
     public void ProdCompose_NginxImageFromDockerHub()
     {
         var content = ReadProdCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-", proxyText);
-    }
-
-    [Fact]
-    public void ProdCompose_NginxHasTmpfs()
-    {
-        var content = ReadProdCompose();
-        var proxySection = GetReverseProxySection(content);
-        var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("tmpfs", proxyText);
-        Assert.Contains("/run/nginx-certs", proxyText);
-    }
-
-    [Fact]
-    public void ProdCompose_NginxHasLocalCertsVolume()
-    {
-        var content = ReadProdCompose();
-        var proxySection = GetReverseProxySection(content);
-        var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("nginx-local-certs", proxyText);
-        Assert.Contains("/var/lib/sealforge/nginx-certs", proxyText);
-        Assert.Contains("nginx-local-certs:", content);
-    }
-
-    [Fact]
-    public void ProdCompose_NginxHasTlsEnvVars()
-    {
-        var content = ReadProdCompose();
-        var proxySection = GetReverseProxySection(content);
-        var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("SEALFORGE_TLS_MODE", proxyText);
-        Assert.Contains("SEALFORGE_PUBLIC_URL", proxyText);
-        Assert.Contains("SEALFORGE_TLS_CERT_FILE", proxyText);
-        Assert.Contains("SEALFORGE_TLS_KEY_FILE", proxyText);
     }
 
     [Fact]
@@ -1828,7 +1776,7 @@ public class NginxComposeIntegrationTests
     {
         // The old default.conf mount must be removed when using custom Dockerfile
         var content = ReadCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.DoesNotContain("default.conf", proxyText);
     }
@@ -1837,13 +1785,13 @@ public class NginxComposeIntegrationTests
     public void ProdCompose_NginxNoConfFileMount()
     {
         var content = ReadProdCompose();
-        var proxySection = GetReverseProxySection(content);
+        var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.DoesNotContain("default.conf", proxyText);
     }
 
-    /// <summary>Extract lines belonging to the reverse-proxy service section.</summary>
-    private static List<string> GetReverseProxySection(string content)
+    /// <summary>Extract lines belonging to the nginx service section.</summary>
+    private static List<string> GetNginxSection(string content)
     {
         var lines = content.Split('\n').ToList();
         int start = -1;
@@ -1852,7 +1800,7 @@ public class NginxComposeIntegrationTests
         for (int i = 0; i < lines.Count; i++)
         {
             var trimmed = lines[i].TrimStart();
-            if (trimmed.StartsWith("reverse-proxy:", StringComparison.OrdinalIgnoreCase))
+            if (trimmed.StartsWith("nginx:", StringComparison.OrdinalIgnoreCase))
             {
                 start = i;
                 break;
@@ -2029,13 +1977,13 @@ public class SharedArtifactDeploymentConsistencyTests
     }
 
     [Fact]
-    public void ArtifactVolume_IsAbsentFromReverseProxyAndPostgres()
+    public void ArtifactVolume_IsAbsentFromNginxAndPostgres()
     {
         foreach (var (_, path) in ComposeFiles())
         {
             var content = File.ReadAllText(path);
 
-            Assert.DoesNotContain("artifacts:", GetServiceSection(content, "reverse-proxy"), StringComparison.Ordinal);
+            Assert.DoesNotContain("artifacts:", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
             Assert.DoesNotContain("artifacts:", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
         }
     }
@@ -2049,7 +1997,7 @@ public class SharedArtifactDeploymentConsistencyTests
             var web = GetServiceSection(content, "sealforge-web");
 
             Assert.Contains($"dataprotection-keys:{DataProtectionPath}", web);
-            Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "reverse-proxy"), StringComparison.Ordinal);
+            Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
             Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
             Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
         }
@@ -2064,7 +2012,7 @@ public class SharedArtifactDeploymentConsistencyTests
         Assert.Contains("SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key", web);
         Assert.Contains("SecretProtector__FailOnMissingKey=true", web);
         Assert.Contains("./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro", web);
-        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "reverse-proxy"), StringComparison.Ordinal);
+        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
         Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
         Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
     }
