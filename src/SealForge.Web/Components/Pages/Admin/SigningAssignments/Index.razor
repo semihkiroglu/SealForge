@@ -126,6 +126,13 @@ else
     </MudTable>
 }
 
+@* High-risk admin mutations require fresh MFA re-verification. *@
+<_MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private List<SigningAssignment>? assignments;
     private List<User> availableUsers = new();
@@ -140,6 +147,9 @@ else
     private string formThumbprint = "";
     private bool formEnabled = true;
     private Guid? editingAssignmentId;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingMfaAction;
 
     protected override async Task OnInitializedAsync()
     {
@@ -189,10 +199,19 @@ else
 
     private async Task SaveAssignment()
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!EnsureFreshMfa(
+                SaveAssignmentCore,
+                editingAssignmentId.HasValue ? "updating this signing assignment" : "creating this signing assignment"))
+        {
             return;
+        }
+
+        await SaveAssignmentCore();
+    }
+
+    private async Task SaveAssignmentCore()
+    {
+        StatusMessage = null;
 
         if (string.IsNullOrWhiteSpace(formName))
         {
@@ -246,16 +265,39 @@ else
         }
     }
 
-    private bool RequireFreshMfa()
+    private bool EnsureFreshMfa(Func<Task> action, string actionDescription)
     {
-        if (!HasFreshMfa())
+        if (HasFreshMfa())
         {
-            StatusMessage = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
-            StatusMessageIsError = true;
-            return false;
+            return true;
         }
 
-        return true;
+        _pendingMfaAction = action;
+        _mfaActionDescription = actionDescription;
+        _showMfaReVerification = true;
+        return false;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        return Task.CompletedTask;
     }
 
     private bool HasFreshMfa()
