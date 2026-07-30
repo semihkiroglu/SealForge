@@ -46,7 +46,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 1. **Docker** 24+ and **Docker Compose** v2+.
 2. **PKCS#11 middleware** (vendor-provided `.so` file) — not bundled.
 3. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
-4. **SecretProtector key** — at least 32 random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
+4. **SecretProtector key** — exactly 32 raw random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
 5. **Trust certificates** — CA certificates for certificate chain building.
 6. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 

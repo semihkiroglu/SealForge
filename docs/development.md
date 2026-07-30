@@ -711,7 +711,9 @@ injects most of them automatically from the `A` shorthand above.
 | `PostgreSqlBackupRestore:CommandTimeoutSeconds` / `PostgreSqlBackupRestore__CommandTimeoutSeconds` | — | `1800` | No | Command timeout for backup/restore operations (seconds) |
 | `PostgreSqlBackupRestore:TemporaryDirectory` / `PostgreSqlBackupRestore__TemporaryDirectory` | — | `<temp>/sealforge-backups` | No | Temporary directory for backup artifacts |
 | `PostgreSqlBackupRestore:MaxRestoreBytes` / `PostgreSqlBackupRestore__MaxRestoreBytes` | — | `4294967296` (4 GiB) | No | Maximum bytes accepted for a restore |
-| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/secrets/sealforge_protector_key` | No | Path to the 32-byte SecretProtector key file |
+| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/secrets/sealforge_protector_key` | No | Path to the exactly 32-byte SecretProtector key file |
+| `SecretProtector:FailOnMissingKey` / `SecretProtector__FailOnMissingKey` | — | `true` outside Development/Testing | No | Fail startup when the key file is missing |
+| `SecretProtector:AllowDevelopmentFallback` / `SecretProtector__AllowDevelopmentFallback` | — | `true` only in Development/Testing/IntegrationTest | No | Explicitly permits the deterministic fallback only in approved non-production environments |
 
 #### Worker (`SealForge.Worker.Jsign`)
 
