@@ -85,33 +85,47 @@
             <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
                 Authentication realm: @SelectedRealmDisplayName
             </MudText>
-            <MudTextField @bind-Value="TotpCode" Label="TOTP Code" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" Placeholder="000000" MaxLength="6"
-                          Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4" />
-            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
-                Enter the 6-digit code from your authenticator app
-            </MudText>
 
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
-                       OnClick="VerifyTotpAndSignIn"
-                       Disabled="@IsLoggingIn"
-                       Class="mb-4 sf-login-btn">
-                @(IsLoggingIn ? "Verifying..." : "Verify & Sign In")
-            </MudButton>
+            @if (!_showRecovery)
+            {
+                <MudTextField @bind-Value="TotpCode" Label="TOTP Code" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Placeholder="000000" MaxLength="6"
+                              Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
+                    Enter the 6-digit code from your authenticator app
+                </MudText>
 
-            <MudDivider Class="mb-4" />
-            <MudText Typo="Typo.overline" Class="mb-2">Recovery Access</MudText>
-            <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" Immediate="true"
-                          OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4" />
-            <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
-                       OnClick="LoginWithRecoveryCode"
-                       Disabled="@IsLoggingIn">
-                Use Recovery Code
-            </MudButton>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
-                Using a recovery code requires MFA re-enrollment
-            </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
+                           OnClick="VerifyTotpAndSignIn"
+                           Disabled="@IsLoggingIn"
+                           Class="mb-4 sf-login-btn">
+                    @(IsLoggingIn ? "Verifying..." : "Verify & Sign In")
+                </MudButton>
+
+                <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
+                           OnClick="ToggleRecoveryMode" Disabled="@IsLoggingIn" Class="mb-4">
+                    Use recovery code instead
+                </MudButton>
+            }
+            else
+            {
+                <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Immediate="true"
+                              OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4" />
+                <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
+                           OnClick="LoginWithRecoveryCode"
+                           Disabled="@IsLoggingIn">
+                    Use Recovery Code
+                </MudButton>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 mb-4">
+                    Using a recovery code requires MFA re-enrollment
+                </MudText>
+
+                <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
+                           OnClick="ToggleRecoveryMode" Disabled="@IsLoggingIn" Class="mb-4">
+                    Back to TOTP
+                </MudButton>
+            }
 
             <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true"
                        OnClick="BackToCredentials" Disabled="@IsLoggingIn" Class="mt-3">
@@ -145,6 +159,7 @@
     private LoginStep CurrentStep { get; set; } = LoginStep.Credentials;
     private string? Username { get; set; }
     private string? Password { get; set; }
+    private bool _showRecovery { get; set; }
     private string? TotpCode { get; set; }
     private string? RecoveryCode { get; set; }
     private string? ErrorMessage { get; set; }
@@ -215,6 +230,7 @@
             }
 
             CurrentStep = LoginStep.Mfa;
+            _showRecovery = false;
             TotpCode = null;
             RecoveryCode = null;
             ErrorMessage = null;
@@ -320,6 +336,15 @@
         Message = null;
     }
 
+    private void ToggleRecoveryMode()
+    {
+        _showRecovery = !_showRecovery;
+        TotpCode = null;
+        RecoveryCode = null;
+        ErrorMessage = null;
+        Message = null;
+    }
+
     private async Task OnLoginKeyDown(KeyboardEventArgs e)
     {
         if (e.Key != "Enter" || e.ShiftKey || e.Repeat || IsLoggingIn)
@@ -331,9 +356,13 @@
         {
             await ValidateCredentials();
         }
-        else
+        else if (!_showRecovery)
         {
             await VerifyTotpAndSignIn();
+        }
+        else
+        {
+            await LoginWithRecoveryCode();
         }
     }
 
