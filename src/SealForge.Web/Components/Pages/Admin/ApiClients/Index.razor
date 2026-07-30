@@ -11,6 +11,12 @@
 @inject AdminApiClientService ApiClientService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
+<div class="d-flex align-center justify-space-between mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage API clients used to access SealForge programmatically.</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
+        Create API Client
+    </MudButton>
+</div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
@@ -18,12 +24,6 @@
         @StatusMessage
     </MudAlert>
 }
-
-<div class="mb-3">
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
-        Create API Client
-    </MudButton>
-</div>
 
 @if (clients is null)
 {
