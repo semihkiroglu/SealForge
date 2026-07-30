@@ -218,8 +218,8 @@ public class ComposeFileUploadSizeTests
     [Fact]
     public void DockerComposeProdYml_ContainsMaxUploadSize()
     {
-        var path = Path.Combine(RepoRoot, "docker-compose.prod.yml");
-        Assert.True(File.Exists(path), "docker-compose.prod.yml must exist");
+        var path = Path.Combine(RepoRoot, "docker-compose.yml");
+        Assert.True(File.Exists(path), "docker-compose.yml must exist");
         var content = File.ReadAllText(path);
         Assert.Contains("SEALFORGE_MAX_UPLOAD_SIZE", content, StringComparison.Ordinal);
     }
