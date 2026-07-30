@@ -4,7 +4,6 @@
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
-@using SealForge.Infrastructure.Security
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
@@ -12,6 +11,7 @@
 @inject SealForgeDbContext Db
 @inject IAuditService AuditService
 @inject InteractiveMfaFreshnessService MfaFreshness
+@inject AdminMfaResetStepUpService MfaResetStepUp
 @inject IHttpContextAccessor HttpContextAccessor
 @inject NavigationManager Navigation
 
@@ -225,56 +225,26 @@ else
                 return;
             }
 
-            // Validate TOTP against the current admin user's MFA state
-            var adminMfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == adminUserId);
-            if (adminMfaState == null || !adminMfaState.Enrolled || string.IsNullOrWhiteSpace(adminMfaState.MfaProtectedData))
+            var sessionId = httpContext.User.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
+            if (string.IsNullOrWhiteSpace(sessionId))
             {
-                SetStatus("Your MFA state is not available for re-verification.", true);
+                SetStatus("Your session must be renewed before MFA re-verification. Please sign in again.", true);
                 return;
             }
 
-            var protector = HttpContextAccessor.HttpContext!.RequestServices
-                .GetRequiredService(typeof(ISecretProtector)) as ISecretProtector;
-
-            if (protector == null)
+            var stepUp = await MfaResetStepUp.VerifyAsync(
+                adminUserId,
+                sessionId,
+                resetUserId,
+                totpCodeInput,
+                CancellationToken.None);
+            if (stepUp.Outcome != AdminMfaStepUpOutcome.Accepted)
             {
-                SetStatus("Secret protector unavailable.", true);
-                return;
-            }
-
-            try
-            {
-                var plaintextSecret = protector.Unprotect(adminMfaState.MfaProtectedData);
-                if (string.IsNullOrWhiteSpace(plaintextSecret))
-                {
-                    SetStatus("Could not decrypt your TOTP secret.", true);
-                    return;
-                }
-
-                var secretBytes = OtpNet.Base32Encoding.ToBytes(plaintextSecret);
-                var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
-                long timeWindowUsed;
-                if (!totp.VerifyTotp(totpCodeInput, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 2, future: 1)))
-                {
-                    SetStatus("Invalid TOTP code — please try again.", true);
-                    await AuditService.RecordAuditAsync(new AuditRecord(
-                        "MfaReset",
-                        AuditEventTypes.MfaResetDenied,
-                        AuditOutcomes.Denied,
-                        "Admin",
-                        ActorUserId: adminUserId,
-                        Metadata: new Dictionary<string, object?>
-                        {
-                            ["TargetUserId"] = resetUserId,
-                            ["Reason"] = "InvalidTOTP"
-                        }),
-                        CancellationToken.None);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                SetStatus($"TOTP verification failed: {ex.Message}", true);
+                SetStatus(
+                    stepUp.Outcome == AdminMfaStepUpOutcome.RateLimited
+                        ? "Too many MFA re-verification attempts. Please sign in again after the lockout expires."
+                        : "Fresh MFA verification could not be completed. Please sign in again and retry.",
+                    true);
                 return;
             }
         }
@@ -293,9 +263,9 @@ else
             return;
         }
 
-        // Clear MFA state: mark reset required, clear enrolled flag, clear protected data
+        // MarkResetRequired clears the protected credential and starts a fresh
+        // replay-state version if the user later enrolls a new credential.
         targetMfaState.MarkResetRequired();
-        targetMfaState.SetProtectedTotpData(string.Empty);
         targetMfaState.ClearRecoveryCodeReenrollRequired();
 
         // Invalidate all recovery codes for the target user
