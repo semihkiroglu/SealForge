@@ -1,9 +1,13 @@
 ﻿@inherits LayoutComponentBase
 @using Microsoft.AspNetCore.Components.Authorization
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @using System.Reflection
+@implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject IHttpContextAccessor HttpContextAccessor
+@inject INotificationService NotificationService
+@inject ILogger<MainLayout> Logger
 
 <MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="_theme" ObserveSystemDarkModeChange="false" />
 <MudDialogProvider />
@@ -29,6 +33,80 @@
                        Color="Color.Inherit"
                        OnClick="ToggleThemeAsync"
                        title="@(_isDarkMode ? "Switch to light mode" : "Switch to dark mode")" />
+        <AuthorizeView>
+            <Authorized>
+                <MudMenu Class="sf-notification-menu">
+                    <ActivatorContent Context="menuCtx">
+                        <span class="sf-notification-activator" title="Bildirimler">
+                            <MudIconButton Icon="@Icons.Material.Filled.Notifications"
+                                           Color="Color.Inherit"
+                                           aria-label="Bildirimler"
+                                           OnClick="@menuCtx.ToggleAsync" />
+                            @if (NotificationService.UnreadCount > 0)
+                            {
+                                <span class="sf-notification-badge" aria-label="@($"{NotificationService.UnreadCount} okunmamış bildirim")">
+                                    @UnreadBadgeText
+                                </span>
+                            }
+                        </span>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <div class="sf-notification-panel">
+                            <div class="sf-notification-header">
+                                <MudText Typo="Typo.subtitle1">Bildirimler</MudText>
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Primary"
+                                           Size="Size.Small"
+                                           Disabled="@(NotificationService.UnreadCount == 0)"
+                                           OnClick="MarkAllNotificationsAsRead">
+                                    Tümünü işaretle
+                                </MudButton>
+                            </div>
+                            <MudDivider />
+                            @if (!_notificationsLoaded)
+                            {
+                                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                            }
+                            else if (NotificationService.Notifications.Count == 0)
+                            {
+                                <div class="sf-notification-empty">
+                                    <MudIcon Icon="@Icons.Material.Outlined.NotificationsNone" Size="Size.Medium" />
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Bildirim yok</MudText>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="sf-notification-list">
+                                    @foreach (var notification in NotificationService.Notifications)
+                                    {
+                                        <MudMenuItem Href="@notification.TargetUrl"
+                                                     OnClick="@(() => MarkNotificationAsRead(notification.Id))"
+                                                     Class="@(notification.IsRead ? "sf-notification-menu-item" : "sf-notification-menu-item sf-notification-menu-item--unread")">
+                                            <div class="sf-notification-item">
+                                                <MudIcon Icon="@GetNotificationIcon(notification.Kind)"
+                                                         Color="@GetNotificationColor(notification.Kind)"
+                                                         Size="Size.Small"
+                                                         Class="sf-notification-item__icon" />
+                                                <div class="sf-notification-item__content">
+                                                    <MudText Typo="Typo.body2">@notification.Message</MudText>
+                                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                        @GetRelativeTime(notification.Timestamp)
+                                                    </MudText>
+                                                </div>
+                                                @if (!notification.IsRead)
+                                                {
+                                                    <span class="sf-notification-unread-dot" aria-label="Okunmadı"></span>
+                                                }
+                                            </div>
+                                        </MudMenuItem>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </ChildContent>
+                </MudMenu>
+            </Authorized>
+        </AuthorizeView>
         <AuthorizeView>
             <Authorized>
                 <MudMenu Class="sf-account-menu">
@@ -119,13 +197,100 @@
     display: flex;
     align-items: center;
 }
+.sf-notification-menu .mud-menu-activator {
+    display: flex;
+    align-items: center;
+}
+.sf-notification-activator {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+.sf-notification-badge {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--mud-palette-error);
+    color: var(--mud-palette-error-text);
+    font-size: .625rem;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    pointer-events: none;
+}
+.sf-notification-panel {
+    width: min(380px, calc(100vw - 32px));
+}
+.sf-notification-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .5rem .75rem;
+}
+.sf-notification-list {
+    max-height: 360px;
+    overflow-y: auto;
+}
+.sf-notification-menu-item {
+    min-height: 0;
+    padding: 0 !important;
+    white-space: normal;
+}
+.sf-notification-menu-item--unread {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-notification-item {
+    display: flex;
+    align-items: flex-start;
+    width: 100%;
+    gap: .625rem;
+    padding: .75rem;
+}
+.sf-notification-item__icon {
+    flex: 0 0 auto;
+    margin-top: .125rem;
+}
+.sf-notification-item__content {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.sf-notification-unread-dot {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    margin-top: .375rem;
+    border-radius: 50%;
+    background: var(--mud-palette-error);
+}
+.sf-notification-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-height: 120px;
+    padding: 1rem;
+}
 </style>
 
 @code {
     private const string ThemeCookieName = "sealforge-theme";
+    private static readonly TimeSpan NotificationPollInterval = TimeSpan.FromSeconds(15);
     private bool _drawerOpen = true;
     private bool _isDarkMode;
+    private bool _notificationsLoaded;
+    private readonly CancellationTokenSource _notificationPollingCts = new();
+    private Task? _notificationPollingTask;
     private readonly MudTheme _theme = SealForge.Web.Theme.AppTheme.Instance;
+
+    private string UnreadBadgeText => NotificationService.UnreadCount > 99
+        ? "99+"
+        : NotificationService.UnreadCount.ToString();
 
     protected override void OnInitialized()
     {
@@ -144,5 +309,127 @@
     private void DrawerToggle()
     {
         _drawerOpen = !_drawerOpen;
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            _notificationPollingTask = PollNotificationsAsync(_notificationPollingCts.Token);
+
+        return Task.CompletedTask;
+    }
+
+    private async Task PollNotificationsAsync(CancellationToken cancellationToken)
+    {
+        await RefreshNotificationsAsync(cancellationToken);
+
+        try
+        {
+            using var timer = new PeriodicTimer(NotificationPollInterval);
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+                await RefreshNotificationsAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Expected when the layout is disposed or the circuit is closed.
+        }
+    }
+
+    private async Task RefreshNotificationsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await NotificationService.RefreshAsync(cancellationToken);
+            _notificationsLoaded = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _notificationsLoaded = true;
+            Logger.LogWarning(ex, "Could not refresh interactive notifications.");
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The circuit closed while the refresh was completing.
+        }
+        catch (InvalidOperationException)
+        {
+            // The renderer is no longer available after circuit disposal.
+        }
+    }
+
+    private void MarkNotificationAsRead(Guid notificationId)
+    {
+        NotificationService.MarkAsRead(notificationId);
+    }
+
+    private void MarkAllNotificationsAsRead()
+    {
+        NotificationService.MarkAllAsRead();
+    }
+
+    private static string GetNotificationIcon(NotificationKind kind) => kind switch
+    {
+        NotificationKind.Success => Icons.Material.Filled.CheckCircle,
+        NotificationKind.Error => Icons.Material.Filled.ErrorOutline,
+        NotificationKind.Warning => Icons.Material.Filled.Warning,
+        NotificationKind.Critical => Icons.Material.Filled.Block,
+        _ => Icons.Material.Filled.Info
+    };
+
+    private static Color GetNotificationColor(NotificationKind kind) => kind switch
+    {
+        NotificationKind.Success => Color.Success,
+        NotificationKind.Error => Color.Error,
+        NotificationKind.Warning => Color.Warning,
+        NotificationKind.Critical => Color.Error,
+        _ => Color.Info
+    };
+
+    private static string GetRelativeTime(DateTimeOffset timestamp)
+    {
+        var elapsed = DateTimeOffset.UtcNow - timestamp;
+        if (elapsed < TimeSpan.Zero)
+            elapsed = TimeSpan.Zero;
+
+        if (elapsed.TotalSeconds < 60)
+            return "Az önce";
+        if (elapsed.TotalMinutes < 60)
+            return $"{(int)elapsed.TotalMinutes} dk önce";
+        if (elapsed.TotalHours < 24)
+            return $"{(int)elapsed.TotalHours} sa önce";
+        if (elapsed.TotalDays < 7)
+            return $"{(int)elapsed.TotalDays} gün önce";
+
+        return timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _notificationPollingCts.Cancel();
+        if (_notificationPollingTask is not null)
+        {
+            try
+            {
+                await _notificationPollingTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected during disposal.
+            }
+        }
+
+        _notificationPollingCts.Dispose();
     }
 }
