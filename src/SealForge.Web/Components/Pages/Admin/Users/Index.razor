@@ -31,12 +31,48 @@
 }
 else
 {
-    <MudTable Items="@users" Hover="true" Striped="true" Dense="true">
+    <MudCard Class="mb-4">
+        <MudCardContent>
+            <MudGrid>
+                <MudItem xs="12" md="6" lg="6">
+                    <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
+                                  Placeholder="Display name or email" Variant="Variant.Outlined"
+                                  FullWidth="true" Clearable="true" />
+                </MudItem>
+                <MudItem xs="12" sm="4" md="2" lg="2">
+                    <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
+                               Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enabled only</MudSelectItem>
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Disabled only</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4" md="2" lg="2">
+                    <MudSelect T="UserFlagFilter" @bind-Value="adminFilter" Label="Admin"
+                               Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Admin only</MudSelectItem>
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Non-admin only</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4" md="2" lg="2">
+                    <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="MFA"
+                               Variant="Variant.Outlined" FullWidth="true">
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enrolled</MudSelectItem>
+                        <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Not enrolled</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+            </MudGrid>
+        </MudCardContent>
+    </MudCard>
+
+    <MudTable Items="@FilteredUsers" Hover="true" Striped="true" Dense="true">
         <HeaderContent>
             <MudTh>Display Name</MudTh>
             <MudTh>Email</MudTh>
             <MudTh>Enabled</MudTh>
-            <MudTh>IsAdmin</MudTh>
+            <MudTh>Admin</MudTh>
             <MudTh>MFA Enrolled</MudTh>
             <MudTh>Created</MudTh>
             <MudTh>Actions</MudTh>
@@ -45,7 +81,7 @@ else
             <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
             <MudTd DataLabel="Email">@context.Email</MudTd>
             <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
-            <MudTd DataLabel="IsAdmin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
+            <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
             <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
             <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
             <MudTd DataLabel="Actions">
@@ -99,7 +135,11 @@ else
 }
 
 @code {
-    private List<User>? users;
+    private List<UserRow>? users;
+    private string searchText = string.Empty;
+    private UserFlagFilter enabledFilter = UserFlagFilter.All;
+    private UserFlagFilter adminFilter = UserFlagFilter.All;
+    private UserFlagFilter mfaFilter = UserFlagFilter.All;
     private string? StatusMessage;
     private bool StatusMessageIsError;
     private bool showResetCodeDialog;
@@ -107,10 +147,64 @@ else
     private string? resetCodeTargetUser;
     private Guid resetCodeTargetUserId;
 
+    private IEnumerable<UserRow> FilteredUsers
+    {
+        get
+        {
+            if (users is null)
+                return Enumerable.Empty<UserRow>();
+
+            IEnumerable<UserRow> filteredUsers = users;
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var search = searchText.Trim();
+                filteredUsers = filteredUsers.Where(user =>
+                    user.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    user.Email.Contains(search, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (enabledFilter == UserFlagFilter.EnabledOnly)
+                filteredUsers = filteredUsers.Where(user => user.Enabled);
+            else if (enabledFilter == UserFlagFilter.DisabledOnly)
+                filteredUsers = filteredUsers.Where(user => !user.Enabled);
+
+            if (adminFilter == UserFlagFilter.EnabledOnly)
+                filteredUsers = filteredUsers.Where(user => user.IsAdmin);
+            else if (adminFilter == UserFlagFilter.DisabledOnly)
+                filteredUsers = filteredUsers.Where(user => !user.IsAdmin);
+
+            if (mfaFilter == UserFlagFilter.EnabledOnly)
+                filteredUsers = filteredUsers.Where(user => user.MfaEnrolled);
+            else if (mfaFilter == UserFlagFilter.DisabledOnly)
+                filteredUsers = filteredUsers.Where(user => !user.MfaEnrolled);
+
+            return filteredUsers;
+        }
+    }
+
     protected override async Task OnInitializedAsync()
     {
-        users = await Db.Users
-            .OrderBy(u => u.DisplayName)
+        users = await LoadUsersAsync();
+    }
+
+    private async Task<List<UserRow>> LoadUsersAsync()
+    {
+        return await Db.Users
+            .AsNoTracking()
+            .OrderBy(user => user.DisplayName)
+            .Select(user => new UserRow
+            {
+                Id = user.Id,
+                DisplayName = user.DisplayName,
+                Email = user.Email,
+                Enabled = user.Enabled,
+                IsAdmin = user.IsAdmin,
+                MfaEnrolled = Db.MfaStates
+                    .Where(mfaState => mfaState.UserId == user.Id)
+                    .Select(mfaState => mfaState.Enrolled)
+                    .FirstOrDefault(),
+                CreatedAt = user.CreatedAt
+            })
             .ToListAsync();
     }
 
@@ -206,9 +300,7 @@ else
 
     private async Task RefreshUsers()
     {
-        users = await Db.Users
-            .OrderBy(u => u.DisplayName)
-            .ToListAsync();
+        users = await LoadUsersAsync();
     }
 
     private void DismissResetCodeDialog()
@@ -242,5 +334,23 @@ else
         if (!string.IsNullOrEmpty(userIdClaim) && Guid.TryParse(userIdClaim, out var uid))
             return uid;
         return null;
+    }
+
+    private enum UserFlagFilter
+    {
+        All,
+        EnabledOnly,
+        DisabledOnly
+    }
+
+    private sealed class UserRow
+    {
+        public Guid Id { get; init; }
+        public string DisplayName { get; init; } = null!;
+        public string Email { get; init; } = null!;
+        public bool Enabled { get; init; }
+        public bool IsAdmin { get; init; }
+        public bool MfaEnrolled { get; init; }
+        public DateTimeOffset CreatedAt { get; init; }
     }
 }
