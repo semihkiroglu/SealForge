@@ -12,6 +12,13 @@
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
 
+<div class="d-flex justify-space-between align-center gap-3 mb-4">
+    <MudText Typo="Typo.body1" Class="mud-text-secondary">Manage API clients used by signing integrations.</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
+        Create API Client
+    </MudButton>
+</div>
+
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
@@ -19,52 +26,52 @@
     </MudAlert>
 }
 
-<div class="mb-3">
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
-        Create API Client
-    </MudButton>
-</div>
 
 @if (clients is null)
 {
-    <MudProgressLinear Indeterminate="true" />
-}
-else if (!clients.Any())
-{
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No API clients configured. Click "Create API Client" to add one.</MudText>
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
-    <MudTable Items="@clients" Hover="true" Striped="true" Dense="true">
-        <HeaderContent>
-            <MudTh>Name</MudTh>
-            <MudTh>Key Prefix</MudTh>
-            <MudTh>Enabled</MudTh>
-            <MudTh>Scopes</MudTh>
-            <MudTh>IP Allowlist</MudTh>
-            <MudTh>Expires</MudTh>
-            <MudTh>Actions</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTd DataLabel="Name">@context.Name</MudTd>
-            <MudTd DataLabel="Key Prefix"><code>@context.KeyPrefix...</code></MudTd>
-            <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
-            <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
-            <MudTd DataLabel="IP Allowlist">@(context.IpAllowlist ?? "—")</MudTd>
-            <MudTd DataLabel="Expires">@(context.ExpiresAt?.ToString("g") ?? "—")</MudTd>
-            <MudTd DataLabel="Actions">
-                <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                           Color="@(context.Enabled ? Color.Error : Color.Success)"
-                           @onclick="() => ToggleEnable(context.Id, !context.Enabled)">
-                    @(context.Enabled ? "Disable" : "Enable")
-                </MudButton>
-                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ms-1"
-                           @onclick="() => RotateKey(context.Id, context.Name)">
-                    Rotate Key
-                </MudButton>
-            </MudTd>
-        </RowTemplate>
-    </MudTable>
+    <MudPaper Class="mb-8">
+        @if (!clients.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">No API clients configured. Click "Create API Client" to add one.</MudText>
+        }
+        else
+        {
+            <MudTable Items="@clients" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Key Prefix</MudTh>
+                    <MudTh>Enabled</MudTh>
+                    <MudTh>Scopes</MudTh>
+                    <MudTh>IP Allowlist</MudTh>
+                    <MudTh>Expires</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name">@context.Name</MudTd>
+                    <MudTd DataLabel="Key Prefix"><code>@context.KeyPrefix...</code></MudTd>
+                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
+                    <MudTd DataLabel="IP Allowlist">@(context.IpAllowlist ?? "—")</MudTd>
+                    <MudTd DataLabel="Expires">@(context.ExpiresAt?.ToString("g") ?? "—")</MudTd>
+                    <MudTd DataLabel="Actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                   Color="@(context.Enabled ? Color.Error : Color.Success)"
+                                   @onclick="() => ToggleEnable(context.Id, !context.Enabled)">
+                            @(context.Enabled ? "Disable" : "Enable")
+                        </MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ms-1"
+                                   @onclick="() => RotateKey(context.Id, context.Name)">
+                            Rotate Key
+                        </MudButton>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
 }
 
 @* ── Create Dialog ── *@

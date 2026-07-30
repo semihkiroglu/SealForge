@@ -9,38 +9,47 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 
-<MudText Typo="Typo.h5" GutterBottom="true">Admin — Signing Jobs</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Jobs</MudText>
+
+<div class="d-flex justify-space-between align-center gap-3 mb-4">
+    <MudText Typo="Typo.body1" Class="mud-text-secondary">Review recent signing jobs and their processing status.</MudText>
+</div>
 
 @if (jobs is null)
 {
-    <MudProgressLinear Indeterminate="true" />
-}
-else if (!jobs.Any())
-{
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No signing jobs found.</MudText>
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
-    <MudTable Items="@jobs" Hover="true" Striped="true" Dense="true">
-        <HeaderContent>
-            <MudTh>External Job ID</MudTh>
-            <MudTh>File Name</MudTh>
-            <MudTh>Type</MudTh>
-            <MudTh>Status</MudTh>
-            <MudTh>Created</MudTh>
-            <MudTh>Leased By</MudTh>
-        </HeaderContent>
-        <RowTemplate Context="job">
-            <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
-            <MudTd DataLabel="File Name">@job.FileName</MudTd>
-            <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
-            <MudTd DataLabel="Status">
-                <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
-            </MudTd>
-            <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
-            <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
-        </RowTemplate>
-    </MudTable>
+    <MudPaper Class="mb-8">
+        @if (!jobs.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">No signing jobs found.</MudText>
+        }
+        else
+        {
+            <MudTable Items="@jobs" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>External Job ID</MudTh>
+                    <MudTh>File Name</MudTh>
+                    <MudTh>Type</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Created</MudTh>
+                    <MudTh>Leased By</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="job">
+                    <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
+                    <MudTd DataLabel="File Name">@job.FileName</MudTd>
+                    <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+                    <MudTd DataLabel="Status">
+                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
+                    <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
 }
 
 @code {
