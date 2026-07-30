@@ -121,7 +121,7 @@ else
                 <MudTextField Variant="Variant.Outlined" FullWidth="true"
                               Value="@generatedPlaintextCode" ReadOnly="true" Class="font-monospace"
                               Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy"
-                              AdornmentClick="@((MouseEventArgs e) => CopyCodeToClipboard())" />
+                              OnAdornmentClick="@((MouseEventArgs e) => CopyCodeToClipboard())" />
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
                 This code expires in 30 minutes and can only be used once.
