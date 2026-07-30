@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using OtpNet;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
 using SealForge.Domain.Entities;
@@ -62,6 +61,7 @@ public class InteractiveLoginService
     private readonly ILdapAuthenticator _ldapAuthenticator;
     private readonly IInteractiveLoginRateLimiter _rateLimiter;
     private readonly ILoginRateLimitAuditPublisher _rateLimitAuditPublisher;
+    private readonly ITotpVerificationService _totpVerificationService;
 
     private const string RateLimitedFailureMessage = "Too many login attempts. Please try again later.";
 
@@ -98,7 +98,8 @@ public class InteractiveLoginService
         ILdapLoginPolicy? ldapLoginPolicy = null,
         ILdapAuthenticator? ldapAuthenticator = null,
         IInteractiveLoginRateLimiter? rateLimiter = null,
-        ILoginRateLimitAuditPublisher? rateLimitAuditPublisher = null)
+        ILoginRateLimitAuditPublisher? rateLimitAuditPublisher = null,
+        ITotpVerificationService? totpVerificationService = null)
     {
         _db = db;
         _passwordHasher = new PasswordHasher<User>();
@@ -110,6 +111,10 @@ public class InteractiveLoginService
         _ldapAuthenticator = ldapAuthenticator ?? new UnavailableLdapAuthenticator();
         _rateLimiter = rateLimiter ?? new InMemoryInteractiveLoginRateLimiter();
         _rateLimitAuditPublisher = rateLimitAuditPublisher ?? new LoginRateLimitAuditPublisher(_auditService);
+        _totpVerificationService = totpVerificationService ?? new TotpVerificationService(
+            _db,
+            _secretProtector,
+            TimeProvider.System);
     }
 
     /// <summary>
@@ -456,7 +461,11 @@ public class InteractiveLoginService
                 cancellationToken);
         }
 
-        if (!ValidateTotpCode(mfaState, totpCode))
+        var totpVerification = await _totpVerificationService.VerifyAndConsumeAsync(
+            mfaState.Id,
+            totpCode,
+            cancellationToken);
+        if (totpVerification.Outcome != TotpVerificationOutcome.Accepted)
         {
             return await RecordTotpFailureAndReturnAsync(
                 clientIp,
@@ -782,40 +791,6 @@ public class InteractiveLoginService
             ?? Failure(failureMessage);
     }
 
-    /// <summary>
-    /// Validates a TOTP code against the stored secret for the given MFA state.
-    /// The secret is decrypted from <see cref="MfaState.MfaProtectedData"/>.
-    /// Uses a standard 30-second window with 1 step tolerance (forward/backward).
-    /// </summary>
-    private bool ValidateTotpCode(MfaState mfaState, string totpCode)
-    {
-        if (string.IsNullOrWhiteSpace(mfaState.MfaProtectedData))
-        {
-            _logger.LogWarning("MFA state for user {UserId} has no TOTP secret stored", mfaState.UserId);
-            return false;
-        }
-
-        try
-        {
-            var plaintextSecret = _secretProtector.Unprotect(mfaState.MfaProtectedData);
-            if (string.IsNullOrWhiteSpace(plaintextSecret))
-            {
-                return false;
-            }
-
-            var secretBytes = Base32Encoding.ToBytes(plaintextSecret);
-            var totp = new Totp(secretBytes, step: 30, mode: OtpHashMode.Sha1, totpSize: 6);
-
-            // Validate with 2-step backward window per RFC 6238 (120s tolerance for clock drift)
-            long timeWindowUsed;
-            return totp.VerifyTotp(totpCode, out timeWindowUsed, new VerificationWindow(previous: 2, future: 1));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "TOTP validation failed for user {UserId}", mfaState.UserId);
-            return false;
-        }
-    }
 
     /// <summary>
     /// **Future capability placeholder — NOT available in V1.0.0.**

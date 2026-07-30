@@ -216,6 +216,9 @@ public class MfaStateConfiguration : IEntityTypeConfiguration<MfaState>
         builder.Property(e => e.UserId).IsRequired();
         builder.HasIndex(e => e.UserId).IsUnique();
         builder.Property(e => e.MfaProtectedData).HasMaxLength(2000);
+        builder.Property(e => e.ReplayStateVersion).IsRequired();
+        builder.Property(e => e.LastAcceptedReplayStateVersion);
+        builder.Property(e => e.LastAcceptedTimeStep);
     }
 }
 

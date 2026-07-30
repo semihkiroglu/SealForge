@@ -12,6 +12,7 @@
 @inject IAuditService AuditService
 @inject NavigationManager Navigation
 @inject ISecretProtector SecretProtector
+@inject ITotpVerificationService TotpVerificationService
 @inject IJSRuntime JS
 @inject IHttpContextAccessor HttpContextAccessor
 
@@ -215,10 +216,11 @@
 
         try
         {
-            var secretBytes = OtpNet.Base32Encoding.ToBytes(generatedSecret);
-            var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
-            long timeWindowUsed;
-            if (!totp.VerifyTotp(verificationCode, out timeWindowUsed, new OtpNet.VerificationWindow(previous: 2, future: 1)))
+            // The proposed secret is not persisted yet, so confirmation is
+            // deliberately non-consuming. MarkEnrolled starts a fresh replay
+            // state for the persisted credential below.
+            var verification = TotpVerificationService.VerifyEnrollmentCode(generatedSecret, verificationCode);
+            if (verification.Outcome != TotpVerificationOutcome.Accepted)
             {
                 SetMessage("Invalid code. Please try again or generate a new secret.", true);
                 await AuditService.RecordAuditAsync(new AuditRecord(
@@ -300,9 +302,9 @@
             state = ReenrollState.SetupComplete;
             SetMessage("MFA re-enrollment completed successfully!", false);
         }
-        catch (Exception ex)
+        catch
         {
-            SetMessage($"An error occurred during verification: {ex.Message}", true);
+            SetMessage("Unable to complete MFA re-enrollment. Please start over.", true);
         }
         finally
         {
