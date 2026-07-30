@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Services;
 
 namespace SealForge.Web.Auth;
 
@@ -31,7 +32,6 @@ public class AdminPasswordResetService
 
     private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(30);
     private const int CodeByteLength = 32; // 256 bits -> hex string of 64 chars
-    private const int MinPasswordLength = 12;
 
     public AdminPasswordResetService(SealForgeDbContext db, IAuditService auditService)
     {
@@ -124,8 +124,9 @@ public class AdminPasswordResetService
         if (string.IsNullOrWhiteSpace(newPassword))
             return new ConsumeResetCodeResult(false, "New password is required");
 
-        if (newPassword.Length < MinPasswordLength)
-            return new ConsumeResetCodeResult(false, $"Password must be at least {MinPasswordLength} characters");
+        var passwordError = PasswordPolicy.ValidateNewPassword(newPassword);
+        if (passwordError is not null)
+            return new ConsumeResetCodeResult(false, passwordError);
 
         // Find all valid (not used, not expired) codes
         var now = DateTimeOffset.UtcNow;
@@ -198,9 +199,7 @@ public class AdminPasswordResetService
         User targetUser,
         PasswordResetCode resetCode)
     {
-        // Use reflection to set PasswordHash (no public setter)
-        var passwordProp = typeof(UserIdentity).GetProperty("PasswordHash")!;
-        passwordProp.SetValue(identity, newPasswordHash);
+        identity.ChangePasswordHash(newPasswordHash);
 
         // Consume the code
         resetCode.MarkUsed();

@@ -83,4 +83,15 @@ public class UserIdentity
     }
 
     public void SetEnabled(bool enabled) => Enabled = enabled;
+
+    /// <summary>
+    /// Replaces the hash for a local password identity.
+    /// </summary>
+    public void ChangePasswordHash(string passwordHash)
+    {
+        if (string.IsNullOrWhiteSpace(passwordHash))
+            throw new ArgumentException("Password hash is required.", nameof(passwordHash));
+
+        PasswordHash = passwordHash;
+    }
 }

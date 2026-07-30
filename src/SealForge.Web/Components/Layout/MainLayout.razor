@@ -44,14 +44,22 @@
                             <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Class="mr-2" />
                             Profile
                         </MudMenuItem>
+                        <MudMenuItem Href="/profile#change-password">
+                            <MudIcon Icon="@Icons.Material.Filled.Password" Size="Size.Small" Class="mr-2" />
+                            Change Password
+                        </MudMenuItem>
+                        <MudMenuItem Href="/mfa-reenroll">
+                            <MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" Class="mr-2" />
+                            MFA Settings
+                        </MudMenuItem>
                         <MudMenuItem Href="/settings">
                             <MudIcon Icon="@Icons.Material.Filled.Settings" Size="Size.Small" Class="mr-2" />
-                            Settings
+                            Application Settings
                         </MudMenuItem>
                         <MudDivider Class="my-1" />
                         <MudMenuItem Href="/auth/signout">
                             <MudIcon Icon="@Icons.Material.Filled.Logout" Size="Size.Small" Class="mr-2" />
-                            Sign Out
+                            Logout
                         </MudMenuItem>
                     </ChildContent>
                 </MudMenu>
