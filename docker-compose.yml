@@ -41,6 +41,8 @@ services:
       - ASPNETCORE_URLS=http://+:8080
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
+      - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
+      - SecretProtector__FailOnMissingKey=true
       - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - HealthChecks__DataProtectionKeysPath=/var/lib/sealforge/dataprotection-keys
       - Worker__StatusApiUrl=http://172.30.0.4:8081/
@@ -48,6 +50,7 @@ services:
     volumes:
       - artifacts:/var/lib/sealforge/artifacts
       - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
+      - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
     depends_on:
       postgres:
         condition: service_healthy

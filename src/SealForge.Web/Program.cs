@@ -148,12 +148,23 @@ builder.Services.AddScoped<SessionManagementService>();
 builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
-// In production, provide key file path via configuration.
 var secretProtectorKeyPath = builder.Configuration.GetValue<string>("SecretProtector:KeyFilePath")
     ?? "/run/secrets/sealforge_protector_key";
-var secretProtectorFailOnMissingKey = builder.Configuration.GetValue<bool>("SecretProtector:FailOnMissingKey");
-builder.Services.AddSingleton<ISecretProtector>(sp =>
-    new FileBasedSecretProtector(secretProtectorKeyPath, sp.GetService<ILogger<FileBasedSecretProtector>>(), secretProtectorFailOnMissingKey));
+var fallbackEnvironmentAllowed = builder.Environment.IsDevelopment()
+    || builder.Environment.IsEnvironment("Testing")
+    || builder.Environment.IsEnvironment("IntegrationTest");
+var secretProtectorAllowDevelopmentFallback = fallbackEnvironmentAllowed
+    && builder.Configuration.GetValue("SecretProtector:AllowDevelopmentFallback", true);
+var configuredFailOnMissingKey = builder.Configuration.GetValue<bool?>("SecretProtector:FailOnMissingKey");
+var secretProtectorFailOnMissingKey = configuredFailOnMissingKey ?? !secretProtectorAllowDevelopmentFallback;
+
+// Construct eagerly so invalid production key material fails before the host can
+// read or write protected secrets. The fallback is never allowed in production.
+var secretProtector = new FileBasedSecretProtector(
+    secretProtectorKeyPath,
+    failOnMissingKey: secretProtectorFailOnMissingKey,
+    allowDevelopmentFallback: secretProtectorAllowDevelopmentFallback);
+builder.Services.AddSingleton<ISecretProtector>(secretProtector);
 
 // Register the admin action auth service BEFORE auth middleware so it's available
 builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionAuthorizationService>();
