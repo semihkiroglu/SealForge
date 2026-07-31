@@ -1636,3 +1636,10 @@ html[data-theme-mode="light"] {
     white-space: normal;
     overflow-wrap: anywhere;
 }
+
+/* Link-derived controls (MudButton Href, MudMenuItem, raw <a>) render as anchors;
+   hover feedback comes from color/background, never underline. */
+a,
+a:hover {
+    text-decoration: none;
+}
