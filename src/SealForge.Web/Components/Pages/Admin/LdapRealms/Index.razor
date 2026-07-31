@@ -26,7 +26,7 @@ else
         }
         else
         {
-            <MudTable Items="@realms" Hover="true" Striped="true" Dense="true">
+            <MudTable Items="@realms" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Name</MudTh>
                     <MudTh>Display Name</MudTh>
@@ -43,6 +43,9 @@ else
                     <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
                     <MudTd DataLabel="Base DN">@(realm.LdapBaseDn ?? "—")</MudTd>
                 </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+            </PagerContent>
             </MudTable>
         }
     </MudPaper>

@@ -26,7 +26,7 @@
         }
         else
         {
-            <MudTable Items="@signingJobs" Hover="true" Breakpoint="Breakpoint.Sm" Class="mt-4">
+            <MudTable Items="@signingJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mt-4">
                 <HeaderContent>
                     <MudTh>Job ID</MudTh>
                     <MudTh>File Name</MudTh>
@@ -43,6 +43,9 @@
                     </MudTd>
                     <MudTd DataLabel="Created">@rowContext.CreatedAt.ToString("g")</MudTd>
                 </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+            </PagerContent>
             </MudTable>
         }
     </Authorized>

@@ -40,7 +40,7 @@ else
         }
         else
         {
-            <MudTable Items="@clients" Hover="true" Striped="true" Dense="true">
+            <MudTable Items="@clients" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Name</MudTh>
                     <MudTh>Key Prefix</MudTh>
@@ -69,6 +69,9 @@ else
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+            </PagerContent>
             </MudTable>
         }
     </MudPaper>
