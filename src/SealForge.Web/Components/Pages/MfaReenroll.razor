@@ -26,11 +26,25 @@
 
     @if (state == ReenrollState.SetupComplete)
     {
-        <_MfaEnrollmentPanel ShowRecovery="true"
-                             RecoveryCodesDisplay="@recoveryCodesDisplay"
-                             OnCopyRecoveryCodes="CopyRecoveryCodes"
-                             OnProceed="ProceedToApp"
-                             ContinueButtonText="Continue to Application" />
+        @if (!string.IsNullOrEmpty(recoveryCodesDisplay))
+        {
+            <_MfaEnrollmentPanel ShowRecovery="true"
+                                 RecoveryCodesDisplay="@recoveryCodesDisplay"
+                                 OnCopyRecoveryCodes="CopyRecoveryCodes"
+                                 OnProceed="ProceedToApp"
+                                 ContinueButtonText="Continue to Application" />
+        }
+        else
+        {
+            <MudText Typo="Typo.h5" GutterBottom="true">MFA Already Configured</MudText>
+            <MudText Class="mb-4">
+                Your MFA is already configured and active. No re-enrollment is required for your account.
+                If you believe this is an error, please log out and try again.
+            </MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" FullWidth="true">
+                Log Out and Return to Login
+            </MudButton>
+        }
     }
     else if (state == ReenrollState.Verifying)
     {
