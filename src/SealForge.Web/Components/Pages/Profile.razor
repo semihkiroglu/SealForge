@@ -45,16 +45,6 @@ else
                 <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Authentication realm</MudText>
                 <MudText Typo="Typo.body2" Class="mb-4">@_profile.AuthRealm</MudText>
 
-                <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">Roles</MudText>
-                <div class="d-flex flex-wrap gap-2 mb-5">
-                    @foreach (var role in _profile.Roles)
-                    {
-                        <MudChip T="string" Color="@RoleColor(role)" Size="Size.Small">
-                            @role
-                        </MudChip>
-                    }
-                </div>
-
                 <MudDivider Class="mb-4" />
                 <MudButton Href="/auth/signout" Variant="Variant.Text" Color="Color.Error"
                            StartIcon="@Icons.Material.Filled.Logout" FullWidth="true">
@@ -192,11 +182,6 @@ else
 
         await SubmitPasswordChange();
     }
-
-    private Color RoleColor(string role) =>
-        _profile?.IsAdmin == true && string.Equals(role, "Administrator", StringComparison.OrdinalIgnoreCase)
-            ? Color.Error
-            : Color.Primary;
 
     private void SetStatus(string? message, bool isError)
     {
