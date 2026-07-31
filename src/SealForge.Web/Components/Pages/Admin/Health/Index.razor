@@ -236,43 +236,51 @@
             }
             else
             {
-                @foreach (var group in _grouped)
-                {
-                    var severityIcon = group.Key switch
+                <MudExpansionPanels MultiExpansion="true" Class="mt-4">
+                    @foreach (var group in _grouped)
                     {
-                        HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
-                        HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
-                        _ => Icons.Material.Filled.Info
-                    };
-                    var severityLabel = group.Key switch
-                    {
-                        HealthWarningSeverity.Critical => "Critical",
-                        HealthWarningSeverity.Warning => "Warning",
-                        _ => "Info"
-                    };
-                    var alertSeverity = GetWarningSeverity(group.Key);
+                        var groupKey = group.Key;
+                        var severityIcon = groupKey switch
+                        {
+                            HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
+                            HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
+                            _ => Icons.Material.Filled.Info
+                        };
+                        var severityLabel = groupKey switch
+                        {
+                            HealthWarningSeverity.Critical => "Critical",
+                            HealthWarningSeverity.Warning => "Warning",
+                            _ => "Info"
+                        };
+                        var alertSeverity = GetWarningSeverity(groupKey);
 
-                    <MudText Typo="Typo.subtitle1" Class="mt-5 mb-2 d-flex align-center">
-                        <MudIcon Icon="@severityIcon" Size="Size.Small"
-                                 Class="@GetSeverityIconClass(group.Key)" />
-                        @severityLabel (@group.Count())
-                    </MudText>
-
-                    @foreach (var warning in group)
-                    {
-                        <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
-                            <MudText Typo="Typo.subtitle2">
-                                <code>@warning.Code</code>
-                            </MudText>
-                            <MudText Typo="Typo.body2">
-                                @warning.Message
-                            </MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
-                            </MudText>
-                        </MudAlert>
+                        <MudExpansionPanel Expanded="groupKey == HealthWarningSeverity.Critical">
+                            <TitleContent>
+                                <div class="d-flex align-center">
+                                    <MudIcon Icon="@severityIcon" Size="Size.Small"
+                                             Class="@GetSeverityIconClass(groupKey)" />
+                                    <span class="ms-2">@severityLabel (@group.Count())</span>
+                                </div>
+                            </TitleContent>
+                            <ChildContent>
+                                @foreach (var warning in group)
+                                {
+                                    <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
+                                        <MudText Typo="Typo.subtitle2">
+                                            <code>@warning.Code</code>
+                                        </MudText>
+                                        <MudText Typo="Typo.body2">
+                                            @warning.Message
+                                        </MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
+                                        </MudText>
+                                    </MudAlert>
+                                }
+                            </ChildContent>
+                        </MudExpansionPanel>
                     }
-                }
+                </MudExpansionPanels>
             }
         </section>
     }
