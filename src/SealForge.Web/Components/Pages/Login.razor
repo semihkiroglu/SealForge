@@ -12,6 +12,7 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject SealForgeDbContext DbContext
+@inject IJSRuntime Js
 
 <MudPaper Class="pa-8 sf-login-card sf-page-card sf-page-card--sm" Elevation="3">
     <div class="d-flex flex-column align-center mb-6">
@@ -62,7 +63,8 @@
 
             <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" Immediate="true"
-                          OnKeyDown="OnLoginKeyDown" Class="mb-4" />
+                          OnKeyDown="OnLoginKeyDown" Class="mb-4"
+                          UserAttributes='new Dictionary<string, object> { ["id"] = "sf-login-username" }' />
             <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" InputType="InputType.Password"
                           Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4"
@@ -91,7 +93,7 @@
                 <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
                     Enter the 6-digit code from your authenticator app
                 </MudText>
-                <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" />
+                <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" Id="sf-login-totp" />
 
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                            OnClick="VerifyTotpAndSignIn"
@@ -152,6 +154,9 @@
     private string? ErrorMessage { get; set; }
     private string? Message { get; set; }
     private bool IsLoggingIn { get; set; }
+    private LoginStep _lastStep;
+    private bool _lastRecovery;
+    private bool _usernameFocused;
 
     private string SelectedRealmDisplayName =>
         LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.DisplayName
@@ -160,6 +165,27 @@
     private void OnTotpCodeChanged(string value)
     {
         TotpCode = value;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Focus the username field when the credentials step first becomes visible
+        // (also after returning from the MFA step), and the TOTP field whenever the
+        // MFA step appears or recovery mode is closed again.
+        if (CurrentStep == LoginStep.Credentials && !IsLoadingRealms && LoginRealms.Count > 0
+            && (!_usernameFocused || _lastStep != LoginStep.Credentials))
+        {
+            _usernameFocused = true;
+            await Js.InvokeVoidAsync("sealForge.focusById", "sf-login-username");
+        }
+        else if (CurrentStep == LoginStep.Mfa && !_showRecovery
+                 && (_lastStep != LoginStep.Mfa || _lastRecovery != _showRecovery))
+        {
+            await Js.InvokeVoidAsync("sealForge.focusById", "sf-login-totp");
+        }
+
+        _lastStep = CurrentStep;
+        _lastRecovery = _showRecovery;
     }
 
     protected override async Task OnInitializedAsync()
