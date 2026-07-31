@@ -23,14 +23,7 @@ public sealed class MfaReVerificationServiceTests
             new TotpVerificationResult(TotpVerificationOutcome.Accepted, 123));
         var limiter = new RecordingRateLimiter();
         var audit = new RecordingAuditService();
-        var ticketStore = new MfaReVerificationTicketStore(TimeProvider.System);
-        var service = new MfaReVerificationService(
-            db,
-            verifier,
-            limiter,
-            audit,
-            TimeProvider.System,
-            ticketStore);
+        var service = new MfaReVerificationService(db, verifier, limiter, audit);
         var principal = CreatePrincipal(userId, mfaState.Id);
 
         var result = await service.VerifyAsync(principal, "123456");
@@ -38,9 +31,6 @@ public sealed class MfaReVerificationServiceTests
         Assert.Equal(MfaReVerificationOutcome.Accepted, result.Outcome);
         Assert.NotNull(result.VerifiedAt);
         Assert.Equal(mfaState.Id, verifier.LastStateId);
-        Assert.True(ticketStore.IsFresh(
-            userId,
-            principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value));
         Assert.Equal(1, limiter.ResetCalls);
         Assert.Contains(audit.Records, record =>
             record.EventType == AuditEventTypes.MfaReVerificationSucceeded &&

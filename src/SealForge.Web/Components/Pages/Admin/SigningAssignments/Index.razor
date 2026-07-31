@@ -10,8 +10,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject ISigningAssignmentManagementService AssignmentManagement
-@inject InteractiveMfaFreshnessService MfaFreshness
-@inject IHttpContextAccessor HttpContextAccessor
+@inject IAdminActionAuthorizationService AdminAuth
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Assignments</MudText>
 <div class="d-flex justify-space-between align-center gap-3 mb-4">
@@ -208,7 +207,7 @@ else
 
     private async Task SaveAssignment()
     {
-        if (!EnsureFreshMfa(
+        if (!await EnsureFreshMfaAsync(
                 SaveAssignmentCore,
                 editingAssignmentId.HasValue ? "updating this signing assignment" : "creating this signing assignment"))
         {
@@ -274,9 +273,19 @@ else
         }
     }
 
-    private bool EnsureFreshMfa(Func<Task> action, string actionDescription)
+    private async Task<bool> EnsureFreshMfaAsync(
+        Func<Task> action,
+        string actionDescription)
     {
-        if (HasFreshMfa())
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            StatusMessage = "Current administrator authentication is no longer valid.";
+            StatusMessageIsError = true;
+            return false;
+        }
+
+        if (authorization.IsMfaFresh)
         {
             return true;
         }
@@ -306,12 +315,7 @@ else
     private Task HandleMfaCancelled()
     {
         _pendingMfaAction = null;
+        _mfaActionDescription = "this action";
         return Task.CompletedTask;
-    }
-
-    private bool HasFreshMfa()
-    {
-        var httpContext = HttpContextAccessor.HttpContext;
-        return httpContext?.User != null && MfaFreshness.CheckFreshness(httpContext.User).IsFresh;
     }
 }

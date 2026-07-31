@@ -126,6 +126,7 @@ builder.Services.AddScoped<IApiKeyHasher, ApiKeyHasher>();
 builder.Services.AddScoped<IApiKeyCredentialService, ApiKeyCredentialService>();
 builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<MfaReVerificationTicketStore>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
@@ -1148,6 +1149,7 @@ app.MapGet("/auth/signin", async (
 app.MapPost("/auth/mfa-reverify", async (
     HttpContext httpContext,
     MfaReVerificationService mfaReVerificationService,
+    MfaReVerificationTicketStore ticketStore,
     MfaReVerificationRequest request,
     CancellationToken cancellationToken) =>
 {
@@ -1168,6 +1170,7 @@ app.MapPost("/auth/mfa-reverify", async (
             CookieAuthenticationDefaults.AuthenticationScheme,
             refreshedPrincipal,
             MfaReVerificationService.CreateSessionProperties(refreshedPrincipal));
+        ticketStore.MarkVerified(refreshedPrincipal, verifiedAt);
 
         return Results.Ok(new MfaReVerificationClientResult(
             Success: true,
@@ -1179,6 +1182,7 @@ app.MapPost("/auth/mfa-reverify", async (
 
     if (result.ShouldTerminateSession)
     {
+        ticketStore.Remove(httpContext.User);
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return Results.Json(
             new MfaReVerificationClientResult(
@@ -1274,8 +1278,10 @@ app.MapGet("/auth/mfa-reenroll-complete", async (
 });
 
 app.MapGet("/auth/signout", async (
-    HttpContext httpContext) =>
+    HttpContext httpContext,
+    MfaReVerificationTicketStore ticketStore) =>
 {
+    ticketStore.Remove(httpContext.User);
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
 });
