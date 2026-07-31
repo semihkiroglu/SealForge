@@ -285,7 +285,7 @@ public class UiLayoutSeparationTests
     {
         var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
 
-        Assert.Contains("<MudMainContent Class=\"px-6 pt-14 pt-sm-16 pb-6", content, StringComparison.Ordinal);
+        Assert.Contains("<MudMainContent Class=\"px-6 pt-18 pt-sm-20 pb-6", content, StringComparison.Ordinal);
         Assert.DoesNotContain("<MudMainContent Class=\"pa-6", content, StringComparison.Ordinal);
     }
 

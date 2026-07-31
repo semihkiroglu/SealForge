@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -54,6 +55,109 @@ public sealed class AdminUserManagementServiceTests
             r.EventType == AuditEventTypes.UserAdminRoleGranted &&
             r.Outcome == AuditOutcomes.Success &&
             r.ActorUserId == admin.Id);
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_LocalRealmHashesPasswordAndLeavesMfaUnenrolled()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(localRealm);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = await service.CreateUserAsync(
+            "  New User  ",
+            " NEW@example.com ",
+            "Initial-password-123",
+            isAdmin: true,
+            realmName: null);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.NotNull(result.User);
+        Assert.Equal("New User", result.User!.DisplayName);
+        Assert.Equal("NEW@example.com", result.User.Email);
+        Assert.True(result.User.IsAdmin);
+        Assert.False(result.User.MfaEnrolled);
+        var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
+        Assert.False(mfaState.Enrolled);
+        Assert.False(mfaState.ResetRequired);
+
+        var identity = await db.UserIdentities.SingleAsync(identity => identity.UserId == result.User.Id);
+        Assert.Equal(localRealm.Id, identity.AuthRealmId);
+        Assert.Equal("NEW@example.com", identity.Username);
+        Assert.NotNull(identity.PasswordHash);
+        Assert.NotEqual("Initial-password-123", identity.PasswordHash);
+        Assert.Equal(
+            PasswordVerificationResult.Success,
+            new PasswordHasher<User>().VerifyHashedPassword(
+                result.User,
+                identity.PasswordHash,
+                "Initial-password-123"));
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.UserCreated &&
+            record.Outcome == AuditOutcomes.Success &&
+            record.ActorUserId == admin.Id);
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_WithoutPasswordCreatesResettableLocalIdentity()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.CreateUserAsync(
+            "Reset User",
+            "reset@example.com",
+            initialPassword: null,
+            isAdmin: false,
+            realmName: AuthRealm.LocalRealmName);
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(result.User);
+        var identity = await db.UserIdentities.SingleAsync(identity => identity.UserId == result.User!.Id);
+        Assert.NotNull(identity.PasswordHash);
+        Assert.Equal(
+            PasswordVerificationResult.Failed,
+            new PasswordHasher<User>().VerifyHashedPassword(
+                result.User,
+                identity.PasswordHash,
+                "not-the-generated-password"));
+        var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
+        Assert.False(mfaState.Enrolled);
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_NonLocalRealmIsRejected()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(localRealm);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.CreateUserAsync(
+            "Directory User",
+            "ldap@example.com",
+            initialPassword: "this-password-is-valid",
+            isAdmin: false,
+            realmName: "CORP");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("Only local user creation", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Empty(await db.UserIdentities.ToListAsync());
+        Assert.Empty(await db.MfaStates.ToListAsync());
     }
 
     [Fact]

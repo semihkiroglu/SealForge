@@ -7,6 +7,10 @@
 @inject IInteractiveLoginRateLimiter RateLimiter
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Rate Limits</MudText>
+<div class="d-flex justify-space-between align-center gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Review and clear temporarily blocked IP addresses and users.</MudText>
+    <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="@RefreshAsync">Refresh</MudButton>
+</div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
@@ -15,52 +19,66 @@
     </MudAlert>
 }
 
+<MudPaper Class="pa-4 mb-4">
+    <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search blocked entries"
+                  Placeholder="IP address or username" Variant="Variant.Outlined"
+                  FullWidth="true" Clearable="true" />
+</MudPaper>
+
 @if (entries is null)
 {
-    <MudProgressLinear Indeterminate="true" />
-}
-else if (entries.Count == 0)
-{
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No IPs or users are currently blocked.</MudText>
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
-    <MudTable Items="@entries" Hover="true" Striped="true" Dense="true">
-        <HeaderContent>
-            <MudTh>Key</MudTh>
-            <MudTh>Type</MudTh>
-            <MudTh>Failures</MudTh>
-            <MudTh>Blocked Until</MudTh>
-            <MudTh>Actions</MudTh>
-        </HeaderContent>
-        <RowTemplate Context="entry">
-            <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
-            <MudTd DataLabel="Type">
-                <MudChip T="string" Color="@(entry.Type == BlockedEntryType.Ip ? Color.Primary : Color.Secondary)" Size="Size.Small">
-                    @entry.Type
-                </MudChip>
-            </MudTd>
-            <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
-            <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
-            <MudTd DataLabel="Actions">
-                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
-                           OnClick="@(() => UnlockAsync(entry.Type, entry.Key))">
-                    Unlock
-                </MudButton>
-            </MudTd>
-        </RowTemplate>
-    </MudTable>
-
-    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2"
-               OnClick="@RefreshAsync">
-        Refresh
-    </MudButton>
+    <MudPaper Class="mb-8">
+        @if (!FilteredEntries.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">
+                @(entries.Count == 0 ? "No IPs or users are currently blocked." : "No blocked entries match the filter.")
+            </MudText>
+        }
+        else
+        {
+            <MudTable Items="@FilteredEntries" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>Key</MudTh>
+                    <MudTh>Type</MudTh>
+                    <MudTh>Failures</MudTh>
+                    <MudTh>Blocked Until</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="entry">
+                    <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
+                    <MudTd DataLabel="Type">
+                        <MudChip T="string" Color="@(entry.Type == BlockedEntryType.Ip ? Color.Primary : Color.Secondary)" Size="Size.Small">
+                            @entry.Type
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
+                    <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
+                    <MudTd DataLabel="Actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   OnClick="@(() => UnlockAsync(entry.Type, entry.Key))">
+                            Unlock
+                        </MudButton>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
 }
 
 @code {
     private List<BlockedEntry>? entries;
+    private string entryFilter = string.Empty;
     private string? StatusMessage;
     private bool StatusMessageIsError;
+
+    private IEnumerable<BlockedEntry> FilteredEntries
+        => entries is null || string.IsNullOrWhiteSpace(entryFilter)
+            ? entries ?? Enumerable.Empty<BlockedEntry>()
+            : entries.Where(entry => entry.Key.Contains(entryFilter.Trim(), StringComparison.OrdinalIgnoreCase));
 
     protected override void OnInitialized()
     {

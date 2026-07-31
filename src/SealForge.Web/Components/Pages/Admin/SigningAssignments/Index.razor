@@ -14,6 +14,9 @@
 @inject IHttpContextAccessor HttpContextAccessor
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Assignments</MudText>
+<div class="d-flex justify-space-between align-center gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage certificate assignments for users and API clients.</MudText>
+</div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
@@ -21,6 +24,7 @@
         @StatusMessage
     </MudAlert>
 }
+
 
 @* ── Create New Assignment ── *@
 <MudCard Class="mb-4">
@@ -79,51 +83,56 @@
 @* ── Assignment List ── *@
 @if (assignments is null)
 {
-    <MudProgressLinear Indeterminate="true" />
-}
-else if (!assignments.Any())
-{
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No signing assignments configured.</MudText>
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
-    <MudTable Items="@assignments" Hover="true" Striped="true" Dense="true">
-        <HeaderContent>
-            <MudTh>Name</MudTh>
-            <MudTh>Assigned To</MudTh>
-            <MudTh>Type</MudTh>
-            <MudTh>Certificate Thumbprint</MudTh>
-            <MudTh>Enabled</MudTh>
-            <MudTh>Actions</MudTh>
-        </HeaderContent>
-        <RowTemplate Context="assignment">
-            <MudTd DataLabel="Name">@assignment.Name</MudTd>
-            <MudTd DataLabel="Assigned To">
-                @if (assignment.ApiClient != null)
-                {
-                    @assignment.ApiClient.Name
-                }
-                else if (assignment.UserId.HasValue)
-                {
-                    var user = availableUsers.FirstOrDefault(u => u.Id == assignment.UserId.Value);
-                    @(user?.DisplayName ?? assignment.UserId.ToString())
-                }
-                else
-                {
-                    @("—")
-                }
-            </MudTd>
-            <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
-            <MudTd DataLabel="Certificate Thumbprint"><code>@(assignment.CertificateThumbprint ?? "—")</code></MudTd>
-            <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
-            <MudTd DataLabel="Actions">
-                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                           OnClick="@(() => StartEdit(assignment))">
-                    Edit
-                </MudButton>
-            </MudTd>
-        </RowTemplate>
-    </MudTable>
+    <MudPaper Class="mb-8">
+        @if (!assignments.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">No signing assignments configured.</MudText>
+        }
+        else
+        {
+            <MudTable Items="@assignments" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Assigned To</MudTh>
+                    <MudTh>Type</MudTh>
+                    <MudTh>Certificate Thumbprint</MudTh>
+                    <MudTh>Enabled</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="assignment">
+                    <MudTd DataLabel="Name">@assignment.Name</MudTd>
+                    <MudTd DataLabel="Assigned To">
+                        @if (assignment.ApiClient != null)
+                        {
+                            @assignment.ApiClient.Name
+                        }
+                        else if (assignment.UserId.HasValue)
+                        {
+                            var user = availableUsers.FirstOrDefault(u => u.Id == assignment.UserId.Value);
+                            @(user?.DisplayName ?? assignment.UserId.ToString())
+                        }
+                        else
+                        {
+                            @("—")
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
+                    <MudTd DataLabel="Certificate Thumbprint"><code>@(assignment.CertificateThumbprint ?? "—")</code></MudTd>
+                    <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   OnClick="@(() => StartEdit(assignment))">
+                            Edit
+                        </MudButton>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
 }
 
 @code {

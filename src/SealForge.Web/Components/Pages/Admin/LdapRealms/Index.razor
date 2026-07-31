@@ -15,32 +15,37 @@
 
 @if (realms is null)
 {
-    <MudProgressLinear Indeterminate="true" />
-}
-else if (!realms.Any())
-{
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No authentication realms configured.</MudText>
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
-    <MudTable Items="@realms" Hover="true" Striped="true" Dense="true">
-        <HeaderContent>
-            <MudTh>Name</MudTh>
-            <MudTh>Display Name</MudTh>
-            <MudTh>Built-in</MudTh>
-            <MudTh>Enabled</MudTh>
-            <MudTh>LDAP Server</MudTh>
-            <MudTh>Base DN</MudTh>
-        </HeaderContent>
-        <RowTemplate Context="realm">
-            <MudTd DataLabel="Name">@realm.Name</MudTd>
-            <MudTd DataLabel="Display Name">@realm.DisplayName</MudTd>
-            <MudTd DataLabel="Built-in">@(realm.IsBuiltIn ? "Yes" : "No")</MudTd>
-            <MudTd DataLabel="Enabled">@(realm.Enabled ? "Yes" : "No")</MudTd>
-            <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
-            <MudTd DataLabel="Base DN">@(realm.LdapBaseDn ?? "—")</MudTd>
-        </RowTemplate>
-    </MudTable>
+    <MudPaper Class="mb-8">
+        @if (!realms.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">No authentication realms configured.</MudText>
+        }
+        else
+        {
+            <MudTable Items="@realms" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Display Name</MudTh>
+                    <MudTh>Built-in</MudTh>
+                    <MudTh>Enabled</MudTh>
+                    <MudTh>LDAP Server</MudTh>
+                    <MudTh>Base DN</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="realm">
+                    <MudTd DataLabel="Name">@realm.Name</MudTd>
+                    <MudTd DataLabel="Display Name">@realm.DisplayName</MudTd>
+                    <MudTd DataLabel="Built-in">@(realm.IsBuiltIn ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Enabled">@(realm.Enabled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
+                    <MudTd DataLabel="Base DN">@(realm.LdapBaseDn ?? "—")</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
 }
 
 @code {

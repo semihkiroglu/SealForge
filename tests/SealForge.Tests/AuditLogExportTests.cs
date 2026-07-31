@@ -176,6 +176,7 @@ public class AuditLogExportContractTests
         Assert.Contains("@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]", content, StringComparison.Ordinal);
         Assert.Contains("Export Audit Log", content, StringComparison.Ordinal);
         Assert.Contains("Export format", content, StringComparison.Ordinal);
+        Assert.Contains("id=\"audit-format\"", content, StringComparison.Ordinal);
         Assert.Contains("@bind-Value=\"exportFormat\"", content, StringComparison.Ordinal);
         Assert.Contains("<MudSelectItem Value=\"@(\"csv\")\">CSV</MudSelectItem>", content, StringComparison.Ordinal);
         Assert.Contains("<MudSelectItem Value=\"@(\"json\")\">JSON</MudSelectItem>", content, StringComparison.Ordinal);

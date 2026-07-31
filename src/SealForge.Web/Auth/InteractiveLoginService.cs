@@ -22,7 +22,10 @@ public record InteractiveLoginResult(bool Success, string? FailureReason, Claims
 /// Result of validating the password stage of an interactive login.
 /// No authenticated principal is created until MFA verification succeeds.
 /// </summary>
-public record InteractiveCredentialValidationResult(bool Success, string? FailureReason);
+public record InteractiveCredentialValidationResult(
+    bool Success,
+    string? FailureReason,
+    bool RequiresMfaEnrollment = false);
 
 /// <summary>Safe realm option exposed to the login UI.</summary>
 public sealed record LoginRealmOption(Guid Id, string Name, string DisplayName);
@@ -197,9 +200,28 @@ public class InteractiveLoginService
             clientIp,
             cancellationToken);
 
+        var validatedUser = validation.User;
+        if (!validation.Success || validatedUser is null)
+        {
+            return new InteractiveCredentialValidationResult(
+                validation.Success,
+                validation.FailureReason);
+        }
+
+        var mfaState = await _db.MfaStates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                state => state.UserId == validatedUser.Id,
+                cancellationToken);
+        var requiresMfaEnrollment = mfaState is not null &&
+            !mfaState.Enrolled &&
+            !mfaState.ResetRequired &&
+            !mfaState.RecoveryCodeReenrollRequired;
+
         return new InteractiveCredentialValidationResult(
             validation.Success,
-            validation.FailureReason);
+            validation.FailureReason,
+            requiresMfaEnrollment);
     }
 
     /// <summary>
@@ -438,6 +460,19 @@ public class InteractiveLoginService
                 cancellationToken);
         }
 
+        if (!mfaState.Enrolled &&
+            !mfaState.ResetRequired &&
+            !mfaState.RecoveryCodeReenrollRequired)
+        {
+            return await CreateMfaEnrollmentSessionAsync(
+                user,
+                realm,
+                mfaState,
+                username,
+                clientIp,
+                cancellationToken);
+        }
+
         var mfaResult = _mfaPolicy.CanProceed(mfaState);
         if (!mfaResult.Allowed || !mfaState.Enrolled)
         {
@@ -532,6 +567,62 @@ public class InteractiveLoginService
         ResetRateLimit(clientIp, username);
 
         return new InteractiveLoginResult(true, null, principal);
+    }
+
+    /// <summary>
+    /// Creates a short-lived, limited interactive session for a user who has
+    /// passed the password stage but has not enrolled MFA yet. The session has
+    /// no MFA or admin claims, so it can only reach the enrollment flow.
+    /// </summary>
+    private async Task<InteractiveLoginResult> CreateMfaEnrollmentSessionAsync(
+        User user,
+        AuthRealm realm,
+        MfaState mfaState,
+        string username,
+        string? clientIp,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, user.DisplayName),
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
+            new(AuthConstants.MfaStateIdClaim, mfaState.Id.ToString()),
+            new(AuthConstants.DisplayNameClaim, user.DisplayName),
+            new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+            new(AuthConstants.AuthRealmIdClaim, realm.Id.ToString()),
+            new(AuthConstants.AuthRealmNameClaim, realm.Name),
+            new(ClaimTypes.Role, "InteractiveUser"),
+            new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
+            new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
+            new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
+        };
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            claims,
+            CookieAuthenticationDefaults.AuthenticationScheme));
+
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.InteractiveLoginSuccess,
+            AuditOutcomes.Success,
+            "User",
+            ActorUserId: user.Id,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["Realm"] = realm.Name,
+                ["MfaEnrolled"] = false,
+                ["MfaEnrollmentRequired"] = true,
+                ["LimitedEnrollmentSession"] = true
+            }),
+            cancellationToken);
+
+        ResetRateLimit(clientIp, username);
+        return new InteractiveLoginResult(
+            true,
+            "MFA enrollment is required",
+            principal);
     }
 
     /// <summary>
