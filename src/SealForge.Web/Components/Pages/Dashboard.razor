@@ -56,6 +56,19 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" data-testid="dashboard-stat-progress">
+                <div class="sf-stat-card__body">
+                    <div class="sf-stat-card__header">
+                        <span class="sf-stat-card__label">In progress</span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.PendingActions" Size="Size.Small" /></span>
+                    </div>
+                    <span class="sf-stat-card__value">@_statistics.Personal.InProgressJobs</span>
+                    <div class="sf-stat-card__meta">Queued or currently processing</div>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" md="3">
             <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-ready">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
@@ -69,19 +82,6 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--info" Elevation="0" data-testid="dashboard-stat-progress">
-                <div class="sf-stat-card__body">
-                    <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">In progress</span>
-                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.PendingActions" Size="Size.Small" /></span>
-                    </div>
-                    <span class="sf-stat-card__value">@_statistics.Personal.InProgressJobs</span>
-                    <div class="sf-stat-card__meta">Queued or currently processing</div>
-                </div>
-            </MudPaper>
-        </MudItem>
-
-        <MudItem xs="12" sm="6" md="3">
             <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-failed">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
@@ -90,6 +90,19 @@ else
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.FailedJobs</span>
                     <div class="sf-stat-card__meta">Jobs that require attention</div>
+                </div>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" sm="6" md="3">
+            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-expired">
+                <div class="sf-stat-card__body">
+                    <div class="sf-stat-card__header">
+                        <span class="sf-stat-card__label">Expired or cancelled</span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
+                    </div>
+                    <span class="sf-stat-card__value">@_statistics.Personal.ExpiredCancelledJobs</span>
+                    <div class="sf-stat-card__meta">Cancelled jobs or past retention</div>
                 </div>
             </MudPaper>
         </MudItem>
@@ -139,6 +152,19 @@ else
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.FailedJobs</span>
                         <div class="sf-stat-card__meta">Failed or token-blocked jobs</div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-system-expired">
+                    <div class="sf-stat-card__body">
+                        <div class="sf-stat-card__header">
+                            <span class="sf-stat-card__label">System expired or cancelled</span>
+                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
+                        </div>
+                        <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>
+                        <div class="sf-stat-card__meta">Cancelled jobs or past retention</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -264,9 +290,12 @@ else
         var failedJobs = await jobs.CountAsync(job =>
             job.Status == SigningJobStatus.Failed ||
             job.Status == SigningJobStatus.BlockedByTokenState);
+        var expiredCancelledJobs = await jobs.CountAsync(job =>
+            job.Status == SigningJobStatus.Cancelled ||
+            job.Status == SigningJobStatus.Expired);
         var last24HourJobs = await jobs.CountAsync(job => job.CreatedAt >= cutoff);
 
-        return new ScopeStatistics(totalJobs, readyJobs, inProgressJobs, failedJobs, last24HourJobs);
+        return new ScopeStatistics(totalJobs, readyJobs, inProgressJobs, failedJobs, expiredCancelledJobs, last24HourJobs);
     }
 
     private static Guid? ParseUserId(ClaimsPrincipal principal)
@@ -285,5 +314,6 @@ else
         int ReadyJobs,
         int InProgressJobs,
         int FailedJobs,
+        int ExpiredCancelledJobs,
         int Last24HourJobs);
 }
