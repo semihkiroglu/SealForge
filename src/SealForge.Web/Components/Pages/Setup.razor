@@ -136,30 +136,14 @@
             {
                 <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
             }
-            @if (!string.IsNullOrEmpty(TotpQrCodeBase64))
-            {
-                <div class="d-flex justify-center mb-4">
-                    <img src="data:image/png;base64,@TotpQrCodeBase64"
-                         alt="TOTP QR Code"
-                         style="width: 200px; height: 200px; image-rendering: pixelated;" />
-                </div>
-            }
-            <MudTextField Value="@TotpSecret" Label="Secret Key" Variant="Variant.Outlined"
-                          ReadOnly="true" Margin="Margin.Dense" Class="font-monospace mb-4" />
-            <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="CopyTotpSecret" Class="mb-4">
-                Copy Secret
-            </MudButton>
-            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">
-                Scan the QR code with your authenticator app, or enter the secret key manually.
-            </MudText>
-            <_TotpCodeInput Value="@TotpCodeInput" ValueChanged="@OnTotpCodeInputChanged" OnEnterKeyDown="OnSetupKeyDown" Class="mb-4" />
-            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-6">
-                Enter the 6-digit code from your authenticator app to verify.
-            </MudText>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="VerifyTotpAsync"
-                       Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
-                @(IsProcessing ? "Verifying..." : "Verify & Complete Setup")
-            </MudButton>
+            <_MfaEnrollmentPanel QrCodeBase64="@TotpQrCodeBase64"
+                                 Secret="@TotpSecret"
+                                 TotpCode="@TotpCodeInput"
+                                 TotpCodeChanged="@OnTotpCodeInputChanged"
+                                 IsVerifying="@IsProcessing"
+                                 InstructionText="Scan the QR code with your authenticator app, or enter the secret key manually."
+                                 OnVerify="VerifyTotpAsync"
+                                 OnCopySecret="CopyTotpSecret" />
         </MudStep>
 
         <MudStep Title="Recovery Codes">
