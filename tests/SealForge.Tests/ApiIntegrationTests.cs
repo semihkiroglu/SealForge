@@ -156,7 +156,7 @@ public class ApiIntegrationTests : IAsyncLifetime
                 "integration-test-client",
                 prefix,
                 hash,
-                scopes: $"{ApiScopes.Submit};{ApiScopes.Status};{ApiScopes.Download}"));
+                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}"));
 
             var disabledClient = new ApiClient("disabled-test-client", disabledPrefix, disabledHash);
             disabledClient.Disable();
@@ -175,12 +175,12 @@ public class ApiIntegrationTests : IAsyncLifetime
                 "submit-only-test-client",
                 submitOnlyPrefix,
                 submitOnlyHash,
-                scopes: ApiScopes.Submit));
+                scopes: ApiScope.Submit.GetName()));
             db.ApiClients.Add(new ApiClient(
                 "status-only-test-client",
                 statusOnlyPrefix,
                 statusOnlyHash,
-                scopes: ApiScopes.Status));
+                scopes: ApiScope.Status.GetName()));
             db.SaveChanges();
         }
     }

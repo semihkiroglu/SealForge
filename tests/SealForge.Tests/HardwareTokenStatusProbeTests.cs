@@ -17,7 +17,7 @@ public sealed class HardwareTokenStatusProbeTests
 
         var status = await probe.GetStatusAsync();
 
-        Assert.Equal(HardwareTokenStatusResponse.NotConfiguredStatus, status.Status);
+        Assert.Equal(HardwareTokenStatus.NotConfigured, status.Status);
         Assert.False(status.ModuleConfigured);
         Assert.False(status.ConfigurationComplete);
         Assert.False(status.TokenDetected);
@@ -50,7 +50,7 @@ public sealed class HardwareTokenStatusProbeTests
 
             var status = await probe.GetStatusAsync();
 
-            Assert.Equal(HardwareTokenStatusResponse.NotDetectedStatus, status.Status);
+            Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
             Assert.True(status.ModuleConfigured);
             Assert.False(status.ModuleAvailable);
             Assert.True(status.ConfigurationComplete);

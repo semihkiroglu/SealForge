@@ -12,9 +12,9 @@ public class ApiScopeEndpointMappingTests
         Assert.Contains("v1Api.MapPost(\"/signing-jobs\"", program, StringComparison.Ordinal);
         Assert.Contains("v1Api.MapGet(\"/signing-jobs/{jobId:guid}\"", program, StringComparison.Ordinal);
         Assert.Contains("v1Api.MapGet(\"/signing-jobs/{jobId:guid}/download\"", program, StringComparison.Ordinal);
-        Assert.Contains(".RequireApiScope(ApiScopes.Submit)", program, StringComparison.Ordinal);
-        Assert.Contains(".RequireApiScope(ApiScopes.Status)", program, StringComparison.Ordinal);
-        Assert.Contains(".RequireApiScope(ApiScopes.Download)", program, StringComparison.Ordinal);
+        Assert.Contains(".RequireApiScope(ApiScope.Submit)", program, StringComparison.Ordinal);
+        Assert.Contains(".RequireApiScope(ApiScope.Status)", program, StringComparison.Ordinal);
+        Assert.Contains(".RequireApiScope(ApiScope.Download)", program, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,11 +1,26 @@
+using System.Text.Json.Serialization;
+
 namespace SealForge.Application.Dtos;
+
+/// <summary>
+/// Hardware token operational status for UI display and API responses.
+/// Enum member names match the serialized string values exactly.
+/// </summary>
+public enum HardwareTokenStatus
+{
+    Detected,
+    NotDetected,
+    NotConfigured,
+    Unavailable
+}
 
 /// <summary>
 /// Sanitized hardware-token status returned by the worker status endpoint.
 /// It never contains the PIN or the contents of the PIN secret file.
 /// </summary>
 public sealed record HardwareTokenStatusResponse(
-    string Status,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
+    HardwareTokenStatus Status,
     bool ModuleConfigured,
     bool ModuleAvailable,
     bool ConfigurationComplete,
@@ -24,13 +39,8 @@ public sealed record HardwareTokenStatusResponse(
     string? Message,
     DateTimeOffset CheckedAtUtc)
 {
-    public const string DetectedStatus = "Detected";
-    public const string NotDetectedStatus = "NotDetected";
-    public const string NotConfiguredStatus = "NotConfigured";
-    public const string UnavailableStatus = "Unavailable";
-
     public static HardwareTokenStatusResponse Unavailable(string message) => new(
-        UnavailableStatus,
+        HardwareTokenStatus.Unavailable,
         ModuleConfigured: false,
         ModuleAvailable: false,
         ConfigurationComplete: false,

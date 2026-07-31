@@ -90,17 +90,17 @@
 
     private string TokenStatusLabel => tokenStatus?.Status switch
     {
-        HardwareTokenStatusResponse.DetectedStatus => "Detected",
-        HardwareTokenStatusResponse.NotConfiguredStatus => "Not configured",
-        HardwareTokenStatusResponse.NotDetectedStatus => "Not detected",
+        HardwareTokenStatus.Detected => "Detected",
+        HardwareTokenStatus.NotConfigured => "Not configured",
+        HardwareTokenStatus.NotDetected => "Not detected",
         _ => "Unavailable"
     };
 
     private Color TokenStatusColor => tokenStatus?.Status switch
     {
-        HardwareTokenStatusResponse.DetectedStatus => Color.Success,
-        HardwareTokenStatusResponse.NotConfiguredStatus => Color.Warning,
-        HardwareTokenStatusResponse.NotDetectedStatus => Color.Error,
+        HardwareTokenStatus.Detected => Color.Success,
+        HardwareTokenStatus.NotConfigured => Color.Warning,
+        HardwareTokenStatus.NotDetected => Color.Error,
         _ => Color.Default
     };
 
@@ -113,7 +113,7 @@
 
     private string PinStatusLabel => tokenStatus is null
         ? "Loading..."
-        : tokenStatus.Status == HardwareTokenStatusResponse.UnavailableStatus
+        : tokenStatus.Status == HardwareTokenStatus.Unavailable
             ? "Unavailable"
             : !tokenStatus.PinSecretFileConfigured
             ? "Not configured"
@@ -128,7 +128,7 @@
                             : "Configured and readable";
 
     private Color PinStatusColor => tokenStatus is null ||
-        tokenStatus.Status == HardwareTokenStatusResponse.UnavailableStatus
+        tokenStatus.Status == HardwareTokenStatus.Unavailable
             ? Color.Default
             : !tokenStatus.PinSecretFileConfigured ||
               !tokenStatus.PinSecretFileExists ||

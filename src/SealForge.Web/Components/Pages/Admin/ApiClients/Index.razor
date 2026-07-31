@@ -7,6 +7,7 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @using Microsoft.AspNetCore.Authorization
+@using System.Linq
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject AdminApiClientService ApiClientService
@@ -87,8 +88,14 @@ else
                 <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
             </div>
             <div class="mb-3">
-                <MudTextField @bind-Value="createScopes" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Scopes (semicolon-separated)" Placeholder="e.g. sign;download;health:read" />
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty for default scope. Separate with semicolons.</MudText>
+                <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="createScopes" Variant="Variant.Outlined" FullWidth="true"
+                           Label="Scopes" AnchorOrigin="Origin.BottomCenter" Class="sf-scope-select">
+                    @foreach (var scope in Enum.GetValues<ApiScope>())
+                    {
+                        <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">No scopes selected — the key cannot access any API endpoints.</MudText>
             </div>
             <div class="mb-3">
                 <MudDatePicker @bind-Date="createExpiry" Variant="Variant.Outlined" Label="Expiry (optional)" />
@@ -153,7 +160,7 @@ else
     private bool showCreateDialog;
     private bool isCreating;
     private string createName = string.Empty;
-    private string createScopes = string.Empty;
+    private IReadOnlyCollection<ApiScope> createScopes = new HashSet<ApiScope>();
     private string createIpAllowlist = string.Empty;
     private DateTime? createExpiry;
 
@@ -184,7 +191,7 @@ else
     {
         StatusMessage = null;
         createName = string.Empty;
-        createScopes = string.Empty;
+        createScopes = new HashSet<ApiScope>();
         createIpAllowlist = string.Empty;
         createExpiry = null;
         showCreateDialog = true;
@@ -228,9 +235,13 @@ else
                 ? new DateTimeOffset(createExpiry.Value, TimeSpan.Zero)
                 : null;
 
+            var scopesString = createScopes.Any()
+                ? string.Join(";", createScopes.Select(s => s.GetName()))
+                : null;
+
             var result = await ApiClientService.CreateAsync(
                 createName.Trim(),
-                string.IsNullOrWhiteSpace(createScopes) ? null : createScopes.Trim(),
+                scopesString,
                 expiry,
                 string.IsNullOrWhiteSpace(createIpAllowlist) ? null : createIpAllowlist.Trim());
 

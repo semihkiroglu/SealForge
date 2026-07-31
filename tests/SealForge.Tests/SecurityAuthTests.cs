@@ -3317,13 +3317,13 @@ public class ApiKeyAuthenticationHandlerTests
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
 
-        var client = new ApiClient("test-client", apiKey[..10], hash, scopes: ApiScopes.Submit);
+        var client = new ApiClient("test-client", apiKey[..10], hash, scopes: ApiScope.Submit.GetName());
         db.ApiClients.Add(client);
         db.SaveChanges();
 
         var context = new DefaultHttpContext();
         context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
-        SetApiScope(context, ApiScopes.Submit);
+        SetApiScope(context, ApiScope.Submit.GetName());
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
         await handler.InitializeAsync(scheme, context);
 
@@ -3463,7 +3463,7 @@ public class ApiKeyAuthenticationHandlerTests
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
 
-        var client = new ApiClient("ip-blocked-client", apiKey[..10], hash, scopes: ApiScopes.Submit);
+        var client = new ApiClient("ip-blocked-client", apiKey[..10], hash, scopes: ApiScope.Submit.GetName());
         // Set IpAllowlist via reflection (private set in domain)
         var ipField = typeof(ApiClient).GetField("<IpAllowlist>k__BackingField",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -3475,7 +3475,7 @@ public class ApiKeyAuthenticationHandlerTests
         context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
         context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.99");
         context.Request.Headers["X-Forwarded-For"] = "10.0.0.1";
-        SetApiScope(context, ApiScopes.Submit);
+        SetApiScope(context, ApiScope.Submit.GetName());
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
         await handler.InitializeAsync(scheme, context);
 
@@ -3500,7 +3500,7 @@ public class ApiKeyAuthenticationHandlerTests
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
 
-        var client = new ApiClient("ip-allowed-client", apiKey[..10], hash, scopes: ApiScopes.Submit);
+        var client = new ApiClient("ip-allowed-client", apiKey[..10], hash, scopes: ApiScope.Submit.GetName());
         var ipField = typeof(ApiClient).GetField("<IpAllowlist>k__BackingField",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         ipField.SetValue(client, "192.0.2.10");
@@ -3511,7 +3511,7 @@ public class ApiKeyAuthenticationHandlerTests
         context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
         context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("192.0.2.10");
         context.Request.Headers["X-Forwarded-For"] = "198.51.100.10, 192.0.2.10";
-        SetApiScope(context, ApiScopes.Submit);
+        SetApiScope(context, ApiScope.Submit.GetName());
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
         await handler.InitializeAsync(scheme, context);
 
@@ -3530,7 +3530,7 @@ public class ApiKeyAuthenticationHandlerTests
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
 
-        var client = new ApiClient("ip-spoofed-client", apiKey[..10], hash, scopes: ApiScopes.Submit);
+        var client = new ApiClient("ip-spoofed-client", apiKey[..10], hash, scopes: ApiScope.Submit.GetName());
         var ipField = typeof(ApiClient).GetField("<IpAllowlist>k__BackingField",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         ipField.SetValue(client, "10.0.0.1");
@@ -3541,7 +3541,7 @@ public class ApiKeyAuthenticationHandlerTests
         context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
         context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("198.51.100.10");
         context.Request.Headers["X-Forwarded-For"] = "10.0.0.1";
-        SetApiScope(context, ApiScopes.Submit);
+        SetApiScope(context, ApiScope.Submit.GetName());
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
         await handler.InitializeAsync(scheme, context);
 
@@ -3560,7 +3560,7 @@ public class ApiKeyAuthenticationHandlerTests
         var apiKey = "sf_test-missing-endpoint-scope-123";
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
-        db.ApiClients.Add(new ApiClient("missing-endpoint-scope-client", apiKey[..10], hash, scopes: ApiScopes.Submit));
+        db.ApiClients.Add(new ApiClient("missing-endpoint-scope-client", apiKey[..10], hash, scopes: ApiScope.Submit.GetName()));
         db.SaveChanges();
 
         var context = new DefaultHttpContext();
@@ -3582,12 +3582,12 @@ public class ApiKeyAuthenticationHandlerTests
         var apiKey = "sf_test-missing-required-scope-123";
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
-        db.ApiClients.Add(new ApiClient("missing-required-scope-client", apiKey[..10], hash, scopes: ApiScopes.Submit));
+        db.ApiClients.Add(new ApiClient("missing-required-scope-client", apiKey[..10], hash, scopes: ApiScope.Submit.GetName()));
         db.SaveChanges();
 
         var context = new DefaultHttpContext();
         context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
-        SetApiScope(context, ApiScopes.Status);
+        SetApiScope(context, ApiScope.Status.GetName());
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
         await handler.InitializeAsync(scheme, context);
 
@@ -3596,10 +3596,10 @@ public class ApiKeyAuthenticationHandlerTests
         Assert.True(result.Succeeded);
         Assert.Contains(result.Principal!.Claims, claim =>
             claim.Type == ClaimTypes.Role &&
-            string.Equals(claim.Value, ApiScopes.Submit, StringComparison.OrdinalIgnoreCase));
+            string.Equals(claim.Value, ApiScope.Submit.GetName(), StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(result.Principal.Claims, claim =>
             claim.Type == ClaimTypes.Role &&
-            string.Equals(claim.Value, ApiScopes.Status, StringComparison.OrdinalIgnoreCase));
+            string.Equals(claim.Value, ApiScope.Status.GetName(), StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -3609,12 +3609,12 @@ public class ApiKeyAuthenticationHandlerTests
         var apiKey = "sf_test-allowed-required-scope-123";
         var hasher = new TestApiKeyHasher();
         var hash = hasher.Hash(apiKey);
-        db.ApiClients.Add(new ApiClient("allowed-required-scope-client", apiKey[..10], hash, scopes: ApiScopes.Status));
+        db.ApiClients.Add(new ApiClient("allowed-required-scope-client", apiKey[..10], hash, scopes: ApiScope.Status.GetName()));
         db.SaveChanges();
 
         var context = new DefaultHttpContext();
         context.Request.Headers["Authorization"] = $"Bearer {apiKey}";
-        SetApiScope(context, ApiScopes.Status);
+        SetApiScope(context, ApiScope.Status.GetName());
         var scheme = new AuthenticationScheme(AuthConstants.ApiKeyScheme, null, typeof(ApiKeyAuthenticationHandler));
         await handler.InitializeAsync(scheme, context);
 

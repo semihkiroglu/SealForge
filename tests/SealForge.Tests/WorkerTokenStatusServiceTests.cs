@@ -11,7 +11,7 @@ public sealed class WorkerTokenStatusServiceTests
     public async Task GetStatusAsync_DeserializesWorkerResponse()
     {
         var expected = new HardwareTokenStatusResponse(
-            HardwareTokenStatusResponse.DetectedStatus,
+            HardwareTokenStatus.Detected,
             ModuleConfigured: true,
             ModuleAvailable: true,
             ConfigurationComplete: true,
@@ -37,7 +37,7 @@ public sealed class WorkerTokenStatusServiceTests
 
         var result = await service.GetStatusAsync();
 
-        Assert.Equal(HardwareTokenStatusResponse.DetectedStatus, result.Status);
+        Assert.Equal(HardwareTokenStatus.Detected, result.Status);
         Assert.Equal("Test token", result.TokenLabel);
         Assert.True(result.CertificateThumbprintMatches);
     }
@@ -50,7 +50,7 @@ public sealed class WorkerTokenStatusServiceTests
 
         var result = await service.GetStatusAsync();
 
-        Assert.Equal(HardwareTokenStatusResponse.UnavailableStatus, result.Status);
+        Assert.Equal(HardwareTokenStatus.Unavailable, result.Status);
         Assert.Contains("unexpected response", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
