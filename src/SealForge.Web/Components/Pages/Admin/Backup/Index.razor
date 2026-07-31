@@ -15,6 +15,22 @@
 @inject PostgreSqlBackupRestoreService BackupRestoreService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Backup &amp; Restore</MudText>
+<div class="d-flex align-center justify-space-between mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Create and restore PostgreSQL database backups.</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
+               Disabled="@IsBusy"
+               OnClick="@CreateBackupAsync">
+        @if (IsBusy)
+        {
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
+            <span>Creating backup…</span>
+        }
+        else
+        {
+            <span>Create Backup</span>
+        }
+    </MudButton>
+</div>
 
 @if (MaintenanceMode.IsEnabled)
 {
@@ -37,19 +53,6 @@
             Create a custom-format PostgreSQL dump and download it directly. The temporary
             server-side file is deleted after the download completes; no backup list is kept.
         </MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   Disabled="@IsBusy"
-                   OnClick="@CreateBackupAsync">
-            @if (IsBusy)
-            {
-                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
-                <span>Creating backup…</span>
-            }
-            else
-            {
-                <span>Create Backup</span>
-            }
-        </MudButton>
         <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
             Last backup: @(LastBackupAt?.ToString("u") ?? "Not recorded")
         </MudText>
