@@ -17,7 +17,7 @@
         <div>
             <MudText Typo="Typo.h4" GutterBottom="true">System health</MudText>
             <MudText Typo="Typo.body1" Class="mud-text-secondary">
-                Live dependency metrics for the database, worker, storage volumes, and TLS certificate.
+                Live status of the system's core services and dependencies.
             </MudText>
         </div>
         <div class="sf-health-actions">
@@ -27,11 +27,6 @@
                        Disabled="@_loading"
                        data-testid="health-refresh">
                 @(_loading ? "Refreshing..." : "Refresh")
-            </MudButton>
-            <MudButton Href="/health" Variant="Variant.Text" Color="Color.Primary"
-                       StartIcon="@Icons.Material.Filled.OpenInNew"
-                       data-testid="health-endpoint-link">
-                Open /health endpoint
             </MudButton>
         </div>
     </div>

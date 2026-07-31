@@ -588,6 +588,8 @@ html[data-theme-mode="light"] {
     --sf-health-accent: var(--sf-accent);
     width: 100%;
     min-height: 25rem;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     border: 1px solid var(--sf-border);
     border-top: 3px solid var(--sf-health-accent);
