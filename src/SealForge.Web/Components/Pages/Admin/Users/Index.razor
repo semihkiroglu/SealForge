@@ -401,6 +401,13 @@ else
     </MudOverlay>
 }
 
+@* High-risk admin mutations require fresh MFA re-verification. *@
+<_MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private List<UserRow>? users;
     private MudForm? _createUserForm;
@@ -434,6 +441,9 @@ else
     private bool _mfaReverificationAccepted;
     private bool _mfaActionBusy;
     private MfaAction _pendingMfaAction;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingRowAction;
 
     private IEnumerable<UserRow> FilteredUsers
     {
@@ -610,10 +620,19 @@ else
 
     private async Task ToggleEnable(Guid userId, bool enable)
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!EnsureFreshMfa(
+                () => ToggleEnableCore(userId, enable),
+                enable ? "enabling this user" : "disabling this user"))
+        {
             return;
+        }
+
+        await ToggleEnableCore(userId, enable);
+    }
+
+    private async Task ToggleEnableCore(Guid userId, bool enable)
+    {
+        StatusMessage = null;
 
         var result = await UserManagementService.SetEnabledAsync(userId, enable);
         if (result.Succeeded)
@@ -633,10 +652,19 @@ else
 
     private async Task ToggleAdmin(Guid userId, bool makeAdmin)
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!EnsureFreshMfa(
+                () => ToggleAdminCore(userId, makeAdmin),
+                makeAdmin ? "granting administrator access" : "revoking administrator access"))
+        {
             return;
+        }
+
+        await ToggleAdminCore(userId, makeAdmin);
+    }
+
+    private async Task ToggleAdminCore(Guid userId, bool makeAdmin)
+    {
+        StatusMessage = null;
 
         var result = await UserManagementService.SetAdminRoleAsync(userId, makeAdmin);
         if (result.Succeeded)
@@ -656,10 +684,19 @@ else
 
     private async Task GenerateResetCode(Guid userId, string displayName)
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!EnsureFreshMfa(
+                () => GenerateResetCodeCore(userId, displayName),
+                "generating a password reset code"))
+        {
             return;
+        }
+
+        await GenerateResetCodeCore(userId, displayName);
+    }
+
+    private async Task GenerateResetCodeCore(Guid userId, string displayName)
+    {
+        StatusMessage = null;
 
         var adminUserId = GetAdminUserId();
         if (adminUserId == null)
@@ -686,16 +723,39 @@ else
         }
     }
 
-    private bool RequireFreshMfa()
+    private bool EnsureFreshMfa(Func<Task> action, string actionDescription)
     {
-        if (!HasFreshMfa())
+        if (HasFreshMfa())
         {
-            StatusMessage = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
-            StatusMessageIsError = true;
-            return false;
+            return true;
         }
 
-        return true;
+        _pendingRowAction = action;
+        _mfaActionDescription = actionDescription;
+        _showMfaReVerification = true;
+        return false;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingRowAction;
+        _pendingRowAction = null;
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingRowAction = null;
+        return Task.CompletedTask;
     }
 
     private async Task RefreshUsers()
