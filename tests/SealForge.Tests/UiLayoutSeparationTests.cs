@@ -433,9 +433,9 @@ public class UiLayoutSeparationTests
     }
 
     [Theory]
-    [InlineData("Setup.razor", 7)]
-    [InlineData("Login.razor", 4)]
-    [InlineData("MfaReenroll.razor", 1)]
+    [InlineData("Setup.razor", 6)]
+    [InlineData("Login.razor", 3)]
+    [InlineData("MfaReenroll.razor", 0)]
     [InlineData("PasswordReset.razor", 3)]
     public void EnterActions_AreScopedToInputsWithImmediateBinding(string pageFile, int expectedInputCount)
     {

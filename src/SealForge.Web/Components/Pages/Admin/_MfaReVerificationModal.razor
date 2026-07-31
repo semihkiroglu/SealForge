@@ -19,17 +19,12 @@
                 </MudAlert>
             }
 
-            <MudTextField @bind-Value="Code"
-                          Label="TOTP code"
-                          Placeholder="000000"
-                          Variant="Variant.Outlined"
-                          InputType="InputType.Text"
-                          MaxLength="6"
-                          Immediate="true"
-                          FullWidth="true"
-                          Class="mt-4"
-                          Disabled="@IsVerifying"
-                          OnKeyDown="HandleKeyDown" />
+            <_TotpCodeInput Value="@Code"
+                            ValueChanged="@OnCodeChanged"
+                            Disabled="@IsVerifying"
+                            FullWidth="true"
+                            OnEnterKeyDown="HandleKeyDown"
+                            Class="mt-4" />
 
             <MudText Typo="Typo.caption" Class="mt-2 mud-text-secondary">
                 Invalid attempts: @AttemptCount/@MfaReVerificationService.MaxAttempts
@@ -82,6 +77,11 @@
             .Where(character => character is >= '0' and <= '9')
             .Take(6)
             .ToArray());
+    }
+
+    private void OnCodeChanged(string value)
+    {
+        Code = value;
     }
 
     protected override void OnParametersSet()

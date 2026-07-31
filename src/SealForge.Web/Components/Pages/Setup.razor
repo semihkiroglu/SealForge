@@ -28,7 +28,7 @@
 
 <MudPaper Class="setup-card pa-8 sf-page-card sf-page-card--setup" Elevation="3">
 
-    @* ── Step Indicator ─────────────────────────── *@
+    @* -- Step Indicator -- *@
     <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ScrollableNavigation="false"
                 CenterLabels="true" NavClass="setup-stepper-nav" Class="setup-stepper"
                 ShowResetButton="false" ShowSkip="false">
@@ -152,9 +152,7 @@
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-4">
                 Scan the QR code with your authenticator app, or enter the secret key manually.
             </MudText>
-            <MudTextField @bind-Value="TotpCodeInput" Label="Verification Code" Variant="Variant.Outlined"
-                          Placeholder="000000" MaxLength="6" Margin="Margin.Dense"
-                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
+            <_TotpCodeInput Value="@TotpCodeInput" ValueChanged="@OnTotpCodeInputChanged" OnEnterKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-6">
                 Enter the 6-digit code from your authenticator app to verify.
             </MudText>
@@ -220,6 +218,11 @@
     private bool IsRestoreMode { get; set; }
     private IBrowserFile? SelectedBackup { get; set; }
     private string? RestoreErrorMessage { get; set; }
+
+    private void OnTotpCodeInputChanged(string value)
+    {
+        TotpCodeInput = value;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -422,7 +425,6 @@
             var secretKey = KeyGeneration.GenerateRandomKey(20);
             TotpSecret = Base32Encoding.ToString(secretKey);
 
-            // Generate QR code for TOTP enrollment
             var issuer = Uri.EscapeDataString("SealForge");
             var account = Uri.EscapeDataString(AdminUsername ?? "admin");
             var otpauthUri = $"otpauth://totp/{issuer}:{account}?secret={TotpSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
@@ -461,9 +463,6 @@
         StateHasChanged();
         try
         {
-            // Enrollment confirmation intentionally validates without consuming
-            // the step: the credential has not been persisted yet, and the user
-            // must be able to use the same current step for their first login.
             var verification = TotpVerificationService.VerifyEnrollmentCode(TotpSecret, TotpCodeInput);
             if (verification.Outcome != TotpVerificationOutcome.Accepted)
             {
