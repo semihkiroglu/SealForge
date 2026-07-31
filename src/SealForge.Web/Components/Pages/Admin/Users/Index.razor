@@ -6,6 +6,7 @@
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Components.Pages.Admin
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
@@ -85,25 +86,181 @@ else
             <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
             <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
             <MudTd DataLabel="Actions">
-                <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                           Color="@(context.Enabled ? Color.Error : Color.Success)"
-                           @onclick="() => ToggleEnable(context.Id, !context.Enabled)">
-                    @(context.Enabled ? "Disable" : "Enable")
-                </MudButton>
-                <MudButton Size="Size.Small"
-                           Variant="@(context.IsAdmin ? Variant.Filled : Variant.Outlined)"
-                           Color="@(context.IsAdmin ? Color.Warning : Color.Primary)" Class="ms-1"
-                           @onclick="() => ToggleAdmin(context.Id, !context.IsAdmin)">
-                    @(context.IsAdmin ? "Revoke Admin" : "Make Admin")
-                </MudButton>
-                <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ms-1"
-                           @onclick="() => GenerateResetCode(context.Id, context.DisplayName)">
-                    Generate Reset Code
-                </MudButton>
+                <MudMenu>
+                    <ActivatorContent Context="menuContext">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                   EndIcon="@Icons.Material.Filled.ArrowDropDown"
+                                   OnClick="@menuContext.ToggleAsync">
+                            Row actions
+                        </MudButton>
+                    </ActivatorContent>
+                    <ChildContent>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="px-4 py-2 font-weight-bold">
+                            @context.Email (@context.DisplayName)
+                        </MudText>
+                        <MudDivider />
+                        <MudMenuItem OnClick="@(() => ShowDetailAsync(context))">
+                            <MudIcon Icon="@Icons.Material.Filled.Badge" Size="Size.Small" Class="mr-2" />
+                            View Details
+                        </MudMenuItem>
+                        <MudMenuItem OnClick="@(() => ToggleEnable(context.Id, !context.Enabled))">
+                            <MudIcon Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small" Class="mr-2" />
+                            @(context.Enabled ? "Disable" : "Enable")
+                        </MudMenuItem>
+                        <MudMenuItem OnClick="@(() => ToggleAdmin(context.Id, !context.IsAdmin))">
+                            <MudIcon Icon="@Icons.Material.Filled.AdminPanelSettings" Size="Size.Small" Class="mr-2" />
+                            @(context.IsAdmin ? "Revoke Admin" : "Make Admin")
+                        </MudMenuItem>
+                        <MudMenuItem OnClick="@(() => GenerateResetCode(context.Id, context.DisplayName))">
+                            <MudIcon Icon="@Icons.Material.Filled.Key" Size="Size.Small" Class="mr-2" />
+                            Generate Reset Code
+                        </MudMenuItem>
+                    </ChildContent>
+                </MudMenu>
             </MudTd>
         </RowTemplate>
     </MudTable>
 }
+
+@if (showDetailDialog && _selectedUser is not null)
+{
+    <MudOverlay Visible="@showDetailDialog">
+        <MudPaper Class="pa-6" Style="min-width: 600px; max-width: 700px; margin: 8vh auto;">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="CloseDetail" aria-label="Close user details" />
+            </div>
+
+            <MudTabs Rounded="true" Elevation="0">
+                <MudTabPanel Text="User Info">
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" md="6">
+                            <MudTextField T="string" Value="@_selectedUser.DisplayName" Label="Display Name"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudTextField T="string" Value="@_selectedUser.Email" Label="Email"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField T="string" Value="@_selectedUser.Id.ToString()" Label="User ID"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@GetYesNo(_selectedUser.Enabled)" Label="Enabled"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@GetYesNo(_selectedUser.IsAdmin)" Label="Admin"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@GetYesNo(_selectedMfaState?.Enrolled)" Label="MFA Enrolled"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@_selectedUser.CreatedAt.ToString("g")" Label="Created At"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField T="string" Value="@TruncateSecurityStamp(_selectedUser.SecurityStamp)" Label="Security Stamp"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField T="string" Value="@GetLastActivityDisplay()" Label="Last activity / updated"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                    </MudGrid>
+                </MudTabPanel>
+
+                <MudTabPanel Text="MFA Management">
+                    @if (_selectedMfaState is null)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true">
+                            MFA state is not available for this user.
+                        </MudAlert>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="@GetMfaHealthSeverity(_selectedMfaState)" Dense="true" Class="mb-4">
+                            @GetMfaHealthMessage(_selectedMfaState)
+                        </MudAlert>
+
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6">
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Enrolled</MudText>
+                                <MudChip T="string" Color="@(_selectedMfaState.Enrolled ? Color.Success : Color.Error)" Size="Size.Small">
+                                    @GetYesNo(_selectedMfaState.Enrolled)
+                                </MudChip>
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Reset Required</MudText>
+                                <MudText Typo="Typo.body1">@GetYesNo(_selectedMfaState.ResetRequired)</MudText>
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Recovery Re-enroll Required</MudText>
+                                <MudText Typo="Typo.body1">@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)</MudText>
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Last Updated</MudText>
+                                <MudText Typo="Typo.body1">@_selectedMfaState.UpdatedAt.ToString("g")</MudText>
+                            </MudItem>
+                        </MudGrid>
+
+                        <MudDivider Class="my-4" />
+                        <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
+                        <div class="d-flex flex-wrap" style="gap: 8px;">
+                            <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                                       StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
+                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
+                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
+                                Reset MFA
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Refresh"
+                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
+                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
+                                Reset Recovery Codes
+                            </MudButton>
+                        </div>
+                    }
+                </MudTabPanel>
+            </MudTabs>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (showMfaConfirmationDialog && _selectedUser is not null)
+{
+    <MudOverlay Visible="@showMfaConfirmationDialog">
+        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+            <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+            <MudText Typo="Typo.body1" Class="mt-3">
+                Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
+                <strong>@_selectedUser.DisplayName</strong>?
+            </MudText>
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                This is a high-risk administrator action. Fresh MFA verification may be required before it is executed.
+            </MudAlert>
+            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_mfaActionBusy"
+                           OnClick="CancelMfaConfirmation">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@_mfaActionBusy"
+                           OnClick="ConfirmMfaActionAsync">
+                    Confirm
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+<_MfaReVerificationModal @bind-Visible="_showMfaReVerificationModal"
+                         ActionDescription="@GetPendingMfaActionDescription()"
+                         OnVerified="HandleMfaReverifiedAsync"
+                         OnCancelled="HandleMfaReverificationCancelledAsync" />
 
 @if (showResetCodeDialog)
 {
@@ -146,6 +303,14 @@ else
     private string? generatedPlaintextCode;
     private string? resetCodeTargetUser;
     private Guid resetCodeTargetUserId;
+    private User? _selectedUser;
+    private MfaState? _selectedMfaState;
+    private bool showDetailDialog;
+    private bool showMfaConfirmationDialog;
+    private bool _showMfaReVerificationModal;
+    private bool _mfaReverificationAccepted;
+    private bool _mfaActionBusy;
+    private MfaAction _pendingMfaAction;
 
     private IEnumerable<UserRow> FilteredUsers
     {
@@ -303,6 +468,295 @@ else
         users = await LoadUsersAsync();
     }
 
+    private async Task ShowDetailAsync(UserRow row)
+    {
+        StatusMessage = null;
+        _selectedUser = await Db.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(user => user.Id == row.Id);
+
+        if (_selectedUser is null)
+        {
+            SetStatus("The selected user could not be found.", true);
+            return;
+        }
+
+        _selectedMfaState = await Db.MfaStates
+            .AsNoTracking()
+            .SingleOrDefaultAsync(state => state.UserId == row.Id);
+        _pendingMfaAction = MfaAction.None;
+        _mfaReverificationAccepted = false;
+        showMfaConfirmationDialog = false;
+        showDetailDialog = true;
+    }
+
+    private void CloseDetail()
+    {
+        showDetailDialog = false;
+        showMfaConfirmationDialog = false;
+        _showMfaReVerificationModal = false;
+        _pendingMfaAction = MfaAction.None;
+        _mfaReverificationAccepted = false;
+        _selectedUser = null;
+        _selectedMfaState = null;
+    }
+
+    private void BeginMfaAction(MfaAction action)
+    {
+        if (IsMfaActionDisabled(action))
+            return;
+
+        _pendingMfaAction = action;
+        showMfaConfirmationDialog = true;
+    }
+
+    private void CancelMfaConfirmation()
+    {
+        showMfaConfirmationDialog = false;
+        _pendingMfaAction = MfaAction.None;
+    }
+
+    private async Task ConfirmMfaActionAsync()
+    {
+        if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
+        {
+            CancelMfaConfirmation();
+            return;
+        }
+
+        showMfaConfirmationDialog = false;
+        if (HasFreshMfa())
+        {
+            await ExecutePendingMfaActionAsync();
+            return;
+        }
+
+        _showMfaReVerificationModal = true;
+    }
+
+    private async Task HandleMfaReverifiedAsync()
+    {
+        // The shared UI-016 component has already verified the current session
+        // and refreshed the HttpOnly cookie before raising this callback. The
+        // Blazor circuit may still expose the previous authentication snapshot,
+        // so retain this one-shot acceptance for the pending action only.
+        _mfaReverificationAccepted = true;
+        await ExecutePendingMfaActionAsync();
+    }
+
+    private Task HandleMfaReverificationCancelledAsync()
+    {
+        _showMfaReVerificationModal = false;
+        _mfaReverificationAccepted = false;
+        _pendingMfaAction = MfaAction.None;
+        return Task.CompletedTask;
+    }
+
+    private async Task ExecutePendingMfaActionAsync()
+    {
+        if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
+            return;
+
+        if (!HasFreshMfa() && !_mfaReverificationAccepted)
+        {
+            SetStatus("Fresh MFA verification is required before this operation.", true);
+            _pendingMfaAction = MfaAction.None;
+            return;
+        }
+
+        var action = _pendingMfaAction;
+        var targetUserId = _selectedUser.Id;
+        _pendingMfaAction = MfaAction.None;
+        _mfaActionBusy = true;
+
+        try
+        {
+            var adminUserId = GetAdminUserId();
+            if (adminUserId is null)
+            {
+                SetStatus("Could not determine your admin identity.", true);
+                return;
+            }
+
+            if (action == MfaAction.ResetMfa)
+            {
+                await ResetMfaAsync(adminUserId.Value, targetUserId);
+            }
+            else if (action == MfaAction.ResetRecoveryCodes)
+            {
+                await ResetRecoveryCodesAsync(adminUserId.Value, targetUserId);
+            }
+        }
+        catch (Exception)
+        {
+            SetStatus("The MFA management operation could not be completed.", true);
+        }
+        finally
+        {
+            _mfaActionBusy = false;
+            _mfaReverificationAccepted = false;
+        }
+    }
+
+    private async Task ResetMfaAsync(Guid adminUserId, Guid targetUserId)
+    {
+        var targetMfaState = await Db.MfaStates
+            .FirstOrDefaultAsync(state => state.UserId == targetUserId);
+        if (targetMfaState is null)
+        {
+            SetStatus("Target user's MFA state was not found.", true);
+            return;
+        }
+
+        if (!targetMfaState.Enrolled)
+        {
+            SetStatus("Target user is not currently enrolled in MFA.", false);
+            return;
+        }
+
+        targetMfaState.MarkResetRequired();
+        targetMfaState.ClearRecoveryCodeReenrollRequired();
+
+        var recoveryCodes = await Db.RecoveryCodes
+            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
+            .ToListAsync();
+        Db.RecoveryCodes.RemoveRange(recoveryCodes);
+
+        var targetUser = await Db.Users.FirstOrDefaultAsync(user => user.Id == targetUserId);
+        targetUser?.RotateSecurityStamp();
+
+        await AuditService.RecordAuditAsync(new AuditRecord(
+            "MfaReset",
+            AuditEventTypes.MfaResetSucceeded,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = targetUserId,
+                ["InvalidatedRecoveryCodeCount"] = recoveryCodes.Count
+            }),
+            CancellationToken.None);
+
+        await Db.SaveChangesAsync();
+        await RefreshUsers();
+        await RefreshSelectedDetailsAsync(targetUserId);
+        SetStatus("MFA was reset successfully. The user must re-enroll TOTP before normal access.", false);
+    }
+
+    private async Task ResetRecoveryCodesAsync(Guid adminUserId, Guid targetUserId)
+    {
+        var targetMfaState = await Db.MfaStates
+            .FirstOrDefaultAsync(state => state.UserId == targetUserId);
+        if (targetMfaState is null)
+        {
+            SetStatus("Target user's MFA state was not found.", true);
+            return;
+        }
+
+        targetMfaState.MarkRecoveryCodeReenrollRequired();
+        var recoveryCodes = await Db.RecoveryCodes
+            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
+            .ToListAsync();
+        Db.RecoveryCodes.RemoveRange(recoveryCodes);
+
+        var targetUser = await Db.Users.FirstOrDefaultAsync(user => user.Id == targetUserId);
+        targetUser?.RotateSecurityStamp();
+
+        await AuditService.RecordAuditAsync(new AuditRecord(
+            "MfaRecovery",
+            "RecoveryCodeReenrollRequested",
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = targetUserId,
+                ["InvalidatedRecoveryCodeCount"] = recoveryCodes.Count
+            }),
+            CancellationToken.None);
+
+        await Db.SaveChangesAsync();
+        await RefreshUsers();
+        await RefreshSelectedDetailsAsync(targetUserId);
+        SetStatus("Recovery codes were invalidated. The user must re-enroll recovery codes.", false);
+    }
+
+    private async Task RefreshSelectedDetailsAsync(Guid userId)
+    {
+        _selectedUser = await Db.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(user => user.Id == userId);
+        _selectedMfaState = await Db.MfaStates
+            .AsNoTracking()
+            .SingleOrDefaultAsync(state => state.UserId == userId);
+    }
+
+    private string GetPendingMfaActionDescription() => _pendingMfaAction switch
+    {
+        MfaAction.ResetMfa => "Reset MFA",
+        MfaAction.ResetRecoveryCodes => "Reset Recovery Codes",
+        _ => "MFA action"
+    };
+
+    private bool IsMfaActionDisabled(MfaAction action)
+    {
+        if (_mfaActionBusy || _selectedMfaState is null)
+            return true;
+
+        return action == MfaAction.ResetMfa && !_selectedMfaState.Enrolled;
+    }
+
+    private static string GetYesNo(bool? value) => value switch
+    {
+        true => "Yes",
+        false => "No",
+        _ => "Not available"
+    };
+
+    private static string TruncateSecurityStamp(string? securityStamp)
+    {
+        if (string.IsNullOrEmpty(securityStamp))
+            return "Not available";
+
+        return securityStamp.Length <= 20
+            ? securityStamp
+            : $"{securityStamp[..20]}...";
+    }
+
+    private string GetLastActivityDisplay() => _selectedMfaState is null
+        ? "Not available"
+        : _selectedMfaState.UpdatedAt.ToString("g");
+
+    private static Severity GetMfaHealthSeverity(MfaState state)
+    {
+        if (state.ResetRequired || !state.Enrolled)
+            return Severity.Warning;
+
+        return state.RecoveryCodeReenrollRequired
+            ? Severity.Info
+            : Severity.Success;
+    }
+
+    private static string GetMfaHealthMessage(MfaState state)
+    {
+        if (state.ResetRequired)
+            return "MFA requires reset.";
+
+        if (!state.Enrolled)
+            return "MFA is not enrolled.";
+
+        return state.RecoveryCodeReenrollRequired
+            ? "Recovery codes need re-enrollment."
+            : "MFA is active and healthy.";
+    }
+
+    private void SetStatus(string message, bool isError)
+    {
+        StatusMessage = message;
+        StatusMessageIsError = isError;
+    }
+
     private void DismissResetCodeDialog()
     {
         showResetCodeDialog = false;
@@ -334,6 +788,13 @@ else
         if (!string.IsNullOrEmpty(userIdClaim) && Guid.TryParse(userIdClaim, out var uid))
             return uid;
         return null;
+    }
+
+    private enum MfaAction
+    {
+        None,
+        ResetMfa,
+        ResetRecoveryCodes
     }
 
     private enum UserFlagFilter
