@@ -597,7 +597,13 @@ html[data-theme-mode="light"] {
     background: var(--sf-surface);
     color: var(--sf-text);
     box-shadow: var(--sf-shadow);
+    cursor: pointer;
     transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.sf-health-card:focus-visible {
+    outline: 2px solid var(--sf-accent);
+    outline-offset: 2px;
 }
 
 .sf-health-card:hover {
@@ -634,6 +640,25 @@ html[data-theme-mode="light"] {
     align-items: flex-start;
     justify-content: space-between;
     gap: 0.75rem;
+}
+
+.sf-health-card__header-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.sf-health-card__expand-icon {
+    color: var(--sf-muted);
+    font-size: 1rem;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+
+.sf-health-card:hover .sf-health-card__expand-icon,
+.sf-health-card:focus-visible .sf-health-card__expand-icon {
+    opacity: 1;
 }
 
 .sf-health-card__title-group {
