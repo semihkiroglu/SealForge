@@ -19,7 +19,8 @@ public sealed record AccountProfile(
     string AuthRealm,
     IReadOnlyList<string> Roles,
     bool IsAdmin,
-    bool CanChangePassword);
+    bool CanChangePassword,
+    bool MfaEnabled = false);
 
 /// <summary>Result of an authenticated password change attempt.</summary>
 public sealed record ChangePasswordResult(bool Success, string? FailureReason);
@@ -95,6 +96,11 @@ public sealed class AccountService
             roles.Add("InteractiveUser");
         }
 
+        var mfaState = await _db.MfaStates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.UserId == user.Id, cancellationToken);
+        var mfaEnabled = mfaState?.Enrolled == true;
+
         return new AccountProfile(
             user.Id,
             user.DisplayName,
@@ -105,7 +111,8 @@ public sealed class AccountService
                 ?? "—",
             roles,
             user.IsAdmin,
-            identity?.AuthRealm?.IsLocal == true && !string.IsNullOrWhiteSpace(identity.PasswordHash));
+            identity?.AuthRealm?.IsLocal == true && !string.IsNullOrWhiteSpace(identity.PasswordHash),
+            mfaEnabled);
     }
 
     /// <summary>

@@ -33,23 +33,19 @@ else
     <MudGrid>
         <MudItem xs="12" md="5">
             <MudPaper Class="pa-6 h-100" Elevation="1">
-                <div class="d-flex align-center mb-5">
-                    <MudAvatar Color="Color.Primary" Size="Size.Large" Class="mr-3">
-                        <MudIcon Icon="@Icons.Material.Filled.Person" />
-                    </MudAvatar>
-                    <div>
-                        <MudText Typo="Typo.h6">@_profile.DisplayName</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@_profile.Username</MudText>
-                    </div>
-                </div>
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Display Name</MudText>
+                <MudText Typo="Typo.body2" Class="mb-4">@_profile.DisplayName</MudText>
 
-                <MudText Typo="Typo.subtitle2">Email</MudText>
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Username</MudText>
+                <MudText Typo="Typo.body2" Class="mb-4">@_profile.Username</MudText>
+
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Email</MudText>
                 <MudText Typo="Typo.body2" Class="mb-4">@_profile.Email</MudText>
 
-                <MudText Typo="Typo.subtitle2">Authentication realm</MudText>
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Authentication realm</MudText>
                 <MudText Typo="Typo.body2" Class="mb-4">@_profile.AuthRealm</MudText>
 
-                <MudText Typo="Typo.subtitle2" Class="mb-2">Roles</MudText>
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">Roles</MudText>
                 <div class="d-flex flex-wrap gap-2 mb-5">
                     @foreach (var role in _profile.Roles)
                     {
@@ -59,11 +55,17 @@ else
                     }
                 </div>
 
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Multi-factor authentication</MudText>
+                @if (_profile.MfaEnabled)
+                {
+                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Class="mb-4">Enabled</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Color="Color.Default" Size="Size.Small" Class="mb-4">Not enrolled</MudChip>
+                }
+
                 <MudDivider Class="mb-4" />
-                <MudButton Href="/mfa-reenroll" Variant="Variant.Outlined" Color="Color.Primary"
-                           StartIcon="@Icons.Material.Filled.Security" FullWidth="true" Class="mb-3">
-                    MFA Settings
-                </MudButton>
                 <MudButton Href="/auth/signout" Variant="Variant.Text" Color="Color.Error"
                            StartIcon="@Icons.Material.Filled.Logout" FullWidth="true">
                     Logout
@@ -98,7 +100,7 @@ else
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
                     <MudTextField @bind-Value="_newPassword" Label="New password"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
-                                  Placeholder="At least 12 characters" Immediate="true"
+                                  Immediate="true"
                                   OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
                     <MudTextField @bind-Value="_confirmPassword" Label="Confirm new password"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
