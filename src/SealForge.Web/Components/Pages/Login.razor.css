@@ -1,0 +1,11 @@
+.sf-page-card {
+    width: 100%;
+    max-width: 440px;
+}
+
+.sf-login-logo {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--mud-palette-primary-hover);
+}

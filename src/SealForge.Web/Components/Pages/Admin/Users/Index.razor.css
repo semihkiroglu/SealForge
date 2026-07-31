@@ -1,0 +1,20 @@
+.sf-dialog-card {
+    max-width: 500px;
+    margin: 10vh auto;
+}
+
+.sf-dialog-card-lg {
+    max-width: 650px;
+    width: calc(100% - 32px);
+    margin: 8vh auto;
+}
+
+.sf-dialog-card-xl {
+    min-width: 600px;
+    max-width: 700px;
+    margin: 8vh auto;
+}
+
+.sf-empty-state {
+    text-align: center;
+}

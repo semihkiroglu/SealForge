@@ -80,12 +80,12 @@ else
 @if (showConfirmDialog)
 {
     <MudOverlay Visible="@showConfirmDialog">
-        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">Confirm MFA Reset</MudText>
             <MudText Typo="Typo.body1">
                 Are you sure you want to reset MFA for user <strong>@resetUserId</strong>?
             </MudText>
-            <MudText Typo="Typo.body2" Class="mud-warning-text" Style="color: var(--mud-palette-warning);">
+            <MudText Typo="Typo.body2" Class="mud-warning-text sf-warning-text">
                 This will invalidate the user's current TOTP enrollment and recovery codes.
                 The user will be required to re-enroll TOTP before normal access.
             </MudText>

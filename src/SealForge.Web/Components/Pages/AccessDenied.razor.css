@@ -1,0 +1,8 @@
+.sf-page-card {
+    width: 100%;
+    max-width: 500px;
+}
+
+.sf-info-box {
+    background: var(--mud-palette-background-gray);
+}

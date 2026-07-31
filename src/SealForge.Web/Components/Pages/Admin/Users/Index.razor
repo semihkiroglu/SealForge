@@ -38,7 +38,7 @@
 @if (showCreateUserDialog)
 {
     <MudOverlay Visible="@showCreateUserDialog">
-        <MudPaper Class="pa-6" Style="max-width: 650px; width: calc(100% - 32px); margin: 8vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card-lg">
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">Create User</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -169,7 +169,7 @@ else
     <MudPaper Class="mb-8">
         @if (!FilteredUsers.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
                 @(users.Count == 0 ? "No users found." : "No users match the selected filters.")
             </MudText>
         }
@@ -234,7 +234,7 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="@showDetailDialog">
-        <MudPaper Class="pa-6" Style="min-width: 600px; max-width: 700px; margin: 8vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card-xl">
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -343,7 +343,7 @@ else
 @if (showMfaConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="@showMfaConfirmationDialog">
-        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
             <MudText Typo="Typo.body1" Class="mt-3">
                 Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
@@ -374,7 +374,7 @@ else
 @if (showResetCodeDialog)
 {
     <MudOverlay Visible="@showResetCodeDialog">
-        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This code will only be shown once.

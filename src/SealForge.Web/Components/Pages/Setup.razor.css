@@ -1,0 +1,14 @@
+.sf-page-card {
+    width: 100%;
+    max-width: 640px;
+    overflow: visible;
+}
+
+.sf-full-width {
+    width: 100%;
+    display: block;
+}
+
+.sf-flex-1 {
+    flex: 1;
+}
