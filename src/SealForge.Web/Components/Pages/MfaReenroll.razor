@@ -79,11 +79,11 @@
 
         <MudText Class="mb-3">Enter the 6-digit code from your authenticator app to verify:</MudText>
 
-        <MudTextField @bind-Value="verificationCode" Label="Verification Code"
-                      Variant="Variant.Outlined" MaxLength="6"
-                      Placeholder="000000" Disabled="@isVerifying"
-                      Margin="Margin.Dense" Required="true" Immediate="true"
-                      OnKeyDown="OnReenrollKeyDown" Class="mb-4" />
+        <_TotpCodeInput Value="@verificationCode"
+                        ValueChanged="@OnVerificationCodeChanged"
+                        Disabled="@isVerifying"
+                        OnEnterKeyDown="OnReenrollKeyDown"
+                        Class="mb-4" />
 
         <div class="d-flex gap-2">
             <MudButton Variant="Variant.Filled" Color="Color.Primary"
@@ -136,6 +136,11 @@
     private string? plaintextSecret;
     private string recoveryCodesDisplay = "";
     private string? generatedSecret;
+
+    private void OnVerificationCodeChanged(string value)
+    {
+        verificationCode = value;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -265,15 +270,10 @@
             var user = await Db.Users.FindAsync(userId);
             var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
 
-            var newCodes = new List<string>();
+            var newCodes = RecoveryCodeGenerator.GenerateBatch(10);
             var codeEntities = new List<RecoveryCode>();
-            for (int i = 0; i < 10; i++)
+            foreach (var plainCode in newCodes)
             {
-                var codeBytes = new byte[16];
-                System.Security.Cryptography.RandomNumberGenerator.Fill(codeBytes);
-                var plainCode = Convert.ToHexString(codeBytes).ToLowerInvariant();
-                newCodes.Add(plainCode);
-
                 var codeHash = hasher.HashPassword(user!, plainCode);
                 codeEntities.Add(new RecoveryCode(userId, codeHash));
             }
