@@ -44,7 +44,7 @@ else
         }
         else
         {
-            <MudTable Items="@FilteredLoginEntries" Hover="true" Striped="true" Dense="true">
+            <MudTable Items="@FilteredLoginEntries" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Key</MudTh>
                     <MudTh>Type</MudTh>
@@ -68,6 +68,9 @@ else
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+            </PagerContent>
             </MudTable>
         }
     </MudPaper>
@@ -90,7 +93,7 @@ else
         }
         else
         {
-            <MudTable Items="@FilteredPasswordResetEntries" Hover="true" Striped="true" Dense="true">
+            <MudTable Items="@FilteredPasswordResetEntries" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>IP</MudTh>
                     <MudTh>Type</MudTh>
@@ -114,6 +117,9 @@ else
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+            </PagerContent>
             </MudTable>
         }
     </MudPaper>

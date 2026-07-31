@@ -27,7 +27,7 @@ else
         }
         else
         {
-            <MudTable Items="@jobs" Hover="true" Striped="true" Dense="true">
+            <MudTable Items="@jobs" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>External Job ID</MudTh>
                     <MudTh>File Name</MudTh>
@@ -46,6 +46,9 @@ else
                     <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
                 </RowTemplate>
+            <PagerContent>
+                <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+            </PagerContent>
             </MudTable>
         }
     </MudPaper>

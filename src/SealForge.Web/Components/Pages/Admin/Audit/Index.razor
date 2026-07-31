@@ -64,7 +64,7 @@
         </MudText>
         @if (!string.IsNullOrWhiteSpace(validationMessage))
         {
-            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@validationMessage</MudAlert>
+            <MudAlert Severity="Severity.Warning" Class="mt-3">@validationMessage</MudAlert>
         }
     </MudCardContent>
 </MudCard>
@@ -80,7 +80,7 @@ else if (!events.Any())
 else
 {
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Showing the latest @events.Count.ToString("N0", CultureInfo.InvariantCulture) matching records.</MudText>
-    <MudTable Items="@events" Hover="true" Striped="true" Dense="true">
+    <MudTable Items="@events" Hover="true" Striped="true">
         <HeaderContent>
             <MudTh>Time (UTC)</MudTh>
             <MudTh>Event type</MudTh>
@@ -95,6 +95,9 @@ else
             <MudTd DataLabel="Actor">@context.ActorType</MudTd>
             <MudTd DataLabel="Sanitized Data"><code>@context.SanitizedData</code></MudTd>
         </RowTemplate>
+    <PagerContent>
+        <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+    </PagerContent>
     </MudTable>
 }
 
