@@ -65,7 +65,8 @@
                           OnKeyDown="OnLoginKeyDown" Class="mb-4" />
             <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" InputType="InputType.Password"
-                          Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4" />
+                          Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "current-password" }' />
 
             <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                        OnClick="ValidateCredentials"

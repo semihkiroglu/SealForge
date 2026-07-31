@@ -22,7 +22,8 @@
 <MudPaper Class="pa-4 mb-4">
     <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search blocked entries"
                   Placeholder="IP address or username" Variant="Variant.Outlined"
-                  FullWidth="true" Clearable="true" />
+                  FullWidth="true" Clearable="true"
+                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
 </MudPaper>
 
 @if (entries is null)
