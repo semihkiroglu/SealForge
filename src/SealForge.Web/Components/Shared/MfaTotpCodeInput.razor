@@ -9,7 +9,7 @@
               FullWidth="@FullWidth"
               OnKeyDown="@OnEnterKeyDown"
               Class="@Class"
-              UserAttributes="@(Id is null ? null : new Dictionary<string, object> { ["id"] = Id })" />
+              UserAttributes="@GetUserAttributes()" />
 
 @code {
     [Parameter] public string? Value { get; set; }
@@ -25,4 +25,12 @@
     [Parameter] public string? Class { get; set; }
 
     [Parameter] public string? Id { get; set; }
+
+    private Dictionary<string, object> GetUserAttributes()
+    {
+        var attrs = new Dictionary<string, object>();
+        if (Id is not null)
+            attrs["id"] = Id;
+        return attrs;
+    }
 }

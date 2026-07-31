@@ -13,7 +13,7 @@ public sealed class DashboardPerUserStatisticsTests
         var content = ReadWebFile("Components/Pages/Dashboard.razor");
 
         Assert.Contains("Where(job => job.UserId == _userId.Value)", content, StringComparison.Ordinal);
-        Assert.Contains("Only jobs submitted by @DisplayName are included.", content, StringComparison.Ordinal);
+        Assert.Contains("Your signing activity", content, StringComparison.Ordinal);
         Assert.Contains("ScopeStatistics Personal", content, StringComparison.Ordinal);
     }
 
@@ -24,7 +24,7 @@ public sealed class DashboardPerUserStatisticsTests
 
         Assert.Contains("if (IsAdmin)", content, StringComparison.Ordinal);
         Assert.Contains("LoadScopeStatisticsAsync(Db.SigningJobs.AsNoTracking(), cutoff)", content, StringComparison.Ordinal);
-        Assert.Contains("data-testid=\"dashboard-stat-users\"", content, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"dashboard-stat-system-total\"", content, StringComparison.Ordinal);
         Assert.Contains("data-testid=\"dashboard-token-status\"", content, StringComparison.Ordinal);
     }
 
