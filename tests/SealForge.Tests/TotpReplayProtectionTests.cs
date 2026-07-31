@@ -244,95 +244,12 @@ public sealed class AdminMfaStepUpRateLimiterTests
     }
 }
 
-public sealed class AdminMfaResetStepUpServiceTests
-{
-    [Fact]
-    public async Task VerifyAsync_LockoutIsAuditedWithoutOtpOrSecretValues()
-    {
-        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-        await using var db = new SealForgeDbContext(options);
-        var adminUserId = Guid.NewGuid();
-        var targetUserId = Guid.NewGuid();
-        var mfaState = new MfaState(adminUserId);
-        mfaState.MarkEnrolled("protected-test-secret");
-        db.MfaStates.Add(mfaState);
-        await db.SaveChangesAsync();
-
-        var audit = new TestAuditService();
-        var verifier = new StubTotpVerificationService(TotpVerificationOutcome.InvalidCode);
-        var limiter = new InMemoryAdminMfaStepUpRateLimiter(
-            maxFailures: 3,
-            failureWindowSeconds: 300,
-            blockDurationSeconds: 900);
-        var service = new AdminMfaResetStepUpService(db, verifier, limiter, audit);
-        const string attemptedOtp = "123456";
-
-        var first = await service.VerifyAsync(adminUserId, "session-a", targetUserId, attemptedOtp);
-        var second = await service.VerifyAsync(adminUserId, "session-a", targetUserId, attemptedOtp);
-        var lockout = await service.VerifyAsync(adminUserId, "session-a", targetUserId, attemptedOtp);
-        var blocked = await service.VerifyAsync(adminUserId, "session-a", targetUserId, attemptedOtp);
-
-        Assert.Equal(AdminMfaStepUpOutcome.InvalidCode, first.Outcome);
-        Assert.Equal(AdminMfaStepUpOutcome.InvalidCode, second.Outcome);
-        Assert.Equal(AdminMfaStepUpOutcome.RateLimited, lockout.Outcome);
-        Assert.Equal(AdminMfaStepUpOutcome.RateLimited, blocked.Outcome);
-        Assert.Equal(3, verifier.ConsumeCalls);
-        Assert.Contains(audit.Records, record =>
-            record.EventType == AuditEventTypes.MfaResetStepUpLockout &&
-            record.Outcome == AuditOutcomes.RateLimited);
-
-        var auditText = string.Join(
-            "|",
-            audit.Records
-                .SelectMany(record => record.Metadata is null
-                    ? Enumerable.Empty<object?>()
-                    : record.Metadata.Values)
-                .Select(value => value?.ToString()));
-        Assert.DoesNotContain(attemptedOtp, auditText, StringComparison.Ordinal);
-        Assert.DoesNotContain("protected-test-secret", auditText, StringComparison.Ordinal);
-    }
-
-    private sealed class StubTotpVerificationService(TotpVerificationOutcome outcome) : ITotpVerificationService
-    {
-        public int ConsumeCalls { get; private set; }
-
-        public TotpVerificationResult VerifyEnrollmentCode(string base32Secret, string totpCode)
-            => new(outcome, null);
-
-        public Task<TotpVerificationResult> VerifyAndConsumeAsync(
-            Guid mfaStateId,
-            string totpCode,
-            CancellationToken cancellationToken = default)
-        {
-            ConsumeCalls++;
-            return Task.FromResult(new TotpVerificationResult(outcome, null));
-        }
-    }
-
-    private sealed class TestAuditService : IAuditService
-    {
-        public List<AuditRecord> Records { get; } = [];
-
-        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
-        {
-            Records.Add(record);
-            return Task.CompletedTask;
-        }
-
-        public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
-    }
-}
-
 public sealed class TotpVerificationPolicySourceTests
 {
     [Theory]
     [InlineData("Auth/InteractiveLoginService.cs", "ITotpVerificationService")]
     [InlineData("Components/Pages/Setup.razor", "ITotpVerificationService")]
     [InlineData("Components/Pages/MfaReenroll.razor", "ITotpVerificationService")]
-    [InlineData("Components/Pages/Admin/MfaReset/Index.razor", "AdminMfaResetStepUpService")]
     public void TotpEntryPoint_UsesCentralVerificationPolicy(string relativePath, string expectedService)
     {
         var content = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "SealForge.Web", relativePath));

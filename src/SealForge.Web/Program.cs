@@ -150,7 +150,6 @@ builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<InteractiveMfaFreshnessService>();
-builder.Services.AddScoped<AdminMfaResetStepUpService>();
 builder.Services.AddScoped<MfaReVerificationService>();
 builder.Services.AddSingleton<LoginResultCache>();
 
