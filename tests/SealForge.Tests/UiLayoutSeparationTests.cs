@@ -252,10 +252,11 @@ public class UiLayoutSeparationTests
     public void DashboardPage_ShowsStatisticsInsteadOfNavigationCopy()
     {
         var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
-        Assert.Contains("Total signing jobs", content);
-        Assert.Contains("Ready for download", content);
+        Assert.Contains("Total jobs", content);
+        Assert.Contains("Ready", content);
         Assert.Contains("In progress", content);
-        Assert.Contains("Failed or blocked", content);
+        Assert.Contains("Failed", content);
+        Assert.Contains("Expired", content);
         Assert.Contains("Db.SigningJobs", content);
         Assert.Contains("CountAsync", content);
         Assert.DoesNotContain("Admin Console", content, StringComparison.Ordinal);

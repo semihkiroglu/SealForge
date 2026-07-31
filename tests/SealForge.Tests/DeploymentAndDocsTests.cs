@@ -1941,7 +1941,7 @@ public class DeploymentDocsTlsContentTests
 public class SharedArtifactDeploymentConsistencyTests
 {
     private const string SharedArtifactPath = "/var/lib/sealforge/artifacts";
-    private const string DataProtectionPath = "/var/lib/sealforge/dataprotection-keys";
+    private const string PgDataPath = "/var/lib/sealforge/pgdata";
 
     private static string FindRepoRoot()
     {
@@ -1985,16 +1985,24 @@ public class SharedArtifactDeploymentConsistencyTests
     }
 
     [Fact]
-    public void DataProtectionVolume_IsMountedOnlyIntoWeb()
+    public void PgDataVolume_IsMountedIntoWebAndPostgresOnly_AndDataProtectionRemoved()
     {
         // Only check base compose — prod override inherits these volume definitions
         var content = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.yml"));
-        var web = GetServiceSection(content, "sealforge-web");
 
-        Assert.Contains($"dataprotection-keys:{DataProtectionPath}", web);
-        Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
-        Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
-        Assert.DoesNotContain("dataprotection-keys:", GetServiceSection(content, "postgres"), StringComparison.Ordinal);
+        // dataprotection-keys is completely removed from the compose file
+        Assert.DoesNotContain("dataprotection-keys", content, StringComparison.Ordinal);
+
+        // pgdata is mounted into web (read-only) and postgres (read-write)
+        var web = GetServiceSection(content, "sealforge-web");
+        Assert.Contains($"pgdata:{PgDataPath}:ro", web);
+
+        var postgres = GetServiceSection(content, "postgres");
+        Assert.Contains($"pgdata:", postgres);
+
+        // pgdata must NOT appear in worker or nginx
+        Assert.DoesNotContain("pgdata:", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
+        Assert.DoesNotContain("pgdata:", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
     }
 
     [Fact]
