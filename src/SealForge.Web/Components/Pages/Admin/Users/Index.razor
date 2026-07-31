@@ -7,6 +7,7 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @using SealForge.Web.Components.Pages.Admin
+@using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
@@ -21,6 +22,11 @@
 
 <div class="d-flex justify-space-between align-center gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage user access, roles, and MFA enrollment.</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.PersonAdd"
+               OnClick="@OpenCreateUserDialog">
+        Create User
+    </MudButton>
 </div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
@@ -28,6 +34,113 @@
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
     </MudAlert>
+}
+
+@if (showCreateUserDialog)
+{
+    <MudOverlay Visible="@showCreateUserDialog">
+        <MudPaper Class="pa-6" Style="max-width: 650px; width: calc(100% - 32px); margin: 8vh auto;">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">Create User</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_createUserBusy"
+                               OnClick="@CloseCreateUserDialog"
+                               aria-label="Close create user dialog" />
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_createUserError))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+                    @_createUserError
+                </MudAlert>
+            }
+
+            <MudForm @ref="_createUserForm">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Required="true" RequiredError="Display name is required."
+                                      Error="@(_createDisplayNameError is not null)"
+                                      ErrorText="@_createDisplayNameError" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_createEmail" Label="Email"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Required="true" RequiredError="Email is required."
+                                      Error="@(_createEmailError is not null)"
+                                      ErrorText="@_createEmailError" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudSelect T="string" @bind-Value="_createRealmName" Label="Authentication realm"
+                                   Variant="Variant.Outlined" FullWidth="true" Required="true"
+                                   Disabled="@(_createUserBusy || authRealms is null)">
+                            @if (authRealms is not null)
+                            {
+                                @foreach (var realm in authRealms)
+                                {
+                                    <MudSelectItem T="string" Value="@realm.Name">@realm.DisplayName</MudSelectItem>
+                                }
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    @if (CreateRealmIsLdap)
+                    {
+                        <MudItem xs="12">
+                            <MudAlert Severity="Severity.Info" Dense="true">
+                                LDAP authentication validates the password against the directory; no local password is stored.
+                            </MudAlert>
+                        </MudItem>
+                    }
+                    else
+                    {
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Password"
+                                          HelperText="Leave blank to activate the account through the reset-password flow."
+                                          Error="@(_createPasswordError is not null)"
+                                          ErrorText="@_createPasswordError" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Password"
+                                          Error="@(_createConfirmPasswordError is not null)"
+                                          ErrorText="@_createConfirmPasswordError" />
+                        </MudItem>
+                    }
+                    <MudItem xs="12">
+                        <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
+                                   Disabled="@_createUserBusy">
+                            Administrator role
+                        </MudSwitch>
+                    </MudItem>
+                </MudGrid>
+            </MudForm>
+
+            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Text" Color="Color.Default"
+                           Disabled="@_createUserBusy"
+                           OnClick="@CloseCreateUserDialog">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           Disabled="@_createUserBusy"
+                           OnClick="@CreateUserAsync">
+                    @if (_createUserBusy)
+                    {
+                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                        <span>Creating…</span>
+                    }
+                    else
+                    {
+                        <span>Create User</span>
+                    }
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
 }
 
 <MudPaper Class="pa-4 mb-4">
@@ -306,6 +419,21 @@ else
 
 @code {
     private List<UserRow>? users;
+    private List<AuthRealm>? authRealms;
+    private MudForm? _createUserForm;
+    private bool showCreateUserDialog;
+    private bool _createUserBusy;
+    private string _createDisplayName = string.Empty;
+    private string _createEmail = string.Empty;
+    private string _createPassword = string.Empty;
+    private string _createConfirmPassword = string.Empty;
+    private string _createRealmName = AuthRealm.LocalRealmName;
+    private bool _createIsAdmin;
+    private string? _createUserError;
+    private string? _createDisplayNameError;
+    private string? _createEmailError;
+    private string? _createPasswordError;
+    private string? _createConfirmPasswordError;
     private string searchText = string.Empty;
     private UserFlagFilter enabledFilter = UserFlagFilter.All;
     private UserFlagFilter adminFilter = UserFlagFilter.All;
@@ -360,9 +488,24 @@ else
         }
     }
 
+    private bool CreateRealmIsLdap =>
+        authRealms?.FirstOrDefault(realm =>
+            string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase))?.IsLdap == true;
+
     protected override async Task OnInitializedAsync()
     {
         users = await LoadUsersAsync();
+        authRealms = await LoadAuthRealmsAsync();
+    }
+
+    private async Task<List<AuthRealm>> LoadAuthRealmsAsync()
+    {
+        return await Db.AuthRealms
+            .AsNoTracking()
+            .Where(realm => realm.Enabled)
+            .OrderByDescending(realm => realm.IsBuiltIn)
+            .ThenBy(realm => realm.DisplayName)
+            .ToListAsync();
     }
 
     private async Task<List<UserRow>> LoadUsersAsync()
@@ -384,6 +527,133 @@ else
                 CreatedAt = user.CreatedAt
             })
             .ToListAsync();
+    }
+
+    private void OpenCreateUserDialog()
+    {
+        ResetCreateUserForm();
+        showCreateUserDialog = true;
+    }
+
+    private void CloseCreateUserDialog()
+    {
+        if (_createUserBusy)
+            return;
+
+        showCreateUserDialog = false;
+        ResetCreateUserForm();
+    }
+
+    private void ResetCreateUserForm()
+    {
+        _createDisplayName = string.Empty;
+        _createEmail = string.Empty;
+        _createPassword = string.Empty;
+        _createConfirmPassword = string.Empty;
+        _createRealmName = authRealms?.FirstOrDefault(realm => realm.IsLocal)?.Name
+            ?? AuthRealm.LocalRealmName;
+        _createIsAdmin = false;
+        _createUserError = null;
+        _createDisplayNameError = null;
+        _createEmailError = null;
+        _createPasswordError = null;
+        _createConfirmPasswordError = null;
+    }
+
+    private async Task CreateUserAsync()
+    {
+        if (_createUserBusy)
+            return;
+
+        _createUserError = null;
+        if (!ValidateCreateUserForm())
+            return;
+
+        if (!HasFreshMfa())
+        {
+            _createUserError = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
+            return;
+        }
+
+        _createUserBusy = true;
+        try
+        {
+            var result = await UserManagementService.CreateUserAsync(
+                _createDisplayName.Trim(),
+                _createEmail.Trim(),
+                CreateRealmIsLdap || string.IsNullOrWhiteSpace(_createPassword)
+                    ? null
+                    : _createPassword,
+                _createIsAdmin,
+                _createRealmName);
+
+            if (!result.Succeeded)
+            {
+                _createUserError = result.Error ?? "User creation failed.";
+                return;
+            }
+
+            showCreateUserDialog = false;
+            ResetCreateUserForm();
+            await RefreshUsers();
+            StatusMessage = "User created successfully.";
+            StatusMessageIsError = false;
+        }
+        catch (Exception ex)
+        {
+            _createUserError = $"User creation failed: {ex.Message}";
+        }
+        finally
+        {
+            _createUserBusy = false;
+        }
+    }
+
+    private bool ValidateCreateUserForm()
+    {
+        _createDisplayNameError = null;
+        _createEmailError = null;
+        _createPasswordError = null;
+        _createConfirmPasswordError = null;
+
+        if (string.IsNullOrWhiteSpace(_createDisplayName))
+            _createDisplayNameError = "Display name is required.";
+
+        var email = _createEmail.Trim();
+        if (string.IsNullOrWhiteSpace(email))
+            _createEmailError = "Email is required.";
+        else if (!new EmailAddressAttribute().IsValid(email))
+            _createEmailError = "Enter a valid email address.";
+
+        if (authRealms is null || authRealms.Count == 0)
+        {
+            _createUserError = "No enabled authentication realm is available.";
+        }
+        else if (!authRealms.Any(realm =>
+                     string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase)))
+        {
+            _createUserError = "Select an available authentication realm.";
+        }
+
+        if (!CreateRealmIsLdap)
+        {
+            if (!string.IsNullOrWhiteSpace(_createPassword))
+            {
+                _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
+                if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
+                    _createConfirmPasswordError = "Passwords do not match.";
+            }
+            else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
+            {
+                _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
+            }
+        }
+
+        return _createDisplayNameError is null &&
+               _createEmailError is null &&
+               _createPasswordError is null &&
+               _createConfirmPasswordError is null &&
+               _createUserError is null;
     }
 
     private async Task ToggleEnable(Guid userId, bool enable)
