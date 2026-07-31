@@ -46,47 +46,18 @@
             </MudButton>
         }
     }
-    else if (state == ReenrollState.SettingUp || state == ReenrollState.Verifying)
+    else if (state == ReenrollState.Ready)
     {
-        <MudStepper @ref="_stepper" ActiveIndex="@_stepperIndex" NonLinear="false"
-                    ScrollableNavigation="false" CenterLabels="true"
-                    NavClass="setup-stepper-nav" Class="setup-stepper"
-                    ShowResetButton="false" ShowSkip="false">
-            <ActionContent />
-            <ChildContent>
-            <MudStep Title="Set Up Authenticator">
-                <MudText Typo="Typo.h5" GutterBottom="true">Set Up Authenticator App</MudText>
-
-                <MudAlert Severity="Severity.Info" Class="mb-4">
-                    <MudText>
-                        MFA enrollment is required for your account. This happens on first login and can also be required
-                        after using a recovery code or after an administrator resets your MFA.
-                    </MudText>
-                    <MudText Class="mt-2">
-                        You will need an authenticator app that supports TOTP (time-based one-time passwords).
-                    </MudText>
-                </MudAlert>
-
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BeginSetup" FullWidth="true">
-                    Begin Setup
-                </MudButton>
-            </MudStep>
-            <MudStep Title="Verify &amp; Save">
-                @if (state == ReenrollState.Verifying)
-                {
-                    <MfaEnrollmentPanel QrCodeBase64="@qrCodeBase64"
-                                         Secret="@plaintextSecret"
-                                         TotpCode="@verificationCode"
-                                         TotpCodeChanged="@OnVerificationCodeChanged"
-                                         IsVerifying="@isVerifying"
-                                         InstructionText="Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator), or manually enter the secret key."
-                                         OnVerify="VerifyCode"
-                                         OnCopySecret="CopySecret"
-                                         OnStartOver="RestartSetup" />
-                }
-            </MudStep>
-            </ChildContent>
-        </MudStepper>
+        <MfaEnrollmentPanel QrCodeBase64="@qrCodeBase64"
+                            Secret="@plaintextSecret"
+                            TotpCode="@verificationCode"
+                            TotpCodeChanged="@OnVerificationCodeChanged"
+                            IsVerifying="@isVerifying"
+                            HeaderText="MFA Re-Enrollment Required"
+                            InstructionText="Your MFA needs to be re-enrolled — required after using a recovery code or when an administrator resets your MFA. Scan the QR code below with your authenticator app, or enter the secret key manually, then enter the 6-digit code to verify."
+                            OnVerify="VerifyCode"
+                            OnCopySecret="CopySecret"
+                            OnStartOver="RestartSetup" />
     }
     else
     {
@@ -101,10 +72,8 @@
 </MudPaper>
 
 @code {
-    private enum ReenrollState { Checking, SettingUp, Verifying, SetupComplete }
+    private enum ReenrollState { Checking, Ready, SetupComplete }
     private ReenrollState state = ReenrollState.Checking;
-    private MudStepper? _stepper;
-    private int _stepperIndex;
     private string? Message;
     private bool MessageIsError;
     private string? verificationCode;
@@ -143,13 +112,15 @@
         var mfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
         if (mfaState == null)
         {
-            state = ReenrollState.SettingUp;
+            state = ReenrollState.Ready;
+            await EnsureSetupAsync();
             return;
         }
 
         if (mfaState.ResetRequired || mfaState.RecoveryCodeReenrollRequired || !mfaState.Enrolled)
         {
-            state = ReenrollState.SettingUp;
+            state = ReenrollState.Ready;
+            await EnsureSetupAsync();
             return;
         }
 
@@ -157,8 +128,11 @@
         state = ReenrollState.SetupComplete;
     }
 
-    private async Task BeginSetup()
+    private async Task EnsureSetupAsync()
     {
+        if (!string.IsNullOrEmpty(generatedSecret))
+            return;
+
         var secretBytes = new byte[20];
         System.Security.Cryptography.RandomNumberGenerator.Fill(secretBytes);
         generatedSecret = OtpNet.Base32Encoding.ToString(secretBytes);
@@ -174,9 +148,6 @@
         using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCoder.QRCodeGenerator.ECCLevel.M);
         using var qrCode = new QRCoder.PngByteQRCode(qrData);
         qrCodeBase64 = Convert.ToBase64String(qrCode.GetGraphic(4));
-
-        state = ReenrollState.Verifying;
-        _stepperIndex = 1;
     }
 
     private async Task VerifyCode()
@@ -190,8 +161,8 @@
         if (string.IsNullOrEmpty(generatedSecret))
         {
             SetMessage("Setup session expired. Please start over.", true);
-            state = ReenrollState.SettingUp;
-            _stepperIndex = 0;
+            state = ReenrollState.Ready;
+            await EnsureSetupAsync();
             return;
         }
 
@@ -323,15 +294,15 @@
             !success);
     }
 
-    private void RestartSetup()
+    private async Task RestartSetup()
     {
         generatedSecret = null;
         plaintextSecret = null;
         qrCodeBase64 = null;
         verificationCode = null;
-        state = ReenrollState.SettingUp;
-        _stepperIndex = 0;
         Message = null;
+        state = ReenrollState.Ready;
+        await EnsureSetupAsync();
     }
 
     private void ProceedToApp()
