@@ -401,6 +401,25 @@ html[data-theme-mode="light"] {
     display: flex;
 }
 
+/* 5 equal columns per row: MudGrid is a 12-col grid, so override item basis.
+   xs = 1 col, sm = 2 cols, md+ = 5 cols. */
+.sf-stat-grid > .mud-grid-item {
+    flex: 0 0 100%;
+    max-width: 100%;
+}
+@media (min-width: 600px) {
+    .sf-stat-grid > .mud-grid-item {
+        flex: 0 0 50%;
+        max-width: 50%;
+    }
+}
+@media (min-width: 960px) {
+    .sf-stat-grid > .mud-grid-item {
+        flex: 0 0 20%;
+        max-width: 20%;
+    }
+}
+
 .sf-stat-card {
     --sf-stat-accent: var(--sf-accent);
     width: 100%;
