@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.Caching.Memory;
 using SealForge.Domain.Entities;
 using SealForge.Web.Auth;
 using SealForge.Web.Services;
@@ -129,7 +130,9 @@ public sealed class AdminMutationAuthorizationTests
     [Fact]
     public async Task InteractiveMfaUserWithoutAdminClaim_IsDenied()
     {
-        var service = CreateService(isAdmin: false, mfaVerifiedAt: DateTimeOffset.UtcNow);
+        var (service, _, _) = CreateService(
+            isAdmin: false,
+            mfaVerifiedAt: DateTimeOffset.UtcNow);
 
         var result = await service.GetCurrentAsync();
 
@@ -142,7 +145,9 @@ public sealed class AdminMutationAuthorizationTests
     [Fact]
     public async Task FreshInteractiveAdmin_IsAuthorizedForHighRiskMutation()
     {
-        var service = CreateService(isAdmin: true, mfaVerifiedAt: DateTimeOffset.UtcNow);
+        var (service, _, _) = CreateService(
+            isAdmin: true,
+            mfaVerifiedAt: DateTimeOffset.UtcNow);
 
         var result = await service.GetCurrentAsync();
 
@@ -153,9 +158,9 @@ public sealed class AdminMutationAuthorizationTests
     }
 
     [Fact]
-    public async Task StaleInteractiveAdmin_IsNotFresh()
+    public async Task StaleInteractiveAdmin_UsesSessionBoundReVerificationTicket()
     {
-        var service = CreateService(
+        var (service, ticketStore, principal) = CreateService(
             isAdmin: true,
             mfaVerifiedAt: DateTimeOffset.UtcNow.Subtract(
                 AuthConstants.HighRiskActionMfaFreshnessWindow + TimeSpan.FromSeconds(1)));
@@ -165,9 +170,35 @@ public sealed class AdminMutationAuthorizationTests
         Assert.True(result.IsAdmin);
         Assert.True(result.IsMfaAuthenticated);
         Assert.False(result.IsMfaFresh);
+
+        ticketStore.MarkVerified(principal, DateTimeOffset.UtcNow);
+        result = await service.GetCurrentAsync();
+
+        Assert.True(result.IsMfaFresh);
+        var userId = Guid.Parse(result.AdminUserId!);
+        Assert.False(ticketStore.IsFresh(userId, "another-session"));
+
+        ticketStore.Remove(principal);
+        result = await service.GetCurrentAsync();
+
+        Assert.False(result.IsMfaFresh);
+
+        ticketStore.MarkVerified(principal, DateTimeOffset.UtcNow);
+        Assert.True((await service.GetCurrentAsync()).IsMfaFresh);
+
+        ticketStore.MarkVerified(
+            principal,
+            DateTimeOffset.UtcNow.Subtract(
+                AuthConstants.HighRiskActionMfaFreshnessWindow + TimeSpan.FromSeconds(1)));
+        result = await service.GetCurrentAsync();
+
+        Assert.False(result.IsMfaFresh);
     }
 
-    private static DefaultAdminActionAuthorizationService CreateService(
+    private static (
+        DefaultAdminActionAuthorizationService Service,
+        MfaReVerificationTicketStore TicketStore,
+        ClaimsPrincipal Principal) CreateService(
         bool isAdmin,
         DateTimeOffset? mfaVerifiedAt)
     {
@@ -177,6 +208,7 @@ public sealed class AdminMutationAuthorizationTests
             new(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+            new(AuthConstants.SessionCreatedAtClaim, DateTimeOffset.UtcNow.ToString("O")),
         };
 
         if (isAdmin)
@@ -185,7 +217,13 @@ public sealed class AdminMutationAuthorizationTests
             claims.Add(new Claim(AuthConstants.MfaVerifiedAtClaim, mfaVerifiedAt.Value.ToString("O")));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "InteractiveCookie"));
-        return new DefaultAdminActionAuthorizationService(new StaticAuthStateProvider(principal));
+        var ticketStore = new MfaReVerificationTicketStore(
+            new MemoryCache(new MemoryCacheOptions()),
+            TimeProvider.System);
+        var service = new DefaultAdminActionAuthorizationService(
+            new StaticAuthStateProvider(principal),
+            ticketStore);
+        return (service, ticketStore, principal);
     }
 
     private sealed class StaticAuthStateProvider(ClaimsPrincipal principal) : AuthenticationStateProvider

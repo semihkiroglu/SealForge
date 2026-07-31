@@ -14,8 +14,7 @@
 @inject IAuditService AuditService
 @inject IUserManagementService UserManagementService
 @inject AdminPasswordResetService PasswordResetService
-@inject InteractiveMfaFreshnessService MfaFreshness
-@inject IHttpContextAccessor HttpContextAccessor
+@inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Navigation
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
@@ -367,10 +366,10 @@ else
     </MudOverlay>
 }
 
-<_MfaReVerificationModal @bind-Visible="_showMfaReVerificationModal"
-                         ActionDescription="@GetPendingMfaActionDescription()"
-                         OnVerified="HandleMfaReverifiedAsync"
-                         OnCancelled="HandleMfaReverificationCancelledAsync" />
+<_MfaReVerificationModal @bind-Visible="_showMfaReVerification"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="HandleMfaVerified"
+                         OnCancelled="HandleMfaCancelled" />
 
 @if (showResetCodeDialog)
 {
@@ -430,8 +429,9 @@ else
     private MfaState? _selectedMfaState;
     private bool showDetailDialog;
     private bool showMfaConfirmationDialog;
-    private bool _showMfaReVerificationModal;
-    private bool _mfaReverificationAccepted;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingReVerificationAction;
     private bool _mfaActionBusy;
     private MfaAction _pendingMfaAction;
 
@@ -534,12 +534,18 @@ else
         if (!ValidateCreateUserForm())
             return;
 
-        if (!HasFreshMfa())
+        if (!await EnsureFreshMfaAsync(
+                CreateUserCoreAsync,
+                "creating this user"))
         {
-            _createUserError = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
             return;
         }
 
+        await CreateUserCoreAsync();
+    }
+
+    private async Task CreateUserCoreAsync()
+    {
         _createUserBusy = true;
         try
         {
@@ -610,10 +616,19 @@ else
 
     private async Task ToggleEnable(Guid userId, bool enable)
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!await EnsureFreshMfaAsync(
+                () => ToggleEnableCore(userId, enable),
+                enable ? "enabling this user" : "disabling this user"))
+        {
             return;
+        }
+
+        await ToggleEnableCore(userId, enable);
+    }
+
+    private async Task ToggleEnableCore(Guid userId, bool enable)
+    {
+        StatusMessage = null;
 
         var result = await UserManagementService.SetEnabledAsync(userId, enable);
         if (result.Succeeded)
@@ -633,10 +648,19 @@ else
 
     private async Task ToggleAdmin(Guid userId, bool makeAdmin)
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!await EnsureFreshMfaAsync(
+                () => ToggleAdminCore(userId, makeAdmin),
+                makeAdmin ? "granting administrator access" : "revoking administrator access"))
+        {
             return;
+        }
+
+        await ToggleAdminCore(userId, makeAdmin);
+    }
+
+    private async Task ToggleAdminCore(Guid userId, bool makeAdmin)
+    {
+        StatusMessage = null;
 
         var result = await UserManagementService.SetAdminRoleAsync(userId, makeAdmin);
         if (result.Succeeded)
@@ -656,12 +680,21 @@ else
 
     private async Task GenerateResetCode(Guid userId, string displayName)
     {
+        if (!await EnsureFreshMfaAsync(
+                () => GenerateResetCodeCore(userId, displayName),
+                "generating a password reset code"))
+        {
+            return;
+        }
+
+        await GenerateResetCodeCore(userId, displayName);
+    }
+
+    private async Task GenerateResetCodeCore(Guid userId, string displayName)
+    {
         StatusMessage = null;
 
-        if (!RequireFreshMfa())
-            return;
-
-        var adminUserId = GetAdminUserId();
+        var adminUserId = await GetAdminUserIdAsync();
         if (adminUserId == null)
         {
             StatusMessage = "Could not determine your admin identity.";
@@ -686,16 +719,58 @@ else
         }
     }
 
-    private bool RequireFreshMfa()
+    private async Task<bool> EnsureFreshMfaAsync(
+        Func<Task> action,
+        string actionDescription)
     {
-        if (!HasFreshMfa())
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            StatusMessage = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
-            StatusMessageIsError = true;
+            const string message = "Current administrator authentication is no longer valid.";
+            if (showCreateUserDialog)
+            {
+                _createUserError = message;
+            }
+            else
+            {
+                SetStatus(message, true);
+            }
+
             return false;
         }
 
-        return true;
+        if (authorization.IsMfaFresh)
+        {
+            return true;
+        }
+
+        _pendingReVerificationAction = action;
+        _mfaActionDescription = actionDescription;
+        _showMfaReVerification = true;
+        return false;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingReVerificationAction;
+        ClearPendingReVerification();
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        ClearPendingReVerification();
+        _pendingMfaAction = MfaAction.None;
+        return Task.CompletedTask;
+    }
+
+    private void ClearPendingReVerification()
+    {
+        _pendingReVerificationAction = null;
+        _mfaActionDescription = "this action";
     }
 
     private async Task RefreshUsers()
@@ -720,7 +795,7 @@ else
             .AsNoTracking()
             .SingleOrDefaultAsync(state => state.UserId == row.Id);
         _pendingMfaAction = MfaAction.None;
-        _mfaReverificationAccepted = false;
+        ClearPendingReVerification();
         showMfaConfirmationDialog = false;
         showDetailDialog = true;
     }
@@ -729,9 +804,9 @@ else
     {
         showDetailDialog = false;
         showMfaConfirmationDialog = false;
-        _showMfaReVerificationModal = false;
+        _showMfaReVerification = false;
         _pendingMfaAction = MfaAction.None;
-        _mfaReverificationAccepted = false;
+        ClearPendingReVerification();
         _selectedUser = null;
         _selectedMfaState = null;
     }
@@ -760,31 +835,14 @@ else
         }
 
         showMfaConfirmationDialog = false;
-        if (HasFreshMfa())
+        if (!await EnsureFreshMfaAsync(
+                ExecutePendingMfaActionAsync,
+                GetPendingMfaActionDescription().ToLowerInvariant()))
         {
-            await ExecutePendingMfaActionAsync();
             return;
         }
 
-        _showMfaReVerificationModal = true;
-    }
-
-    private async Task HandleMfaReverifiedAsync()
-    {
-        // The shared UI-016 component has already verified the current session
-        // and refreshed the HttpOnly cookie before raising this callback. The
-        // Blazor circuit may still expose the previous authentication snapshot,
-        // so retain this one-shot acceptance for the pending action only.
-        _mfaReverificationAccepted = true;
         await ExecutePendingMfaActionAsync();
-    }
-
-    private Task HandleMfaReverificationCancelledAsync()
-    {
-        _showMfaReVerificationModal = false;
-        _mfaReverificationAccepted = false;
-        _pendingMfaAction = MfaAction.None;
-        return Task.CompletedTask;
     }
 
     private async Task ExecutePendingMfaActionAsync()
@@ -792,7 +850,10 @@ else
         if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
             return;
 
-        if (!HasFreshMfa() && !_mfaReverificationAccepted)
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin ||
+            !authorization.IsMfaAuthenticated ||
+            !authorization.IsMfaFresh)
         {
             SetStatus("Fresh MFA verification is required before this operation.", true);
             _pendingMfaAction = MfaAction.None;
@@ -806,8 +867,7 @@ else
 
         try
         {
-            var adminUserId = GetAdminUserId();
-            if (adminUserId is null)
+            if (!Guid.TryParse(authorization.AdminUserId, out var adminUserId))
             {
                 SetStatus("Could not determine your admin identity.", true);
                 return;
@@ -815,11 +875,11 @@ else
 
             if (action == MfaAction.ResetMfa)
             {
-                await ResetMfaAsync(adminUserId.Value, targetUserId);
+                await ResetMfaAsync(adminUserId, targetUserId);
             }
             else if (action == MfaAction.ResetRecoveryCodes)
             {
-                await ResetRecoveryCodesAsync(adminUserId.Value, targetUserId);
+                await ResetRecoveryCodesAsync(adminUserId, targetUserId);
             }
         }
         catch (Exception)
@@ -829,7 +889,6 @@ else
         finally
         {
             _mfaActionBusy = false;
-            _mfaReverificationAccepted = false;
         }
     }
 
@@ -1010,19 +1069,13 @@ else
         }
     }
 
-    private bool HasFreshMfa()
+    private async Task<Guid?> GetAdminUserIdAsync()
     {
-        var httpContext = HttpContextAccessor.HttpContext;
-        return httpContext?.User != null && MfaFreshness.CheckFreshness(httpContext.User).IsFresh;
-    }
-
-    private Guid? GetAdminUserId()
-    {
-        var httpContext = HttpContextAccessor.HttpContext;
-        var userIdClaim = httpContext?.User?.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
-        if (!string.IsNullOrEmpty(userIdClaim) && Guid.TryParse(userIdClaim, out var uid))
-            return uid;
-        return null;
+        var authorization = await AdminAuth.GetCurrentAsync();
+        return authorization.IsAdmin &&
+               Guid.TryParse(authorization.AdminUserId, out var userId)
+            ? userId
+            : null;
     }
 
     private enum MfaAction

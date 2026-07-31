@@ -21,10 +21,14 @@ namespace SealForge.Web.Services;
 public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthorizationService
 {
     private readonly AuthenticationStateProvider _authStateProvider;
+    private readonly MfaReVerificationTicketStore _ticketStore;
 
-    public DefaultAdminActionAuthorizationService(AuthenticationStateProvider authStateProvider)
+    public DefaultAdminActionAuthorizationService(
+        AuthenticationStateProvider authStateProvider,
+        MfaReVerificationTicketStore ticketStore)
     {
         _authStateProvider = authStateProvider;
+        _ticketStore = ticketStore;
     }
 
     public async Task<AdminActionAuthorization> GetCurrentAsync()
@@ -54,7 +58,7 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
         }
 
         var adminUserId = user.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
-        if (!Guid.TryParse(adminUserId, out _))
+        if (!Guid.TryParse(adminUserId, out var parsedAdminUserId))
         {
             return AdminActionAuthorization.Denied;
         }
@@ -64,9 +68,12 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
             AuthConstants.MfaAuthenticatedClaim,
             AuthConstants.MfaAuthenticatedValue);
 
-        var isMfaFresh = false;
+        var sessionId = user.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
+        var isMfaFresh = isMfaAuthenticated
+            && _ticketStore.IsFresh(parsedAdminUserId, sessionId);
         var mfaVerifiedAtValue = user.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
-        if (isMfaAuthenticated &&
+        if (!isMfaFresh &&
+            isMfaAuthenticated &&
             DateTimeOffset.TryParse(mfaVerifiedAtValue, out var mfaVerifiedAt))
         {
             var elapsed = DateTimeOffset.UtcNow - mfaVerifiedAt;

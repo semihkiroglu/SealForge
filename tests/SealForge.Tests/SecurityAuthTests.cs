@@ -635,7 +635,7 @@ public class AdminActionAuthorizationServiceExtendedTests
     public async Task DefaultService_AnonymousUser_Denied()
     {
         var provider = new AnonymousAuthStateProvider();
-        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var service = CreateService(provider);
         var result = await service.GetCurrentAsync();
         Assert.False(result.IsAdmin);
         Assert.False(result.IsMfaAuthenticated);
@@ -646,7 +646,7 @@ public class AdminActionAuthorizationServiceExtendedTests
     public async Task DefaultService_ApiKeyUser_Denied()
     {
         var provider = new ApiKeyAuthStateProvider();
-        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var service = CreateService(provider);
         var result = await service.GetCurrentAsync();
         Assert.False(result.IsAdmin);
         Assert.False(result.IsMfaAuthenticated);
@@ -657,7 +657,7 @@ public class AdminActionAuthorizationServiceExtendedTests
     public async Task DefaultService_InteractiveUserWithoutAdminRole_Denied()
     {
         var provider = new InteractiveNoMfaAuthStateProvider();
-        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var service = CreateService(provider);
         var result = await service.GetCurrentAsync();
         // Interactive user without admin role claim is denied
         Assert.False(result.IsAdmin);
@@ -669,7 +669,7 @@ public class AdminActionAuthorizationServiceExtendedTests
     public async Task DefaultService_InteractiveUserWithMfaButNoAdminRole_Denied()
     {
         var provider = new InteractiveMfaAuthStateProvider();
-        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var service = CreateService(provider);
         var result = await service.GetCurrentAsync();
         // MFA alone without admin role claim is not sufficient
         Assert.False(result.IsAdmin);
@@ -681,7 +681,7 @@ public class AdminActionAuthorizationServiceExtendedTests
     public async Task DefaultService_InteractiveAdminWithMfa_IsAdminAndMfa()
     {
         var provider = new InteractiveAdminMfaAuthStateProvider();
-        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var service = CreateService(provider);
         var result = await service.GetCurrentAsync();
         Assert.True(result.IsAdmin);
         Assert.True(result.IsMfaAuthenticated);
@@ -692,12 +692,25 @@ public class AdminActionAuthorizationServiceExtendedTests
     public async Task DefaultService_InteractiveMfaUserWithoutAdminRole_Denied()
     {
         var provider = new InteractiveMfaMinimalAuthStateProvider();
-        var service = new SealForge.Web.Services.DefaultAdminActionAuthorizationService(provider);
+        var service = CreateService(provider);
         var result = await service.GetCurrentAsync();
         // Minimal MFA user without admin role claim is denied
         Assert.False(result.IsAdmin);
         Assert.False(result.IsMfaAuthenticated);
         Assert.Null(result.AdminUserId);
+    }
+
+    private static SealForge.Web.Services.DefaultAdminActionAuthorizationService CreateService(
+        AuthenticationStateProvider provider)
+    {
+        var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(
+            new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        var ticketStore = new SealForge.Web.Services.MfaReVerificationTicketStore(
+            cache,
+            TimeProvider.System);
+        return new SealForge.Web.Services.DefaultAdminActionAuthorizationService(
+            provider,
+            ticketStore);
     }
 }
 

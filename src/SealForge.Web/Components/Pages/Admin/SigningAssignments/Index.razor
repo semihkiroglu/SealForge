@@ -10,8 +10,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject ISigningAssignmentManagementService AssignmentManagement
-@inject InteractiveMfaFreshnessService MfaFreshness
-@inject IHttpContextAccessor HttpContextAccessor
+@inject IAdminActionAuthorizationService AdminAuth
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Assignments</MudText>
 <div class="d-flex justify-space-between align-center gap-3 mb-4">
@@ -135,6 +134,13 @@ else
     </MudPaper>
 }
 
+@* High-risk admin mutations require fresh MFA re-verification. *@
+<_MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private List<SigningAssignment>? assignments;
     private List<User> availableUsers = new();
@@ -149,6 +155,9 @@ else
     private string formThumbprint = "";
     private bool formEnabled = true;
     private Guid? editingAssignmentId;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingMfaAction;
 
     protected override async Task OnInitializedAsync()
     {
@@ -198,10 +207,19 @@ else
 
     private async Task SaveAssignment()
     {
-        StatusMessage = null;
-
-        if (!RequireFreshMfa())
+        if (!await EnsureFreshMfaAsync(
+                SaveAssignmentCore,
+                editingAssignmentId.HasValue ? "updating this signing assignment" : "creating this signing assignment"))
+        {
             return;
+        }
+
+        await SaveAssignmentCore();
+    }
+
+    private async Task SaveAssignmentCore()
+    {
+        StatusMessage = null;
 
         if (string.IsNullOrWhiteSpace(formName))
         {
@@ -255,21 +273,49 @@ else
         }
     }
 
-    private bool RequireFreshMfa()
+    private async Task<bool> EnsureFreshMfaAsync(
+        Func<Task> action,
+        string actionDescription)
     {
-        if (!HasFreshMfa())
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
-            StatusMessage = $"MFA session is stale — this operation requires fresh MFA. Re-authenticate within the last {AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes:N0} minutes and retry.";
+            StatusMessage = "Current administrator authentication is no longer valid.";
             StatusMessageIsError = true;
             return false;
         }
 
-        return true;
+        if (authorization.IsMfaFresh)
+        {
+            return true;
+        }
+
+        _pendingMfaAction = action;
+        _mfaActionDescription = actionDescription;
+        _showMfaReVerification = true;
+        return false;
     }
 
-    private bool HasFreshMfa()
+    private Task OnMfaVisibilityChanged(bool visible)
     {
-        var httpContext = HttpContextAccessor.HttpContext;
-        return httpContext?.User != null && MfaFreshness.CheckFreshness(httpContext.User).IsFresh;
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        _mfaActionDescription = "this action";
+        return Task.CompletedTask;
     }
 }
