@@ -230,36 +230,49 @@
 
             @if (_warnings.Count == 0)
             {
-                <div class="sf-health-warning-empty">
-                    <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
-                    <MudText Typo="Typo.body2">No health warnings. System is healthy.</MudText>
-                </div>
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
+                    No health warnings. System is healthy.
+                </MudAlert>
             }
             else
             {
-                <div class="sf-health-warning-list">
-                    @foreach (var warning in _warnings)
+                @foreach (var group in _grouped)
+                {
+                    var severityIcon = group.Key switch
                     {
-                        var severityIcon = warning.Severity switch
-                        {
-                            HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
-                            HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
-                            _ => Icons.Material.Filled.Info
-                        };
-                        var rowClass = warning.Severity switch
-                        {
-                            HealthWarningSeverity.Critical => "sf-health-warning-row--critical",
-                            HealthWarningSeverity.Warning => "sf-health-warning-row--warning",
-                            _ => "sf-health-warning-row--info"
-                        };
-                        <div class="sf-health-warning-row @rowClass">
-                            <MudIcon Icon="@severityIcon" Size="Size.Small" Class="@GetSeverityIconClass(warning.Severity)" />
-                            <code class="sf-health-warning-row__code">@warning.Code</code>
-                            <span class="sf-health-warning-row__message">@warning.Message</span>
-                            <span class="sf-health-warning-row__time">@warning.Timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)</span>
-                        </div>
+                        HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
+                        HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
+                        _ => Icons.Material.Filled.Info
+                    };
+                    var severityLabel = group.Key switch
+                    {
+                        HealthWarningSeverity.Critical => "Critical",
+                        HealthWarningSeverity.Warning => "Warning",
+                        _ => "Info"
+                    };
+                    var alertSeverity = GetWarningSeverity(group.Key);
+
+                    <MudText Typo="Typo.subtitle1" Class="mt-5 mb-2 d-flex align-center">
+                        <MudIcon Icon="@severityIcon" Size="Size.Small"
+                                 Class="@GetSeverityIconClass(group.Key)" />
+                        @severityLabel (@group.Count())
+                    </MudText>
+
+                    @foreach (var warning in group)
+                    {
+                        <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
+                            <MudText Typo="Typo.subtitle2">
+                                <code>@warning.Code</code>
+                            </MudText>
+                            <MudText Typo="Typo.body2">
+                                @warning.Message
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
+                            </MudText>
+                        </MudAlert>
                     }
-                </div>
+                }
             }
         </section>
     }
@@ -268,6 +281,7 @@
 @code {
     private HealthReport? _healthReport;
     private List<HealthWarning>? _warnings;
+    private List<IGrouping<HealthWarningSeverity, HealthWarning>> _grouped = [];
     private IReadOnlyList<VolumeMetric> _volumes = [];
     private TlsCertificateMetadataStatus? _tlsStatus;
     private DateTimeOffset? _lastUpdatedAt;
@@ -304,9 +318,11 @@
             var warnings = await HealthWarningService.GetWarningsAsync();
 
             _healthReport = report;
-            _warnings = warnings
+            _warnings = warnings;
+            _grouped = warnings
                 .OrderByDescending(warning => warning.Severity)
                 .ThenBy(warning => warning.Code)
+                .GroupBy(warning => warning.Severity)
                 .ToList();
             _volumes = BuildVolumeMetrics(DiskEntry);
             _tlsStatus = TlsCertificateMetadataService.GetStatus();
@@ -593,11 +609,18 @@
             : "sf-health-volume--healthy";
     }
 
+    private static Severity GetWarningSeverity(HealthWarningSeverity severity) => severity switch
+    {
+        HealthWarningSeverity.Critical => Severity.Error,
+        HealthWarningSeverity.Warning => Severity.Warning,
+        _ => Severity.Info
+    };
+
     private static string GetSeverityIconClass(HealthWarningSeverity severity) => severity switch
     {
-        HealthWarningSeverity.Critical => "text-error",
-        HealthWarningSeverity.Warning => "text-warning",
-        _ => "text-info"
+        HealthWarningSeverity.Critical => "me-2 text-error",
+        HealthWarningSeverity.Warning => "me-2 text-warning",
+        _ => "me-2 text-info"
     };
 
     private sealed record VolumeMetric(
