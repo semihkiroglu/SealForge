@@ -1,6 +1,5 @@
 @page "/admin/backup"
 @using Microsoft.AspNetCore.Authorization
-@using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Services
@@ -8,7 +7,6 @@
 @using Microsoft.JSInterop
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject IJSRuntime JsRuntime
-@inject SealForgeDbContext Db
 @inject IAuditService AuditService
 @inject IHttpContextAccessor HttpContextAccessor
 @inject MaintenanceModeService MaintenanceMode
@@ -55,18 +53,14 @@
             @if (IsBusy)
             {
                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
-                <span>Creating backup…</span>
+                <span>Creating…</span>
             }
             else
             {
-                <span>Create Backup</span>
+                <span>Create</span>
             }
         </MudButton>
     </div>
-    <MudDivider Class="my-4" />
-    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-        Last backup: @(LastBackupAt?.ToString("u") ?? "Not recorded")
-    </MudText>
 </MudPaper>
 
 <MudDivider Class="mb-6" />
@@ -82,9 +76,15 @@
                 </MudText>
             </div>
         </div>
+        <MudFileUpload @ref="_restoreFileUpload"
+                       T="IBrowserFile"
+                       FilesChanged="OnRestoreFileSelected"
+                       Hidden="true"
+                       Accept=".dump,application/octet-stream" />
         <MudButton Variant="Variant.Filled" Color="Color.Error"
-                   Disabled="@(IsBusy || SelectedFile is null)"
-                   OnClick="@RequestRestore">
+                   StartIcon="@Icons.Material.Filled.UploadFile"
+                   Disabled="@IsBusy"
+                   OnClick="@HandleRestoreButtonClick">
             @if (IsBusy)
             {
                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
@@ -98,10 +98,6 @@
     </div>
 
     <div class="mt-5">
-        <InputFile OnChange="OnRestoreFileSelected"
-                   accept=".dump,application/octet-stream"
-                   disabled="@IsBusy" />
-
         @if (SelectedFile is not null)
         {
             <MudPaper Class="pa-4 mt-4" Elevation="0">
@@ -135,17 +131,12 @@
 </MudOverlay>
 
 @code {
+    private MudFileUpload<IBrowserFile> _restoreFileUpload = default!;
     private IBrowserFile? SelectedFile;
     private bool IsBusy;
     private bool ShowRestoreConfirmation;
     private string? StatusMessage;
     private bool StatusMessageIsError;
-    private DateTimeOffset? LastBackupAt;
-
-    protected override async Task OnInitializedAsync()
-    {
-        await RefreshLastBackupTimestampAsync();
-    }
 
     private async Task CreateBackupAsync()
     {
@@ -161,9 +152,8 @@
                 "SealForge.triggerDownload",
                 "/admin/backup/download");
 
-            // Download started successfully — refresh timestamp
+            // Download started successfully
             StatusMessage = "Backup downloaded successfully.";
-            await RefreshLastBackupTimestampAsync();
         }
         catch (JSException ex)
         {
@@ -181,26 +171,9 @@
         }
     }
 
-    private async Task RefreshLastBackupTimestampAsync()
+    private void OnRestoreFileSelected(IBrowserFile? file)
     {
-        try
-        {
-            LastBackupAt = await Db.AuditEvents
-                .Where(e => e.EventType == AuditEventTypes.PostgreSqlBackupCreated
-                            && e.Outcome == AuditOutcomes.Success)
-                .OrderByDescending(e => e.OccurredAt)
-                .Select(e => (DateTimeOffset?)e.OccurredAt)
-                .FirstOrDefaultAsync();
-        }
-        catch
-        {
-            // Timestamp refresh is best-effort
-        }
-    }
-
-    private void OnRestoreFileSelected(InputFileChangeEventArgs args)
-    {
-        SelectedFile = args.FileCount == 0 ? null : args.File;
+        SelectedFile = file;
         ShowRestoreConfirmation = false;
         StatusMessage = null;
         StatusMessageIsError = false;
@@ -209,6 +182,18 @@
         {
             StatusMessage = "The selected restore file exceeds the configured maximum size.";
             StatusMessageIsError = true;
+        }
+    }
+
+    private async Task HandleRestoreButtonClick()
+    {
+        if (SelectedFile is null)
+        {
+            await _restoreFileUpload.OpenFilePickerAsync();
+        }
+        else
+        {
+            RequestRestore();
         }
     }
 
