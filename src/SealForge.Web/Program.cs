@@ -481,6 +481,10 @@ app.MapGet("/admin/api/health", async (HealthCheckService healthCheckService) =>
 }).RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
 .WithName("GetAdminHealthDetails");
 
+// Legacy route kept as a permanent redirect after Backup and Restore were consolidated.
+app.MapGet("/admin/db-restore", () => Results.Redirect("/admin/backup", permanent: true))
+    .RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
+
 // ─────────────────────────────────────────────────────────────────
 // V1 Blazor Admin UI — component routing with per-page auth
 // MapRazorComponents without global RequireAuthorization so login
