@@ -2541,6 +2541,115 @@ public class AdminPasswordResetServiceTests
         Assert.False(hasAuthorize, "PasswordReset page must not have [Authorize] attribute — it must be publicly reachable");
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // SEALFORGE-GEN-065: Regression — password reset preserves MFA and recovery codes
+    // ══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task PasswordReset_DoesNotModifyMfaState()
+    {
+        // Decision ANA-002: password reset does NOT trigger MFA re-enroll.
+        // Reset code is delivered via admin (independent channel from MFA secret),
+        // so there is no reason to distrust the MFA enrollment.
+        var db = CreateSeededDbContextForResetWithMfa();
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
+
+        // Capture MFA state before reset
+        var preMfaState = await db.MfaStates.FirstAsync(s => s.UserId == targetUserId);
+        Assert.True(preMfaState.Enrolled);
+        Assert.False(preMfaState.ResetRequired);
+        Assert.False(preMfaState.RecoveryCodeReenrollRequired);
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+        var consumeResult = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewPassword123!");
+        Assert.True(consumeResult.Success);
+
+        // Re-fetch MFA state to verify NO fields were touched
+        var postMfaState = await db.MfaStates
+            .AsNoTracking()
+            .FirstAsync(s => s.UserId == targetUserId);
+        Assert.True(postMfaState.Enrolled);
+        Assert.False(postMfaState.ResetRequired);
+        Assert.False(postMfaState.RecoveryCodeReenrollRequired);
+    }
+
+    [Fact]
+    public async Task PasswordReset_PreservesUnusedRecoveryCodes()
+    {
+        // Decision ANA-002: password reset does NOT invalidate recovery codes.
+        // Recovery code re-enroll is only forced when the recovery code itself
+        // is consumed, admin explicitly resets MFA, or AdminRecoveryCommand runs.
+        var db = CreateSeededDbContextForResetWithRecoveryCodes();
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
+
+        var preCodes = await db.RecoveryCodes
+            .Where(rc => rc.UserId == targetUserId)
+            .ToListAsync();
+        Assert.Equal(2, preCodes.Count);
+        Assert.All(preCodes, rc => Assert.Null(rc.UsedAt));
+
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+        var consumeResult = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, "NewPassword123!");
+        Assert.True(consumeResult.Success);
+
+        // Re-fetch recovery codes — must still exist and remain unused
+        var postCodes = await db.RecoveryCodes
+            .AsNoTracking()
+            .Where(rc => rc.UserId == targetUserId)
+            .ToListAsync();
+        Assert.Equal(2, postCodes.Count);
+        Assert.All(postCodes, rc => Assert.Null(rc.UsedAt));
+    }
+
+    [Fact]
+    public async Task PasswordReset_OldPasswordFailsNewPasswordSucceeds()
+    {
+        // Verify that after consuming a reset code, the old password hash is
+        // rejected and the new password hash is accepted.
+        var db = CreateSeededDbContextForReset();
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+        var adminId = db.Users.First(u => u.IsAdmin).Id;
+        var service = new AdminPasswordResetService(db, new RecordingAuditService());
+
+        const string oldPassword = "OldPassword12!";
+        const string newPassword = "NewPassword123!";
+
+        // First, set a known old password on the target user
+        var user = await db.Users.FindAsync(targetUserId);
+        var identity = await db.UserIdentities
+            .FirstAsync(ui => ui.UserId == targetUserId);
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+        identity.ChangePasswordHash(hasher.HashPassword(user!, oldPassword));
+        await db.SaveChangesAsync();
+
+        var originalStamp = user!.SecurityStamp;
+
+        // Generate and consume reset code with NEW password
+        var generateResult = await service.GenerateResetCodeAsync(adminId, targetUserId);
+        var consumeResult = await service.ConsumeResetCodeAsync(generateResult.PlaintextCode, newPassword);
+        Assert.True(consumeResult.Success);
+
+        // Re-fetch
+        user = await db.Users.FindAsync(targetUserId);
+        identity = await db.UserIdentities
+            .FirstAsync(ui => ui.UserId == targetUserId);
+
+        // Security stamp must have rotated
+        Assert.NotEqual(originalStamp, user!.SecurityStamp);
+
+        // Old password must be rejected
+        var oldResult = hasher.VerifyHashedPassword(user, identity.PasswordHash!, oldPassword);
+        Assert.Equal(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed, oldResult);
+
+        // New password must be accepted
+        var newResult = hasher.VerifyHashedPassword(user, identity.PasswordHash!, newPassword);
+        Assert.NotEqual(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed, newResult);
+    }
+
     // ── InMemory DB helpers for reset code tests ──────────────
 
     private static SealForgeDbContext CreateSeededDbContextForReset()
@@ -2567,6 +2676,37 @@ public class AdminPasswordResetServiceTests
         var identity = new UserIdentity("targetuser", localRealm, passwordHash: passwordHash);
         targetUser.AddIdentity(identity);
         db.UserIdentities.Add(identity);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    private static SealForgeDbContext CreateSeededDbContextForResetWithMfa()
+    {
+        var db = CreateSeededDbContextForReset();
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+
+        var mfaState = new MfaState(targetUserId);
+        mfaState.MarkEnrolled();
+        db.MfaStates.Add(mfaState);
+        db.SaveChanges();
+
+        return db;
+    }
+
+    private static SealForgeDbContext CreateSeededDbContextForResetWithRecoveryCodes()
+    {
+        var db = CreateSeededDbContextForReset();
+        var targetUserId = db.Users.First(u => !u.IsAdmin).Id;
+
+        var user = db.Users.Find(targetUserId)!;
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
+
+        // Add two unused recovery codes
+        var code1 = new RecoveryCode(targetUserId, hasher.HashPassword(user, "recovery-code-1"));
+        var code2 = new RecoveryCode(targetUserId, hasher.HashPassword(user, "recovery-code-2"));
+        db.RecoveryCodes.Add(code1);
+        db.RecoveryCodes.Add(code2);
         db.SaveChanges();
 
         return db;
