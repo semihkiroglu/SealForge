@@ -55,16 +55,6 @@ else
                     }
                 </div>
 
-                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">Multi-factor authentication</MudText>
-                @if (_profile.MfaEnabled)
-                {
-                    <MudChip T="string" Color="Color.Success" Size="Size.Small" Class="mb-4">Enabled</MudChip>
-                }
-                else
-                {
-                    <MudChip T="string" Color="Color.Default" Size="Size.Small" Class="mb-4">Not enrolled</MudChip>
-                }
-
                 <MudDivider Class="mb-4" />
                 <MudButton Href="/auth/signout" Variant="Variant.Text" Color="Color.Error"
                            StartIcon="@Icons.Material.Filled.Logout" FullWidth="true">
