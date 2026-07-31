@@ -2,12 +2,14 @@
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.Extensions.Diagnostics.HealthChecks
+@using MudBlazor
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject HealthCheckService HealthCheckService
 @inject IHealthWarningService HealthWarningService
 @inject ITlsCertificateMetadataService TlsCertificateMetadataService
+@inject IDialogService DialogService
 @inject ILogger<Index> Logger
 
 <PageTitle>Health — SealForge</PageTitle>
@@ -47,31 +49,28 @@
     {
         <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0" data-testid="health-card-postgres">
+                <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
+                          data-testid="health-card-postgres"
+                          onclick="@(() => OpenPostgresDialogAsync())"
+                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenPostgresDialogAsync))"
+                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">PostgreSQL</span>
                             </div>
-                            <MudChip T="string" Color="@GetStatusColor(PostgresEntry)" Size="Size.Small">
-                                @GetStatusLabel(PostgresEntry)
-                            </MudChip>
+                            <div class="sf-health-card__header-actions">
+                                <MudChip T="string" Color="@GetStatusColor(PostgresEntry)" Size="Size.Small">
+                                    @GetStatusLabel(PostgresEntry)
+                                </MudChip>
+                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
+                            </div>
                         </div>
                         <span class="sf-health-card__value">@GetDatabaseValue(PostgresEntry)</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             @GetDescription(PostgresEntry)
                         </MudText>
-                        <div class="sf-health-detail-grid">
-                            <div>
-                                <span>Provider</span>
-                                <strong>@GetDataString(PostgresEntry, "provider")</strong>
-                            </div>
-                            <div>
-                                <span>Check</span>
-                                <strong>Connection</strong>
-                            </div>
-                        </div>
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
                             Updated @LastUpdatedLabel
@@ -81,31 +80,28 @@
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0" data-testid="health-card-worker">
+                <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0"
+                          data-testid="health-card-worker"
+                          onclick="@(() => OpenWorkerDialogAsync())"
+                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenWorkerDialogAsync))"
+                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">Worker</span>
                             </div>
-                            <MudChip T="string" Color="@GetStatusColor(WorkerEntry)" Size="Size.Small">
-                                @GetStatusLabel(WorkerEntry)
-                            </MudChip>
+                            <div class="sf-health-card__header-actions">
+                                <MudChip T="string" Color="@GetStatusColor(WorkerEntry)" Size="Size.Small">
+                                    @GetStatusLabel(WorkerEntry)
+                                </MudChip>
+                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
+                            </div>
                         </div>
                         <span class="sf-health-card__value">@GetWorkerValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             @GetDescription(WorkerEntry)
                         </MudText>
-                        <div class="sf-health-detail-grid">
-                            <div>
-                                <span>Active leases</span>
-                                <strong>@GetDataNumber(WorkerEntry, "activeLeases")</strong>
-                            </div>
-                            <div>
-                                <span>Stale leases</span>
-                                <strong>@GetDataNumber(WorkerEntry, "staleLeases")</strong>
-                            </div>
-                        </div>
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
                             Updated @LastUpdatedLabel · Heartbeat @GetHeartbeatLabel()
@@ -115,41 +111,28 @@
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0" data-testid="health-card-disk">
+                <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0"
+                          data-testid="health-card-disk"
+                          onclick="@(() => OpenDiskDialogAsync())"
+                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenDiskDialogAsync))"
+                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">Disk</span>
                             </div>
-                            <MudChip T="string" Color="@GetStatusColor(DiskEntry)" Size="Size.Small">
-                                @GetStatusLabel(DiskEntry)
-                            </MudChip>
+                            <div class="sf-health-card__header-actions">
+                                <MudChip T="string" Color="@GetStatusColor(DiskEntry)" Size="Size.Small">
+                                    @GetStatusLabel(DiskEntry)
+                                </MudChip>
+                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
+                            </div>
                         </div>
                         <span class="sf-health-card__value">@GetDiskValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             Artifact storage capacity.
                         </MudText>
-                        <div class="sf-health-volume-list">
-                            @foreach (var volume in _volumes)
-                            {
-                                <div class="sf-health-volume @GetVolumeClass(volume)">
-                                    <div class="sf-health-volume__header">
-                                        <span>@volume.Label</span>
-                                        <strong>@FormatPercentage(volume.UsedPercentage)</strong>
-                                    </div>
-                                    <div class="sf-health-progress" role="progressbar"
-                                         aria-valuemin="0" aria-valuemax="100"
-                                         aria-valuenow="@GetPercentageValue(volume.UsedPercentage)">
-                                        <span style="width:@FormatPercentageCss(volume.UsedPercentage)"></span>
-                                    </div>
-                                    <div class="sf-health-volume__meta">
-                                        <span>Total @FormatBytes(volume.TotalBytes)</span>
-                                        <span>Available @FormatBytes(volume.AvailableBytes)</span>
-                                    </div>
-                                </div>
-                            }
-                        </div>
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
                             Updated @LastUpdatedLabel
@@ -159,39 +142,28 @@
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0" data-testid="health-card-tls">
+                <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0"
+                          data-testid="health-card-tls"
+                          onclick="@(() => OpenTlsDialogAsync())"
+                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTlsDialogAsync))"
+                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">TLS certificate</span>
                             </div>
-                            <MudChip T="string" Color="@GetStatusColor(TlsEntry)" Size="Size.Small">
-                                @GetStatusLabel(TlsEntry)
-                            </MudChip>
+                            <div class="sf-health-card__header-actions">
+                                <MudChip T="string" Color="@GetStatusColor(TlsEntry)" Size="Size.Small">
+                                    @GetStatusLabel(TlsEntry)
+                                </MudChip>
+                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
+                            </div>
                         </div>
                         <span class="sf-health-card__value">@GetTlsValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             @GetDescription(TlsEntry)
                         </MudText>
-                        <div class="sf-health-detail-grid">
-                            <div>
-                                <span>Mode</span>
-                                <strong>@GetTlsMode()</strong>
-                            </div>
-                            <div>
-                                <span>Self-signed</span>
-                                <strong>@GetTlsSelfSignedLabel()</strong>
-                            </div>
-                            <div>
-                                <span>Valid until</span>
-                                <strong>@GetTlsExpiryLabel()</strong>
-                            </div>
-                            <div>
-                                <span>Fingerprint</span>
-                                <strong class="sf-health-fingerprint">@GetTlsFingerprintLabel()</strong>
-                            </div>
-                        </div>
                         @if (GetTlsFingerprintChanged())
                         {
                             <MudAlert Severity="Severity.Error" Dense="true" Class="sf-health-inline-alert">
@@ -285,7 +257,7 @@
     private HealthReport? _healthReport;
     private List<HealthWarning>? _warnings;
     private List<IGrouping<HealthWarningSeverity, HealthWarning>> _grouped = [];
-    private IReadOnlyList<VolumeMetric> _volumes = [];
+    private IReadOnlyList<HealthVolumeMetric> _volumes = [];
     private TlsCertificateMetadataStatus? _tlsStatus;
     private DateTimeOffset? _lastUpdatedAt;
     private string? _loadError;
@@ -490,10 +462,10 @@
         return null;
     }
 
-    private static IReadOnlyList<VolumeMetric> BuildVolumeMetrics(HealthReportEntry? entry)
+    private static IReadOnlyList<HealthVolumeMetric> BuildVolumeMetrics(HealthReportEntry? entry)
     {
         var volumeData = GetNestedData(entry, "volumes");
-        var volumes = new List<VolumeMetric>();
+        var volumes = new List<HealthVolumeMetric>();
 
         foreach (var (key, label) in new[]
         {
@@ -502,7 +474,7 @@
         })
         {
             var data = GetNestedData(volumeData, key);
-            volumes.Add(new VolumeMetric(
+            volumes.Add(new HealthVolumeMetric(
                 label,
                 GetDataString(data, "path") ?? "—",
                 GetDataLong(data, "totalBytes"),
@@ -603,7 +575,7 @@
         return $"{size:0.##} {unit}";
     }
 
-    private static string GetVolumeClass(VolumeMetric volume)
+    private static string GetVolumeClass(HealthVolumeMetric volume)
     {
         if (!volume.UsedPercentage.HasValue)
             return "sf-health-volume--unavailable";
@@ -626,10 +598,92 @@
         _ => "me-2 text-info"
     };
 
-    private sealed record VolumeMetric(
-        string Label,
-        string Path,
-        long? TotalBytes,
-        long? AvailableBytes,
-        double? UsedPercentage);
+    // ── Dialog helpers ──────────────────────────────────────
+
+    private async Task HandleCardKeyAsync(KeyboardEventArgs args, Func<Task> openDialog)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            await openDialog();
+        }
+    }
+
+    private async Task OpenPostgresDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Provider", GetDataString(PostgresEntry, "provider")),
+            new("Check", "Connection")
+        };
+        await ShowCardDetailsDialogAsync("PostgreSQL", "postgres", PostgresEntry, details);
+    }
+
+    private async Task OpenWorkerDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Active leases", GetDataNumber(WorkerEntry, "activeLeases")),
+            new("Stale leases", GetDataNumber(WorkerEntry, "staleLeases"))
+        };
+        await ShowCardDetailsDialogAsync("Worker", "worker", WorkerEntry, details);
+    }
+
+    private async Task OpenDiskDialogAsync()
+    {
+        var parameters = new DialogParameters<HealthCardDetailsDialog>
+        {
+            { d => d.CardType, "disk" },
+            { d => d.Title, "Disk" },
+            { d => d.StatusLabel, GetStatusLabel(DiskEntry) },
+            { d => d.StatusColor, GetStatusColor(DiskEntry) },
+            { d => d.Volumes, _volumes.ToList() }
+        };
+
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            CloseButton = true
+        };
+
+        await DialogService.ShowAsync<HealthCardDetailsDialog>("Disk", parameters, options);
+    }
+
+    private async Task OpenTlsDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Mode", GetTlsMode()),
+            new("Self-signed", GetTlsSelfSignedLabel()),
+            new("Valid until", GetTlsExpiryLabel()),
+            new("Fingerprint", GetTlsFingerprintLabel())
+        };
+        var hasAlert = GetTlsFingerprintChanged() ? "fingerprint-changed" : null;
+        await ShowCardDetailsDialogAsync("TLS certificate", "tls", TlsEntry, details, hasAlert);
+    }
+
+    private async Task ShowCardDetailsDialogAsync(
+        string title,
+        string cardType,
+        HealthReportEntry? entry,
+        List<DetailItem> details,
+        string? inlineAlert = null)
+    {
+        var parameters = new DialogParameters<HealthCardDetailsDialog>
+        {
+            { d => d.CardType, cardType },
+            { d => d.Title, title },
+            { d => d.StatusLabel, GetStatusLabel(entry) },
+            { d => d.StatusColor, GetStatusColor(entry) },
+            { d => d.DetailItems, details },
+            { d => d.InlineAlert, inlineAlert }
+        };
+
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Small,
+            CloseButton = true
+        };
+
+        await DialogService.ShowAsync<HealthCardDetailsDialog>(title, parameters, options);
+    }
 }
