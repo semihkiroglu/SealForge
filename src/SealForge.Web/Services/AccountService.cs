@@ -17,7 +17,6 @@ public sealed record AccountProfile(
     string Email,
     string Username,
     string AuthRealm,
-    IReadOnlyList<string> Roles,
     bool IsAdmin,
     bool CanChangePassword);
 
@@ -81,20 +80,6 @@ public sealed class AccountService
             .ToListAsync(cancellationToken);
         var identity = SelectSessionIdentity(principal, identities);
 
-        var roles = principal.Claims
-            .Where(claim => claim.Type == ClaimTypes.Role && !string.IsNullOrWhiteSpace(claim.Value))
-            .Select(claim => claim.Value)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (user.IsAdmin && !roles.Contains("Administrator", StringComparer.OrdinalIgnoreCase))
-        {
-            roles.Add("Administrator");
-        }
-        if (roles.Count == 0)
-        {
-            roles.Add("InteractiveUser");
-        }
-
         return new AccountProfile(
             user.Id,
             user.DisplayName,
@@ -103,7 +88,6 @@ public sealed class AccountService
             identity?.AuthRealm?.DisplayName
                 ?? principal.FindFirst(AuthConstants.AuthRealmNameClaim)?.Value
                 ?? "—",
-            roles,
             user.IsAdmin,
             identity?.AuthRealm?.IsLocal == true && !string.IsNullOrWhiteSpace(identity.PasswordHash));
     }
