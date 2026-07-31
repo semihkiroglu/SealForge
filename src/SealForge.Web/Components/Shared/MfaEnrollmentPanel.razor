@@ -44,8 +44,8 @@ else
             <img src="data:image/png;base64,@QrCodeBase64" alt="TOTP QR Code"
                  style="width: 200px; height: 200px; image-rendering: pixelated;" />
         </div>
-        <MudLink OnClick="ToggleSecret" Typo="Typo.body2"
-                 Class="d-block text-center mb-4" Underline="Underline.None">
+        <MudLink OnClick="ToggleSecret" Typo="Typo.body2" Underline="Underline.None"
+                 Class="d-block text-center mb-4">
             Can't scan the QR code? Enter the secret key manually
         </MudLink>
     }
@@ -59,8 +59,8 @@ else
                    OnClick="OnCopySecret" Class="mb-4">
             Copy Secret
         </MudButton>
-        <MudLink OnClick="ToggleSecret" Typo="Typo.body2"
-                 Class="d-block mb-4" Underline="Underline.None">
+        <MudLink OnClick="ToggleSecret" Typo="Typo.body2" Underline="Underline.None"
+                 Class="d-block mb-4">
             Back to QR code
         </MudLink>
     }
