@@ -6,6 +6,7 @@ namespace SealForge.Web.Services;
 public static class PasswordPolicy
 {
     public const int MinimumLength = 12;
+    public const int MaxLength = 128;
 
     public static string? ValidateNewPassword(string? password)
     {
@@ -14,8 +15,17 @@ public static class PasswordPolicy
             return "New password is required.";
         }
 
-        return password.Length < MinimumLength
-            ? $"Password must be at least {MinimumLength} characters."
-            : null;
+        var trimmed = password.Trim();
+        if (trimmed.Length < MinimumLength)
+        {
+            return $"Password must be at least {MinimumLength} characters.";
+        }
+
+        if (password.Length > MaxLength)
+        {
+            return $"Password must be at most {MaxLength} characters.";
+        }
+
+        return null;
     }
 }

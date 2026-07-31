@@ -13,8 +13,8 @@
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
-@using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Auth
 @attribute [AllowAnonymous]
 @inject InitialSetupService SetupService
 @inject InitialSetupRestoreService RestoreService
@@ -376,9 +376,10 @@
             ErrorMessage = "Username is required.";
             return;
         }
-        if (string.IsNullOrWhiteSpace(Password) || Password.Length < 12)
+        var passwordError = PasswordPolicy.ValidateNewPassword(Password);
+        if (passwordError != null)
         {
-            ErrorMessage = "Password must be at least 12 characters.";
+            ErrorMessage = passwordError;
             return;
         }
         if (Password != ConfirmPassword)
