@@ -248,6 +248,21 @@
                 return;
             }
 
+            if (result.RequiresMfaEnrollment)
+            {
+                var enrollmentResult = await LoginService.LoginWithPasswordAsync(
+                    SelectedRealmId,
+                    Username!,
+                    Password!,
+                    totpCode: null,
+                    clientIp: clientIp);
+                TryRedirectAfterLogin(
+                    enrollmentResult,
+                    "/mfa-reenroll",
+                    "MFA enrollment is required.");
+                return;
+            }
+
             CurrentStep = LoginStep.Mfa;
             _showRecovery = false;
             TotpCode = null;

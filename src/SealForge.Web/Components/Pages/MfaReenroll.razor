@@ -101,8 +101,8 @@
 
         <MudAlert Severity="Severity.Info" Class="mb-4">
             <MudText>
-                MFA re-enrollment is required for your account. This typically happens after using a recovery code
-                or after an administrator resets your MFA.
+                MFA enrollment is required for your account. This happens on first login and can also be required
+                after using a recovery code or after an administrator resets your MFA.
             </MudText>
             <MudText Class="mt-2">
                 You will need an authenticator app that supports TOTP (time-based one-time passwords).
@@ -300,7 +300,7 @@
 
             recoveryCodesDisplay = string.Join(Environment.NewLine, newCodes);
             state = ReenrollState.SetupComplete;
-            SetMessage("MFA re-enrollment completed successfully!", false);
+            SetMessage("MFA enrollment completed successfully!", false);
         }
         catch
         {
