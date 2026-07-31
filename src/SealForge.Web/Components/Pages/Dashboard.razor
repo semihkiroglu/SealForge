@@ -130,6 +130,19 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" data-testid="dashboard-stat-system-progress">
+                    <div class="sf-stat-card__body">
+                        <div class="sf-stat-card__header">
+                            <span class="sf-stat-card__label">System in progress</span>
+                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.PendingActions" Size="Size.Small" /></span>
+                        </div>
+                        <span class="sf-stat-card__value">@_statistics.SystemWide.InProgressJobs</span>
+                        <div class="sf-stat-card__meta">Queued or currently processing</div>
+                    </div>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-system-ready">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
@@ -143,7 +156,7 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" data-testid="dashboard-stat-system-failed">
+                <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-system-failed">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
                             <span class="sf-stat-card__label">System attention</span>
@@ -164,19 +177,6 @@ else
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>
                         <div class="sf-stat-card__meta">Cancelled jobs or past retention</div>
-                    </div>
-                </MudPaper>
-            </MudItem>
-
-            <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-users">
-                    <div class="sf-stat-card__body">
-                        <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">Active users</span>
-                            <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Group" Size="Size.Small" /></span>
-                        </div>
-                        <span class="sf-stat-card__value">@_statistics.ActiveUsers</span>
-                        <div class="sf-stat-card__meta">Enabled interactive accounts</div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -266,14 +266,12 @@ else
         var personal = await LoadScopeStatisticsAsync(personalJobs, cutoff);
 
         ScopeStatistics? systemWide = null;
-        int? activeUsers = null;
         if (IsAdmin)
         {
             systemWide = await LoadScopeStatisticsAsync(Db.SigningJobs.AsNoTracking(), cutoff);
-            activeUsers = await Db.Users.AsNoTracking().CountAsync(user => user.Enabled);
         }
 
-        return new DashboardStatistics(personal, systemWide, activeUsers);
+        return new DashboardStatistics(personal, systemWide);
     }
 
     private static async Task<ScopeStatistics> LoadScopeStatisticsAsync(
@@ -305,8 +303,7 @@ else
 
     private sealed record DashboardStatistics(
         ScopeStatistics Personal,
-        ScopeStatistics? SystemWide,
-        int? ActiveUsers);
+        ScopeStatistics? SystemWide);
 
     private sealed record ScopeStatistics(
         int TotalJobs,
