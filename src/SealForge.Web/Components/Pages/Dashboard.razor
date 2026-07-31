@@ -196,19 +196,19 @@ else
 
     private string TokenStatusLabel => _tokenStatus?.Status switch
     {
-        HardwareTokenStatusResponse.DetectedStatus => "Detected",
-        HardwareTokenStatusResponse.NotDetectedStatus => "Not detected",
-        HardwareTokenStatusResponse.NotConfiguredStatus => "Not configured",
-        HardwareTokenStatusResponse.UnavailableStatus => "Unavailable",
+        HardwareTokenStatus.Detected => "Detected",
+        HardwareTokenStatus.NotDetected => "Not detected",
+        HardwareTokenStatus.NotConfigured => "Not configured",
+        HardwareTokenStatus.Unavailable => "Unavailable",
         _ => "Unknown"
     };
 
     private Color TokenStatusColor => _tokenStatus?.Status switch
     {
-        HardwareTokenStatusResponse.DetectedStatus => Color.Success,
-        HardwareTokenStatusResponse.NotDetectedStatus => Color.Warning,
-        HardwareTokenStatusResponse.NotConfiguredStatus => Color.Warning,
-        HardwareTokenStatusResponse.UnavailableStatus => Color.Error,
+        HardwareTokenStatus.Detected => Color.Success,
+        HardwareTokenStatus.NotDetected => Color.Warning,
+        HardwareTokenStatus.NotConfigured => Color.Warning,
+        HardwareTokenStatus.Unavailable => Color.Error,
         _ => Color.Default
     };
 

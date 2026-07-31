@@ -143,10 +143,10 @@ public sealed class HardwareTokenStatusProbe
         var normalizedCertificates = certificateThumbprints ?? Array.Empty<string>();
         var configurationComplete = moduleConfigured && configuredThumbprint is not null;
         var status = !configurationComplete
-            ? HardwareTokenStatusResponse.NotConfiguredStatus
+            ? HardwareTokenStatus.NotConfigured
             : tokenDetected
-                ? HardwareTokenStatusResponse.DetectedStatus
-                : HardwareTokenStatusResponse.NotDetectedStatus;
+                ? HardwareTokenStatus.Detected
+                : HardwareTokenStatus.NotDetected;
 
         return new HardwareTokenStatusResponse(
             status,

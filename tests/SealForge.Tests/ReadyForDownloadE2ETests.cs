@@ -75,7 +75,7 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
                 "e2e",
                 _plaintextKey[..10],
                 hash,
-                scopes: $"{ApiScopes.Submit};{ApiScopes.Status};{ApiScopes.Download}"));
+                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}"));
             await db.SaveChangesAsync();
         }
     }

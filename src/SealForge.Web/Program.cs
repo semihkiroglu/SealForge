@@ -465,7 +465,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
             var authResult = await authService.AuthenticateAsync(context, AuthConstants.ApiKeyScheme);
 
             if (authResult.Succeeded &&
-                authResult.Principal.HasClaim(ClaimTypes.Role, ApiScopes.Health))
+                authResult.Principal.HasClaim(ClaimTypes.Role, ApiScope.HealthRead.GetName()))
             {
                 // Detailed component breakdown (same shape as former /admin/api/health)
                 var components = report.Entries
@@ -505,7 +505,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
             status = report.Status.ToString()
         });
     }
-}).RequireApiScope(ApiScopes.Health);
+}).RequireApiScope(ApiScope.HealthRead);
 
 // Legacy route kept as a permanent redirect after Backup and Restore were consolidated.
 app.MapGet("/admin/db-restore", () => Results.Redirect("/admin/backup", permanent: true))
@@ -804,7 +804,7 @@ v1Api.MapPost("/signing-jobs", async (
 
     return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);
 })
-.RequireApiScope(ApiScopes.Submit)
+.RequireApiScope(ApiScope.Submit)
 .WithName("SubmitSigningJob");
 
 // GET /api/v1/signing-jobs/{jobId} — get job status
@@ -841,7 +841,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
 
     return Results.Ok(response);
 })
-.RequireApiScope(ApiScopes.Status)
+.RequireApiScope(ApiScope.Status)
 .WithName("GetSigningJobStatus");
 
 // GET /api/v1/signing-jobs/{jobId}/download — download signed artifact
@@ -895,7 +895,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 
     return Results.File(stream, "application/octet-stream", job.FileName);
 })
-.RequireApiScope(ApiScopes.Download)
+.RequireApiScope(ApiScope.Download)
 .WithName("DownloadSignedArtifact");
 
 // GET /admin/backup/download — create a temporary PostgreSQL custom dump

@@ -459,10 +459,10 @@ public class HealthEndpointIntegrationTests
             db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
             db.ApiClients.Add(new ApiClient(
                 "health-reader", healthPrefix, healthHash,
-                ApiScopes.Health));
+                ApiScope.HealthRead.GetName()));
             db.ApiClients.Add(new ApiClient(
                 "submit-client", submitPrefix, submitHash,
-                $"{ApiScopes.Submit};{ApiScopes.Status};{ApiScopes.Download}"));
+                $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}"));
             db.SaveChanges();
         }
 
