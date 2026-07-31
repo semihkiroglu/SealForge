@@ -136,7 +136,7 @@
             {
                 <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@InfoMessage</MudAlert>
             }
-            <_MfaEnrollmentPanel QrCodeBase64="@TotpQrCodeBase64"
+            <MfaEnrollmentPanel QrCodeBase64="@TotpQrCodeBase64"
                                  Secret="@TotpSecret"
                                  TotpCode="@TotpCodeInput"
                                  TotpCodeChanged="@OnTotpCodeInputChanged"
