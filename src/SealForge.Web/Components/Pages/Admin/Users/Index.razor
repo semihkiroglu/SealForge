@@ -193,37 +193,11 @@ else
                     <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
-                        <MudMenu>
-                            <ActivatorContent Context="menuContext">
-                                <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                                           EndIcon="@Icons.Material.Filled.ArrowDropDown"
-                                           OnClick="@menuContext.ToggleAsync">
-                                    Row actions
-                                </MudButton>
-                            </ActivatorContent>
-                            <ChildContent>
-                                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="px-4 py-2 font-weight-bold">
-                                    @context.Email (@context.DisplayName)
-                                </MudText>
-                                <MudDivider />
-                                <MudMenuItem OnClick="@(() => ShowDetailAsync(context))">
-                                    <MudIcon Icon="@Icons.Material.Filled.Badge" Size="Size.Small" Class="mr-2" />
-                                    View Details
-                                </MudMenuItem>
-                                <MudMenuItem OnClick="@(() => ToggleEnable(context.Id, !context.Enabled))">
-                                    <MudIcon Icon="@Icons.Material.Filled.SwapHoriz" Size="Size.Small" Class="mr-2" />
-                                    @(context.Enabled ? "Disable" : "Enable")
-                                </MudMenuItem>
-                                <MudMenuItem OnClick="@(() => ToggleAdmin(context.Id, !context.IsAdmin))">
-                                    <MudIcon Icon="@Icons.Material.Filled.AdminPanelSettings" Size="Size.Small" Class="mr-2" />
-                                    @(context.IsAdmin ? "Revoke Admin" : "Make Admin")
-                                </MudMenuItem>
-                                <MudMenuItem OnClick="@(() => GenerateResetCode(context.Id, context.DisplayName))">
-                                    <MudIcon Icon="@Icons.Material.Filled.Key" Size="Size.Small" Class="mr-2" />
-                                    Generate Reset Code
-                                </MudMenuItem>
-                            </ChildContent>
-                        </MudMenu>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => ShowDetailAsync(context))">
+                            Details
+                        </MudButton>
                     </MudTd>
                 </RowTemplate>
             </MudTable>
@@ -281,6 +255,27 @@ else
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                     </MudGrid>
+
+                    <MudDivider Class="my-4" />
+                    <MudText Typo="Typo.h6" GutterBottom="true">User Actions</MudText>
+                    <div class="d-flex flex-wrap" style="gap: 8px;">
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
+                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
+                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
+                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Key"
+                                   OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
+                            Generate Reset Code
+                        </MudButton>
+                    </div>
                 </MudTabPanel>
 
                 <MudTabPanel Text="MFA Management">
