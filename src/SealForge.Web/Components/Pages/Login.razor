@@ -68,6 +68,8 @@
                           Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "current-password" }' />
 
+            <MudLink Href="/password-reset" Typo="Typo.body2" Class="mud-text-secondary d-block mb-2">Already have a reset code?</MudLink>
+
             <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                        OnClick="ValidateCredentials"
                        Disabled="@(IsLoadingRealms || LoginRealms.Count == 0 || IsLoggingIn)"
