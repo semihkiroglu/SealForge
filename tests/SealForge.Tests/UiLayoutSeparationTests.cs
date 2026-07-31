@@ -276,13 +276,12 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void MainLayout_AccountMenuProvidesProfileSettingsAndLogout()
+    public void MainLayout_AccountMenuProvidesProfileAndLogout()
     {
         var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
 
         Assert.Contains("OnClick=\"@menuCtx.ToggleAsync\"", content, StringComparison.Ordinal);
         Assert.Contains("Href=\"/profile\"", content, StringComparison.Ordinal);
-        Assert.Contains("Href=\"/settings\"", content, StringComparison.Ordinal);
         Assert.Contains("Href=\"/auth/signout\"", content, StringComparison.Ordinal);
     }
 
@@ -307,7 +306,6 @@ public class UiLayoutSeparationTests
     public void AccountMenuTargetsHaveRoutedPages()
     {
         Assert.Contains("@page \"/profile\"", ReadFileFromWeb("Components/Pages/Profile.razor"));
-        Assert.Contains("@page \"/settings\"", ReadFileFromWeb("Components/Pages/Settings.razor"));
         Assert.Contains("MapGet(\"/auth/signout\"", ReadFileFromWeb("Program.cs"));
     }
 
