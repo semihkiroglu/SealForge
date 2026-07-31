@@ -826,6 +826,15 @@ html[data-theme-mode="light"] {
 .sf-dialog-card {
     max-width: 500px;
     margin: 10vh auto;
+    max-height: calc(100vh - 160px);
+    overflow-y: auto;
+}
+
+/* Custom MudOverlay-based modals must render above MudDrawer/MudAppBar.
+   MudBlazor's default .mud-overlay z-index is 5 while the drawer/appbar sit at 10+,
+   which pushed our dialogs underneath the sidebar. 100 matches the MudDialogProvider level. */
+.mud-overlay {
+    z-index: 100;
 }
 .sf-dialog-card--sm {
     max-width: 420px;
