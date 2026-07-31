@@ -92,9 +92,7 @@
 
             @if (!_showRecovery)
             {
-                <MudTextField @bind-Value="TotpCode" Label="TOTP Code" Variant="Variant.Outlined"
-                              Margin="Margin.Dense" Placeholder="000000" MaxLength="6"
-                              Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4" />
+                <_TotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" />
                 <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
                     Enter the 6-digit code from your authenticator app
                 </MudText>
@@ -163,13 +161,15 @@
         LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.DisplayName
         ?? "Authentication realm";
 
+    private void OnTotpCodeChanged(string value)
+    {
+        TotpCode = value;
+    }
+
     protected override async Task OnInitializedAsync()
     {
         SetInitialMessageFromQuery();
 
-        // If setup is required, redirect to /setup — login is not available until
-        // an initial admin has been created. The middleware handles HTTP requests,
-        // but Blazor Server interactive navigation needs its own check here.
         if (await InitialSetupService.IsSetupRequiredAsync(DbContext))
         {
             Navigation.NavigateTo("/setup", forceLoad: true);
