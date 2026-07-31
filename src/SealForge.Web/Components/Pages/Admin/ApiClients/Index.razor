@@ -1,6 +1,7 @@
 @page "/admin/api-clients"
 <PageTitle>API Clients — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
@@ -9,6 +10,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject AdminApiClientService ApiClientService
+@inject IAdminActionAuthorizationService AdminAuth
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
 <div class="d-flex align-center justify-space-between mb-4">
@@ -133,6 +135,12 @@ else
     </MudOverlay>
 }
 
+<_MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private List<ApiClient>? clients;
     private string? StatusMessage;
@@ -151,6 +159,9 @@ else
     private string keyDialogTitle = string.Empty;
     private string keyDialogClientName = string.Empty;
     private string plaintextKey = string.Empty;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingMfaAction;
 
     protected override async Task OnInitializedAsync()
     {
@@ -193,6 +204,19 @@ else
             return;
         }
 
+        if (!await EnsureFreshMfaAsync(
+                CreateClientCore,
+                "creating this API client"))
+        {
+            return;
+        }
+
+        await CreateClientCore();
+    }
+
+    private async Task CreateClientCore()
+    {
+        StatusMessage = null;
         isCreating = true;
 
         try
@@ -241,6 +265,18 @@ else
 
     private async Task ToggleEnable(Guid clientId, bool enable)
     {
+        if (!await EnsureFreshMfaAsync(
+                () => ToggleEnableCore(clientId, enable),
+                enable ? "enabling this API client" : "disabling this API client"))
+        {
+            return;
+        }
+
+        await ToggleEnableCore(clientId, enable);
+    }
+
+    private async Task ToggleEnableCore(Guid clientId, bool enable)
+    {
         StatusMessage = null;
 
         try
@@ -275,6 +311,18 @@ else
     // ── Rotate Key ──────────────────────────────────────────────
 
     private async Task RotateKey(Guid clientId, string clientName)
+    {
+        if (!await EnsureFreshMfaAsync(
+                () => RotateKeyCore(clientId, clientName),
+                "rotating this API client key"))
+        {
+            return;
+        }
+
+        await RotateKeyCore(clientId, clientName);
+    }
+
+    private async Task RotateKeyCore(Guid clientId, string clientName)
     {
         StatusMessage = null;
 
@@ -322,6 +370,52 @@ else
         StatusMessage = "Key displayed above — please copy it manually (Ctrl+C or Cmd+C).";
         StatusMessageIsError = false;
         await Task.CompletedTask;
+    }
+
+    private async Task<bool> EnsureFreshMfaAsync(
+        Func<Task> action,
+        string actionDescription)
+    {
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            StatusMessage = "Current administrator authentication is no longer valid.";
+            StatusMessageIsError = true;
+            return false;
+        }
+
+        if (authorization.IsMfaFresh)
+        {
+            return true;
+        }
+
+        _pendingMfaAction = action;
+        _mfaActionDescription = actionDescription;
+        _showMfaReVerification = true;
+        return false;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        _mfaActionDescription = "this action";
+        return Task.CompletedTask;
     }
 
     private void ClearStatus()
