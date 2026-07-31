@@ -126,6 +126,7 @@ builder.Services.AddScoped<IApiKeyHasher, ApiKeyHasher>();
 builder.Services.AddScoped<IApiKeyCredentialService, ApiKeyCredentialService>();
 builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddSingleton<MfaReVerificationTicketStore>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
 builder.Services.AddSingleton<IInteractiveLoginRateLimiter>(_ =>

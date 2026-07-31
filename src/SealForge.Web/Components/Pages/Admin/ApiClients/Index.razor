@@ -9,6 +9,8 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject AdminApiClientService ApiClientService
+@inject InteractiveMfaFreshnessService MfaFreshness
+@inject IHttpContextAccessor HttpContextAccessor
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
 <div class="d-flex align-center justify-space-between mb-4">
@@ -133,6 +135,12 @@ else
     </MudOverlay>
 }
 
+<_MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private List<ApiClient>? clients;
     private string? StatusMessage;
@@ -151,6 +159,9 @@ else
     private string keyDialogTitle = string.Empty;
     private string keyDialogClientName = string.Empty;
     private string plaintextKey = string.Empty;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "this action";
+    private Func<Task>? _pendingMfaAction;
 
     protected override async Task OnInitializedAsync()
     {
@@ -193,6 +204,20 @@ else
             return;
         }
 
+        if (!HasFreshMfa())
+        {
+            _pendingMfaAction = CreateClientCore;
+            _mfaActionDescription = "creating this API client";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        await CreateClientCore();
+    }
+
+    private async Task CreateClientCore()
+    {
+        StatusMessage = null;
         isCreating = true;
 
         try
@@ -322,6 +347,34 @@ else
         StatusMessage = "Key displayed above — please copy it manually (Ctrl+C or Cmd+C).";
         StatusMessageIsError = false;
         await Task.CompletedTask;
+    }
+
+    private bool HasFreshMfa()
+    {
+        var httpContext = HttpContextAccessor.HttpContext;
+        return httpContext?.User != null && MfaFreshness.CheckFreshness(httpContext.User).IsFresh;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (pendingAction != null)
+        {
+            await pendingAction();
+        }
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        return Task.CompletedTask;
     }
 
     private void ClearStatus()
