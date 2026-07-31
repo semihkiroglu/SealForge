@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,7 +25,41 @@ public sealed class InteractiveLoginTwoStepTests
 
         Assert.True(result.Success);
         Assert.Null(result.FailureReason);
+        Assert.False(result.RequiresMfaEnrollment);
         Assert.Empty(auditService.AuditRecords);
+    }
+
+    [Fact]
+    public async Task LoginWithPasswordAsync_UnenrolledMfa_ReturnsLimitedEnrollmentSession()
+    {
+        await using var db = CreateSeededDbContext();
+        var user = db.Users.Single();
+        db.MfaStates.Add(new MfaState(user.Id));
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new RecordingAuditService());
+
+        var validation = await service.ValidateCredentialsAsync(
+            db.AuthRealms.Single().Id,
+            "admin",
+            "admin-password");
+        var login = await service.LoginWithPasswordAsync(
+            db.AuthRealms.Single().Id,
+            "admin",
+            "admin-password");
+
+        Assert.True(validation.Success);
+        Assert.True(validation.RequiresMfaEnrollment);
+        Assert.True(login.Success);
+        Assert.NotNull(login.Principal);
+        Assert.Contains(login.Principal!.Claims, claim =>
+            claim.Type == AuthConstants.AuthMethodClaim &&
+            claim.Value == AuthConstants.AuthMethodInteractive);
+        Assert.Contains(login.Principal.Claims, claim =>
+            claim.Type == ClaimTypes.Role && claim.Value == "InteractiveUser");
+        Assert.DoesNotContain(login.Principal.Claims, claim =>
+            claim.Type == AuthConstants.MfaAuthenticatedClaim);
+        Assert.DoesNotContain(login.Principal.Claims, claim =>
+            claim.Type == AuthConstants.AdminRoleClaim);
     }
 
     [Fact]

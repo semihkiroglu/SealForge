@@ -119,13 +119,12 @@ public sealed class AdminUserManagementService : IUserManagementService
     }
 
     /// <summary>
-    /// Creates a user and one identity in the selected authentication realm.
-    /// Local passwords are hashed before persistence. When no local password is
-    /// supplied, a random unusable password is hashed so the existing reset-code
-    /// flow can activate the account without storing or returning a secret.
-    /// LDAP identities never store a password; the supplied email is used as the
-    /// initial directory username and distinguished-name placeholder because the
-    /// create form does not collect a separate directory identifier.
+    /// Creates a local user and initializes an unenrolled MFA state. The
+    /// <paramref name="realmName"/> parameter is retained for interface
+    /// compatibility, but V1 user creation supports only the built-in local
+    /// realm. When no password is supplied, a random unusable password is hashed
+    /// so the existing reset-code flow can activate the account without storing
+    /// or returning a secret.
     /// </summary>
     public async Task<UserManagementResult> CreateUserAsync(
         string displayName,
@@ -153,13 +152,23 @@ public sealed class AdminUserManagementService : IUserManagementService
         var requestedRealmName = string.IsNullOrWhiteSpace(realmName)
             ? AuthRealm.LocalRealmName
             : realmName.Trim();
-        var realmNameLookup = requestedRealmName.ToLowerInvariant();
+        if (!string.Equals(
+                requestedRealmName,
+                AuthRealm.LocalRealmName,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return UserManagementResult.Failure(
+                "Only local user creation is currently supported.");
+        }
+
         var realm = await _db.AuthRealms
             .SingleOrDefaultAsync(
-                candidate => candidate.Enabled && candidate.Name.ToLower() == realmNameLookup,
+                candidate => candidate.Enabled &&
+                    candidate.IsBuiltIn &&
+                    candidate.Name.ToLower() == AuthRealm.LocalRealmName,
                 cancellationToken);
         if (realm == null)
-            return UserManagementResult.Failure("The selected authentication realm is not available.");
+            return UserManagementResult.Failure("The local authentication realm is not available.");
 
         var emailLookup = normalizedEmail.ToLowerInvariant();
         if (await _db.Users.AnyAsync(
@@ -173,41 +182,28 @@ public sealed class AdminUserManagementService : IUserManagementService
                 identity => identity.AuthRealmId == realm.Id && identity.Username.ToLower() == emailLookup,
                 cancellationToken))
         {
-            return UserManagementResult.Failure("An identity with this username already exists in the selected realm.");
+            return UserManagementResult.Failure("A local identity with this username already exists.");
         }
 
-        var user = new User(normalizedDisplayName, normalizedEmail, isAdmin);
-        UserIdentity identity;
-
-        if (realm.IsLocal)
+        var password = initialPassword;
+        if (string.IsNullOrWhiteSpace(password))
         {
-            var password = initialPassword;
-            if (string.IsNullOrWhiteSpace(password))
-            {
-                password = GenerateUnusablePassword();
-            }
-            else
-            {
-                var passwordError = PasswordPolicy.ValidateNewPassword(password);
-                if (passwordError != null)
-                    return UserManagementResult.Failure(passwordError);
-            }
-
-            var passwordHash = _passwordHasher.HashPassword(user, password);
-            identity = new UserIdentity(normalizedEmail, realm, passwordHash);
+            password = GenerateUnusablePassword();
         }
         else
         {
-            identity = new UserIdentity(
-                normalizedEmail,
-                realm,
-                normalizedEmail,
-                isLdap: true);
+            var passwordError = PasswordPolicy.ValidateNewPassword(password);
+            if (passwordError != null)
+                return UserManagementResult.Failure(passwordError);
         }
 
+        var user = new User(normalizedDisplayName, normalizedEmail, isAdmin);
+        var passwordHash = _passwordHasher.HashPassword(user, password);
+        var identity = new UserIdentity(normalizedEmail, realm, passwordHash);
         user.AddIdentity(identity);
         _db.Users.Add(user);
         _db.UserIdentities.Add(identity);
+        _db.MfaStates.Add(new MfaState(user.Id));
 
         try
         {
@@ -217,7 +213,7 @@ public sealed class AdminUserManagementService : IUserManagementService
         {
             // A concurrent request can win the unique email/realm identity race
             // between the preflight checks and SaveChangesAsync.
-            return UserManagementResult.Failure("A user with this email or identity already exists.");
+            return UserManagementResult.Failure("A user with this email or local identity already exists.");
         }
 
         var adminUserId = await GetAdminUserIdAsync();

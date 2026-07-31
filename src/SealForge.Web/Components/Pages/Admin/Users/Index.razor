@@ -72,44 +72,25 @@
                                       ErrorText="@_createEmailError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudSelect T="string" @bind-Value="_createRealmName" Label="Authentication realm"
-                                   Variant="Variant.Outlined" FullWidth="true" Required="true"
-                                   Disabled="@(_createUserBusy || authRealms is null)">
-                            @if (authRealms is not null)
-                            {
-                                @foreach (var realm in authRealms)
-                                {
-                                    <MudSelectItem T="string" Value="@realm.Name">@realm.DisplayName</MudSelectItem>
-                                }
-                            }
-                        </MudSelect>
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            New users are created in the Local authentication realm and must enroll MFA on first login.
+                        </MudAlert>
                     </MudItem>
-                    @if (CreateRealmIsLdap)
-                    {
-                        <MudItem xs="12">
-                            <MudAlert Severity="Severity.Info" Dense="true">
-                                LDAP authentication validates the password against the directory; no local password is stored.
-                            </MudAlert>
-                        </MudItem>
-                    }
-                    else
-                    {
-                        <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          InputType="InputType.Password"
-                                          HelperText="Leave blank to activate the account through the reset-password flow."
-                                          Error="@(_createPasswordError is not null)"
-                                          ErrorText="@_createPasswordError" />
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          InputType="InputType.Password"
-                                          Error="@(_createConfirmPasswordError is not null)"
-                                          ErrorText="@_createConfirmPasswordError" />
-                        </MudItem>
-                    }
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      InputType="InputType.Password"
+                                      HelperText="Leave blank to activate the account through the reset-password flow."
+                                      Error="@(_createPasswordError is not null)"
+                                      ErrorText="@_createPasswordError" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      InputType="InputType.Password"
+                                      Error="@(_createConfirmPasswordError is not null)"
+                                      ErrorText="@_createConfirmPasswordError" />
+                    </MudItem>
                     <MudItem xs="12">
                         <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
                                    Disabled="@_createUserBusy">
@@ -419,7 +400,6 @@ else
 
 @code {
     private List<UserRow>? users;
-    private List<AuthRealm>? authRealms;
     private MudForm? _createUserForm;
     private bool showCreateUserDialog;
     private bool _createUserBusy;
@@ -427,7 +407,6 @@ else
     private string _createEmail = string.Empty;
     private string _createPassword = string.Empty;
     private string _createConfirmPassword = string.Empty;
-    private string _createRealmName = AuthRealm.LocalRealmName;
     private bool _createIsAdmin;
     private string? _createUserError;
     private string? _createDisplayNameError;
@@ -488,24 +467,9 @@ else
         }
     }
 
-    private bool CreateRealmIsLdap =>
-        authRealms?.FirstOrDefault(realm =>
-            string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase))?.IsLdap == true;
-
     protected override async Task OnInitializedAsync()
     {
         users = await LoadUsersAsync();
-        authRealms = await LoadAuthRealmsAsync();
-    }
-
-    private async Task<List<AuthRealm>> LoadAuthRealmsAsync()
-    {
-        return await Db.AuthRealms
-            .AsNoTracking()
-            .Where(realm => realm.Enabled)
-            .OrderByDescending(realm => realm.IsBuiltIn)
-            .ThenBy(realm => realm.DisplayName)
-            .ToListAsync();
     }
 
     private async Task<List<UserRow>> LoadUsersAsync()
@@ -550,8 +514,6 @@ else
         _createEmail = string.Empty;
         _createPassword = string.Empty;
         _createConfirmPassword = string.Empty;
-        _createRealmName = authRealms?.FirstOrDefault(realm => realm.IsLocal)?.Name
-            ?? AuthRealm.LocalRealmName;
         _createIsAdmin = false;
         _createUserError = null;
         _createDisplayNameError = null;
@@ -581,11 +543,11 @@ else
             var result = await UserManagementService.CreateUserAsync(
                 _createDisplayName.Trim(),
                 _createEmail.Trim(),
-                CreateRealmIsLdap || string.IsNullOrWhiteSpace(_createPassword)
+                string.IsNullOrWhiteSpace(_createPassword)
                     ? null
                     : _createPassword,
                 _createIsAdmin,
-                _createRealmName);
+                AuthRealm.LocalRealmName);
 
             if (!result.Succeeded)
             {
@@ -625,28 +587,15 @@ else
         else if (!new EmailAddressAttribute().IsValid(email))
             _createEmailError = "Enter a valid email address.";
 
-        if (authRealms is null || authRealms.Count == 0)
+        if (!string.IsNullOrWhiteSpace(_createPassword))
         {
-            _createUserError = "No enabled authentication realm is available.";
+            _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
+            if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
+                _createConfirmPasswordError = "Passwords do not match.";
         }
-        else if (!authRealms.Any(realm =>
-                     string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase)))
+        else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
         {
-            _createUserError = "Select an available authentication realm.";
-        }
-
-        if (!CreateRealmIsLdap)
-        {
-            if (!string.IsNullOrWhiteSpace(_createPassword))
-            {
-                _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
-                if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
-                    _createConfirmPasswordError = "Passwords do not match.";
-            }
-            else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
-            {
-                _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
-            }
+            _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
         }
 
         return _createDisplayNameError is null &&

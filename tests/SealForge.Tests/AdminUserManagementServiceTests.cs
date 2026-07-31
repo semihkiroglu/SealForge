@@ -83,7 +83,9 @@ public sealed class AdminUserManagementServiceTests
         Assert.Equal("NEW@example.com", result.User.Email);
         Assert.True(result.User.IsAdmin);
         Assert.False(result.User.MfaEnrolled);
-        Assert.False(await db.MfaStates.AnyAsync(state => state.UserId == result.User.Id));
+        var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
+        Assert.False(mfaState.Enrolled);
+        Assert.False(mfaState.ResetRequired);
 
         var identity = await db.UserIdentities.SingleAsync(identity => identity.UserId == result.User.Id);
         Assert.Equal(localRealm.Id, identity.AuthRealmId);
@@ -129,35 +131,33 @@ public sealed class AdminUserManagementServiceTests
                 result.User,
                 identity.PasswordHash,
                 "not-the-generated-password"));
+        var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
+        Assert.False(mfaState.Enrolled);
     }
 
     [Fact]
-    public async Task CreateUserAsync_LdapRealmNeverStoresPassword()
+    public async Task CreateUserAsync_NonLocalRealmIsRejected()
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var ldapRealm = new AuthRealm("corp", "Corporate LDAP", isBuiltIn: false);
+        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
         db.Users.Add(admin);
-        db.AuthRealms.Add(ldapRealm);
+        db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
         var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
 
         var result = await service.CreateUserAsync(
-            "LDAP User",
+            "Directory User",
             "ldap@example.com",
-            initialPassword: "this-password-is-ignored",
+            initialPassword: "this-password-is-valid",
             isAdmin: false,
             realmName: "CORP");
 
-        Assert.True(result.Succeeded);
-        Assert.NotNull(result.User);
-        var identity = await db.UserIdentities
-            .Include(identity => identity.AuthRealm)
-            .SingleAsync(identity => identity.UserId == result.User!.Id);
-        Assert.True(identity.IsLdap);
-        Assert.Null(identity.PasswordHash);
-        Assert.Equal("ldap@example.com", identity.Username);
-        Assert.Equal("ldap@example.com", identity.DistinguishedName);
+        Assert.False(result.Succeeded);
+        Assert.Contains("Only local user creation", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Empty(await db.UserIdentities.ToListAsync());
+        Assert.Empty(await db.MfaStates.ToListAsync());
     }
 
     [Fact]
