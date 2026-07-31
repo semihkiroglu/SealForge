@@ -5,10 +5,10 @@ namespace SealForge.Tests;
 
 public sealed class RecoveryCodeGeneratorTests
 {
-    // Matches the standard sf-XXXX-XXXXXXXXXXXX format:
-    // "sf-" prefix, 4 lowercase hex digits, hyphen, 12 lowercase hex digits
+    // Matches the standard XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX format:
+    // 32 uppercase hex digits, hyphen-grouped in 4-char groups, no prefix
     private static readonly Regex FormatPattern = new(
-        @"^sf-[0-9a-f]{4}-[0-9a-f]{12}$",
+        @"^[0-9A-F]{4}(-[0-9A-F]{4}){7}$",
         RegexOptions.Compiled);
 
     [Fact]

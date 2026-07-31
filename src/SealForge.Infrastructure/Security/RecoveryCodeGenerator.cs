@@ -3,23 +3,21 @@ using System.Security.Cryptography;
 namespace SealForge.Infrastructure.Security;
 
 /// <summary>
-/// Centralized recovery code generator producing the standard sf-XXXX-XXXX format.
-/// Each code is 64 bits of entropy (8 random bytes → 16 hex chars), prefixed
-/// with "sf-" and hyphen-grouped for readability.
+/// Centralized recovery code generator producing the standard XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX format.
+/// Each code is 128 bits of entropy (16 random bytes → 32 hex chars), uppercase,
+/// hyphen-grouped in 4-char groups (industry standard style).
 /// </summary>
 public static class RecoveryCodeGenerator
 {
-    private const string Prefix = "sf-";
-
     /// <summary>
-    /// Generates a single recovery code in the sf-XXXX-XXXX format.
+    /// Generates a single recovery code in the XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX format.
     /// </summary>
     public static string Generate()
     {
-        var bytes = new byte[8]; // 16 hex chars = 64 bits
+        var bytes = new byte[16]; // 32 hex chars = 128 bits
         RandomNumberGenerator.Fill(bytes);
-        var hex = Convert.ToHexString(bytes).ToLowerInvariant();
-        return $"{Prefix}{hex[..4]}-{hex[4..]}";
+        var hex = Convert.ToHexString(bytes); // uppercase by default
+        return string.Join("-", Enumerable.Range(0, 8).Select(i => hex.Substring(i * 4, 4)));
     }
 
     /// <summary>
