@@ -474,7 +474,7 @@ public class UiLayoutSeparationTests
         Assert.Contains("QRCoder.PngByteQRCode", content);
 
         // QR display is now in the shared enrollment panel
-        var panelContent = ReadFileFromWeb("Components/Shared/_MfaEnrollmentPanel.razor");
+        var panelContent = ReadFileFromWeb("Components/Shared/MfaEnrollmentPanel.razor");
         Assert.Contains("data:image/png;base64,", panelContent);
     }
 
@@ -578,7 +578,7 @@ public class UiLayoutSeparationTests
         // Recovery code presentation: MfaReenroll delegates to the shared component,
         // Setup keeps recovery codes inline in the page
         var recoverySource = pageFile == "MfaReenroll.razor"
-            ? ReadFileFromWeb("Components/Shared/_MfaEnrollmentPanel.razor")
+            ? ReadFileFromWeb("Components/Shared/MfaEnrollmentPanel.razor")
             : content;
 
         Assert.Contains("Label=\"Recovery Codes\"", recoverySource);

@@ -18,7 +18,7 @@ public sealed class AdminManagementUiContractTests
         {
             var page = ReadAdminPage(pageName);
             Assert.Contains("@inject IAdminActionAuthorizationService AdminAuth", page);
-            Assert.Contains("<_MfaReVerificationModal", page);
+            Assert.Contains("<MfaReVerificationModal", page);
         }
     }
 

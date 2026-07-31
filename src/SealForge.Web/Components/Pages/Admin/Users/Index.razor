@@ -366,7 +366,7 @@ else
     </MudOverlay>
 }
 
-<_MfaReVerificationModal @bind-Visible="_showMfaReVerification"
+<MfaReVerificationModal @bind-Visible="_showMfaReVerification"
                          ActionDescription="@_mfaActionDescription"
                          OnVerified="HandleMfaVerified"
                          OnCancelled="HandleMfaCancelled" />

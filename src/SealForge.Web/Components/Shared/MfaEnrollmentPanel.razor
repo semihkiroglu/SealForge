@@ -70,7 +70,7 @@ else
         <MudText Class="mb-4 mud-text-secondary">Secret key is being generated...</MudText>
     }
 
-    <_TotpCodeInput Value="@TotpCode"
+    <MfaTotpCodeInput Value="@TotpCode"
                     ValueChanged="@TotpCodeChanged"
                     Disabled="@IsVerifying"
                     OnEnterKeyDown="@OnTotpEnterKey"

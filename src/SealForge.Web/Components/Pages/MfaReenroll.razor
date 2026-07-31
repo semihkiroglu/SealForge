@@ -28,7 +28,7 @@
     {
         @if (!string.IsNullOrEmpty(recoveryCodesDisplay))
         {
-            <_MfaEnrollmentPanel ShowRecovery="true"
+            <MfaEnrollmentPanel ShowRecovery="true"
                                  RecoveryCodesDisplay="@recoveryCodesDisplay"
                                  OnCopyRecoveryCodes="CopyRecoveryCodes"
                                  OnProceed="ProceedToApp"
@@ -48,7 +48,7 @@
     }
     else if (state == ReenrollState.Verifying)
     {
-        <_MfaEnrollmentPanel QrCodeBase64="@qrCodeBase64"
+        <MfaEnrollmentPanel QrCodeBase64="@qrCodeBase64"
                              Secret="@plaintextSecret"
                              TotpCode="@verificationCode"
                              TotpCodeChanged="@OnVerificationCodeChanged"
