@@ -283,18 +283,18 @@
                         <div class="sf-endpoint-title-group">
                             <span class="sf-method sf-method-get">GET</span>
                             <div>
-                                <MudText Typo="Typo.h6">Health check (public)</MudText>
+                                <MudText Typo="Typo.h6">Health check</MudText>
                                 <code class="sf-endpoint-path">/health</code>
                             </div>
                         </div>
                         <span class="sf-status sf-status-public">Public</span>
                     </header>
                     <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        Minimal health check for Docker and orchestrator probes. This endpoint does not require authentication and reveals no internal details.
+                        Minimal health check for Docker and orchestrator probes. This endpoint does not require authentication and reveals no internal details. With an API key bearing the <code>health:read</code> scope, the response includes a full component breakdown.
                     </MudText>
                     <div class="sf-endpoint-grid sf-health-grid">
                         <div>
-                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Request</MudText>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Public request</MudText>
                             <pre class="sf-code-block"><code>curl --request GET \
   --url https://your-sealforge-host/health</code></pre>
                             <div class="sf-health-status-list">
@@ -303,45 +303,26 @@
                             </div>
                         </div>
                         <div>
-                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Response</MudText>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Public response</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">application/json</MudText>
                             <pre class="sf-code-block"><code>{
   "status": "Healthy"
 }</code></pre>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
-                                For detailed component health, use the admin endpoint.
-                            </MudText>
                         </div>
                     </div>
-                </article>
-
-                <article class="sf-endpoint-card mt-4">
-                    <header class="sf-endpoint-header">
-                        <div class="sf-endpoint-title-group">
-                            <span class="sf-method sf-method-get">GET</span>
-                            <div>
-                                <MudText Typo="Typo.h6">Health check (admin details)</MudText>
-                                <code class="sf-endpoint-path">/admin/api/health</code>
-                            </div>
-                        </div>
-                        <span class="sf-status sf-status-admin">Admin</span>
-                    </header>
-                    <MudText Typo="Typo.body2" Class="sf-endpoint-description">
-                        Detailed component health breakdown. Requires an active admin session (cookie auth with MFA). Returns status, timing, and per-component data for all registered health checks.
-                    </MudText>
+                    <MudDivider Class="my-5" />
                     <div class="sf-endpoint-grid sf-health-grid">
                         <div>
-                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Request</MudText>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Detailed request (API key)</MudText>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host/admin/api/health \
-  --cookie "sealforge-auth=..."</code></pre>
-                            <div class="sf-health-status-list">
-                                <div><span class="sf-status sf-status-success">200 OK</span><span>Full report</span></div>
-                                <div><span class="sf-status sf-status-error">401 Unauthorized</span><span>Not authenticated</span></div>
-                            </div>
+  --url https://your-sealforge-host/health \
+  --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
+                                Requires <code>health:read</code> scope on the API client key.
+                            </MudText>
                         </div>
                         <div>
-                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Response</MudText>
+                            <MudText Typo="Typo.subtitle1" Class="sf-example-title">Detailed response</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">application/json</MudText>
                             <pre class="sf-code-block"><code>{
   "status": "Healthy",

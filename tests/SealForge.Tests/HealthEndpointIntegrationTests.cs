@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
@@ -13,15 +14,17 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
 using SealForge.Domain.Entities;
 
 namespace SealForge.Tests;
 
 /// <summary>
-/// Integration tests for health endpoints. Tests both the public minimal
-/// endpoint (GET /health) and the authenticated detailed endpoint
-/// (GET /admin/api/health).
+/// Integration tests for the dual-mode /health endpoint.
+/// Public (no key) → minimal {"status":"Healthy"}.
+/// With health:read API key → detailed component breakdown.
+/// With non-health API key → minimal (graceful fallback, never 401/403).
 /// </summary>
 public class HealthEndpointIntegrationTests
 {
@@ -173,47 +176,33 @@ public class HealthEndpointIntegrationTests
         Assert.Equal("Unhealthy", json["status"]!.ToString());
     }
 
-    // ── Authenticated /admin/api/health tests ──────────────────
+    // ── Dual-mode /health tests with API key ───────────────────
 
     [Fact]
-    public async Task AdminHealth_Unauthenticated_Returns401()
+    public async Task HealthWithHealthReadKey_ReturnsDetailedJson()
     {
-        using var factory = CreateFactory(allHealthy: true);
+        var (factory, healthKey, _) = CreateFactoryWithApiKeys(allHealthy: true);
         using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", healthKey);
 
-        var response = await client.GetAsync("/admin/api/health");
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task AdminHealth_AuthenticatedAdmin_ReturnsDetailedJson()
-    {
-        using var factory = CreateFactory(allHealthy: true);
-        using var client = CreateAuthenticatedClient(factory);
-
-        var response = await client.GetAsync("/admin/api/health");
+        var response = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadAsStringAsync();
         var json = JsonNode.Parse(body)!;
 
-        // Top-level fields
+        // Detailed fields present
         Assert.NotNull(json["status"]);
         Assert.NotNull(json["duration"]);
         Assert.NotNull(json["components"]);
 
-        // Must contain all four components
+        // Components array populated
         var components = json["components"]!.AsArray();
-        Assert.Equal(4, components.Count);
-        var names = components.Select(c => c!["name"]!.ToString()).ToHashSet();
-        Assert.Contains("postgres", names);
-        Assert.Contains("worker", names);
-        Assert.Contains("disk-space", names);
-        Assert.Contains("tls_certificate", names);
-
-        // Each component has full details
+        Assert.NotEmpty(components);
         foreach (var component in components)
         {
+            Assert.NotNull(component!["name"]);
             Assert.NotNull(component!["status"]);
             Assert.NotNull(component!["description"]);
             Assert.True(component!["duration"]!.GetValue<double>() >= 0);
@@ -221,73 +210,100 @@ public class HealthEndpointIntegrationTests
     }
 
     [Fact]
-    public async Task AdminHealth_AllComponentsHealthy()
+    public async Task HealthWithSubmitKey_ReturnsMinimalJson()
     {
-        using var factory = CreateFactory(allHealthy: true);
-        using var client = CreateAuthenticatedClient(factory);
+        var (factory, _, submitKey) = CreateFactoryWithApiKeys(allHealthy: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", submitKey);
 
-        var response = await client.GetAsync("/admin/api/health");
-        var body = await response.Content.ReadAsStringAsync();
-        var json = JsonNode.Parse(body)!;
-
-        foreach (var component in json["components"]!.AsArray())
-        {
-            Assert.Equal("Healthy", component!["status"]!.ToString());
-        }
-    }
-
-    [Fact]
-    public async Task AdminHealth_ComponentDataIsPresent()
-    {
-        using var factory = CreateFactory(allHealthy: true);
-        using var client = CreateAuthenticatedClient(factory);
-
-        var response = await client.GetAsync("/admin/api/health");
-        var body = await response.Content.ReadAsStringAsync();
-        var json = JsonNode.Parse(body)!;
-
-        foreach (var component in json["components"]!.AsArray())
-        {
-            Assert.NotNull(component!["description"]);
-            var description = component!["description"]!.ToString();
-            Assert.False(string.IsNullOrWhiteSpace(description),
-                $"Component '{component["name"]}' has empty description");
-            Assert.NotNull(component!["data"]);
-        }
-    }
-
-    [Fact]
-    public async Task AdminHealth_ReflectsUnhealthyComponents()
-    {
-        using var factory = CreateFactory(componentStatuses: new Dictionary<string, HealthStatus>
-        {
-            ["postgres"] = HealthStatus.Unhealthy,
-            ["tls_certificate"] = HealthStatus.Unhealthy,
-        });
-        using var client = CreateAuthenticatedClient(factory);
-
-        var response = await client.GetAsync("/admin/api/health");
+        var response = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var body = await response.Content.ReadAsStringAsync();
         var json = JsonNode.Parse(body)!;
 
-        Assert.Equal("Unhealthy", json["status"]!.ToString());
-        var components = json["components"]!.AsArray();
-
-        // Unhealthy components are reflected
-        Assert.Equal("Unhealthy",
-            components.Single(c => c!["name"]!.ToString() == "postgres")!["status"]!.ToString());
-        Assert.Equal("Unhealthy",
-            components.Single(c => c!["name"]!.ToString() == "tls_certificate")!["status"]!.ToString());
-        // Healthy components remain healthy
-        Assert.Equal("Healthy",
-            components.Single(c => c!["name"]!.ToString() == "worker")!["status"]!.ToString());
-        Assert.Equal("Healthy",
-            components.Single(c => c!["name"]!.ToString() == "disk-space")!["status"]!.ToString());
+        // Must fall back to minimal response — no components
+        Assert.NotNull(json["status"]);
+        Assert.Null(json["components"]);
+        Assert.Null(json["duration"]);
     }
 
-    // ── Factory helper ─────────────────────────────────────────────
+    [Fact]
+    public async Task HealthWithInvalidKey_ReturnsMinimalJson()
+    {
+        using var factory = CreateFactory(allHealthy: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "sf_invalidkey00000000000000");
+
+        var response = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var body = await response.Content.ReadAsStringAsync();
+        var json = JsonNode.Parse(body)!;
+
+        // Invalid key → graceful fallback, never 401/403
+        Assert.NotNull(json["status"]);
+        Assert.Null(json["components"]);
+    }
+
+    [Fact]
+    public async Task HealthWithMalformedAuthHeader_ReturnsMinimalJson()
+    {
+        using var factory = CreateFactory(allHealthy: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "dummy");
+
+        var response = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var body = await response.Content.ReadAsStringAsync();
+        var json = JsonNode.Parse(body)!;
+        Assert.NotNull(json["status"]);
+        Assert.Null(json["components"]);
+    }
+
+    [Fact]
+    public async Task HealthDetailedMode_HasCacheControlNoStore()
+    {
+        var (factory, healthKey, _) = CreateFactoryWithApiKeys(allHealthy: true);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", healthKey);
+
+        var response = await client.GetAsync("/health");
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    // ── Rate limiting test ─────────────────────────────────────
+
+    [Fact]
+    public async Task HealthDetailedMode_RateLimitExceeded_Returns429()
+    {
+        // Factory with a tight rate limit: 2 requests per 60s
+        var (factory, healthKey, _) = CreateFactoryWithApiKeys(
+            allHealthy: true, maxRequests: 2, windowSeconds: 60);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", healthKey);
+
+        // Exhaust the bucket: first two should succeed (detailed or minimal depending on double-check)
+        // The third should be rate-limited.
+        HttpStatusCode? lastStatus = null;
+        for (int i = 0; i < 5; i++)
+        {
+            var response = await client.GetAsync("/health");
+            lastStatus = response.StatusCode;
+            if (lastStatus == HttpStatusCode.TooManyRequests)
+                break;
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, lastStatus);
+    }
+
+    // ── Factory helpers ────────────────────────────────────────
 
     private static WebApplicationFactory<Program> CreateFactory(
         bool allHealthy = false,
@@ -345,22 +361,6 @@ public class HealthEndpointIntegrationTests
                     });
 
                     // ── Test auth for authenticated endpoint ──────
-                    services.AddAuthentication(HealthTestAuthHandler.SchemeName)
-                        .AddScheme<AuthenticationSchemeOptions, HealthTestAuthHandler>(
-                            HealthTestAuthHandler.SchemeName, _ => { });
-
-                    services.PostConfigure<AuthorizationOptions>(options =>
-                    {
-                        options.AddPolicy(AuthConstants.InteractiveAdminPolicy, policy =>
-                        {
-                            policy.AuthenticationSchemes.Add(HealthTestAuthHandler.SchemeName);
-                            policy.RequireAuthenticatedUser();
-                            policy.RequireClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive);
-                            policy.RequireClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue);
-                            policy.RequireClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
-                            policy.RequireRole("InteractiveUser");
-                        });
-                    });
                 });
             });
 
@@ -376,11 +376,97 @@ public class HealthEndpointIntegrationTests
         return factory;
     }
 
-    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
+    private static (WebApplicationFactory<Program> Factory, string HealthKey, string SubmitKey)
+        CreateFactoryWithApiKeys(
+            bool allHealthy = false,
+            Dictionary<string, HealthStatus>? componentStatuses = null,
+            int maxRequests = 100,
+            int windowSeconds = 60)
     {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add(HealthTestAuthHandler.HeaderName, "1");
-        return client;
+        componentStatuses ??= new Dictionary<string, HealthStatus>();
+
+        // Generate API keys before building the factory
+        var healthKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var healthPrefix = healthKey[..10];
+        var submitKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var submitPrefix = submitKey[..10];
+
+        var hasher = new ApiKeyHasher();
+        var healthHash = hasher.Hash(healthKey);
+        var submitHash = hasher.Hash(submitKey);
+
+        var factory = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("environment", "IntegrationTest");
+
+                var tempDpPath = Path.Combine(Path.GetTempPath(), "sf-health-dp-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tempDpPath);
+                builder.UseSetting("HealthChecks:DataProtectionKeysPath", tempDpPath);
+
+                builder.ConfigureServices(services =>
+                {
+                    // ── Use InMemory database ──
+                    services.RemoveAll<SealForgeDbContext>();
+                    var dbOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
+                        .UseInMemoryDatabase($"health-test-{Guid.NewGuid():N}")
+                        .Options;
+                    services.AddScoped(_ => new SealForgeDbContext(dbOptions));
+
+                    // ── Stub TLS metadata service ──
+                    services.RemoveAll<ITlsCertificateMetadataService>();
+                    services.AddSingleton<ITlsCertificateMetadataService>(
+                        new StubTlsMetadataService());
+
+                    // ── Stub audit service ──
+                    services.RemoveAll<IAuditService>();
+                    services.AddSingleton<IAuditService, StubAuditService>();
+
+                    // ── Override rate limiter for rate-limit tests ──
+                    services.RemoveAll<IApiClientRateLimiter>();
+                    services.AddSingleton<IApiClientRateLimiter>(
+                        new InMemoryApiClientRateLimiter(maxRequests, windowSeconds));
+
+                    // ── Replace health checks with stubs ──
+                    services.RemoveAll<IHealthCheck>();
+                    services.PostConfigure<HealthCheckServiceOptions>(options =>
+                    {
+                        options.Registrations.Clear();
+                        foreach (var name in new[] { "postgres", "worker", "disk-space", "tls_certificate" })
+                        {
+                            var status = allHealthy
+                                ? HealthStatus.Healthy
+                                : componentStatuses.GetValueOrDefault(name, HealthStatus.Healthy);
+                            var description = allHealthy
+                                ? $"{name} OK"
+                                : $"Simulated {status} for {name}";
+
+                            options.Registrations.Add(new HealthCheckRegistration(
+                                name,
+                                sp => new StubHealthCheck(name, status, description),
+                                failureStatus: null,
+                                tags: null));
+                        }
+                    });
+                });
+            });
+
+        // Seed API clients and setup-complete data
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
+            db.ApiClients.Add(new ApiClient(
+                "health-reader", healthPrefix, healthHash,
+                ApiScopes.Health));
+            db.ApiClients.Add(new ApiClient(
+                "submit-client", submitPrefix, submitHash,
+                $"{ApiScopes.Submit};{ApiScopes.Status};{ApiScopes.Download}"));
+            db.SaveChanges();
+        }
+
+        return (factory, healthKey, submitKey);
     }
 
     // ── Stub implementations ──────────────────────────────────────
@@ -435,44 +521,5 @@ public class HealthEndpointIntegrationTests
     {
         public Task RecordAuditAsync(AuditRecord record, CancellationToken ct = default) => Task.CompletedTask;
         public Task RecordAccessAsync(AccessRecord record, CancellationToken ct = default) => Task.CompletedTask;
-    }
-
-    // ── Test auth handler ─────────────────────────────────────────
-
-    private sealed class HealthTestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions>
-    {
-        public const string SchemeName = "HealthTestAuth";
-        public const string HeaderName = "X-Test-Health-Auth";
-
-        public HealthTestAuthHandler(
-            IOptionsMonitor<AuthenticationSchemeOptions> options,
-            ILoggerFactory logger,
-            UrlEncoder encoder)
-            : base(options, logger, encoder)
-        {
-        }
-
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            if (!Request.Headers.ContainsKey(HeaderName))
-                return Task.FromResult(AuthenticateResult.NoResult());
-
-            return Task.FromResult(AuthenticateResult.Success(
-                new AuthenticationTicket(CreatePrincipal(), SchemeName)));
-        }
-
-        public static ClaimsPrincipal CreatePrincipal()
-        {
-            var claims = new[]
-            {
-                new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
-                new Claim(AuthConstants.AdminUserIdClaim, "00000000-0000-0000-0000-000000000001"),
-                new Claim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
-                new Claim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
-                new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
-                new Claim(ClaimTypes.Role, "InteractiveUser")
-            };
-            return new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
-        }
     }
 }

@@ -444,49 +444,68 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<MaintenanceModeMiddleware>();
 
-// ── Public health endpoint (minimal) ────────────────────────────
-// Docker/orchestrator probes only: returns {"status":"Healthy"} or 503
-// {"status":"Unhealthy"}. No component details, version, or path info.
-// Detailed health data requires authentication (see /admin/api/health).
+// ── Public health endpoint (dual-mode) ──────────────────────────
+// Unauthenticated: minimal {"status":"Healthy"} for Docker/orchestrator
+// probes. With a Bearer API key bearing the health:read scope the
+// endpoint returns a full component breakdown (status, duration,
+// components[]).  Never returns 401/403 — unauthenticated callers
+// always receive the minimal response.
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
     ResponseWriter = async (context, report) =>
     {
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";
+
+        // Try optional API key authentication for detailed response
+        var authHeader = context.Request.Headers.Authorization.ToString();
+        if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var authService = context.RequestServices.GetRequiredService<IAuthenticationService>();
+            var authResult = await authService.AuthenticateAsync(context, AuthConstants.ApiKeyScheme);
+
+            if (authResult.Succeeded &&
+                authResult.Principal.HasClaim(ClaimTypes.Role, ApiScopes.Health))
+            {
+                // Detailed component breakdown (same shape as former /admin/api/health)
+                var components = report.Entries
+                    .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                    .Select(entry => new
+                    {
+                        name = entry.Key,
+                        status = entry.Value.Status.ToString(),
+                        duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
+                        description = entry.Value.Description,
+                        data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
+                    })
+                    .ToArray();
+
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    status = report.Status.ToString(),
+                    duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
+                    components
+                });
+                return;
+            }
+
+            // Rate-limited API key → 429 (handler already consumed the token;
+            // the response writer surfaces the handler's rate-limit decision)
+            if (authResult.Failure?.Message == "Rate limit exceeded")
+            {
+                context.Response.StatusCode = 429;
+                await context.Response.WriteAsJsonAsync(new { error = "Rate limit exceeded" });
+                return;
+            }
+        }
+
+        // Minimal response — never 401/403
         await context.Response.WriteAsJsonAsync(new
         {
             status = report.Status.ToString()
         });
     }
-});
-
-// ── Authenticated detailed health endpoint ──────────────────────
-// Admin-only: returns the full component breakdown with status,
-// duration, description, and data for each registered health check.
-app.MapGet("/admin/api/health", async (HealthCheckService healthCheckService) =>
-{
-    var report = await healthCheckService.CheckHealthAsync();
-    var components = report.Entries
-        .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-        .Select(entry => new
-        {
-            name = entry.Key,
-            status = entry.Value.Status.ToString(),
-            duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
-            description = entry.Value.Description,
-            data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
-        })
-        .ToArray();
-
-    return Results.Ok(new
-    {
-        status = report.Status.ToString(),
-        duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
-        components
-    });
-}).RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
-.WithName("GetAdminHealthDetails");
+}).RequireApiScope(ApiScopes.Health);
 
 // Legacy route kept as a permanent redirect after Backup and Restore were consolidated.
 app.MapGet("/admin/db-restore", () => Results.Redirect("/admin/backup", permanent: true))

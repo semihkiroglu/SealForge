@@ -10,6 +10,7 @@ public static class ApiScopes
     public const string Submit = "submit";
     public const string Status = "status";
     public const string Download = "download";
+    public const string Health = "health:read";
 }
 
 /// <summary>
