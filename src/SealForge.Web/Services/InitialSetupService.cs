@@ -309,7 +309,7 @@ public class InitialSetupService
 
             for (int i = 0; i < 10; i++)
             {
-                var plaintext = GenerateRecoveryCode();
+                var plaintext = RecoveryCodeGenerator.Generate();
                 recoveryCodePlaintexts.Add(plaintext);
                 var codeHash = passwordHasher.HashPassword(user, plaintext);
                 var rc = new RecoveryCode(user.Id, codeHash);
@@ -369,15 +369,6 @@ public class InitialSetupService
         var bytes = new byte[byteLength];
         RandomNumberGenerator.Fill(bytes);
         return Convert.ToHexString(bytes).ToLowerInvariant();
-    }
-
-    private static string GenerateRecoveryCode()
-    {
-        var bytes = new byte[8]; // 16 hex chars = 64 bits per code
-        RandomNumberGenerator.Fill(bytes);
-        // Format: sf-XXXX-XXXX
-        var hex = Convert.ToHexString(bytes).ToLowerInvariant();
-        return $"sf-{hex[..4]}-{hex[4..]}";
     }
 
     /// <summary>
