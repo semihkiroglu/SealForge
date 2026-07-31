@@ -1000,10 +1000,14 @@ html[data-theme-mode="light"] {
 }
 
 /* -- Account menu: clean dropdown items, no link styling ----------- */
+.sf-account-menu {
+    min-width: 240px;
+}
 .sf-account-menu .mud-menu-item {
     cursor: pointer;
     text-decoration: none !important;
     color: inherit !important;
+    padding: .625rem 1rem;
 }
 .sf-account-menu .mud-menu-item:hover {
     background: var(--mud-palette-action-default-hover);
@@ -1013,6 +1017,12 @@ html[data-theme-mode="light"] {
     align-items: center;
     justify-content: center;
     vertical-align: middle;
+}
+.sf-account-username {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* -- Notification menu items: full-row clickable, no link look ------ */
