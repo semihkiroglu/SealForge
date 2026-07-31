@@ -116,7 +116,6 @@ public class UiLayoutSeparationTests
             "/admin/ldap-realms",
             "/admin/token-review",
             "/admin/backup",
-            "/admin/db-restore",
             "/admin/login-limits"
         };
 
@@ -124,6 +123,15 @@ public class UiLayoutSeparationTests
         {
             Assert.Contains($"Href=\"{route}\"", content, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void NavMenu_UsesConsolidatedBackupRouteWithoutDuplicateRestoreLink()
+    {
+        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+
+        Assert.Contains("Href=\"/admin/backup\"", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Href=\"/admin/db-restore\"", content, StringComparison.Ordinal);
     }
 
     [Fact]

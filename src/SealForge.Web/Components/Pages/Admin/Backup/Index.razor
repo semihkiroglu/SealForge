@@ -14,22 +14,13 @@
 @inject MaintenanceModeService MaintenanceMode
 @inject PostgreSqlBackupRestoreService BackupRestoreService
 
-<MudText Typo="Typo.h4" GutterBottom="true">Admin — Backup &amp; Restore</MudText>
-<div class="d-flex align-center justify-space-between mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Create and restore PostgreSQL database backups.</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
-               Disabled="@IsBusy"
-               OnClick="@CreateBackupAsync">
-        @if (IsBusy)
-        {
-            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
-            <span>Creating backup…</span>
-        }
-        else
-        {
-            <span>Create Backup</span>
-        }
-    </MudButton>
+<PageTitle>Backup &amp; Restore — SealForge</PageTitle>
+
+<div class="mb-6">
+    <MudText Typo="Typo.h4" GutterBottom="true">Admin — Backup &amp; Restore</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Manage PostgreSQL database backups and restores.
+    </MudText>
 </div>
 
 @if (MaintenanceMode.IsEnabled)
@@ -46,45 +37,93 @@
     </MudAlert>
 }
 
-<MudCard Class="mb-4">
-    <MudCardContent>
-        <MudText Typo="Typo.h6" GutterBottom="true">PostgreSQL Backup</MudText>
-        <MudText Typo="Typo.body2" Class="mb-4">
-            Create a custom-format PostgreSQL dump and download it directly. The temporary
-            server-side file is deleted after the download completes; no backup list is kept.
-        </MudText>
-        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
-            Last backup: @(LastBackupAt?.ToString("u") ?? "Not recorded")
-        </MudText>
-    </MudCardContent>
-</MudCard>
+<MudPaper Class="pa-6 mb-6" Elevation="1">
+    <div class="d-flex align-start justify-space-between flex-wrap gap-4">
+        <div class="d-flex align-start gap-3">
+            <MudIcon Icon="@Icons.Material.Filled.Storage" Color="Color.Primary" Size="Size.Large" Class="mt-1" />
+            <div>
+                <MudText Typo="Typo.h6">Create Backup</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">
+                    Download a custom-format PostgreSQL dump.
+                </MudText>
+            </div>
+        </div>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Storage"
+                   Disabled="@IsBusy"
+                   OnClick="@CreateBackupAsync">
+            @if (IsBusy)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
+                <span>Creating backup…</span>
+            }
+            else
+            {
+                <span>Create Backup</span>
+            }
+        </MudButton>
+    </div>
+    <MudDivider Class="my-4" />
+    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+        Last backup: @(LastBackupAt?.ToString("u") ?? "Not recorded")
+    </MudText>
+</MudPaper>
 
-<MudCard Class="mb-4">
-    <MudCardContent>
-        <MudText Typo="Typo.h6" GutterBottom="true">PostgreSQL Restore</MudText>
-        <MudText Typo="Typo.body2" Class="mb-4">
-            Upload a custom-format <code>.dump</code> file. Restore takes the application
-            offline until pg_restore finishes.
-        </MudText>
-        <InputFile OnChange="OnRestoreFileSelected" accept=".dump,application/octet-stream" />
-        @if (SelectedFile is not null)
-        {
-            <MudText Typo="Typo.body2" Class="mt-2 mb-2">
-                Selected: <strong>@SelectedFile.Name</strong> (@FormatBytes(SelectedFile.Size))
-            </MudText>
-        }
-        <MudButton Variant="Variant.Filled" Color="Color.Error" Class="mt-2"
+<MudDivider Class="mb-6" />
+
+<MudPaper Class="pa-6" Elevation="1">
+    <div class="d-flex align-start justify-space-between flex-wrap gap-4">
+        <div class="d-flex align-start gap-3">
+            <MudIcon Icon="@Icons.Material.Filled.RestorePage" Color="Color.Warning" Size="Size.Large" Class="mt-1" />
+            <div>
+                <MudText Typo="Typo.h6">Restore from Backup</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mt-1">
+                    Upload a custom-format <code>.dump</code> file. The application will remain in maintenance mode while the restore runs.
+                </MudText>
+            </div>
+        </div>
+        <MudButton Variant="Variant.Filled" Color="Color.Error"
                    Disabled="@(IsBusy || SelectedFile is null)"
                    OnClick="@RequestRestore">
-            Restore
+            @if (IsBusy)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mud-primary-text-color mud-progress-circular-small mud-mr-1" />
+                <span>Restoring…</span>
+            }
+            else
+            {
+                <span>Restore</span>
+            }
         </MudButton>
-    </MudCardContent>
-</MudCard>
+    </div>
+
+    <div class="mt-5">
+        <InputFile OnChange="OnRestoreFileSelected"
+                   accept=".dump,application/octet-stream"
+                   disabled="@IsBusy" />
+
+        @if (SelectedFile is not null)
+        {
+            <MudPaper Class="pa-4 mt-4" Elevation="0">
+                <MudText Class="mb-1">
+                    <strong>Selected file:</strong> @SelectedFile.Name
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-0">
+                    @FormatBytes(SelectedFile.Size)
+                </MudText>
+            </MudPaper>
+        }
+    </div>
+</MudPaper>
 
 <MudOverlay Visible="@ShowRestoreConfirmation" OnClick="@CancelRestore">
     <MudPaper Class="pa-6" Style="max-width: 550px; margin: 10vh auto;">
         <MudText Typo="Typo.h5" GutterBottom="true">Confirm PostgreSQL Restore</MudText>
         <MudText Class="mb-0"><strong>All data will be deleted, are you sure?</strong></MudText>
+        <MudText Class="mud-text-error mt-2 mb-0">
+            <strong>This action cannot be undone.</strong> All current data will be replaced
+            with the contents of the uploaded backup.
+        </MudText>
         <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 mb-0">
             The application will remain in maintenance mode while the restore runs.
         </MudText>
@@ -164,6 +203,7 @@
         SelectedFile = args.FileCount == 0 ? null : args.File;
         ShowRestoreConfirmation = false;
         StatusMessage = null;
+        StatusMessageIsError = false;
 
         if (SelectedFile is not null && SelectedFile.Size > BackupRestoreService.Options.MaxRestoreBytes)
         {
