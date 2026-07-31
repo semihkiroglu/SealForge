@@ -5,6 +5,7 @@
 @using SealForge.Web.Auth
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject IInteractiveLoginRateLimiter RateLimiter
+@inject IPasswordResetRateLimiter PasswordResetRateLimiter
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Rate Limits</MudText>
 <div class="d-flex justify-space-between align-center gap-3 mb-4">
@@ -26,22 +27,24 @@
                   UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
 </MudPaper>
 
-@if (entries is null)
+<MudText Typo="Typo.h5" GutterBottom="true">Login Rate Limits</MudText>
+
+@if (loginEntries is null)
 {
     <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
     <MudPaper Class="mb-8">
-        @if (!FilteredEntries.Any())
+        @if (!FilteredLoginEntries.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(entries.Count == 0 ? "No IPs or users are currently blocked." : "No blocked entries match the filter.")
+                @(loginEntries.Count == 0 ? "No IPs or users are currently blocked." : "No blocked entries match the filter.")
             </MudText>
         }
         else
         {
-            <MudTable Items="@FilteredEntries" Hover="true" Striped="true" Dense="true">
+            <MudTable Items="@FilteredLoginEntries" Hover="true" Striped="true" Dense="true">
                 <HeaderContent>
                     <MudTh>Key</MudTh>
                     <MudTh>Type</MudTh>
@@ -60,7 +63,53 @@ else
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
-                                   OnClick="@(() => UnlockAsync(entry.Type, entry.Key))">
+                                   OnClick="@(() => UnlockLoginEntry(entry.Type, entry.Key))">
+                            Unlock
+                        </MudButton>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
+}
+
+<MudText Typo="Typo.h5" GutterBottom="true">Password Reset Rate Limits</MudText>
+
+@if (passwordResetEntries is null)
+{
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
+}
+else
+{
+    <MudPaper Class="mb-8">
+        @if (!FilteredPasswordResetEntries.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
+                @(passwordResetEntries.Count == 0 ? "No password reset rate limit entries." : "No password reset entries match the filter.")
+            </MudText>
+        }
+        else
+        {
+            <MudTable Items="@FilteredPasswordResetEntries" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>IP</MudTh>
+                    <MudTh>Type</MudTh>
+                    <MudTh>Failures/Requests</MudTh>
+                    <MudTh>Blocked Until</MudTh>
+                    <MudTh>Actions</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="entry">
+                    <MudTd DataLabel="IP"><MudText Typo="Typo.body2"><code>@entry.Ip</code></MudText></MudTd>
+                    <MudTd DataLabel="Type">
+                        <MudChip T="string" Color="@(entry.Type == PasswordResetLimitType.Consume ? Color.Error : Color.Warning)" Size="Size.Small">
+                            @entry.Type
+                        </MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Failures/Requests">@entry.FailureCount</MudTd>
+                    <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
+                    <MudTd DataLabel="Actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   OnClick="@(() => UnlockPasswordResetEntry(entry.Type, entry.Ip))">
                             Unlock
                         </MudButton>
                     </MudTd>
@@ -71,24 +120,39 @@ else
 }
 
 @code {
-    private List<BlockedEntry>? entries;
+    private List<BlockedEntry>? loginEntries;
+    private List<PasswordResetBlockedEntry>? passwordResetEntries;
     private string entryFilter = string.Empty;
     private string? StatusMessage;
     private bool StatusMessageIsError;
 
-    private IEnumerable<BlockedEntry> FilteredEntries
-        => entries is null || string.IsNullOrWhiteSpace(entryFilter)
-            ? entries ?? Enumerable.Empty<BlockedEntry>()
-            : entries.Where(entry => entry.Key.Contains(entryFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<BlockedEntry> FilteredLoginEntries
+        => loginEntries is null || string.IsNullOrWhiteSpace(entryFilter)
+            ? loginEntries ?? Enumerable.Empty<BlockedEntry>()
+            : loginEntries.Where(entry => entry.Key.Contains(entryFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<PasswordResetBlockedEntry> FilteredPasswordResetEntries
+        => passwordResetEntries is null || string.IsNullOrWhiteSpace(entryFilter)
+            ? passwordResetEntries ?? Enumerable.Empty<PasswordResetBlockedEntry>()
+            : passwordResetEntries.Where(entry => entry.Ip.Contains(entryFilter.Trim(), StringComparison.OrdinalIgnoreCase));
 
     protected override void OnInitialized()
     {
-        entries = RateLimiter.GetAllBlockedEntries()
+        LoadEntries();
+    }
+
+    private void LoadEntries()
+    {
+        loginEntries = RateLimiter.GetAllBlockedEntries()
+            .OrderByDescending(e => e.BlockedUntil)
+            .ToList();
+
+        passwordResetEntries = PasswordResetRateLimiter.GetAllEntries()
             .OrderByDescending(e => e.BlockedUntil)
             .ToList();
     }
 
-    private async Task UnlockAsync(BlockedEntryType type, string key)
+    private async Task UnlockLoginEntry(BlockedEntryType type, string key)
     {
         StatusMessage = null;
 
@@ -99,11 +163,20 @@ else
         StatusMessageIsError = false;
     }
 
+    private async Task UnlockPasswordResetEntry(PasswordResetLimitType type, string ip)
+    {
+        StatusMessage = null;
+
+        PasswordResetRateLimiter.Unlock(ip, type);
+        await RefreshAsync();
+
+        StatusMessage = $"Unlocked password reset {type}: {ip}";
+        StatusMessageIsError = false;
+    }
+
     private async Task RefreshAsync()
     {
-        entries = RateLimiter.GetAllBlockedEntries()
-            .OrderByDescending(e => e.BlockedUntil)
-            .ToList();
+        LoadEntries();
         await Task.CompletedTask;
     }
 }

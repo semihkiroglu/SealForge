@@ -140,6 +140,12 @@ builder.Services.AddSingleton<IAdminMfaStepUpRateLimiter>(_ =>
         maxFailures: 3,
         failureWindowSeconds: 300,
         blockDurationSeconds: 900));
+builder.Services.AddSingleton<IPasswordResetRateLimiter>(_ =>
+    new InMemoryPasswordResetRateLimiter(
+        consumeMaxFailures: 10,
+        generateMaxRequests: 20,
+        windowSeconds: 900,
+        blockDurationSeconds: 900));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
 // LDAP is an explicit integration seam. The default provider fails closed;
@@ -1062,10 +1068,13 @@ app.MapPost("/admin/restore", async (
 .WithName("RestorePostgreSqlBackup");
 
 // ── Rate Limit Admin Endpoints ────────────────────────────────────
-// GET /admin/rate-limits — returns list of blocked IPs and active user locks.
-app.MapGet("/admin/rate-limits", (IInteractiveLoginRateLimiter rateLimiter) =>
+// GET /admin/rate-limits — returns list of blocked IPs, active user locks,
+// and password reset rate limit entries.
+app.MapGet("/admin/rate-limits", (
+    IInteractiveLoginRateLimiter rateLimiter,
+    IPasswordResetRateLimiter passwordResetRateLimiter) =>
 {
-    var entries = rateLimiter.GetAllBlockedEntries()
+    var loginEntries = rateLimiter.GetAllBlockedEntries()
         .Select(e => new
         {
             key = e.Key,
@@ -1076,7 +1085,18 @@ app.MapGet("/admin/rate-limits", (IInteractiveLoginRateLimiter rateLimiter) =>
         .OrderByDescending(e => e.blockedUntil)
         .ToList();
 
-    return Results.Ok(new { entries });
+    var passwordResetEntries = passwordResetRateLimiter.GetAllEntries()
+        .Select(e => new
+        {
+            ip = e.Ip,
+            type = e.Type.ToString(),
+            blockedUntil = e.BlockedUntil,
+            failureCount = e.FailureCount
+        })
+        .OrderByDescending(e => e.blockedUntil)
+        .ToList();
+
+    return Results.Ok(new { entries = loginEntries, passwordResetEntries });
 })
 .RequireAuthorization(AuthConstants.InteractiveAdminPolicy)
 .WithName("GetRateLimits");

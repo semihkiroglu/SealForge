@@ -16,6 +16,8 @@
 @inject AdminPasswordResetService PasswordResetService
 @inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Navigation
+@inject IHttpContextAccessor HttpContextAccessor
+@inject IPasswordResetRateLimiter PasswordResetRateLimiter
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
 
@@ -692,6 +694,14 @@ else
     {
         StatusMessage = null;
 
+        var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+        if (!string.IsNullOrWhiteSpace(clientIp) && !PasswordResetRateLimiter.IsGenerateAllowed(clientIp))
+        {
+            StatusMessage = "Too many code generation requests. Please try again later.";
+            StatusMessageIsError = true;
+            return;
+        }
+
         var adminUserId = await GetAdminUserIdAsync();
         if (adminUserId == null)
         {
@@ -704,6 +714,11 @@ else
         {
             var result = await PasswordResetService.GenerateResetCodeAsync(
                 adminUserId.Value, userId);
+
+            if (!string.IsNullOrWhiteSpace(clientIp))
+            {
+                PasswordResetRateLimiter.RecordCodeGeneration(clientIp);
+            }
 
             generatedPlaintextCode = result.PlaintextCode;
             resetCodeTargetUser = displayName;
