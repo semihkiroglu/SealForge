@@ -9,6 +9,17 @@ public sealed class AdminManagementUiContractTests
 
         Assert.Contains("AddScoped<IUserManagementService, AdminUserManagementService>", content);
         Assert.Contains("AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>", content);
+        Assert.Contains("AddMemoryCache", content);
+        Assert.Contains("AddSingleton<MfaReVerificationTicketStore>", content);
+        Assert.Contains("ticketStore.MarkVerified(refreshedPrincipal, verifiedAt)", content);
+        Assert.Contains("ticketStore.Remove(httpContext.User)", content);
+
+        foreach (var pageName in new[] { "Users", "ApiClients", "SigningAssignments", "TokenReview" })
+        {
+            var page = ReadAdminPage(pageName);
+            Assert.Contains("@inject IAdminActionAuthorizationService AdminAuth", page);
+            Assert.Contains("<_MfaReVerificationModal", page);
+        }
     }
 
     [Fact]
@@ -28,6 +39,7 @@ public sealed class AdminManagementUiContractTests
         Assert.Contains("IsAdmin", content);
         Assert.Contains("enroll MFA on first login", content, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("fresh MFA", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("EnsureFreshMfaAsync", content);
     }
 
     [Fact]
@@ -40,6 +52,7 @@ public sealed class AdminManagementUiContractTests
         Assert.Contains("AssignmentManagement.UpdateAsync", content);
         Assert.Contains("SigningAssignmentChange", content);
         Assert.Contains("fresh MFA", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("EnsureFreshMfaAsync", content);
     }
 
     private static string ReadAdminPage(string pageName) => File.ReadAllText(Path.Combine(

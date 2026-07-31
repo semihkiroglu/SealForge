@@ -11,8 +11,6 @@
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject IAdminActionAuthorizationService AdminAuth
-@inject InteractiveMfaFreshnessService MfaFreshness
-@inject IHttpContextAccessor HttpContextAccessor
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Token / Key Access Review</MudText>
 
@@ -146,18 +144,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         adminAuthResult = await AdminAuth.GetCurrentAsync();
-
-        // Check MFA freshness — required for token re-enable
-        var httpContext = HttpContextAccessor.HttpContext;
-        if (httpContext?.User != null)
-        {
-            var freshness = MfaFreshness.CheckFreshness(httpContext.User);
-            _isMfaFresh = freshness.IsFresh;
-        }
-        else
-        {
-            _isMfaFresh = false;
-        }
+        _isMfaFresh = adminAuthResult.IsMfaFresh;
 
         keyStates = await Db.KeyAccessStates
             .OrderBy(k => k.DisplayName)
@@ -292,6 +279,7 @@ else
     private Task HandleMfaCancelled()
     {
         _pendingMfaAction = null;
+        _mfaActionDescription = "this action";
         return Task.CompletedTask;
     }
 }

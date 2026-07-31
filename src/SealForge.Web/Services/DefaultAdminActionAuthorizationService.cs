@@ -21,11 +21,11 @@ namespace SealForge.Web.Services;
 public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthorizationService
 {
     private readonly AuthenticationStateProvider _authStateProvider;
-    private readonly MfaReVerificationTicketStore? _ticketStore;
+    private readonly MfaReVerificationTicketStore _ticketStore;
 
     public DefaultAdminActionAuthorizationService(
         AuthenticationStateProvider authStateProvider,
-        MfaReVerificationTicketStore? ticketStore = null)
+        MfaReVerificationTicketStore ticketStore)
     {
         _authStateProvider = authStateProvider;
         _ticketStore = ticketStore;
@@ -70,7 +70,7 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
 
         var sessionId = user.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
         var isMfaFresh = isMfaAuthenticated
-            && _ticketStore?.IsFresh(parsedAdminUserId, sessionId) == true;
+            && _ticketStore.IsFresh(parsedAdminUserId, sessionId);
         var mfaVerifiedAtValue = user.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
         if (!isMfaFresh &&
             isMfaAuthenticated &&

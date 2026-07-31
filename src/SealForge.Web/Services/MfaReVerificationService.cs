@@ -56,22 +56,19 @@ public sealed class MfaReVerificationService
     private readonly IAdminMfaStepUpRateLimiter _rateLimiter;
     private readonly IAuditService _auditService;
     private readonly TimeProvider _timeProvider;
-    private readonly MfaReVerificationTicketStore? _ticketStore;
 
     public MfaReVerificationService(
         SealForgeDbContext db,
         ITotpVerificationService totpVerificationService,
         IAdminMfaStepUpRateLimiter rateLimiter,
         IAuditService auditService,
-        TimeProvider? timeProvider = null,
-        MfaReVerificationTicketStore? ticketStore = null)
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _totpVerificationService = totpVerificationService;
         _rateLimiter = rateLimiter;
         _auditService = auditService;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _ticketStore = ticketStore;
     }
 
     /// <summary>
@@ -137,7 +134,6 @@ public sealed class MfaReVerificationService
         {
             _rateLimiter.Reset(userId, sessionId);
             var verifiedAt = _timeProvider.GetUtcNow();
-            _ticketStore?.MarkVerified(userId, sessionId, verifiedAt);
 
             await RecordAuditAsync(
                 userId,

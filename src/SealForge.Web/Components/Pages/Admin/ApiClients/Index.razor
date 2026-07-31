@@ -1,6 +1,7 @@
 @page "/admin/api-clients"
 <PageTitle>API Clients — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
@@ -9,8 +10,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject AdminApiClientService ApiClientService
-@inject InteractiveMfaFreshnessService MfaFreshness
-@inject IHttpContextAccessor HttpContextAccessor
+@inject IAdminActionAuthorizationService AdminAuth
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
 <div class="d-flex align-center justify-space-between mb-4">
@@ -204,11 +204,10 @@ else
             return;
         }
 
-        if (!HasFreshMfa())
+        if (!await EnsureFreshMfaAsync(
+                CreateClientCore,
+                "creating this API client"))
         {
-            _pendingMfaAction = CreateClientCore;
-            _mfaActionDescription = "creating this API client";
-            _showMfaReVerification = true;
             return;
         }
 
@@ -266,6 +265,18 @@ else
 
     private async Task ToggleEnable(Guid clientId, bool enable)
     {
+        if (!await EnsureFreshMfaAsync(
+                () => ToggleEnableCore(clientId, enable),
+                enable ? "enabling this API client" : "disabling this API client"))
+        {
+            return;
+        }
+
+        await ToggleEnableCore(clientId, enable);
+    }
+
+    private async Task ToggleEnableCore(Guid clientId, bool enable)
+    {
         StatusMessage = null;
 
         try
@@ -300,6 +311,18 @@ else
     // ── Rotate Key ──────────────────────────────────────────────
 
     private async Task RotateKey(Guid clientId, string clientName)
+    {
+        if (!await EnsureFreshMfaAsync(
+                () => RotateKeyCore(clientId, clientName),
+                "rotating this API client key"))
+        {
+            return;
+        }
+
+        await RotateKeyCore(clientId, clientName);
+    }
+
+    private async Task RotateKeyCore(Guid clientId, string clientName)
     {
         StatusMessage = null;
 
@@ -349,10 +372,27 @@ else
         await Task.CompletedTask;
     }
 
-    private bool HasFreshMfa()
+    private async Task<bool> EnsureFreshMfaAsync(
+        Func<Task> action,
+        string actionDescription)
     {
-        var httpContext = HttpContextAccessor.HttpContext;
-        return httpContext?.User != null && MfaFreshness.CheckFreshness(httpContext.User).IsFresh;
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            StatusMessage = "Current administrator authentication is no longer valid.";
+            StatusMessageIsError = true;
+            return false;
+        }
+
+        if (authorization.IsMfaFresh)
+        {
+            return true;
+        }
+
+        _pendingMfaAction = action;
+        _mfaActionDescription = actionDescription;
+        _showMfaReVerification = true;
+        return false;
     }
 
     private Task OnMfaVisibilityChanged(bool visible)
@@ -374,6 +414,7 @@ else
     private Task HandleMfaCancelled()
     {
         _pendingMfaAction = null;
+        _mfaActionDescription = "this action";
         return Task.CompletedTask;
     }
 
