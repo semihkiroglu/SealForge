@@ -53,15 +53,9 @@ public class SoftHsmTokenFixture : IAsyncDisposable
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"setup.sh failed: {stderr}");
 
-        // Parse SOFTHSM2_CONF
-        foreach (var line in stdout.Split('\n'))
-        {
-            if (line.StartsWith("SOFTHSM2_CONF="))
-            {
-                var val = line.Split('=', 2)[1].Trim();
-                Environment.SetEnvironmentVariable("SOFTHSM2_CONF", val);
-            }
-        }
+        // Parse SOFTHSM2_CONF from setup.sh stdout for informational purposes.
+        // Do NOT set it process-wide — subprocesses receive their own
+        // SOFTHSM2_CONF via ProcessStartInfo.Environment (see DetectSlotAsync).
 
         // Detect slot
         Slot = await DetectSlotAsync();

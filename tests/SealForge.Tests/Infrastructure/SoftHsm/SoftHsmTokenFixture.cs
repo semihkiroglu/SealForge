@@ -102,7 +102,9 @@ public sealed class SoftHsmTokenFixture : IAsyncDisposable
             {
                 case "SOFTHSM2_CONF":
                     Softhsm2Conf = value;
-                    Environment.SetEnvironmentVariable("SOFTHSM2_CONF", value);
+                    // Do NOT set SOFTHSM2_CONF process-wide — it races with
+                    // other SoftHSM fixtures in parallel xUnit collections.
+                    // Callers must pass SOFTHSM2_CONF via ProcessStartInfo.Environment.
                     break;
                 case "TOKEN_LABEL":
                     TokenLabel = value;
@@ -125,9 +127,8 @@ public sealed class SoftHsmTokenFixture : IAsyncDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        // Clear env var
-        if (!string.IsNullOrEmpty(Softhsm2Conf))
-            Environment.SetEnvironmentVariable("SOFTHSM2_CONF", null);
+        // Do NOT clear SOFTHSM2_CONF here — it is no longer set process-wide.
+        // Each subprocess receives its own via ProcessStartInfo.Environment.
 
         // Clean up temp directory
         if (Directory.Exists(_tokenDir))
