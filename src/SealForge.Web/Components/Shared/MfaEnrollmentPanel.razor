@@ -40,13 +40,13 @@ else
     @* QR code / secret key toggle *@
     @if (!showSecret && !string.IsNullOrEmpty(QrCodeBase64))
     {
-        <div class="text-center mb-4">
+        <div class="d-flex justify-center mb-4">
             <img src="data:image/png;base64,@QrCodeBase64" alt="TOTP QR Code"
                  style="width: 200px; height: 200px; image-rendering: pixelated;" />
         </div>
-        <MudLink Href="#" OnClick="ToggleSecret" Typo="Typo.body2"
-                 Class="d-block text-center mb-4" Style="text-decoration: none;">
-            or enter manually
+        <MudLink OnClick="ToggleSecret" Typo="Typo.body2"
+                 Class="d-block text-center mb-4" Underline="Underline.None">
+            Can't scan the QR code? Enter the secret key manually
         </MudLink>
     }
     else if (showSecret && !string.IsNullOrEmpty(Secret))
@@ -59,9 +59,9 @@ else
                    OnClick="OnCopySecret" Class="mb-4">
             Copy Secret
         </MudButton>
-        <MudLink Href="#" OnClick="ToggleSecret" Typo="Typo.body2"
-                 Class="d-block mb-4" Style="text-decoration: none;">
-            show QR code
+        <MudLink OnClick="ToggleSecret" Typo="Typo.body2"
+                 Class="d-block mb-4" Underline="Underline.None">
+            Back to QR code
         </MudLink>
     }
     else if (showSecret && string.IsNullOrEmpty(Secret))
@@ -70,13 +70,13 @@ else
         <MudText Class="mb-4 mud-text-secondary">Secret key is being generated...</MudText>
     }
 
+    <MudText Class="mb-3">Enter the 6-digit code from your authenticator app to verify:</MudText>
+
     <MfaTotpCodeInput Value="@TotpCode"
                     ValueChanged="@TotpCodeChanged"
                     Disabled="@IsVerifying"
                     OnEnterKeyDown="@OnTotpEnterKey"
                     Class="mb-4" />
-
-    <MudText Class="mb-3">Enter the 6-digit code from your authenticator app to verify:</MudText>
 
     <div class="d-flex gap-2">
         <MudButton Variant="Variant.Filled" Color="Color.Primary"

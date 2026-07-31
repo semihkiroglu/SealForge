@@ -92,10 +92,10 @@
 
             @if (!_showRecovery)
             {
-                <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" />
                 <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
                     Enter the 6-digit code from your authenticator app
                 </MudText>
+                <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" />
 
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                            OnClick="VerifyTotpAndSignIn"

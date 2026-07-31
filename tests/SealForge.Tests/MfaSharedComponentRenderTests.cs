@@ -63,7 +63,7 @@ public sealed class MfaSharedComponentRenderTests
 
         // QR visible by default, secret hidden
         Assert.Contains("data:image/png;base64", cut.Markup);
-        Assert.Contains("enter manually", cut.Markup, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Can't scan the QR code?", cut.Markup, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("JBSWY3DPEHPK3PXP", cut.Markup);
     }
 
@@ -83,13 +83,13 @@ public sealed class MfaSharedComponentRenderTests
             .Add(p => p.OnCopySecret, () => { })
             .Add(p => p.OnStartOver, () => { }));
 
-        // Click the "enter manually" toggle — secret should appear
-        var toggle = cut.FindAll("a,button").FirstOrDefault(e => e.TextContent.Contains("enter manually", StringComparison.OrdinalIgnoreCase));
+        // Click the "Can't scan..." toggle — secret should appear
+        var toggle = cut.FindAll("a,button,span").FirstOrDefault(e => e.TextContent.Contains("Can't scan the QR code?", StringComparison.OrdinalIgnoreCase));
         Assert.NotNull(toggle);
         toggle!.Click();
 
         Assert.Contains("JBSWY3DPEHPK3PXP", cut.Markup);
-        Assert.Contains("show QR code", cut.Markup, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Back to QR code", cut.Markup, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
