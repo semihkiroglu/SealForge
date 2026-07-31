@@ -84,13 +84,16 @@
                                       Error="@(_createPasswordError is not null)"
                                       ErrorText="@_createPasswordError" />
                     </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      InputType="InputType.Password"
-                                      Error="@(_createConfirmPasswordError is not null)"
-                                      ErrorText="@_createConfirmPasswordError" />
-                    </MudItem>
+                    @if (!string.IsNullOrWhiteSpace(_createPassword))
+                    {
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Password"
+                                          Error="@(_createConfirmPasswordError is not null)"
+                                          ErrorText="@_createConfirmPasswordError" />
+                        </MudItem>
+                    }
                     <MudItem xs="12">
                         <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
                                    Disabled="@_createUserBusy">
