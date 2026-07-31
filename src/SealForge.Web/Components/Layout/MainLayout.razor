@@ -110,14 +110,14 @@
         </AuthorizeView>
         <AuthorizeView>
             <Authorized>
-                <MudMenu Class="sf-account-menu">
+                <MudMenu Class="sf-account-menu" AnchorOrigin="Origin.TopRight" TransformOrigin="Origin.TopRight">
                     <ActivatorContent Context="menuCtx">
                         <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit"
                                        title="Account"
                                        OnClick="@menuCtx.ToggleAsync" />
                     </ActivatorContent>
                     <ChildContent>
-                        <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@context.User.Identity?.Name</MudText>
+                        <MudText Typo="Typo.body2" Class="sf-account-username px-4 py-2 mud-text-secondary">@context.User.Identity?.Name</MudText>
                         <MudDivider Class="my-1" />
                         <MudMenuItem Href="/profile">
                             <MudIcon Icon="@Icons.Material.Filled.Person" Size="Size.Small" Class="mr-2" />
