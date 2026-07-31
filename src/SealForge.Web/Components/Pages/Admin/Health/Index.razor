@@ -128,7 +128,7 @@
                         </div>
                         <span class="sf-health-card__value">@GetDiskValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            Artifact storage and DataProtection key capacity.
+                            Artifact storage capacity.
                         </MudText>
                         <div class="sf-health-volume-list">
                             @foreach (var volume in _volumes)
@@ -498,7 +498,7 @@
         foreach (var (key, label) in new[]
         {
             ("artifactStorage", "Artifact storage"),
-            ("dataProtectionKeys", "DataProtection keys")
+            ("pgdata", "PostgreSQL data")
         })
         {
             var data = GetNestedData(volumeData, key);

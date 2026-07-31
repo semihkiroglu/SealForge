@@ -704,7 +704,7 @@ injects most of them automatically from the `A` shorthand above.
 | `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | `Host=localhost;...` | Yes | PostgreSQL connection string |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024m` | No | Max request body size. Suffix: `m` (MiB) or `g` (GiB). Invalid / over-cap (`4096m`) → container exits on startup |
 | `HealthChecks:ArtifactStoragePath` / `HealthChecks__ArtifactStoragePath` | — | `<cwd>/artifacts` | No | Artifact storage path for health checks |
-| `HealthChecks:DataProtectionKeysPath` / `HealthChecks__DataProtectionKeysPath` | — | `/var/lib/sealforge/dataprotection-keys` | No | DataProtection key persistence directory |
+| `HealthChecks:PgDataPath` / `HealthChecks__PgDataPath` | — | _(none)_ | No | PostgreSQL data directory path for disk health check; omitted when not set |
 | `HealthChecks:DiskDegradedUsageThreshold` / `HealthChecks__DiskDegradedUsageThreshold` | — | `0.90` | No | Disk usage fraction that triggers degraded health status |
 | `PostgreSqlBackupRestore:PgDumpPath` / `PostgreSqlBackupRestore__PgDumpPath` | — | `pg_dump` | No | Path to pg_dump executable |
 | `PostgreSqlBackupRestore:PgRestorePath` / `PostgreSqlBackupRestore__PgRestorePath` | — | `pg_restore` | No | Path to pg_restore executable |

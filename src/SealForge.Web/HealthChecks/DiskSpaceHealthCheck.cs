@@ -7,7 +7,7 @@ namespace SealForge.Web.HealthChecks;
 public sealed class DiskSpaceHealthCheckOptions
 {
     public string ArtifactStoragePath { get; set; } = "/var/lib/sealforge/artifacts";
-    public string DataProtectionKeysPath { get; set; } = "/var/lib/sealforge/dataprotection-keys";
+    public string? PgDataPath { get; set; }
     public double DegradedUsageThreshold { get; set; } = 0.90d;
 }
 
@@ -50,8 +50,9 @@ public sealed class DriveInfoDiskSpaceProbe : IDiskSpaceProbe
 }
 
 /// <summary>
-/// Checks both artifact storage and DataProtection key storage. Reaching 90%
-/// usage is degraded; inability to inspect a volume is unhealthy.
+/// Checks artifact storage capacity. Reaching 90% usage is degraded;
+/// inability to inspect a volume is unhealthy. PostgreSQL data volume
+/// is included when PgDataPath is configured.
 /// </summary>
 public sealed class DiskSpaceHealthCheck : IHealthCheck
 {
@@ -74,11 +75,7 @@ public sealed class DiskSpaceHealthCheck : IHealthCheck
         var unavailableVolumes = new List<string>();
         var degraded = false;
 
-        foreach (var (name, path) in new[]
-        {
-            ("artifactStorage", _options.ArtifactStoragePath),
-            ("dataProtectionKeys", _options.DataProtectionKeysPath)
-        })
+        foreach (var (name, path) in new[] { ("artifactStorage", _options.ArtifactStoragePath) })
         {
             try
             {
@@ -99,6 +96,34 @@ public sealed class DiskSpaceHealthCheck : IHealthCheck
                 volumes[name] = new Dictionary<string, object>
                 {
                     ["path"] = path,
+                    ["errorType"] = exception.GetType().Name
+                };
+            }
+        }
+
+        // PostgreSQL data volume — only checked when PgDataPath is configured
+        if (!string.IsNullOrWhiteSpace(_options.PgDataPath))
+        {
+            var pgdataPath = _options.PgDataPath;
+            try
+            {
+                var snapshot = _probe.GetSnapshot(pgdataPath);
+                var usedFraction = snapshot.UsedFraction;
+                degraded |= usedFraction >= _options.DegradedUsageThreshold;
+                volumes["pgdata"] = new Dictionary<string, object>
+                {
+                    ["path"] = pgdataPath,
+                    ["totalBytes"] = snapshot.TotalBytes,
+                    ["availableBytes"] = snapshot.AvailableBytes,
+                    ["usedPercentage"] = Math.Round(usedFraction * 100d, 2)
+                };
+            }
+            catch (Exception exception)
+            {
+                unavailableVolumes.Add("pgdata");
+                volumes["pgdata"] = new Dictionary<string, object>
+                {
+                    ["path"] = pgdataPath,
                     ["errorType"] = exception.GetType().Name
                 };
             }
@@ -126,7 +151,7 @@ public sealed class DiskSpaceHealthCheck : IHealthCheck
         else
         {
             result = HealthCheckResult.Healthy(
-                "Sufficient space available on artifact and DataProtection disks.",
+                "Sufficient space available on artifact disk.",
                 data: data);
         }
 

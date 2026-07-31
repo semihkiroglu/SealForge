@@ -172,7 +172,7 @@ This key is mounted into the web container only — the worker does not access i
 
 ## DataProtection Key Persistence
 
-ASP.NET DataProtection keys are persisted to a named volume (`dataprotection-keys`) mounted at `/var/lib/sealforge/dataprotection-keys` in the web container. This avoids the "ephemeral key" warning on every restart and preserves encrypted authentication/session cookies across container restarts. No additional setup required.
+ASP.NET DataProtection keys are stored at `/var/lib/sealforge/dataprotection-keys` inside the web container. In production, mount a persistent volume at this path to avoid the "ephemeral key" warning on restart and preserve encrypted authentication/session cookies across container restarts. The development compose file uses the container's ephemeral filesystem by default — keys regenerate on restart, which is acceptable for local/testing workflows.
 
 ## Deployment Steps
 
