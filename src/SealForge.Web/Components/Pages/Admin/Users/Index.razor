@@ -122,9 +122,9 @@ else
     </MudTable>
 }
 
-@if (showDetailDialog && _selectedUser is not null)
+@if (_showDetailDialog && _selectedUser is not null)
 {
-    <MudOverlay Visible="@showDetailDialog">
+    <MudOverlay Visible="@_showDetailDialog">
         <MudPaper Class="pa-6" Style="min-width: 600px; max-width: 700px; margin: 8vh auto;">
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
@@ -159,72 +159,21 @@ else
                             <MudTextField T="string" Value="@GetYesNo(_selectedMfaState?.Enrolled)" Label="MFA Enrolled"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@_selectedUser.CreatedAt.ToString("g")" Label="Created At"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
                         <MudItem xs="12">
                             <MudTextField T="string" Value="@TruncateSecurityStamp(_selectedUser.SecurityStamp)" Label="Security Stamp"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
-                        <MudItem xs="12">
-                            <MudTextField T="string" Value="@GetLastActivityDisplay()" Label="Last activity / updated"
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@_selectedUser.CreatedAt.ToString("g")" Label="Created At"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                     </MudGrid>
                 </MudTabPanel>
 
                 <MudTabPanel Text="MFA Management">
-                    @if (_selectedMfaState is null)
-                    {
-                        <MudAlert Severity="Severity.Warning" Dense="true">
-                            MFA state is not available for this user.
-                        </MudAlert>
-                    }
-                    else
-                    {
-                        <MudAlert Severity="@GetMfaHealthSeverity(_selectedMfaState)" Dense="true" Class="mb-4">
-                            @GetMfaHealthMessage(_selectedMfaState)
-                        </MudAlert>
-
-                        <MudGrid Spacing="2">
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Enrolled</MudText>
-                                <MudChip T="string" Color="@(_selectedMfaState.Enrolled ? Color.Success : Color.Error)" Size="Size.Small">
-                                    @GetYesNo(_selectedMfaState.Enrolled)
-                                </MudChip>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Reset Required</MudText>
-                                <MudText Typo="Typo.body1">@GetYesNo(_selectedMfaState.ResetRequired)</MudText>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Recovery Re-enroll Required</MudText>
-                                <MudText Typo="Typo.body1">@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)</MudText>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Last Updated</MudText>
-                                <MudText Typo="Typo.body1">@_selectedMfaState.UpdatedAt.ToString("g")</MudText>
-                            </MudItem>
-                        </MudGrid>
-
-                        <MudDivider Class="my-4" />
-                        <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
-                        <div class="d-flex flex-wrap" style="gap: 8px;">
-                            <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                       StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
-                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
-                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
-                                Reset MFA
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Refresh"
-                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
-                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
-                                Reset Recovery Codes
-                            </MudButton>
-                        </div>
-                    }
+                    <MudText Typo="Typo.body1">
+                        MFA management features coming here.
+                    </MudText>
                 </MudTabPanel>
             </MudTabs>
         </MudPaper>
@@ -305,7 +254,7 @@ else
     private Guid resetCodeTargetUserId;
     private User? _selectedUser;
     private MfaState? _selectedMfaState;
-    private bool showDetailDialog;
+    private bool _showDetailDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerificationModal;
     private bool _mfaReverificationAccepted;
@@ -471,11 +420,11 @@ else
     private async Task ShowDetailAsync(UserRow row)
     {
         StatusMessage = null;
-        _selectedUser = await Db.Users
+        var selectedUser = await Db.Users
             .AsNoTracking()
             .SingleOrDefaultAsync(user => user.Id == row.Id);
 
-        if (_selectedUser is null)
+        if (selectedUser is null)
         {
             SetStatus("The selected user could not be found.", true);
             return;
@@ -487,12 +436,18 @@ else
         _pendingMfaAction = MfaAction.None;
         _mfaReverificationAccepted = false;
         showMfaConfirmationDialog = false;
-        showDetailDialog = true;
+        ShowDetail(selectedUser);
+    }
+
+    private void ShowDetail(User user)
+    {
+        _selectedUser = user;
+        _showDetailDialog = true;
     }
 
     private void CloseDetail()
     {
-        showDetailDialog = false;
+        _showDetailDialog = false;
         showMfaConfirmationDialog = false;
         _showMfaReVerificationModal = false;
         _pendingMfaAction = MfaAction.None;
@@ -719,9 +674,10 @@ else
         if (string.IsNullOrEmpty(securityStamp))
             return "Not available";
 
-        return securityStamp.Length <= 20
+        var prefix = securityStamp.Length <= 20
             ? securityStamp
-            : $"{securityStamp[..20]}...";
+            : securityStamp[..20];
+        return $"{prefix}...";
     }
 
     private string GetLastActivityDisplay() => _selectedMfaState is null
