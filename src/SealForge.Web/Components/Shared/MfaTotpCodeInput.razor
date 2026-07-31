@@ -8,7 +8,8 @@
               Disabled="@Disabled"
               FullWidth="@FullWidth"
               OnKeyDown="@OnEnterKeyDown"
-              Class="@Class" />
+              Class="@Class"
+              UserAttributes="@(Id is null ? null : new Dictionary<string, object> { ["id"] = Id })" />
 
 @code {
     [Parameter] public string? Value { get; set; }
@@ -22,4 +23,6 @@
     [Parameter] public EventCallback<KeyboardEventArgs> OnEnterKeyDown { get; set; }
 
     [Parameter] public string? Class { get; set; }
+
+    [Parameter] public string? Id { get; set; }
 }

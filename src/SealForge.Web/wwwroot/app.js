@@ -171,3 +171,10 @@ window.sealForge.getTheme = function () {
 window.sealForge.setTheme = function (mode) {
     window.SealForge.theme.set(mode === 'dark');
 };
+
+window.sealForge.focusById = function (id) {
+    const el = document.getElementById(id);
+    if (el && typeof el.focus === 'function') {
+        el.focus();
+    }
+};
