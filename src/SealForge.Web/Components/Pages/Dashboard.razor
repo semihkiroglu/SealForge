@@ -42,7 +42,7 @@ else
             <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" data-testid="dashboard-stat-total">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Total signing jobs</span>
+                        <span class="sf-stat-card__label">Total jobs</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Assessment" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.TotalJobs</span>
@@ -71,7 +71,7 @@ else
             <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-ready">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Ready for download</span>
+                        <span class="sf-stat-card__label">Ready</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.CheckCircle" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ReadyJobs</span>
@@ -84,7 +84,7 @@ else
             <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-failed">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Failed or blocked</span>
+                        <span class="sf-stat-card__label">Failed</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.FailedJobs</span>
@@ -97,7 +97,7 @@ else
             <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-expired">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
-                        <span class="sf-stat-card__label">Expired or cancelled</span>
+                        <span class="sf-stat-card__label">Expired</span>
                         <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                     </div>
                     <span class="sf-stat-card__value">@_statistics.Personal.ExpiredCancelledJobs</span>
@@ -120,11 +120,14 @@ else
                 <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-system-total">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">System signing jobs</span>
+                            <span class="sf-stat-card__label">System total</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Public" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.TotalJobs</span>
-                        <div class="sf-stat-card__meta">Interactive and API-client jobs</div>
+                        <div class="sf-stat-card__meta">
+                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                            <span>Interactive and API-client jobs · @_statistics.SystemWide.Last24HourJobs in the last 24 hours</span>
+                        </div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -146,7 +149,7 @@ else
                 <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-system-ready">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">System successful</span>
+                            <span class="sf-stat-card__label">System ready</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ReadyJobs</span>
@@ -159,7 +162,7 @@ else
                 <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-system-failed">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">System attention</span>
+                            <span class="sf-stat-card__label">System failed</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Rule" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.FailedJobs</span>
@@ -172,7 +175,7 @@ else
                 <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-system-expired">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
-                            <span class="sf-stat-card__label">System expired or cancelled</span>
+                            <span class="sf-stat-card__label">System expired</span>
                             <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Cancel" Size="Size.Small" /></span>
                         </div>
                         <span class="sf-stat-card__value">@_statistics.SystemWide.ExpiredCancelledJobs</span>
