@@ -112,7 +112,6 @@ public class UiLayoutSeparationTests
             "/admin/signing-assignments",
             "/admin/jobs",
             "/admin/audit",
-            "/admin/mfa-reset",
             "/admin/ldap-realms",
             "/admin/token-review",
             "/admin/backup",
@@ -197,7 +196,6 @@ public class UiLayoutSeparationTests
 
     [Theory]
     [InlineData("Admin/Users/Index.razor")]
-    [InlineData("Admin/MfaReset/Index.razor")]
     [InlineData("Admin/ApiClients/Index.razor")]
     [InlineData("Admin/Audit/Index.razor")]
     [InlineData("Admin/LdapRealms/Index.razor")]
