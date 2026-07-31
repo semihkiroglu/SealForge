@@ -36,7 +36,7 @@ else
     <MudPaper Class="mb-8">
         @if (!clients.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">No API clients configured. Click "Create API Client" to add one.</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">No API clients configured. Click "Create API Client" to add one.</MudText>
         }
         else
         {
@@ -78,7 +78,7 @@ else
 @if (showCreateDialog)
 {
     <MudOverlay Visible="@showCreateDialog">
-        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">Create API Client</MudText>
             <div class="mb-3">
                 <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
@@ -109,7 +109,7 @@ else
 @if (showKeyDialog)
 {
     <MudOverlay Visible="@showKeyDialog">
-        <MudPaper Class="pa-6" Style="max-width: 500px; margin: 10vh auto;">
+        <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">@keyDialogTitle</MudText>
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This key will only be shown once.

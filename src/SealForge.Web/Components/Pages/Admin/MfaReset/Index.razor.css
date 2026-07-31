@@ -1,0 +1,8 @@
+.sf-dialog-card {
+    max-width: 500px;
+    margin: 10vh auto;
+}
+
+.sf-warning-text {
+    color: var(--mud-palette-warning);
+}

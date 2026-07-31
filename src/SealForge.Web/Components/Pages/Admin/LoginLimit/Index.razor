@@ -34,7 +34,7 @@ else
     <MudPaper Class="mb-8">
         @if (!FilteredEntries.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
                 @(entries.Count == 0 ? "No IPs or users are currently blocked." : "No blocked entries match the filter.")
             </MudText>
         }

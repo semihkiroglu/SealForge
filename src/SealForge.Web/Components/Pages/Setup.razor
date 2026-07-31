@@ -26,7 +26,7 @@
 @inject ILogger<Setup> Logger
 @inject IJSRuntime JS
 
-<MudPaper Class="setup-card pa-8" Elevation="3" Style="width: 100%; max-width: 640px; overflow: visible;">
+<MudPaper Class="setup-card pa-8 sf-page-card" Elevation="3">
 
     @* ── Step Indicator ─────────────────────────── *@
     <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ScrollableNavigation="false"
@@ -63,7 +63,7 @@
                            FilesChanged="@SelectBackupFile"
                            Accept=".sql"
                            Disabled="@IsProcessing"
-                           Style="width: 100%; display: block;">
+                           Class="sf-full-width">
                 <CustomContent Context="fileUpload">
                     <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
                                Disabled="@IsProcessing"
@@ -88,10 +88,10 @@
                 }
                 <div class="d-flex gap-2 mt-4">
                     <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="RestoreBackupAsync"
-                               Disabled="@(IsProcessing || SelectedBackup is null)" Style="flex: 1;">
+                               Disabled="@(IsProcessing || SelectedBackup is null)" Class="sf-flex-1">
                         @(IsProcessing ? "Restoring..." : "Restore Selected Backup")
                     </MudButton>
-                    <MudButton Variant="Variant.Text" OnClick="ReturnToFreshSetup" Disabled="@IsProcessing" Style="flex: 1;">
+                    <MudButton Variant="Variant.Text" OnClick="ReturnToFreshSetup" Disabled="@IsProcessing" Class="sf-flex-1">
                         Start from Scratch
                     </MudButton>
                 </div>

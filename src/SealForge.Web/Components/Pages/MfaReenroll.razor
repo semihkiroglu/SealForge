@@ -16,7 +16,7 @@
 @inject IJSRuntime JS
 @inject IHttpContextAccessor HttpContextAccessor
 
-<MudPaper Class="pa-8" Elevation="3" Style="width: 100%; max-width: 560px;">
+<MudPaper Class="pa-8 sf-page-card" Elevation="3">
 
     @if (!string.IsNullOrEmpty(Message))
     {
@@ -67,7 +67,7 @@
             </div>
         }
 
-        <MudPaper Class="pa-3 mb-4" Elevation="0" Style="background: var(--mud-palette-background-gray);">
+        <MudPaper Class="pa-3 mb-4 sf-info-box" Elevation="0">
             <MudText><strong>Secret key:</strong></MudText>
             <MudText Class="font-monospace user-select-all">@plaintextSecret</MudText>
         </MudPaper>
