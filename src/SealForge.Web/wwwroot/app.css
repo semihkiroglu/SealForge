@@ -793,3 +793,85 @@ html[data-theme-mode="light"] {
         padding: 1rem;
     }
 }
+
+/* ── SealForge UI utilities (sf-*) ─────────────────────────
+   Moved from per-component .razor.css — MudBlazor components
+   (MudPaper/MudContainer/MudText/MudButton) do NOT receive
+   scoped CSS through their Class parameter, so these must be
+   global. Keep names semantic; sizes via modifier classes. */
+.sf-public-container {
+    min-height: calc(100vh - 64px);
+}
+
+.sf-page-card {
+    width: 100%;
+}
+.sf-page-card--sm {
+    max-width: 440px;
+}
+.sf-page-card--md {
+    max-width: 500px;
+}
+.sf-page-card--lg {
+    max-width: 560px;
+}
+.sf-page-card--xl {
+    max-width: 600px;
+}
+.sf-page-card--setup {
+    max-width: 640px;
+    overflow: visible;
+}
+
+.sf-dialog-card {
+    max-width: 500px;
+    margin: 10vh auto;
+}
+.sf-dialog-card--sm {
+    max-width: 420px;
+}
+.sf-dialog-card--wide {
+    max-width: 550px;
+}
+.sf-dialog-card-lg {
+    max-width: 650px;
+    width: calc(100% - 32px);
+    margin: 8vh auto;
+}
+.sf-dialog-card-xl {
+    min-width: 600px;
+    max-width: 700px;
+    margin: 8vh auto;
+}
+
+.sf-empty-state {
+    text-align: center;
+}
+.sf-info-box {
+    background: var(--mud-palette-background-gray);
+}
+.sf-warning-text {
+    color: var(--mud-palette-warning);
+}
+.sf-full-width {
+    width: 100%;
+    display: block;
+}
+.sf-flex-1 {
+    flex: 1;
+}
+
+.sf-login-card {
+    border-radius: 16px;
+    backdrop-filter: blur(8px);
+}
+.sf-login-logo {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--mud-palette-primary-hover);
+}
+.sf-login-btn {
+    height: 44px;
+    font-weight: 600;
+}

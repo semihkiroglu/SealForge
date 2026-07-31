@@ -26,7 +26,7 @@
 @inject ILogger<Setup> Logger
 @inject IJSRuntime JS
 
-<MudPaper Class="setup-card pa-8 sf-page-card" Elevation="3">
+<MudPaper Class="setup-card pa-8 sf-page-card sf-page-card--setup" Elevation="3">
 
     @* ── Step Indicator ─────────────────────────── *@
     <MudStepper @ref="_stepper" ActiveIndex="@_activeIndex" NonLinear="false" ScrollableNavigation="false"
