@@ -9,7 +9,10 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 
-<MudText Typo="Typo.h5" GutterBottom="true">Admin — Signing Jobs</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Jobs</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Review recent signing jobs and their current processing status.
+</MudText>
 
 @if (jobs is null)
 {

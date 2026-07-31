@@ -8,7 +8,10 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 
-<MudText Typo="Typo.h5" GutterBottom="true">Admin — LDAP Realms</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — LDAP Realms</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Review the configured LDAP authentication realms and their connection settings.
+</MudText>
 
 @if (realms is null)
 {
