@@ -441,6 +441,10 @@ html[data-theme-mode="light"] {
     --sf-stat-accent: #0891b2;
 }
 
+.sf-stat-card--primary {
+    --sf-stat-accent: var(--sf-accent);
+}
+
 .sf-stat-card__body {
     display: flex;
     flex: 1;
@@ -883,4 +887,752 @@ html[data-theme-mode="light"] {
 .sf-login-btn {
     height: 44px;
     font-weight: 600;
+}
+
+/* ── Layout: MainLayout (moved from MainLayout.razor inline style) ── */
+/* -- Full-height layout: push footer to bottom ------------ */
+.mud-layout {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+.sf-main-content {
+    flex: 1 1 auto;
+}
+
+/* -- Utility hover elevation ------------------------------ */
+.hover-elevation {
+    transition: box-shadow 0.2s ease-in-out, transform 0.2s ease-in-out;
+}
+.hover-elevation:hover {
+    box-shadow: 0 8px 25px -5px rgb(0 0 0 / 0.12), 0 4px 10px -6px rgb(0 0 0 / 0.08) !important;
+    transform: translateY(-2px);
+}
+
+/* -- AppBar: glass blur with near-opaque background ------- */
+.sf-appbar {
+    backdrop-filter: blur(8px);
+    background: rgba(var(--mud-palette-appbar-background-rgb), 0.96) !important;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.sf-account-menu .mud-menu-activator {
+    display: flex;
+    align-items: center;
+}
+.sf-notification-menu .mud-menu-activator {
+    display: flex;
+    align-items: center;
+}
+.sf-notification-activator {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+.sf-notification-badge {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--mud-palette-error);
+    color: var(--mud-palette-error-text);
+    font-size: .625rem;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    pointer-events: none;
+}
+.sf-notification-panel {
+    width: min(380px, calc(100vw - 32px));
+}
+.sf-notification-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .5rem .75rem;
+}
+.sf-notification-list {
+    max-height: 360px;
+    overflow-y: auto;
+}
+.sf-notification-menu-item {
+    min-height: 0;
+    padding: 0 !important;
+    white-space: normal;
+}
+.sf-notification-menu-item--unread {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-notification-item {
+    display: flex;
+    align-items: flex-start;
+    width: 100%;
+    gap: .625rem;
+    padding: .75rem;
+}
+.sf-notification-item__icon {
+    flex: 0 0 auto;
+    margin-top: .125rem;
+}
+.sf-notification-item__content {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.sf-notification-unread-dot {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    margin-top: .375rem;
+    border-radius: 50%;
+    background: var(--mud-palette-error);
+}
+.sf-notification-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-height: 120px;
+    padding: 1rem;
+}
+
+/* -- Account menu: clean dropdown items, no link styling ----------- */
+.sf-account-menu .mud-menu-item {
+    cursor: pointer;
+    text-decoration: none !important;
+    color: inherit !important;
+}
+.sf-account-menu .mud-menu-item:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-account-menu .mud-menu-item .mud-icon-size-small {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+}
+
+/* -- Notification menu items: full-row clickable, no link look ------ */
+.sf-notification-menu .mud-menu-item {
+    cursor: pointer;
+    text-decoration: none !important;
+    color: inherit !important;
+}
+.sf-notification-menu .mud-menu-item:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-notification-menu-item .mud-menu-item {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+}
+/* Prevent nested link-style inside notification items */
+.sf-notification-item :is(a),
+.sf-notification-item :is(a):hover {
+    text-decoration: none !important;
+    color: inherit !important;
+}
+/* Icon-text alignment in notification items */
+.sf-notification-item__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    margin-top: .125rem;
+}
+
+/* ── Layout: NavMenu (moved from NavMenu.razor inline style) ── */
+.sf-nav .sf-nav-header {
+    letter-spacing: .08em;
+    opacity: .7;
+    font-size: .6875rem;
+}
+.sf-nav .sf-nav-link {
+    border-radius: 6px;
+    margin: 1px 0;
+    transition: background 0.15s ease;
+}
+.sf-nav .mud-nav-link {
+    border-radius: 6px;
+    margin: 1px 0;
+}
+
+/* ── Layout: PublicLayout (moved from PublicLayout.razor inline style) ── */
+.sf-public-appbar {
+    backdrop-filter: blur(8px);
+    background: rgba(var(--mud-palette-appbar-background-rgb), 0.96) !important;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+/* ── Pages: ApiDocs (moved from ApiDocs.razor inline style) ── */
+    .sf-api-docs {
+        --sf-api-border: var(--mud-palette-lines-default);
+        --sf-api-muted: var(--mud-palette-text-secondary);
+        --sf-api-surface: var(--mud-palette-surface);
+        --sf-api-code-bg: var(--mud-palette-dark);
+        color: var(--mud-palette-text-primary);
+        padding-bottom: 2rem;
+    }
+
+    .sf-api-hero {
+        align-items: center;
+        background: linear-gradient(135deg, var(--mud-palette-surface) 0%, var(--mud-palette-primary-hover) 100%);
+        border: 1px solid var(--sf-api-border);
+        border-radius: 16px;
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 2rem;
+        overflow: hidden;
+        padding: 2.25rem 2.5rem;
+    }
+
+    .sf-api-kicker,
+    .sf-api-toc-title {
+        color: var(--mud-palette-primary);
+        font-weight: 700;
+        letter-spacing: .08em;
+    }
+
+    .sf-api-hero-title {
+        font-weight: 700;
+        margin: .35rem 0 .5rem;
+    }
+
+    .sf-api-hero-copy {
+        color: var(--sf-api-muted);
+        max-width: 46rem;
+    }
+
+    .sf-api-hero-meta {
+        align-items: center;
+        color: var(--sf-api-muted);
+        display: flex;
+        flex-wrap: wrap;
+        font-size: .8rem;
+        gap: .75rem;
+        margin-top: 1.25rem;
+    }
+
+    .sf-api-hero-meta code,
+    .sf-endpoint-path {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    .sf-api-version,
+    .sf-api-section-label {
+        background: var(--mud-palette-primary-hover);
+        border-radius: 999px;
+        color: var(--mud-palette-primary);
+        font-size: .7rem;
+        font-weight: 700;
+        letter-spacing: .06em;
+        padding: .25rem .55rem;
+        text-transform: uppercase;
+    }
+
+    .sf-api-hero-link {
+        font-weight: 600;
+    }
+
+    .sf-api-hero-icon {
+        align-items: center;
+        background: var(--mud-palette-primary);
+        border-radius: 20px;
+        color: var(--mud-palette-primary-text);
+        display: flex;
+        height: 6rem;
+        justify-content: center;
+        margin-left: 2rem;
+        min-width: 6rem;
+        transform: rotate(3deg);
+        width: 6rem;
+    }
+
+    .sf-api-layout {
+        align-items: start;
+        display: grid;
+        gap: 2.5rem;
+        grid-template-columns: 12rem minmax(0, 1fr);
+    }
+
+    .sf-api-toc {
+        position: sticky;
+        top: 1.5rem;
+    }
+
+    .sf-api-toc nav {
+        display: flex;
+        flex-direction: column;
+        gap: .15rem;
+        margin-top: .75rem;
+    }
+
+    .sf-api-toc nav a {
+        border-left: 2px solid transparent;
+        color: var(--sf-api-muted);
+        font-size: .78rem;
+        line-height: 1.35;
+        padding: .4rem .6rem;
+    }
+
+    .sf-api-toc nav a:hover,
+    .sf-api-toc nav a:focus {
+        background: var(--mud-palette-primary-hover);
+        border-left-color: var(--mud-palette-primary);
+        color: var(--mud-palette-primary);
+        text-decoration: none;
+    }
+
+    .sf-api-toc > .mud-typography {
+        display: block;
+        line-height: 1.45;
+    }
+
+    .sf-api-main {
+        min-width: 0;
+    }
+
+    .sf-api-section {
+        scroll-margin-top: 1.5rem;
+    }
+
+    .sf-api-section + .sf-api-section {
+        margin-top: 3rem;
+    }
+
+    .sf-api-section-heading {
+        align-items: start;
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 1rem;
+    }
+
+    .sf-api-section-label {
+        margin-left: 1rem;
+        white-space: nowrap;
+    }
+
+    .sf-api-section-label-secure {
+        background: rgba(16, 185, 129, .12);
+        color: var(--mud-palette-success);
+    }
+
+    .sf-api-flow,
+    .sf-api-card,
+    .sf-endpoint-card {
+        background: var(--sf-api-surface);
+        border: 1px solid var(--sf-api-border);
+        border-radius: 12px;
+    }
+
+    .sf-api-flow {
+        align-items: center;
+        display: flex;
+        gap: 1rem;
+        justify-content: space-between;
+        padding: 1rem 1.25rem;
+    }
+
+    .sf-api-flow-step {
+        align-items: center;
+        display: flex;
+        gap: .7rem;
+        min-width: 0;
+    }
+
+    .sf-api-flow-number {
+        align-items: center;
+        background: var(--mud-palette-primary-hover);
+        border-radius: 50%;
+        color: var(--mud-palette-primary);
+        display: flex;
+        flex: 0 0 2rem;
+        font-size: .8rem;
+        font-weight: 700;
+        height: 2rem;
+        justify-content: center;
+        width: 2rem;
+    }
+
+    .sf-api-flow-arrow {
+        color: var(--sf-api-muted);
+        font-size: 1.35rem;
+    }
+
+    .sf-api-card {
+        padding: 1.35rem;
+    }
+
+    .sf-api-alert {
+        margin-bottom: 1.35rem;
+    }
+
+    .sf-auth-grid,
+    .sf-endpoint-grid {
+        display: grid;
+        gap: 1.5rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .sf-auth-grid > div + div,
+    .sf-endpoint-grid > div + div {
+        border-left: 1px solid var(--sf-api-border);
+        padding-left: 1.5rem;
+    }
+
+    .sf-scope-list {
+        display: grid;
+        gap: .5rem;
+    }
+
+    .sf-scope {
+        align-items: center;
+        display: flex;
+        gap: .75rem;
+    }
+
+    .sf-scope code {
+        background: var(--mud-palette-primary-hover);
+        border-radius: 5px;
+        color: var(--mud-palette-primary);
+        font-size: .75rem;
+        font-weight: 700;
+        min-width: 4.5rem;
+        padding: .25rem .4rem;
+        text-align: center;
+    }
+
+    .sf-scope small {
+        color: var(--sf-api-muted);
+    }
+
+    .sf-endpoint-card {
+        overflow: hidden;
+    }
+
+    .sf-endpoint-header {
+        align-items: center;
+        border-bottom: 1px solid var(--sf-api-border);
+        display: flex;
+        gap: 1rem;
+        justify-content: space-between;
+        padding: 1.25rem 1.35rem;
+    }
+
+    .sf-endpoint-title-group {
+        align-items: start;
+        display: flex;
+        gap: .85rem;
+        min-width: 0;
+    }
+
+    .sf-method {
+        border-radius: 5px;
+        flex: 0 0 auto;
+        font-size: .7rem;
+        font-weight: 800;
+        letter-spacing: .05em;
+        padding: .28rem .45rem;
+    }
+
+    .sf-method-post {
+        background: rgba(16, 185, 129, .14);
+        color: var(--mud-palette-success);
+    }
+
+    .sf-method-get {
+        background: rgba(59, 130, 246, .14);
+        color: var(--mud-palette-info);
+    }
+
+    .sf-endpoint-path {
+        color: var(--sf-api-muted);
+        display: block;
+        font-size: .75rem;
+        margin-top: .2rem;
+        overflow-wrap: anywhere;
+    }
+
+    .sf-endpoint-description {
+        color: var(--sf-api-muted);
+        padding: 1.1rem 1.35rem 0;
+    }
+
+    .sf-endpoint-grid {
+        padding: 1.25rem 1.35rem 1.35rem;
+    }
+
+    .sf-example-title {
+        margin-bottom: .1rem;
+    }
+
+    .sf-param-table,
+    .sf-status-table {
+        border-collapse: collapse;
+        font-size: .76rem;
+        margin: .85rem 0 1.1rem;
+        width: 100%;
+    }
+
+    .sf-param-table th,
+    .sf-param-table td,
+    .sf-status-table th,
+    .sf-status-table td {
+        border-bottom: 1px solid var(--sf-api-border);
+        padding: .6rem .45rem;
+        text-align: left;
+        vertical-align: top;
+    }
+
+    .sf-param-table th,
+    .sf-status-table th {
+        color: var(--sf-api-muted);
+        font-size: .67rem;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+
+    .sf-param-table td:first-child,
+    .sf-status-table td:first-child {
+        white-space: nowrap;
+    }
+
+    .sf-param-table td code,
+    .sf-status-table td code {
+        color: var(--mud-palette-primary);
+        font-size: .75rem;
+        font-weight: 600;
+    }
+
+    .sf-required,
+    .sf-optional {
+        font-size: .7rem;
+        font-weight: 700;
+    }
+
+    .sf-required {
+        color: var(--mud-palette-error);
+    }
+
+    .sf-optional {
+        color: var(--sf-api-muted);
+    }
+
+    .sf-code-caption {
+        align-items: center;
+        color: var(--sf-api-muted);
+        display: flex;
+        font-size: .68rem;
+        font-weight: 700;
+        justify-content: space-between;
+        letter-spacing: .05em;
+        margin-bottom: .35rem;
+        text-transform: uppercase;
+    }
+
+    .sf-code-block {
+        background: var(--sf-api-code-bg);
+        border-radius: 8px;
+        color: #e5e7eb;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        font-size: .72rem;
+        line-height: 1.65;
+        margin: .65rem 0 0;
+        overflow-x: auto;
+        padding: .9rem 1rem;
+        white-space: pre;
+    }
+
+    .sf-code-block code {
+        color: inherit;
+        font: inherit;
+    }
+
+    .sf-status {
+        border-radius: 999px;
+        display: inline-block;
+        font-size: .67rem;
+        font-weight: 700;
+        line-height: 1.3;
+        padding: .25rem .5rem;
+        white-space: nowrap;
+    }
+
+    .sf-status-success {
+        background: rgba(16, 185, 129, .13);
+        color: var(--mud-palette-success);
+    }
+
+    .sf-status-error {
+        background: rgba(239, 68, 68, .12);
+        color: var(--mud-palette-error);
+    }
+
+    .sf-status-warning {
+        background: rgba(245, 158, 11, .15);
+        color: var(--mud-palette-warning);
+    }
+
+    .sf-status-public {
+        background: var(--mud-palette-primary-hover);
+        color: var(--mud-palette-primary);
+    }
+
+    .sf-status-admin {
+        background: rgba(168, 85, 247, .15);
+        color: rgb(168, 85, 247);
+    }
+
+    .sf-response-footer {
+        align-items: center;
+        border-top: 1px solid var(--sf-api-border);
+        display: flex;
+        flex-wrap: wrap;
+        gap: .45rem;
+        padding: .85rem 1.35rem;
+    }
+
+    .sf-binary-response {
+        align-items: start;
+        background: var(--mud-palette-primary-hover);
+        border-radius: 8px;
+        color: var(--sf-api-muted);
+        display: flex;
+        gap: .75rem;
+        margin-top: .85rem;
+        padding: 1rem;
+    }
+
+    .sf-health-grid {
+        grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    }
+
+    .sf-health-status-list {
+        display: grid;
+        gap: .55rem;
+        margin-top: 1rem;
+    }
+
+    .sf-health-status-list > div {
+        align-items: center;
+        display: flex;
+        gap: .55rem;
+    }
+
+    .sf-health-status-list > div > span:last-child {
+        color: var(--sf-api-muted);
+        font-size: .75rem;
+    }
+
+    .sf-api-card > .sf-status-table {
+        margin-top: 0;
+    }
+
+    .sf-error-example {
+        margin-top: 1.5rem;
+    }
+
+    @media (max-width: 960px) {
+        .sf-api-layout {
+            display: block;
+        }
+
+        .sf-api-toc {
+            background: var(--sf-api-surface);
+            border: 1px solid var(--sf-api-border);
+            border-radius: 10px;
+            margin-bottom: 2rem;
+            padding: .9rem 1rem;
+            position: static;
+        }
+
+        .sf-api-toc nav {
+            flex-direction: row;
+            flex-wrap: wrap;
+            gap: .25rem;
+        }
+
+        .sf-api-toc nav a {
+            border: 1px solid var(--sf-api-border);
+            border-radius: 6px;
+            padding: .35rem .55rem;
+        }
+
+        .sf-api-toc nav a:hover,
+        .sf-api-toc nav a:focus {
+            border-left-color: var(--mud-palette-primary);
+        }
+    }
+
+    @media (max-width: 700px) {
+        .sf-api-hero {
+            align-items: start;
+            padding: 1.5rem;
+        }
+
+        .sf-api-hero-icon {
+            display: none;
+        }
+
+        .sf-api-flow {
+            align-items: start;
+            flex-direction: column;
+        }
+
+        .sf-api-flow-arrow {
+            display: none;
+        }
+
+        .sf-auth-grid,
+        .sf-endpoint-grid,
+        .sf-health-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .sf-auth-grid > div + div,
+        .sf-endpoint-grid > div + div {
+            border-left: 0;
+            border-top: 1px solid var(--sf-api-border);
+            padding-left: 0;
+            padding-top: 1.5rem;
+        }
+
+        .sf-endpoint-header,
+        .sf-api-section-heading {
+            align-items: start;
+            flex-direction: column;
+        }
+
+        .sf-api-section-label {
+            margin-left: 0;
+            margin-top: .35rem;
+        }
+
+        .sf-param-table,
+        .sf-status-table {
+            display: block;
+            overflow-x: auto;
+        }
+    }
+
+/* ── Pages: Setup (moved from Setup.razor inline style; ::deep removed — global scope) ── */
+/* Caption texts inside step content — ensure block display */
+.mud-step-body .mud-typography-caption {
+    display: block;
+}
+
+/* MudStepper step labels — keep the navigation responsive without ellipsis scroll */
+.mud-step-label {
+    min-width: 0;
+}
+
+.mud-step-label-content,
+.mud-step-label-content-title {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }

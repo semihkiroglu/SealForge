@@ -22,21 +22,13 @@
         </MudContainer>
     </MudAppBar>
 
-    <MudMainContent Class="pt-14 pt-sm-16 mud-background-gray sf-public-main-content">
+    <MudMainContent Class="pt-14 pt-sm-16 mud-background-gray">
         <MudContainer MaxWidth="MaxWidth.Small" Class="d-flex align-center justify-center sf-public-container">
             @Body
         </MudContainer>
         <div id="blazor-error-ui"></div>
     </MudMainContent>
 </MudLayout>
-
-<style>
-.sf-public-appbar {
-    backdrop-filter: blur(8px);
-    background: rgba(var(--mud-palette-appbar-background-rgb), 0.96) !important;
-    border-bottom: 1px solid var(--mud-palette-lines-default);
-}
-</style>
 
 @code {
     private const string ThemeCookieName = "sealforge-theme";
