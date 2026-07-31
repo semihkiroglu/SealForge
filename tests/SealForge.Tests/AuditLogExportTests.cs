@@ -175,15 +175,15 @@ public class AuditLogExportContractTests
 
         Assert.Contains("@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]", content, StringComparison.Ordinal);
         Assert.Contains("Export Audit Log", content, StringComparison.Ordinal);
-        Assert.Contains("id=\"audit-format\"", content, StringComparison.Ordinal);
-        Assert.Contains("@bind=\"exportFormat\"", content, StringComparison.Ordinal);
-        Assert.Contains("<option value=\"csv\">CSV</option>", content, StringComparison.Ordinal);
-        Assert.Contains("<option value=\"json\">JSON</option>", content, StringComparison.Ordinal);
-        Assert.Contains("@bind=\"fromDate\"", content, StringComparison.Ordinal);
-        Assert.Contains("@bind=\"toDate\"", content, StringComparison.Ordinal);
-        Assert.Contains("@bind=\"eventTypeFilter\"", content, StringComparison.Ordinal);
-        Assert.Contains("@bind=\"outcomeFilter\"", content, StringComparison.Ordinal);
-        Assert.Contains("@onclick=\"ExportAuditLog\"", content, StringComparison.Ordinal);
+        Assert.Contains("Export format", content, StringComparison.Ordinal);
+        Assert.Contains("@bind-Value=\"exportFormat\"", content, StringComparison.Ordinal);
+        Assert.Contains("<MudSelectItem Value=\"@(\"csv\")\">CSV</MudSelectItem>", content, StringComparison.Ordinal);
+        Assert.Contains("<MudSelectItem Value=\"@(\"json\")\">JSON</MudSelectItem>", content, StringComparison.Ordinal);
+        Assert.Contains("@bind-Date=\"fromDate\"", content, StringComparison.Ordinal);
+        Assert.Contains("@bind-Date=\"toDate\"", content, StringComparison.Ordinal);
+        Assert.Contains("@bind-Value=\"eventTypeFilter\"", content, StringComparison.Ordinal);
+        Assert.Contains("@bind-Value=\"outcomeFilter\"", content, StringComparison.Ordinal);
+        Assert.Contains("OnClick=\"@ExportAuditLog\"", content, StringComparison.Ordinal);
         Assert.Contains("Navigation.NavigateTo(BuildExportUrl(exportFormat), forceLoad: true)", content, StringComparison.Ordinal);
         Assert.Contains("AuditLogExportUrlBuilder.Build", content, StringComparison.Ordinal);
         Assert.Contains("flex-wrap", content, StringComparison.Ordinal);
