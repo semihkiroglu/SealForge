@@ -1,0 +1,118 @@
+@using Microsoft.Extensions.Diagnostics.HealthChecks
+@using MudBlazor
+
+<MudDialog>
+    <TitleContent>
+        <div class="d-flex align-center" style="gap: 0.75rem;">
+            <span class="sf-health-card__label">@Title</span>
+            <MudChip T="string" Color="@StatusColor" Size="Size.Small">
+                @StatusLabel
+            </MudChip>
+        </div>
+    </TitleContent>
+    <DialogContent>
+        @if (CardType == "disk")
+        {
+            <div class="sf-health-volume-list">
+                @foreach (var volume in Volumes)
+                {
+                    <div class="sf-health-volume @GetVolumeClass(volume)">
+                        <div class="sf-health-volume__header">
+                            <span>@volume.Label</span>
+                            <strong>@FormatPercentage(volume.UsedPercentage)</strong>
+                        </div>
+                        <div class="sf-health-progress" role="progressbar"
+                             aria-valuemin="0" aria-valuemax="100"
+                             aria-valuenow="@GetPercentageValue(volume.UsedPercentage)">
+                            <span style="width:@FormatPercentageCss(volume.UsedPercentage)"></span>
+                        </div>
+                        <div class="sf-health-volume__meta">
+                            <span>Total @FormatBytes(volume.TotalBytes)</span>
+                            <span>Available @FormatBytes(volume.AvailableBytes)</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="sf-health-detail-grid">
+                @foreach (var item in DetailItems)
+                {
+                    <div>
+                        <span>@item.Label</span>
+                        <strong>@item.Value</strong>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(InlineAlert))
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="sf-health-inline-alert">
+                Certificate fingerprint changed; restart required.
+            </MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="CloseAsync">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    public IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public string CardType { get; set; } = "";
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string StatusLabel { get; set; } = "";
+    [Parameter] public Color StatusColor { get; set; } = Color.Default;
+    [Parameter] public List<DetailItem> DetailItems { get; set; } = [];
+    [Parameter] public List<HealthVolumeMetric> Volumes { get; set; } = [];
+    [Parameter] public string? InlineAlert { get; set; }
+
+    private void CloseAsync() => MudDialog.Close(DialogResult.Ok(true));
+
+    private static string FormatPercentage(double? value) =>
+        value.HasValue ? $"{value.Value:0.##}%" : "—";
+
+    private static string FormatPercentageCss(double? value) =>
+        value.HasValue
+            ? $"{Math.Clamp(value.Value, 0d, 100d).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%"
+            : "0%";
+
+    private static string GetPercentageValue(double? value) =>
+        value.HasValue
+            ? Math.Clamp(value.Value, 0d, 100d).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+            : "0";
+
+    private static string FormatBytes(long? bytes)
+    {
+        if (bytes is not { } value)
+            return "—";
+
+        if (value < 1024)
+            return $"{value} B";
+
+        var size = (double)value;
+        var unit = "B";
+        foreach (var candidate in new[] { "KB", "MB", "GB", "TB", "PB" })
+        {
+            size /= 1024d;
+            unit = candidate;
+            if (size < 1024d)
+                break;
+        }
+
+        return $"{size:0.##} {unit}";
+    }
+
+    private static string GetVolumeClass(HealthVolumeMetric volume)
+    {
+        if (!volume.UsedPercentage.HasValue)
+            return "sf-health-volume--unavailable";
+        return volume.UsedPercentage.Value >= 90d
+            ? "sf-health-volume--warning"
+            : "sf-health-volume--healthy";
+    }
+}
