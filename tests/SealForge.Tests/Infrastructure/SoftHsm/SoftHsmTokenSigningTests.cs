@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics;
 
 namespace SealForge.Tests.Infrastructure.SoftHsm;
@@ -6,6 +7,7 @@ namespace SealForge.Tests.Infrastructure.SoftHsm;
 /// Integration tests for SoftHSM test token — verifies that the test token
 /// created by setup.sh is usable for signing via PKCS#11.
 /// </summary>
+[Collection("SoftHsmColl")]
 public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 {
     private readonly SoftHsmTokenFixture _hsm = new();
@@ -102,8 +104,10 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         {
             File.WriteAllText(testFile, "sealforge-jsign-test-data");
 
-            // Jsign command using PKCS#11
-            var exitCode = RunProcess("jsign",
+            // Jsign command using PKCS#11 — pass SOFTHSM2_CONF explicitly
+            // so jsign finds the correct token configuration.
+            var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _hsm.Softhsm2Conf };
+            var exitCode = RunProcess("jsign", env,
                 "--storetype", "PKCS11",
                 "--keystore", _hsm.Pkcs11ModulePath,
                 "--alias", "sealforge-test-key",
@@ -128,10 +132,13 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         };
         allArgs.AddRange(args);
 
-        return RunProcessAndCapture("pkcs11-tool", allArgs.ToArray());
+        // Pass SOFTHSM2_CONF explicitly so pkcs11-tool finds the correct
+        // token configuration even when other fixtures run in parallel.
+        var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _hsm.Softhsm2Conf };
+        return RunProcessAndCapture("pkcs11-tool", env, allArgs.ToArray());
     }
 
-    private static string RunProcessAndCapture(string fileName, params string[] args)
+    private static string RunProcessAndCapture(string fileName, Dictionary<string, string>? env, params string[] args)
     {
         var psi = new ProcessStartInfo
         {
@@ -144,6 +151,9 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
         foreach (var arg in args)
             psi.ArgumentList.Add(arg);
+
+        if (env != null)
+            foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
 
         using var proc = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to start {fileName}");
@@ -159,7 +169,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         return stdout;
     }
 
-    private static int RunProcess(string fileName, params string[] args)
+    private static int RunProcess(string fileName, Dictionary<string, string>? env, params string[] args)
     {
         var psi = new ProcessStartInfo
         {
@@ -172,6 +182,9 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
         foreach (var arg in args)
             psi.ArgumentList.Add(arg);
+
+        if (env != null)
+            foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
 
         using var proc = Process.Start(psi);
         proc!.WaitForExit(30_000);

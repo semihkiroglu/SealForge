@@ -8,6 +8,13 @@ using System.Runtime.InteropServices;
 namespace SealForge.Tests;
 
 /// <summary>
+/// Serializes SoftHSM tests that access the PKCS#11 library.
+/// Prevents resource contention (token slots, setup.sh) in parallel runs.
+/// </summary>
+[CollectionDefinition(nameof(SoftHsmColl), DisableParallelization = true)]
+public class SoftHsmColl { }
+
+/// <summary>
 /// End-to-end SoftHSM signing pipeline tests for ALL artifact types.
 /// 
 /// These tests:
@@ -23,6 +30,7 @@ namespace SealForge.Tests;
 /// 
 /// If prerequisites are not available, tests are skipped gracefully.
 /// </summary>
+[Collection("SoftHsmColl")]
 public class SoftHsmSigningE2ETests : IAsyncLifetime
 {
     private string _tempDir = null!;
@@ -83,7 +91,9 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
         var pkcs11CfgContent = $"name = SoftHSM\nlibrary = /usr/lib/softhsm/libsofthsm2.so\nslot = {slot}\n";
         await File.WriteAllTextAsync(_pkcs11Cfg, pkcs11CfgContent);
 
-        Environment.SetEnvironmentVariable("SOFTHSM2_CONF", _softhsmConf);
+        // Do NOT set SOFTHSM2_CONF process-wide — it races with other
+        // SoftHSM fixtures in parallel xUnit collections.
+        // Each subprocess receives its own SOFTHSM2_CONF via env dict.
         _prerequisitesAvailable = true;
         _prerequisitesChecked = true;
     }
@@ -207,7 +217,10 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
                    $"--storepass \"file:{_pinFile}\" " +
                    $"\"{filePath}\"";
 
-        return await RunAsync("java", args);
+        // Pass SOFTHSM2_CONF explicitly so Jsign/PKCS#11 picks up the
+        // correct token configuration even when other fixtures run in parallel.
+        var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _softhsmConf };
+        return await RunAsync("java", args, env: env);
     }
 
     private async Task<(bool hasSignature, string output)> VerifyWithOsslsigncodeAsync(string filePath)
