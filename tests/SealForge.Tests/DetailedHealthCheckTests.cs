@@ -71,13 +71,11 @@ public class DetailedHealthCheckTests
         var options = Options.Create(new DiskSpaceHealthCheckOptions
         {
             ArtifactStoragePath = "/artifacts",
-            DataProtectionKeysPath = "/keys",
             DegradedUsageThreshold = 0.90d
         });
         var probe = new FakeDiskSpaceProbe(new Dictionary<string, DiskSpaceSnapshot>
         {
-            ["/artifacts"] = new(100, 10),
-            ["/keys"] = new(100, 50)
+            ["/artifacts"] = new(100, 10)
         });
         var check = new DiskSpaceHealthCheck(options, probe);
 
@@ -92,8 +90,7 @@ public class DetailedHealthCheckTests
     {
         var options = Options.Create(new DiskSpaceHealthCheckOptions
         {
-            ArtifactStoragePath = "/artifacts",
-            DataProtectionKeysPath = "/keys"
+            ArtifactStoragePath = "/artifacts"
         });
         var check = new DiskSpaceHealthCheck(options, new ThrowingDiskSpaceProbe());
 

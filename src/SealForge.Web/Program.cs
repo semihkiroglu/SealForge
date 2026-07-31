@@ -95,7 +95,7 @@ builder.Services.AddScoped<InitialSetupRestoreService>();
 builder.Services.Configure<DiskSpaceHealthCheckOptions>(options =>
 {
     options.ArtifactStoragePath = artifactStoragePath;
-    options.DataProtectionKeysPath = dataProtectionKeysPath;
+    options.PgDataPath = builder.Configuration["HealthChecks:PgDataPath"];
     options.DegradedUsageThreshold = builder.Configuration.GetValue(
         "HealthChecks:DiskDegradedUsageThreshold", 0.90d);
 });

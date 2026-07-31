@@ -44,12 +44,12 @@ services:
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
       - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts
-      - HealthChecks__DataProtectionKeysPath=/var/lib/sealforge/dataprotection-keys
+      - HealthChecks__PgDataPath=/var/lib/sealforge/pgdata
       - Worker__StatusApiUrl=http://172.30.0.4:8081/
       - ForwardedHeaders__KnownProxies__0=172.30.0.2
     volumes:
       - artifacts:/var/lib/sealforge/artifacts
-      - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
+      - pgdata:/var/lib/sealforge/pgdata:ro
       - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
     depends_on:
       postgres:
@@ -114,7 +114,6 @@ services:
 volumes:
   pgdata:
   artifacts:
-  dataprotection-keys:
   nginx-local-certs:
 
 networks:
