@@ -19,7 +19,14 @@ public sealed class AdminManagementUiContractTests
         Assert.Contains("@inject IUserManagementService UserManagementService", content);
         Assert.Contains("UserManagementService.SetEnabledAsync", content);
         Assert.Contains("UserManagementService.SetAdminRoleAsync", content);
+        Assert.Contains("UserManagementService.CreateUserAsync", content);
+        Assert.Contains("Create User", content);
+        Assert.Contains("MudOverlay", content);
+        Assert.Contains("Local authentication realm", content);
+        Assert.DoesNotContain("CreateRealmIsLdap", content);
+        Assert.Contains("Initial Password", content);
         Assert.Contains("IsAdmin", content);
+        Assert.Contains("enroll MFA on first login", content, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("fresh MFA", content, StringComparison.OrdinalIgnoreCase);
     }
 

@@ -16,40 +16,49 @@
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Token / Key Access Review</MudText>
 
+<div class="d-flex justify-space-between align-center gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Review HSM/token key access states and re-enable locked tokens.</MudText>
+</div>
+
 <HardwareTokenStatusCard />
 
 @if (keyStates is null)
 {
-    <MudProgressLinear Indeterminate="true" />
-}
-else if (!keyStates.Any())
-{
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">No token key access states found.</MudText>
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
 }
 else
 {
-    <MudTable Items="@keyStates" Hover="true" Striped="true" Dense="true">
-        <HeaderContent>
-            <MudTh>Key Instance</MudTh>
-            <MudTh>Display Name</MudTh>
-            <MudTh>Locked</MudTh>
-            <MudTh>Can Sign</MudTh>
-            <MudTh>Sanitized Summary</MudTh>
-            <MudTh>Locked At</MudTh>
-            <MudTh>Re-enabled By</MudTh>
-        </HeaderContent>
-        <RowTemplate>
-            <MudTr Class="@(context.IsLocked ? "locked-row" : "")">
-                <MudTd DataLabel="Key Instance"><code>@context.KeyInstanceId</code></MudTd>
-                <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
-                <MudTd DataLabel="Locked">@(context.IsLocked ? "🔒 Yes" : "No")</MudTd>
-                <MudTd DataLabel="Can Sign">@(context.CanSign ? "✓" : "✗")</MudTd>
-                <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
-                <MudTd DataLabel="Locked At">@(context.LockedAt?.ToString("g") ?? "—")</MudTd>
-                <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
-            </MudTr>
-        </RowTemplate>
-    </MudTable>
+    <MudPaper Class="mb-8">
+        @if (!keyStates.Any())
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4" Style="text-align: center;">No token key access states found.</MudText>
+        }
+        else
+        {
+            <MudTable Items="@keyStates" Hover="true" Striped="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>Key Instance</MudTh>
+                    <MudTh>Display Name</MudTh>
+                    <MudTh>Locked</MudTh>
+                    <MudTh>Can Sign</MudTh>
+                    <MudTh>Sanitized Summary</MudTh>
+                    <MudTh>Locked At</MudTh>
+                    <MudTh>Re-enabled By</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTr Class="@(context.IsLocked ? "locked-row" : "")">
+                        <MudTd DataLabel="Key Instance"><code>@context.KeyInstanceId</code></MudTd>
+                        <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
+                        <MudTd DataLabel="Locked">@(context.IsLocked ? "🔒 Yes" : "No")</MudTd>
+                        <MudTd DataLabel="Can Sign">@(context.CanSign ? "✓" : "✗")</MudTd>
+                        <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
+                        <MudTd DataLabel="Locked At">@(context.LockedAt?.ToString("g") ?? "—")</MudTd>
+                        <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
+                    </MudTr>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
 
     @if (selectedState != null && selectedState.IsLocked)
     {
