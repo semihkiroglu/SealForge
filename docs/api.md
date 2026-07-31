@@ -209,17 +209,49 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 
 ## Health Endpoint
 
-A public health check endpoint for Docker/orchestrator liveness probes. No authentication required.
+The health check endpoint operates in two modes depending on authentication. It does **not** return `401 Unauthorized` or `403 Forbidden` — unauthenticated callers always receive a valid response.
+
+### Purpose
+
+- **Docker / orchestrator liveness probes** — call without authentication for a minimal status check.
+- **Operational dashboards** — call with an API key that has the `health:read` scope to get a full component-level breakdown.
+
+### Request
 
 ```http
 GET /health
 ```
 
-**Response** `200 OK` (all healthy or degraded components):
+### Mode 1 — Anonymous / Unauthenticated (Minimal)
+
+No authentication required. Returns a single `status` field. Cookie-based interactive sessions (logged-in admin browser) also receive the minimal response — the endpoint only inspects the `Authorization: Bearer` header.
+
+**curl**:
+```bash
+curl https://sealforge.example.com/health
+```
+
+**Response** `200 OK`:
+```json
+{"status":"Healthy"}
+```
+
+Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`.
+
+### Mode 2 — Authenticated (Detailed)
+
+When the request includes a valid `Authorization: Bearer <api-key>` header and the key holds the `health:read` scope, the endpoint returns a full component breakdown.
+
+**curl**:
+```bash
+curl -H "Authorization: Bearer ${SEALFORGE_API_KEY}" https://sealforge.example.com/health
+```
+
+**Response** `200 OK`:
 ```json
 {
   "status": "Healthy",
-  "duration": 15.3,
+  "duration": 15.345,
   "components": [
     {
       "name": "disk-space",
@@ -253,13 +285,33 @@ GET /health
 }
 ```
 
-The response includes four components: `postgres` (PostgreSQL connectivity), `worker` (last worker heartbeat), `disk-space` (storage capacity), and `tls_certificate` (TLS certificate status).
+#### Fields (detailed response)
 
-- **All healthy**: `200 OK` with `"status": "Healthy"`
-- **Any degraded**: `200 OK` with `"status": "Degraded"`
-- **Any unhealthy**: `503 Service Unavailable` with `"status": "Unhealthy"`
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | string | Aggregate health: `Healthy`, `Degraded`, or `Unhealthy` |
+| `duration` | number | Total check duration in milliseconds |
+| `components` | array | Per-component health entries |
+| `components[].name` | string | Component key (e.g. `postgres`, `disk-space`) |
+| `components[].status` | string | Component health: `Healthy`, `Degraded`, or `Unhealthy` |
+| `components[].duration` | number | Component check duration in milliseconds |
+| `components[].description` | string | Human-readable component health description |
+| `components[].data` | object | Arbitrary per-component data dictionary |
 
-The endpoint also includes `Cache-Control: no-store` and uses a custom JSON response format (not the default ASP.NET Core HealthChecks format).
+### HTTP Status Semantics
+
+The HTTP status code is set by ASP.NET Core's default health-check middleware **before** the custom ResponseWriter runs:
+
+- `200 OK` — aggregate status is `Healthy` or `Degraded`
+- `503 Service Unavailable` — aggregate status is `Unhealthy`
+
+A `Degraded` component does not change the HTTP status — the endpoint still returns `200`.
+
+### Error Responses
+
+Rate-limited API keys receive `429 Too Many Requests` with `{"error":"Rate limit exceeded"}`. No other error responses are returned — the endpoint never produces `401` or `403`.
+
+The response also includes `Cache-Control: no-store`.
 
 ## Admin Endpoints
 
