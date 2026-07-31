@@ -79,6 +79,7 @@
                         <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Password"
+                                      UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
                                       HelperText="Leave blank to activate the account through the reset-password flow."
                                       Error="@(_createPasswordError is not null)"
                                       ErrorText="@_createPasswordError" />
@@ -89,6 +90,7 @@
                             <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
+                                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
                                           Error="@(_createConfirmPasswordError is not null)"
                                           ErrorText="@_createConfirmPasswordError" />
                         </MudItem>
@@ -131,7 +133,8 @@
         <MudItem xs="12" md="6" lg="6">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
                           Placeholder="Display name or email" Variant="Variant.Outlined"
-                          FullWidth="true" Clearable="true" />
+                          FullWidth="true" Clearable="true"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
         </MudItem>
         <MudItem xs="12" sm="4" md="2" lg="2">
             <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
