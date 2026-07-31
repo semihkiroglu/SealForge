@@ -1,0 +1,126 @@
+@* _MfaEnrollmentPanel — Shared MFA enrollment panel used by both Setup (initial enroll) and MfaReenroll. *@
+
+@if (ShowRecovery)
+{
+    <MudText Typo="Typo.h5" GutterBottom="true">MFA Setup Complete</MudText>
+    <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
+        Your TOTP MFA has been enrolled successfully. Save your recovery codes before continuing.
+    </MudText>
+
+    <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
+        <MudText><strong>Save these recovery codes in a secure location.</strong></MudText>
+        <MudText Class="mt-1">
+            Each code is single-use and can be used to regain access if you lose your authenticator device.
+        </MudText>
+    </MudAlert>
+
+    <MudTextField Value="@RecoveryCodesDisplay" Label="Recovery Codes"
+                  Variant="Variant.Outlined" Lines="10" ReadOnly="true"
+                  Margin="Margin.Dense" Class="mb-4 font-monospace" />
+
+    <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
+               OnClick="OnCopyRecoveryCodes" Class="mb-4" FullWidth="true">
+        Copy Recovery Codes
+    </MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnProceed" FullWidth="true">
+        @ContinueButtonText
+    </MudButton>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(HeaderText))
+    {
+        <MudText Typo="Typo.h5" GutterBottom="true">@HeaderText</MudText>
+    }
+    @if (!string.IsNullOrEmpty(InstructionText))
+    {
+        <MudText Class="mb-4 mud-text-secondary">@InstructionText</MudText>
+    }
+
+    @* QR code / secret key toggle *@
+    @if (!showSecret && !string.IsNullOrEmpty(QrCodeBase64))
+    {
+        <div class="text-center mb-4">
+            <img src="data:image/png;base64,@QrCodeBase64" alt="TOTP QR Code"
+                 style="width: 200px; height: 200px; image-rendering: pixelated;" />
+        </div>
+        <MudLink Href="#" OnClick="ToggleSecret" Typo="Typo.body2"
+                 Class="d-block text-center mb-4" Style="text-decoration: none;">
+            or enter manually
+        </MudLink>
+    }
+    else if (showSecret && !string.IsNullOrEmpty(Secret))
+    {
+        <MudPaper Class="pa-3 mb-4 sf-info-box" Elevation="0">
+            <MudText><strong>Secret key:</strong></MudText>
+            <MudText Class="font-monospace user-select-all">@Secret</MudText>
+        </MudPaper>
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Secondary"
+                   OnClick="OnCopySecret" Class="mb-4">
+            Copy Secret
+        </MudButton>
+        <MudLink Href="#" OnClick="ToggleSecret" Typo="Typo.body2"
+                 Class="d-block mb-4" Style="text-decoration: none;">
+            show QR code
+        </MudLink>
+    }
+    else if (showSecret && string.IsNullOrEmpty(Secret))
+    {
+        @* Edge case: user toggled to secret view but no secret available yet *@
+        <MudText Class="mb-4 mud-text-secondary">Secret key is being generated...</MudText>
+    }
+
+    <_TotpCodeInput Value="@TotpCode"
+                    ValueChanged="@TotpCodeChanged"
+                    Disabled="@IsVerifying"
+                    OnEnterKeyDown="@OnTotpEnterKey"
+                    Class="mb-4" />
+
+    <MudText Class="mb-3">Enter the 6-digit code from your authenticator app to verify:</MudText>
+
+    <div class="d-flex gap-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   OnClick="OnVerify" Disabled="@IsVerifying" FullWidth="true">
+            @(IsVerifying ? "Verifying..." : "Verify & Complete")
+        </MudButton>
+        @if (OnStartOver.HasDelegate)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="OnStartOver" FullWidth="true">
+                Start Over
+            </MudButton>
+        }
+    </div>
+}
+
+@code {
+    private bool showSecret;
+
+    [Parameter] public string? QrCodeBase64 { get; set; }
+    [Parameter] public string? Secret { get; set; }
+    [Parameter] public string? TotpCode { get; set; }
+    [Parameter] public EventCallback<string> TotpCodeChanged { get; set; }
+    [Parameter] public bool IsVerifying { get; set; }
+    [Parameter] public bool ShowRecovery { get; set; }
+    [Parameter] public string? RecoveryCodesDisplay { get; set; }
+    [Parameter] public string? HeaderText { get; set; }
+    [Parameter] public string? InstructionText { get; set; }
+    [Parameter] public string ContinueButtonText { get; set; } = "Continue to Application";
+    [Parameter] public EventCallback OnVerify { get; set; }
+    [Parameter] public EventCallback OnCopySecret { get; set; }
+    [Parameter] public EventCallback OnCopyRecoveryCodes { get; set; }
+    [Parameter] public EventCallback OnProceed { get; set; }
+    [Parameter] public EventCallback OnStartOver { get; set; }
+
+    private void ToggleSecret()
+    {
+        showSecret = !showSecret;
+    }
+
+    private async Task OnTotpEnterKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !e.Repeat && !IsVerifying)
+        {
+            await OnVerify.InvokeAsync();
+        }
+    }
+}

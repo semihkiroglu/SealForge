@@ -470,9 +470,12 @@ public class UiLayoutSeparationTests
     {
         var content = ReadFileFromWeb("Components/Pages/MfaReenroll.razor");
 
-        Assert.Contains("@using QRCoder", content);
-        Assert.Contains("PngByteQRCode", content);
-        Assert.Contains("data:image/png;base64,", content);
+        // QR generation code still lives in MfaReenroll code-behind (BeginSetup)
+        Assert.Contains("QRCoder.PngByteQRCode", content);
+
+        // QR display is now in the shared enrollment panel
+        var panelContent = ReadFileFromWeb("Components/Shared/_MfaEnrollmentPanel.razor");
+        Assert.Contains("data:image/png;base64,", panelContent);
     }
 
     [Fact]
@@ -572,11 +575,17 @@ public class UiLayoutSeparationTests
     {
         var content = ReadFileFromWeb($"Components/Pages/{pageFile}");
 
-        Assert.Contains("Label=\"Recovery Codes\"", content);
-        Assert.Contains("Lines=\"10\"", content);
-        Assert.Contains("Color=\"Color.Secondary\"", content);
-        Assert.Contains("Copy Recovery Codes", content);
-        Assert.Contains("FullWidth=\"true\"", content);
+        // Recovery code presentation: MfaReenroll delegates to the shared component,
+        // Setup keeps recovery codes inline in the page
+        var recoverySource = pageFile == "MfaReenroll.razor"
+            ? ReadFileFromWeb("Components/Shared/_MfaEnrollmentPanel.razor")
+            : content;
+
+        Assert.Contains("Label=\"Recovery Codes\"", recoverySource);
+        Assert.Contains("Lines=\"10\"", recoverySource);
+        Assert.Contains("Color=\"Color.Secondary\"", recoverySource);
+        Assert.Contains("Copy Recovery Codes", recoverySource);
+        Assert.Contains("FullWidth=\"true\"", recoverySource);
         Assert.Contains(completionText, content);
         Assert.DoesNotContain("📋", content);
         Assert.DoesNotContain("✅", content);

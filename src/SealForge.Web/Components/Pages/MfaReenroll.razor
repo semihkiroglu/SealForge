@@ -2,7 +2,6 @@
 <PageTitle>MFA Re-enroll — SealForge</PageTitle>
 @layout PublicLayout
 @using Microsoft.EntityFrameworkCore
-@using QRCoder
 @using SealForge.Application.Interfaces
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
@@ -27,73 +26,24 @@
 
     @if (state == ReenrollState.SetupComplete)
     {
-        <MudText Typo="Typo.h5" GutterBottom="true">MFA Setup Complete</MudText>
-        <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
-            Your TOTP MFA has been re-enrolled successfully. Save your recovery codes before continuing to the application.
-        </MudText>
-
-        <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
-            <MudText><strong>Save these recovery codes in a secure location.</strong></MudText>
-            <MudText Class="mt-1">
-                Each code is single-use and can be used to regain access if you lose your authenticator device.
-            </MudText>
-        </MudAlert>
-
-        <MudTextField Value="@recoveryCodesDisplay" Label="Recovery Codes"
-                      Variant="Variant.Outlined" Lines="10" ReadOnly="true"
-                      Margin="Margin.Dense" Class="mb-4 font-monospace" />
-
-        <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
-                   OnClick="CopyRecoveryCodes" Class="mb-4" FullWidth="true">
-            Copy Recovery Codes
-        </MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToApp" FullWidth="true">
-            Continue to Application
-        </MudButton>
+        <_MfaEnrollmentPanel ShowRecovery="true"
+                             RecoveryCodesDisplay="@recoveryCodesDisplay"
+                             OnCopyRecoveryCodes="CopyRecoveryCodes"
+                             OnProceed="ProceedToApp"
+                             ContinueButtonText="Continue to Application" />
     }
     else if (state == ReenrollState.Verifying)
     {
-        <MudText Typo="Typo.h5" GutterBottom="true">Step 2: Verify TOTP Code</MudText>
-        <MudText Class="mb-4 mud-text-secondary">
-            Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator),
-            or manually enter the secret key.
-        </MudText>
-
-        @if (!string.IsNullOrEmpty(qrCodeBase64))
-        {
-            <div class="text-center mb-4">
-                <img src="data:image/png;base64,@qrCodeBase64" alt="TOTP QR Code"
-                     style="width: 200px; height: 200px; image-rendering: pixelated;" />
-            </div>
-        }
-
-        <MudPaper Class="pa-3 mb-4 sf-info-box" Elevation="0">
-            <MudText><strong>Secret key:</strong></MudText>
-            <MudText Class="font-monospace user-select-all">@plaintextSecret</MudText>
-        </MudPaper>
-
-        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Secondary"
-                   OnClick="CopySecret" Class="mb-4">
-            Copy Secret
-        </MudButton>
-
-        <MudText Class="mb-3">Enter the 6-digit code from your authenticator app to verify:</MudText>
-
-        <_TotpCodeInput Value="@verificationCode"
-                        ValueChanged="@OnVerificationCodeChanged"
-                        Disabled="@isVerifying"
-                        OnEnterKeyDown="OnReenrollKeyDown"
-                        Class="mb-4" />
-
-        <div class="d-flex gap-2">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                       OnClick="VerifyCode" Disabled="@isVerifying" FullWidth="true">
-                @(isVerifying ? "Verifying..." : "Verify & Complete")
-            </MudButton>
-            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="RestartSetup" FullWidth="true">
-                Start Over
-            </MudButton>
-        </div>
+        <_MfaEnrollmentPanel QrCodeBase64="@qrCodeBase64"
+                             Secret="@plaintextSecret"
+                             TotpCode="@verificationCode"
+                             TotpCodeChanged="@OnVerificationCodeChanged"
+                             IsVerifying="@isVerifying"
+                             HeaderText="Step 2: Verify TOTP Code"
+                             InstructionText="Scan the QR code below with your authenticator app (e.g. Google Authenticator, Authy, Microsoft Authenticator), or manually enter the secret key."
+                             OnVerify="VerifyCode"
+                             OnCopySecret="CopySecret"
+                             OnStartOver="RestartSetup" />
     }
     else if (state == ReenrollState.SettingUp)
     {
@@ -193,9 +143,9 @@
         var issuer = Uri.EscapeDataString("SealForge");
         var accountName = Uri.EscapeDataString(displayName);
         var otpauthUri = $"otpauth://totp/{issuer}:{accountName}?secret={plaintextSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
-        using var qrGenerator = new QRCodeGenerator();
-        using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCodeGenerator.ECCLevel.M);
-        using var qrCode = new PngByteQRCode(qrData);
+        using var qrGenerator = new QRCoder.QRCodeGenerator();
+        using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCoder.QRCodeGenerator.ECCLevel.M);
+        using var qrCode = new QRCoder.PngByteQRCode(qrData);
         qrCodeBase64 = Convert.ToBase64String(qrCode.GetGraphic(4));
 
         state = ReenrollState.Verifying;
@@ -221,9 +171,6 @@
 
         try
         {
-            // The proposed secret is not persisted yet, so confirmation is
-            // deliberately non-consuming. MarkEnrolled starts a fresh replay
-            // state for the persisted credential below.
             var verification = TotpVerificationService.VerifyEnrollmentCode(generatedSecret, verificationCode);
             if (verification.Outcome != TotpVerificationOutcome.Accepted)
             {
@@ -355,16 +302,6 @@
         verificationCode = null;
         state = ReenrollState.SettingUp;
         Message = null;
-    }
-
-    private async Task OnReenrollKeyDown(KeyboardEventArgs e)
-    {
-        if (e.Key != "Enter" || e.ShiftKey || e.Repeat || isVerifying)
-        {
-            return;
-        }
-
-        await VerifyCode();
     }
 
     private void ProceedToApp()
