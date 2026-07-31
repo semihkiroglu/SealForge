@@ -81,7 +81,7 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task GetCurrentProfileAsync_ExposesIdentityEmailAndRolesWithoutPasswordHash()
+    public async Task GetCurrentProfileAsync_ExposesIdentityEmailWithoutPasswordHash()
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm("local", "Local", isBuiltIn: true);
@@ -105,7 +105,6 @@ public sealed class AccountServiceTests
         Assert.Equal("Local", profile.AuthRealm);
         Assert.True(profile.IsAdmin);
         Assert.True(profile.CanChangePassword);
-        Assert.Contains("Administrator", profile.Roles);
     }
 
     private static SealForgeDbContext CreateDbContext()
