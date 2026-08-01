@@ -18,15 +18,15 @@
                 {
                     <div class="sf-health-detail-grid--full">
                         <span>@DetailItems[0].Label</span>
-                        <strong>@DetailItems[0].Value</strong>
+                        <strong>@(string.IsNullOrWhiteSpace(DetailItems[0].Value) ? "None" : DetailItems[0].Value)</strong>
                     </div>
                     <div>
                         <span>@DetailItems[1].Label</span>
-                        <strong>@DetailItems[1].Value</strong>
+                        <strong>@(string.IsNullOrWhiteSpace(DetailItems[1].Value) ? "None" : DetailItems[1].Value)</strong>
                     </div>
                     <div>
                         <span>@DetailItems[2].Label</span>
-                        <strong>@DetailItems[2].Value</strong>
+                        <strong>@(string.IsNullOrWhiteSpace(DetailItems[2].Value) ? "None" : DetailItems[2].Value)</strong>
                     </div>
                 }
                 else
@@ -35,7 +35,7 @@
                     {
                         <div>
                             <span>@item.Label</span>
-                            <strong>@item.Value</strong>
+                            <strong>@(string.IsNullOrWhiteSpace(item.Value) ? "None" : item.Value)</strong>
                         </div>
                     }
                 }
