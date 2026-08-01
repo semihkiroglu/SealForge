@@ -537,8 +537,7 @@
 
         foreach (var (key, label) in new[]
         {
-            ("artifactStorage", "Artifact storage"),
-            ("pgdata", "PostgreSQL data")
+            ("artifactStorage", "Artifact storage")
         })
         {
             var data = GetNestedData(volumeData, key);
@@ -683,7 +682,24 @@
             new("Provider", GetDataString(PostgresEntry, "provider")),
             new("Check", "Connection")
         };
-        await ShowCardDetailsDialogAsync("PostgreSQL", "postgres", PostgresEntry, details);
+
+        // pgdata volume usage (when available)
+        var pgdataVolume = GetNestedData(PostgresEntry, "pgdataVolume");
+        var pgdataUsedPct = GetDataDouble(pgdataVolume, "usedPercentage");
+        if (pgdataUsedPct.HasValue)
+        {
+            details.Add(new("Data volume usage", $"{pgdataUsedPct.Value:0.##}%"));
+        }
+        else
+        {
+            details.Add(new("Data volume usage", "—"));
+        }
+
+        var inlineAlert = pgdataUsedPct is >= 90d
+            ? $"PostgreSQL data volume usage is at {pgdataUsedPct.Value:0.##}%."
+            : null;
+
+        await ShowCardDetailsDialogAsync("PostgreSQL", "postgres", PostgresEntry, details, inlineAlert);
     }
 
     private async Task OpenWorkerDialogAsync()
@@ -726,7 +742,7 @@
             new("Valid until", GetTlsExpiryLabel()),
             new("Fingerprint", GetTlsFingerprintLabel())
         };
-        var hasAlert = GetTlsFingerprintChanged() ? "fingerprint-changed" : null;
+        var hasAlert = GetTlsFingerprintChanged() ? "Certificate fingerprint changed; restart required." : null;
         await ShowCardDetailsDialogAsync("TLS certificate", "tls", TlsEntry, details, hasAlert);
     }
 

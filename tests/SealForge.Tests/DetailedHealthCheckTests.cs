@@ -16,7 +16,11 @@ public class DetailedHealthCheckTests
     public async Task NpgsqlHealthCheck_WithReachableConfiguredContext_ReturnsHealthy()
     {
         await using var provider = BuildDbProvider();
-        var check = new NpgsqlHealthCheck(provider.GetRequiredService<IServiceScopeFactory>());
+        var options = Options.Create(new DiskSpaceHealthCheckOptions());
+        var check = new NpgsqlHealthCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            options,
+            new FakeDiskSpaceProbe(new Dictionary<string, DiskSpaceSnapshot>()));
 
         var result = await check.CheckHealthAsync(new HealthCheckContext());
 
