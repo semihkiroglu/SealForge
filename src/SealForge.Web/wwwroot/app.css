@@ -1074,18 +1074,23 @@ html[data-theme-mode="light"] {
 .sf-session-activator {
     display: inline-flex !important;
     align-items: center;
-    gap: .6rem;
     min-width: auto !important;
-    padding: .2rem .65rem !important;
+    padding: .7rem .75rem !important;
     font-variant-numeric: tabular-nums;
     text-transform: none !important;
-    font-size: .875rem;
+    font-size: .9375rem;          /* 15px — match icon-button scale */
     font-weight: 600;
     letter-spacing: .02em;
     border-radius: 999px;
     background: var(--mud-palette-action-default-hover);
     line-height: 1;
     transition: color .15s ease, background .15s ease;
+}
+
+.sf-session-activator .mud-button-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .6rem;
 }
 .sf-session-activator:hover {
     background: var(--mud-palette-actions-default);
@@ -1100,7 +1105,6 @@ html[data-theme-mode="light"] {
 }
 .sf-session-activator-icon {
     flex: 0 0 auto;
-    font-size: 1.1rem;
 }
 .sf-session-time {
     line-height: 1;
