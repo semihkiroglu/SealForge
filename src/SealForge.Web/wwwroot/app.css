@@ -1052,6 +1052,100 @@ html[data-theme-mode="light"] {
     white-space: nowrap;
 }
 
+/* -- Session status button (header countdown + dropdown) ----------- */
+.sf-session-menu .mud-menu-activator {
+    display: flex;
+    align-items: center;
+}
+.sf-session-activator {
+    display: inline-flex !important;
+    align-items: center;
+    gap: .35rem;
+    min-width: auto !important;
+    padding: .25rem .5rem !important;
+    font-variant-numeric: tabular-nums;
+    text-transform: none !important;
+    font-size: .8125rem;
+    font-weight: 600;
+    letter-spacing: .02em;
+    border-radius: var(--sf-radius-sm);
+    transition: color .15s ease, background .15s ease;
+}
+.sf-session-activator:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-session-activator--warning {
+    color: var(--mud-palette-warning) !important;
+}
+.sf-session-activator--error {
+    color: var(--mud-palette-error) !important;
+}
+.sf-session-warning-icon {
+    flex: 0 0 auto;
+    font-size: 1rem;
+}
+.sf-session-time {
+    line-height: 1;
+    white-space: nowrap;
+}
+
+/* -- Session dropdown panel -- */
+.sf-session-panel {
+    width: min(280px, calc(100vw - 32px));
+}
+.sf-session-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .625rem .875rem;
+}
+.sf-session-rows {
+    padding: .25rem 0;
+    max-height: 220px;
+    overflow-y: auto;
+}
+.sf-session-row {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .55rem .875rem;
+    transition: background .12s ease;
+}
+.sf-session-row:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+.sf-session-row--warning {
+    background: rgba(var(--mud-palette-warning-rgb), .08);
+}
+.sf-session-row--error {
+    background: rgba(var(--mud-palette-error-rgb), .08);
+}
+.sf-session-row-icon {
+    flex: 0 0 auto;
+    opacity: .7;
+    font-size: 1rem;
+}
+.sf-session-row-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: .8125rem;
+    color: var(--mud-palette-text-primary);
+}
+.sf-session-row-value {
+    flex: 0 0 auto;
+    font-size: .8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-secondary);
+}
+.sf-session-row-value--warning {
+    color: var(--mud-palette-warning) !important;
+}
+.sf-session-row-value--error {
+    color: var(--mud-palette-error) !important;
+}
+
 /* -- Notification menu items: full-row clickable, no link look ------ */
 .sf-notification-menu .mud-menu-item {
     cursor: pointer;

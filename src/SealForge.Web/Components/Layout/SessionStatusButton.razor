@@ -1,0 +1,271 @@
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using SealForge.Web.Auth
+@using SealForge.Application.Interfaces
+@implements IDisposable
+@inject SessionManagementService SessionManagement
+@inject AuthenticationStateProvider AuthStateProvider
+
+@* Session countdown in the appbar — renders next to the account menu. *@
+
+@if (_hasSession && !_isRevoked)
+{
+    <MudMenu Class="sf-session-menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+        <ActivatorContent Context="menuCtx">
+            <MudButton Variant="Variant.Text"
+                       Color="Color.Inherit"
+                       Class="@ActivatorCssClass"
+                       OnClick="@menuCtx.ToggleAsync"
+                       aria-label="Session status">
+                @if (_showWarning)
+                {
+                    <MudIcon Icon="@Icons.Material.Filled.Warning"
+                             Size="Size.Small"
+                             Class="sf-session-warning-icon" />
+                }
+                <span class="sf-session-time">@_displayTime</span>
+            </MudButton>
+        </ActivatorContent>
+        <ChildContent>
+            <div class="sf-session-panel">
+                <div class="sf-session-header">
+                    <MudText Typo="Typo.subtitle1">Session status</MudText>
+                </div>
+                <MudDivider />
+                <div class="sf-session-rows">
+                    @* Row 1: Absolute session *@
+                    <div class="sf-session-row @GetRowClass(AbsoluteSeverity)">
+                        <MudIcon Icon="@Icons.Material.Filled.Bolt"
+                                 Size="Size.Small"
+                                 Class="sf-session-row-icon" />
+                        <span class="sf-session-row-label">Absolute session</span>
+                        <span class="sf-session-row-value @GetRowValueClass(AbsoluteSeverity)">@FormatCountdown(_absoluteRemaining)</span>
+                    </div>
+
+                    @* Row 2: Idle timeout *@
+                    <div class="sf-session-row @GetRowClass(IdleSeverity)">
+                        <MudIcon Icon="@Icons.Material.Filled.Bedtime"
+                                 Size="Size.Small"
+                                 Class="sf-session-row-icon" />
+                        <span class="sf-session-row-label">Idle timeout</span>
+                        <span class="sf-session-row-value @GetRowValueClass(IdleSeverity)">@FormatCountdown(_idleRemaining)</span>
+                    </div>
+
+                    @* Row 3: MFA freshness *@
+                    <div class="sf-session-row @GetRowClass(MfaSeverity)">
+                        <MudIcon Icon="@Icons.Material.Filled.Lock"
+                                 Size="Size.Small"
+                                 Class="sf-session-row-icon" />
+                        <span class="sf-session-row-label">MFA freshness</span>
+                        @if (_mfaExpired)
+                        {
+                            <span class="sf-session-row-value sf-session-row-value--error">Re-verification required</span>
+                        }
+                        else
+                        {
+                            <span class="sf-session-row-value @GetRowValueClass(MfaSeverity)">@FormatCountdown(_mfaRemaining)</span>
+                        }
+                    </div>
+                </div>
+            </div>
+        </ChildContent>
+    </MudMenu>
+}
+
+@code {
+    private enum Severity { Default, Warning, Error }
+
+    private Timer? _timer;
+    private bool _hasSession;
+    private bool _isRevoked;
+    private bool _disposed;
+
+    // Deadlines (UTC)
+    private DateTimeOffset _absoluteDeadline;
+    private DateTimeOffset _idleDeadline;
+    private DateTimeOffset? _mfaDeadline;
+    private DateTimeOffset _effectiveDeadline;
+
+    // Remaining seconds
+    private double _absoluteRemaining;
+    private double _idleRemaining;
+    private double _mfaRemaining;
+    private double _effectiveRemaining;
+
+    // Display
+    private string _displayTime = "--:--";
+    private bool _showWarning;
+    private bool _isError;
+    private bool _mfaExpired;
+
+    // Severity per row
+    private Severity AbsoluteSeverity => ComputeSeverity(_absoluteRemaining, isAbsolute: true);
+    private Severity IdleSeverity => ComputeSeverity(_idleRemaining, isAbsolute: false);
+    private Severity MfaSeverity => _mfaExpired ? Severity.Error : ComputeSeverity(_mfaRemaining, isAbsolute: false);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshDeadlinesAsync();
+        _timer = new Timer(async _ => await TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private async Task RefreshDeadlinesAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            _hasSession = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _hasSession = true;
+        var now = DateTimeOffset.UtcNow;
+        var deadlines = SessionManagement.GetDeadlines(user, now);
+
+        if (deadlines is null || deadlines.IsRevoked)
+        {
+            _isRevoked = true;
+            _hasSession = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        _isRevoked = false;
+        _absoluteDeadline = deadlines.AbsoluteDeadline;
+        _idleDeadline = deadlines.IdleDeadline;
+        _mfaDeadline = ResolveMfaDeadlineFromClaims(user);
+        _effectiveDeadline = SessionManagement.GetEffectiveDeadline(user, now);
+
+        UpdateRemaining(now);
+        ComputeDisplayState();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task TickAsync()
+    {
+        if (_disposed || !_hasSession || _isRevoked) return;
+
+        var now = DateTimeOffset.UtcNow;
+        UpdateRemaining(now);
+        ComputeDisplayState();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdateRemaining(DateTimeOffset now)
+    {
+        _absoluteRemaining = (_absoluteDeadline - now).TotalSeconds;
+        _idleRemaining = (_idleDeadline - now).TotalSeconds;
+        _effectiveRemaining = (_effectiveDeadline - now).TotalSeconds;
+
+        if (_mfaDeadline.HasValue)
+        {
+            _mfaRemaining = (_mfaDeadline.Value - now).TotalSeconds;
+            _mfaExpired = _mfaRemaining <= 0;
+        }
+        else
+        {
+            _mfaRemaining = 0;
+            _mfaExpired = true;
+        }
+    }
+
+    private void ComputeDisplayState()
+    {
+        // Clamp negative to 0
+        var effective = Math.Max(0, _effectiveRemaining);
+        var absolute = Math.Max(0, _absoluteRemaining);
+        var idle = Math.Max(0, _idleRemaining);
+
+        _displayTime = FormatCountdown(effective);
+
+        // Warning icon thresholds:
+        // idle ≤ 2min OR absolute ≤ 5min OR MFA expired (freshness = 0)
+        _showWarning = idle <= 120 || absolute <= 300 || _mfaExpired;
+
+        // Error (red) when absolute ≤ 1min
+        _isError = absolute <= 60;
+    }
+
+    private static Severity ComputeSeverity(double remainingSeconds, bool isAbsolute)
+    {
+        if (remainingSeconds <= 0) return Severity.Error;
+
+        if (isAbsolute)
+        {
+            if (remainingSeconds <= 60) return Severity.Error;
+            if (remainingSeconds <= 300) return Severity.Warning; // 5 min
+        }
+        else
+        {
+            // Idle critical at ≤ 2min
+            if (remainingSeconds <= 120) return Severity.Warning;
+        }
+
+        return Severity.Default;
+    }
+
+    private static string FormatCountdown(double totalSeconds)
+    {
+        if (totalSeconds <= 0) return "00:00";
+
+        var clamped = Math.Min(totalSeconds, 5999); // cap at 99:59
+        var minutes = (int)(clamped / 60);
+        var seconds = (int)(clamped % 60);
+        return $"{minutes:D2}:{seconds:D2}";
+    }
+
+    private static DateTimeOffset? ResolveMfaDeadlineFromClaims(ClaimsPrincipal principal)
+    {
+        var mfaAuthValue = principal.FindFirst(AuthConstants.MfaAuthenticatedClaim)?.Value;
+        if (!string.Equals(mfaAuthValue, AuthConstants.MfaAuthenticatedValue, StringComparison.Ordinal))
+            return null;
+
+        var rawValue = principal.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(rawValue))
+            return null;
+
+        if (!DateTimeOffset.TryParse(
+                rawValue,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var verifiedAt))
+            return null;
+
+        return verifiedAt.Add(AuthConstants.HighRiskActionMfaFreshnessWindow);
+    }
+
+    private string ActivatorCssClass
+    {
+        get
+        {
+            var cls = "sf-session-activator";
+            if (_isError) cls += " sf-session-activator--error";
+            else if (_showWarning) cls += " sf-session-activator--warning";
+            return cls;
+        }
+    }
+
+    private static string GetRowClass(Severity severity) => severity switch
+    {
+        Severity.Warning => "sf-session-row--warning",
+        Severity.Error => "sf-session-row--error",
+        _ => string.Empty
+    };
+
+    private static string GetRowValueClass(Severity severity) => severity switch
+    {
+        Severity.Warning => "sf-session-row-value--warning",
+        Severity.Error => "sf-session-row-value--error",
+        _ => string.Empty
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer?.Dispose();
+    }
+}

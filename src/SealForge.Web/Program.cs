@@ -1444,6 +1444,54 @@ app.MapPost("/auth/activity", (
     return Results.Ok();
 });
 
+// ── Session deadlines endpoint (header status UI) ──────────────────
+// Returns server-authoritative deadline timestamps. The client computes
+// countdowns locally but deadlines are always from the server.
+app.MapGet("/auth/session-deadlines", (
+    HttpContext httpContext,
+    SessionManagementService sessionManagement) =>
+{
+    var user = httpContext.User;
+    if (user?.Identity?.IsAuthenticated != true)
+    {
+        return Results.Json(new SessionDeadlinesResponse(
+            AbsoluteDeadline: null,
+            IdleDeadline: null,
+            MfaDeadline: null,
+            EffectiveDeadline: null,
+            IsRevoked: false),
+            statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    var now = DateTimeOffset.UtcNow;
+    var deadlines = sessionManagement.GetDeadlines(user, now);
+
+    if (deadlines is null)
+    {
+        return Results.Json(new SessionDeadlinesResponse(
+            AbsoluteDeadline: null,
+            IdleDeadline: null,
+            MfaDeadline: null,
+            EffectiveDeadline: null,
+            IsRevoked: false),
+            statusCode: StatusCodes.Status200OK);
+    }
+
+    // Populate MFA deadline from the claim
+    var mfaDeadline = ResolveMfaDeadline(user);
+
+    var effective = sessionManagement.GetEffectiveDeadline(user, now);
+
+    return Results.Ok(new SessionDeadlinesResponse(
+        AbsoluteDeadline: deadlines.AbsoluteDeadline,
+        IdleDeadline: deadlines.IdleDeadline,
+        MfaDeadline: mfaDeadline,
+        EffectiveDeadline: effective,
+        IsRevoked: deadlines.IsRevoked));
+})
+.RequireAuthorization(AuthConstants.InteractiveUserPolicy)
+.WithName("SessionDeadlines");
+
 // Password changes are also available as a small JSON endpoint for clients that
 // are not running inside the Blazor circuit. The profile page calls AccountService
 // directly so it does not create a loopback HTTP request from the server circuit.
@@ -1482,6 +1530,30 @@ app.Run();
 return 0;
 
 /// <summary>
+/// Resolves the MFA freshness deadline from the principal's claims.
+/// Returns null when MFA is not authenticated or the claim is missing/invalid.
+/// </summary>
+static DateTimeOffset? ResolveMfaDeadline(ClaimsPrincipal principal)
+{
+    var mfaAuthValue = principal.FindFirst(AuthConstants.MfaAuthenticatedClaim)?.Value;
+    if (!string.Equals(mfaAuthValue, AuthConstants.MfaAuthenticatedValue, StringComparison.Ordinal))
+        return null;
+
+    var rawValue = principal.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
+    if (string.IsNullOrWhiteSpace(rawValue))
+        return null;
+
+    if (!DateTimeOffset.TryParse(
+            rawValue,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.RoundtripKind,
+            out var verifiedAt))
+        return null;
+
+    return verifiedAt.Add(AuthConstants.HighRiskActionMfaFreshnessWindow);
+}
+
+/// <summary>
 /// Revokes the session in the activity store when the user signs out, is disabled,
 /// or their security stamp is rotated.
 /// </summary>
@@ -1509,5 +1581,13 @@ internal sealed record UnlockRequest
     public string Type { get; init; } = string.Empty;
     public string Value { get; init; } = string.Empty;
 }
+
+/// <summary>Response body for the session deadlines endpoint.</summary>
+internal sealed record SessionDeadlinesResponse(
+    DateTimeOffset? AbsoluteDeadline,
+    DateTimeOffset? IdleDeadline,
+    DateTimeOffset? MfaDeadline,
+    DateTimeOffset? EffectiveDeadline,
+    bool IsRevoked);
 
 public partial class Program { }
