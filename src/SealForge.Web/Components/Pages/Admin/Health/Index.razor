@@ -100,7 +100,7 @@
                         </MudText>
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Updated @LastUpdatedLabel · Heartbeat @GetHeartbeatLabel()
+                            Updated @LastUpdatedLabel
                         </div>
                     </div>
                 </MudPaper>
@@ -690,6 +690,7 @@
     {
         var details = new List<DetailItem>
         {
+            new("Last heartbeat", GetHeartbeatLabel()),
             new("Active leases", GetDataNumber(WorkerEntry, "activeLeases")),
             new("Stale leases", GetDataNumber(WorkerEntry, "staleLeases"))
         };
