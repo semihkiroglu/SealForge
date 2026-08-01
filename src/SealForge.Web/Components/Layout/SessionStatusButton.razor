@@ -3,6 +3,8 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using MudBlazor
 @using SealForge.Web.Auth
+@using SealForge.Web.Components.Pages.Admin
+@using SealForge.Web.Services
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Components.Layout.SessionDialogs
 @implements IDisposable
@@ -11,8 +13,9 @@
 @inject IDialogService DialogService
 @inject NavigationManager Navigation
 @inject IHttpClientFactory ClientFactory
+@inject MfaReVerificationTicketStore MfaTicketStore
 
-@* Session countdown in the appbar + warning dialogs (Part 2/3). *@
+@* Session countdown in the appbar + warning dialogs (Part 2/3) + MFA re-verification (Part 3/3). *@
 
 @if (_hasSession && !_isRevoked)
 {
@@ -57,8 +60,13 @@
                         <span class="sf-session-row-value @GetRowValueClass(IdleSeverity)">@FormatCountdown(_idleRemaining)</span>
                     </div>
 
-                    @* Row 3: MFA freshness *@
-                    <div class="sf-session-row @GetRowClass(MfaSeverity)">
+                    @* Row 3: MFA freshness — clickable for TOTP re-verification (Part 3/3) *@
+                    <div class="sf-session-row @GetRowClass(MfaSeverity) sf-session-row--clickable"
+                         @onclick="OpenMfaReVerificationAsync"
+                         @onkeydown="OnMfaRowKeyDown"
+                         tabindex="0"
+                         role="button"
+                         aria-label="Refresh MFA verification">
                         <MudIcon Icon="@Icons.Material.Filled.Lock"
                                  Size="Size.Small"
                                  Class="sf-session-row-icon" />
@@ -76,6 +84,12 @@
             </div>
         </ChildContent>
     </MudMenu>
+
+    @* MFA re-verification modal — ticket-only refresh, no application action (Part 3/3) *@
+    <MfaReVerificationModal @bind-Visible="_mfaModalVisible"
+                             ActionDescription="refreshing your MFA verification"
+                             OnVerified="OnMfaVerifiedAsync"
+                             OnCancelled="OnMfaCancelledAsync" />
 }
 
 @code {
@@ -115,6 +129,9 @@
     private bool _absoluteDialogOpen;
     private DateTimeOffset _lastIdleDeadline;
 
+    // ── MFA re-verification modal state (Part 3/3) ──
+    private bool _mfaModalVisible;
+
     // Severity per row
     private Severity AbsoluteSeverity => ComputeSeverity(_absoluteRemaining, isAbsolute: true);
     private Severity IdleSeverity => ComputeSeverity(_idleRemaining, isAbsolute: false);
@@ -153,7 +170,7 @@
         _isRevoked = false;
         _absoluteDeadline = deadlines.AbsoluteDeadline;
         _idleDeadline = deadlines.IdleDeadline;
-        _mfaDeadline = ResolveMfaDeadlineFromClaims(user);
+        _mfaDeadline = ResolveMfaDeadline(user, now);
         _effectiveDeadline = SessionManagement.GetEffectiveDeadline(user, now);
 
         // Track idle deadline for multi-tab dismiss detection
@@ -312,6 +329,37 @@
         await InvokeAsync(StateHasChanged);
     }
 
+    // ── MFA re-verification (Part 3/3) ───────────────────────────────────
+
+    private async Task OpenMfaReVerificationAsync()
+    {
+        _mfaModalVisible = true;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnMfaRowKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" || args.Key == " ")
+        {
+            await OpenMfaReVerificationAsync();
+        }
+    }
+
+    private async Task OnMfaVerifiedAsync()
+    {
+        _mfaModalVisible = false;
+        // The /auth/mfa-reverify endpoint has already minted a fresh ticket
+        // and refreshed the cookie. Re-read deadlines so the MFA row picks
+        // up the new ticket-verified timestamp.
+        await RefreshDeadlinesAsync();
+    }
+
+    private async Task OnMfaCancelledAsync()
+    {
+        _mfaModalVisible = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
     // ── Server-side continue ─────────────────────────────────────────────
 
     private async Task<bool> TryContinueSessionAsync()
@@ -347,7 +395,44 @@
         await InvokeAsync(() => Navigation.NavigateTo("/auth/signout", forceLoad: true));
     }
 
-    // ── Existing compute helpers (unchanged) ─────────────────────────────
+    // ── Deadline resolution ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Resolves the MFA freshness deadline as: fresh ticket (by sid) else claim.
+    /// Same priority as <see cref="DefaultAdminActionAuthorizationService"/>.
+    /// </summary>
+    private DateTimeOffset? ResolveMfaDeadline(ClaimsPrincipal principal, DateTimeOffset now)
+    {
+        // ── Path 1: fresh ticket in MfaReVerificationTicketStore ──
+        if (TryGetUserId(principal, out var userId))
+        {
+            var sessionId = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+            if (MfaTicketStore.TryGetVerifiedAt(userId, sessionId, out var ticketVerifiedAt))
+            {
+                return ticketVerifiedAt.Add(AuthConstants.HighRiskActionMfaFreshnessWindow);
+            }
+        }
+
+        // ── Path 2: claim-based fallback ──
+        var mfaAuthValue = principal.FindFirst(AuthConstants.MfaAuthenticatedClaim)?.Value;
+        if (!string.Equals(mfaAuthValue, AuthConstants.MfaAuthenticatedValue, StringComparison.Ordinal))
+            return null;
+
+        var rawValue = principal.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(rawValue))
+            return null;
+
+        if (!DateTimeOffset.TryParse(
+                rawValue,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var verifiedAt))
+            return null;
+
+        return verifiedAt.Add(AuthConstants.HighRiskActionMfaFreshnessWindow);
+    }
+
+    // ── Compute helpers ──────────────────────────────────────────────────
 
     private void UpdateRemaining(DateTimeOffset now)
     {
@@ -406,24 +491,12 @@
         return $"{minutes:D2}:{seconds:D2}";
     }
 
-    private static DateTimeOffset? ResolveMfaDeadlineFromClaims(ClaimsPrincipal principal)
+    private static bool TryGetUserId(ClaimsPrincipal principal, out Guid userId)
     {
-        var mfaAuthValue = principal.FindFirst(AuthConstants.MfaAuthenticatedClaim)?.Value;
-        if (!string.Equals(mfaAuthValue, AuthConstants.MfaAuthenticatedValue, StringComparison.Ordinal))
-            return null;
-
-        var rawValue = principal.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;
-        if (string.IsNullOrWhiteSpace(rawValue))
-            return null;
-
-        if (!DateTimeOffset.TryParse(
-                rawValue,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var verifiedAt))
-            return null;
-
-        return verifiedAt.Add(AuthConstants.HighRiskActionMfaFreshnessWindow);
+        userId = Guid.Empty;
+        var rawUserId = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value
+            ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(rawUserId, out userId) && userId != Guid.Empty;
     }
 
     private string ActivatorCssClass
