@@ -898,14 +898,16 @@
         HealthReportEntry? entry,
         List<DetailItem> details,
         string? inlineAlert = null,
-        List<HealthVolumeMetric>? volumes = null)
+        List<HealthVolumeMetric>? volumes = null,
+        string? statusLabel = null,
+        Color? statusColor = null)
     {
         var parameters = new DialogParameters<HealthCardDetailsDialog>
         {
             { d => d.CardType, cardType },
             { d => d.Title, title },
-            { d => d.StatusLabel, GetStatusLabel(entry) },
-            { d => d.StatusColor, GetStatusColor(entry) },
+            { d => d.StatusLabel, statusLabel ?? GetStatusLabel(entry) },
+            { d => d.StatusColor, statusColor ?? GetStatusColor(entry) },
             { d => d.DetailItems, details },
             { d => d.InlineAlert, inlineAlert },
             { d => d.Volumes, volumes ?? [] }
@@ -1086,7 +1088,12 @@
             new("Reachable", GetDataBoolean(TokenEntry?.Data, "timestampReachable") == true ? "Yes" : "No")
         };
 
-        await ShowCardDetailsDialogAsync("Timestamp authority", "tsa", TokenEntry, details);
+        // TSA and Tools are evaluated independently of the token entry's overall
+        // status — the dialog badge must match the card badge, not the composite
+        // token status.
+        await ShowCardDetailsDialogAsync(
+            "Timestamp authority", "tsa", TokenEntry, details,
+            statusLabel: GetTsaLabel(), statusColor: GetTsaColor());
     }
 
     private async Task OpenToolsDialogAsync()
@@ -1097,6 +1104,8 @@
             new("Verification", GetDataBoolean(TokenEntry?.Data, "verificationAvailable") == true ? "Ready" : "Missing")
         };
 
-        await ShowCardDetailsDialogAsync("Signing tools", "tools", TokenEntry, details);
+        await ShowCardDetailsDialogAsync(
+            "Signing tools", "tools", TokenEntry, details,
+            statusLabel: GetToolsLabel(), statusColor: GetToolsColor());
     }
 }
