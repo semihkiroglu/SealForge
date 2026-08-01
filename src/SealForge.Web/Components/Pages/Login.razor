@@ -7,6 +7,7 @@
 @using SealForge.Web.Services
 @using SealForge.Web.Auth
 @using Microsoft.AspNetCore.WebUtilities
+@using Npgsql
 @attribute [AllowAnonymous]
 @inject InteractiveLoginService LoginService
 @inject NavigationManager Navigation
@@ -29,17 +30,30 @@
         Step @((int)CurrentStep) of 2
     </MudText>
 
-    @if (!string.IsNullOrEmpty(ErrorMessage))
+    @if (!string.IsNullOrEmpty(ErrorMessage) && !DatabaseUnavailable)
     {
         <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
     }
-    @if (!string.IsNullOrEmpty(Message))
+    @if (!string.IsNullOrEmpty(Message) && !DatabaseUnavailable)
     {
         <MudAlert Severity="Severity.Info" Class="mb-4" Dense="true">@Message</MudAlert>
     }
 
     <MudForm>
-        @if (IsLoadingRealms)
+        @if (DatabaseUnavailable)
+        {
+            <div class="d-flex flex-column align-center ga-4 py-6">
+                <MudIcon Icon="@Icons.Material.Filled.CloudOff" Size="Size.Large" Color="Color.Error" />
+                <MudText Typo="Typo.h6" Align="Align.Center">Database connection unavailable</MudText>
+                <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
+                    The SealForge database cannot be reached. Check the database service and try again.
+                </MudText>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="RetryLoadRealms">
+                    Retry
+                </MudButton>
+            </div>
+        }
+        else if (IsLoadingRealms)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
         }
@@ -153,6 +167,7 @@
     private string? RecoveryCode { get; set; }
     private string? ErrorMessage { get; set; }
     private string? Message { get; set; }
+    private bool DatabaseUnavailable { get; set; }
     private bool IsLoggingIn { get; set; }
     private LoginStep _lastStep;
     private bool _lastRecovery;
@@ -169,6 +184,10 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Do not autofocus when the database-unavailable state is active.
+        if (DatabaseUnavailable)
+            return;
+
         // Focus the username field when the credentials step first becomes visible
         // (also after returning from the MFA step), and the TOTP field whenever the
         // MFA step appears or recovery mode is closed again.
@@ -198,10 +217,28 @@
             return;
         }
 
+        await LoadRealmsAsync();
+    }
+
+    private async Task RetryLoadRealms()
+    {
+        await LoadRealmsAsync();
+    }
+
+    private async Task LoadRealmsAsync()
+    {
+        IsLoadingRealms = true;
+        DatabaseUnavailable = false;
+        ErrorMessage = null;
+
         try
         {
             LoginRealms = await LoginService.GetLoginRealmsAsync();
             SelectedRealmId = LoginRealms.FirstOrDefault()?.Id ?? Guid.Empty;
+        }
+        catch (NpgsqlException)
+        {
+            DatabaseUnavailable = true;
         }
         catch (Exception ex)
         {
