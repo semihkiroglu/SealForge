@@ -4,62 +4,36 @@
 
 ### Public Health Endpoint (`GET /health`)
 
-SealForge exposes a minimal public health endpoint at `GET /health` for Docker
-and orchestrator probes. It returns HTTP 200 for `Healthy` and `Degraded`, and
-HTTP 503 when the aggregate status is `Unhealthy`.
+SealForge exposes a health endpoint at `GET /health` backed by a **background snapshot**
+service that collects health data every 30 seconds. Requests do not trigger live checks
+— they read from the in-memory cache.
 
-**Response format:**
-```json
-{"status": "Healthy"}
-```
+The endpoint operates in two modes:
 
-No component details, version, path, or internal state information is exposed.
-For detailed component health, use the authenticated admin endpoint below.
+- **Anonymous / unauthenticated** — returns `{"status":"Healthy","checkedAt":"..."}`.
+  Suitable for Docker HEALTHCHECK and orchestrator liveness probes.
+- **Authenticated via Bearer token** — when the API key holds `health:read` scope,
+  returns the full component breakdown with `status`, `duration`, `components[]`, and
+  `checkedAt`.
 
-Example probe:
+HTTP status: 200 for `Healthy`/`Degraded`, 503 for `Unhealthy`. Never returns 401/403
+— unauthenticated callers always receive the minimal response.
+
 ```bash
+# Minimal (anonymous)
 curl -k https://localhost/health
-```
 
-### Authenticated Health Endpoint (`GET /admin/api/health`)
-
-The detailed health breakdown is available at `GET /admin/api/health`, protected
-by the `InteractiveAdminPolicy` (cookie auth + MFA + admin role). Returns the
-aggregate `status`, total `duration` in milliseconds, and a `components` array.
-Each component entry has a `name`, `status`, `duration`, `description`, and
-safe diagnostic `data`.
-
-**Components:**
-- **postgresql** — Npgsql-backed PostgreSQL connectivity
-- **worker** — active signing-job lease/heartbeat state
-- **disk** — artifact storage and DataProtection key volume capacity
-- **tls_certificate** — trusted proxy TLS metadata, fingerprint blocker, and expiry
-
-**Response format:**
-```json
-{
-  "status": "Healthy",
-  "duration": 15.3,
-  "components": [
-    {
-      "name": "postgres",
-      "status": "Healthy",
-      "duration": 8.2,
-      "description": "PostgreSQL connection pool OK",
-      "data": {}
-    }
-  ]
-}
-```
-
-Example probe:
-```bash
-curl -k https://localhost/admin/api/health -b sealforge-auth=...
+# Detailed (authenticated)
+curl -k https://localhost/health -H "Authorization: Bearer <api-key>"
 ```
 
 ### Admin Health Warnings UI (`/admin/health`)
 
-The Admin UI at `/admin/health` remains the operator-facing security warning page and reports:
+The Admin UI at `/admin/health` displays the latest health snapshot (refreshed in the
+background every 30 seconds) and security warnings. The page auto-refreshes every 30
+seconds without user interaction; a **Refresh** button forces an immediate re-check.
+
+Warnings reported:
 
 - **Critical** — Token soft-lock, PIN secret missing, PKCS#11 module unavailable, Jsign unavailable, timestamp unavailable, verification unavailable, HTTPS misconfiguration, missing admin MFA setup
 - **Warning** — NoOp scanner active, debug retention enabled, worker privileged, missing API client IP allowlist, long output retention, break-glass local admin

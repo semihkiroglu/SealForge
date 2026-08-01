@@ -48,7 +48,7 @@ public class HealthEndpointIntegrationTests
     }
 
     [Fact]
-    public async Task PublicGetAllHealthy_JsonHasOnlyStatus()
+    public async Task PublicGetAllHealthy_JsonHasStatusAndCheckedAt()
     {
         using var factory = CreateFactory(allHealthy: true);
         using var client = factory.CreateClient();
@@ -57,9 +57,10 @@ public class HealthEndpointIntegrationTests
         var body = await response.Content.ReadAsStringAsync();
         var json = JsonNode.Parse(body)!;
 
-        // Only "status" field — no component details
-        Assert.Single(json.AsObject());
+        // Only "status" and "checkedAt" fields — no component details
+        Assert.Equal(2, json.AsObject().Count);
         Assert.NotNull(json["status"]);
+        Assert.NotNull(json["checkedAt"]);
     }
 
     [Fact]

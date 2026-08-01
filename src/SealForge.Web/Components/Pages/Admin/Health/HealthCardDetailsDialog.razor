@@ -116,3 +116,14 @@
             : "sf-health-volume--healthy";
     }
 }
+
+// ── Shared records (also used by Index.razor) ──────────────
+
+public sealed record HealthVolumeMetric(
+    string Label,
+    string Path,
+    long? TotalBytes,
+    long? AvailableBytes,
+    double? UsedPercentage);
+
+public sealed record DetailItem(string Label, string Value);

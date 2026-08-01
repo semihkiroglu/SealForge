@@ -121,6 +121,10 @@ builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMeta
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
 builder.Services.AddHostedService(sp => (ArtifactRetentionService)sp.GetRequiredService<IArtifactRetentionService>());
 
+// Health snapshot: periodic background collection + cache for /health and Health page
+builder.Services.AddSingleton<HealthSnapshotService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HealthSnapshotService>());
+
 // ── Security Services ────────────────────────────────────────────
 builder.Services.AddScoped<IApiKeyHasher, ApiKeyHasher>();
 builder.Services.AddScoped<IApiKeyCredentialService, ApiKeyCredentialService>();
@@ -457,6 +461,15 @@ app.MapHealthChecks("/health", new HealthCheckOptions
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";
 
+        // Read from the background snapshot cache. If the service has not yet
+        // produced its first snapshot (the first tick runs immediately, so
+        // this is only possible during the first milliseconds of startup),
+        // fall back to the live check the middleware just ran.
+        var snapshotService = context.RequestServices.GetRequiredService<HealthSnapshotService>();
+        var snapshot = snapshotService.GetCurrent();
+        var effectiveReport = snapshot?.Report ?? report;
+        var checkedAt = snapshot?.CheckedAtUtc ?? DateTimeOffset.UtcNow;
+
         // Try optional API key authentication for detailed response
         var authHeader = context.Request.Headers.Authorization.ToString();
         if (!string.IsNullOrEmpty(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
@@ -468,7 +481,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
                 authResult.Principal.HasClaim(ClaimTypes.Role, ApiScope.HealthRead.GetName()))
             {
                 // Detailed component breakdown (same shape as former /admin/api/health)
-                var components = report.Entries
+                var components = effectiveReport.Entries
                     .OrderBy(entry => entry.Key, StringComparer.Ordinal)
                     .Select(entry => new
                     {
@@ -482,9 +495,10 @@ app.MapHealthChecks("/health", new HealthCheckOptions
 
                 await context.Response.WriteAsJsonAsync(new
                 {
-                    status = report.Status.ToString(),
-                    duration = Math.Round(report.TotalDuration.TotalMilliseconds, 3),
-                    components
+                    status = effectiveReport.Status.ToString(),
+                    duration = Math.Round(effectiveReport.TotalDuration.TotalMilliseconds, 3),
+                    components,
+                    checkedAt = checkedAt.ToString("O")
                 });
                 return;
             }
@@ -502,7 +516,8 @@ app.MapHealthChecks("/health", new HealthCheckOptions
         // Minimal response — never 401/403
         await context.Response.WriteAsJsonAsync(new
         {
-            status = report.Status.ToString()
+            status = effectiveReport.Status.ToString(),
+            checkedAt = checkedAt.ToString("O")
         });
     }
 }).RequireApiScope(ApiScope.HealthRead);

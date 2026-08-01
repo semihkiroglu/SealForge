@@ -5,12 +5,14 @@
 @using MudBlazor
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
+@using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
-@inject HealthCheckService HealthCheckService
+@inject HealthSnapshotService HealthSnapshotService
 @inject IHealthWarningService HealthWarningService
 @inject ITlsCertificateMetadataService TlsCertificateMetadataService
 @inject IDialogService DialogService
 @inject ILogger<Index> Logger
+@implements IDisposable
 
 <PageTitle>Health — SealForge</PageTitle>
 
@@ -51,7 +53,7 @@
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
                           data-testid="health-card-postgres"
-                          onclick="@(() => OpenPostgresDialogAsync())"
+                          OnClick="@(() => OpenPostgresDialogAsync())"
                           @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenPostgresDialogAsync))"
                           @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
@@ -82,7 +84,7 @@
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0"
                           data-testid="health-card-worker"
-                          onclick="@(() => OpenWorkerDialogAsync())"
+                          OnClick="@(() => OpenWorkerDialogAsync())"
                           @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenWorkerDialogAsync))"
                           @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
@@ -113,7 +115,7 @@
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0"
                           data-testid="health-card-disk"
-                          onclick="@(() => OpenDiskDialogAsync())"
+                          OnClick="@(() => OpenDiskDialogAsync())"
                           @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenDiskDialogAsync))"
                           @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
@@ -144,7 +146,7 @@
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0"
                           data-testid="health-card-tls"
-                          onclick="@(() => OpenTlsDialogAsync())"
+                          OnClick="@(() => OpenTlsDialogAsync())"
                           @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTlsDialogAsync))"
                           @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
                     <div class="sf-health-card__body">
@@ -262,6 +264,7 @@
     private DateTimeOffset? _lastUpdatedAt;
     private string? _loadError;
     private bool _loading;
+    private CancellationTokenSource? _autoRefreshCts;
 
     private HealthReportEntry? PostgresEntry => GetEntry("postgres");
     private HealthReportEntry? WorkerEntry => GetEntry("worker");
@@ -274,14 +277,50 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
+        StartAutoRefresh();
+    }
+
+    private void StartAutoRefresh()
+    {
+        _autoRefreshCts = new CancellationTokenSource();
+        var token = _autoRefreshCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await timer.WaitForNextTickAsync(token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                // Re-read the snapshot cache — background service does the check
+                var snapshot = HealthSnapshotService.GetCurrent();
+                if (snapshot is null)
+                    continue;
+
+                _healthReport = snapshot.Report;
+                _lastUpdatedAt = snapshot.CheckedAtUtc;
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }, token);
+    }
+
+    public void Dispose()
+    {
+        _autoRefreshCts?.Cancel();
+        _autoRefreshCts?.Dispose();
+        _autoRefreshCts = null;
     }
 
     private async Task RefreshAsync()
-    {
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
     {
         if (_loading)
             return;
@@ -289,10 +328,13 @@
         _loading = true;
         try
         {
-            var report = await HealthCheckService.CheckHealthAsync();
-            var warnings = await HealthWarningService.GetWarningsAsync();
+            // Force an immediate health check, cache update, and render
+            var snapshot = await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
+            _healthReport = snapshot.Report;
+            _lastUpdatedAt = snapshot.CheckedAtUtc;
+            _loadError = null;
 
-            _healthReport = report;
+            var warnings = await HealthWarningService.GetWarningsAsync();
             _warnings = warnings;
             _grouped = warnings
                 .OrderByDescending(warning => warning.Severity)
@@ -301,7 +343,45 @@
                 .ToList();
             _volumes = BuildVolumeMetrics(DiskEntry);
             _tlsStatus = TlsCertificateMetadataService.GetStatus();
-            _lastUpdatedAt = DateTimeOffset.UtcNow;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not refresh admin health dashboard data.");
+            _loadError = exception.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            // Read from the snapshot cache — instant, no spinner wait
+            var snapshot = HealthSnapshotService.GetCurrent();
+
+            if (snapshot is null)
+            {
+                // First tick has not completed yet (only possible in the first
+                // milliseconds of startup) — run a live check.
+                snapshot = await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
+            }
+
+            _healthReport = snapshot.Report;
+            _lastUpdatedAt = snapshot.CheckedAtUtc;
+
+            var warnings = await HealthWarningService.GetWarningsAsync();
+            _warnings = warnings;
+            _grouped = warnings
+                .OrderByDescending(warning => warning.Severity)
+                .ThenBy(warning => warning.Code)
+                .GroupBy(warning => warning.Severity)
+                .ToList();
+            _volumes = BuildVolumeMetrics(DiskEntry);
+            _tlsStatus = TlsCertificateMetadataService.GetStatus();
             _loadError = null;
         }
         catch (Exception exception)
