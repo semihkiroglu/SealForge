@@ -73,9 +73,6 @@
             </MudAlert>
         }
     </DialogContent>
-    <DialogActions>
-        <MudButton Variant="Variant.Text" OnClick="CloseAsync">Close</MudButton>
-    </DialogActions>
 </MudDialog>
 
 @code {
@@ -89,8 +86,6 @@
     [Parameter] public List<DetailItem> DetailItems { get; set; } = [];
     [Parameter] public List<HealthVolumeMetric> Volumes { get; set; } = [];
     [Parameter] public string? InlineAlert { get; set; }
-
-    private void CloseAsync() => MudDialog.Close(DialogResult.Ok(true));
 
     private static string FormatPercentage(double? value) =>
         value.HasValue ? $"{value.Value:0.##}%" : "—";
