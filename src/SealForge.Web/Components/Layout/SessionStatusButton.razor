@@ -202,11 +202,19 @@
 
         UpdateRemaining(now);
 
-        // Update _lastIdleDeadline from store (may have changed via RecordActivity)
+        // Refresh deadlines from the store — RecordActivity (user activity) may
+        // have pushed the idle deadline forward. _idleDeadline drives the
+        // countdown and dialog triggers, so it MUST be refreshed too; the old
+        // code only refreshed _lastIdleDeadline (multi-tab marker), so the
+        // header kept counting down despite real activity.
         var refreshState = await AuthStateProvider.GetAuthenticationStateAsync();
         var refreshDeadlines = SessionManagement.GetDeadlines(refreshState.User, now);
         if (refreshDeadlines is not null)
+        {
+            _idleDeadline = refreshDeadlines.IdleDeadline;
             _lastIdleDeadline = refreshDeadlines.IdleDeadline;
+            UpdateRemaining(now); // recompute immediately with the refreshed deadline
+        }
 
         ComputeDisplayState();
 
