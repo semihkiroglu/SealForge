@@ -5,8 +5,12 @@
 
 @if (Visible)
 {
-    <MudOverlay Visible="true">
-        <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card--sm" data-testid="mfa-reverification-modal">
+    @* MudPortal lifts the overlay out of the appbar (the activator sits inside
+       MudAppBar, whose positioned box trapped the absolute overlay at 64px —
+       the modal rendered near the top of the screen, half off-screen). *@
+    <MudPortal>
+        <MudOverlay Visible="true">
+            <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card--sm sf-mfa-modal" data-testid="mfa-reverification-modal">
             <MudText Typo="Typo.h5">Fresh MFA verification required</MudText>
             <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">
                 Enter the 6-digit TOTP code to continue with @ActionDescription.
@@ -44,8 +48,9 @@
                     @(IsVerifying ? "Verifying..." : "Verify")
                 </MudButton>
             </div>
-        </MudPaper>
-    </MudOverlay>
+            </MudPaper>
+        </MudOverlay>
+    </MudPortal>
 }
 
 @code {
