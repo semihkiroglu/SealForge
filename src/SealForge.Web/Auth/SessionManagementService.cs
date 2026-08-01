@@ -28,25 +28,34 @@ public readonly record struct SessionValidationResult(
 /// The cookie itself is non-persistent, has a fixed absolute expiration, and has
 /// sliding expiration disabled. These claims provide the idle timeout while the
 /// absolute lifetime remains bounded even when the cookie is renewed.
+///
+/// V2: Idle validation now uses <see cref="ISessionActivityStore"/> (server-authoritative)
+/// when available, falling back to the <c>last_activity_at</c> claim when the store
+/// entry is missing (cache restart / eviction).
 /// </summary>
 public sealed class SessionManagementService
 {
     private const string AuditCategory = "SessionManagement";
 
     private readonly IAuditService _auditService;
+    private readonly ISessionActivityStore _sessionStore;
     private readonly ILogger<SessionManagementService> _logger;
 
     public SessionManagementService(
         IAuditService auditService,
+        ISessionActivityStore sessionStore,
         ILogger<SessionManagementService> logger)
     {
         _auditService = auditService;
+        _sessionStore = sessionStore;
         _logger = logger;
     }
 
     /// <summary>
-    /// Validates the absolute lifetime and idle timeout claims in an interactive
-    /// principal. Expiry is audited exactly once for the failing validation path.
+    /// Validates the absolute lifetime and idle timeout of an interactive
+    /// principal. Uses the server-authoritative store for idle timing when
+    /// available, falling back to the claim on cache miss.
+    /// Expiry is audited exactly once via the store's <c>audited</c> flag.
     /// </summary>
     public Task<SessionValidationResult> ValidateAsync(
         ClaimsPrincipal? principal,
@@ -65,8 +74,8 @@ public sealed class SessionManagementService
     {
         if (principal is null)
         {
-            await AuditExpiryAsync(
-                principal,
+            await AuditSessionExpiryOnceAsync(
+                null,
                 AuditEventTypes.SessionTimeout,
                 "SessionPrincipalMissing",
                 cancellationToken);
@@ -75,7 +84,7 @@ public sealed class SessionManagementService
 
         if (!TryReadTimestamp(principal, AuthConstants.SessionCreatedAtClaim, out var sessionCreatedAt))
         {
-            await AuditExpiryAsync(
+            await AuditSessionExpiryOnceAsync(
                 principal,
                 AuditEventTypes.SessionTimeout,
                 "SessionCreatedAtMissingOrInvalid",
@@ -85,7 +94,7 @@ public sealed class SessionManagementService
 
         if (sessionCreatedAt > now)
         {
-            await AuditExpiryAsync(
+            await AuditSessionExpiryOnceAsync(
                 principal,
                 AuditEventTypes.SessionTimeout,
                 "SessionCreatedAtInFuture",
@@ -95,7 +104,7 @@ public sealed class SessionManagementService
 
         if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
         {
-            await AuditExpiryAsync(
+            await AuditSessionExpiryOnceAsync(
                 principal,
                 AuditEventTypes.SessionTimeout,
                 "AbsoluteLifetimeExceeded",
@@ -103,34 +112,85 @@ public sealed class SessionManagementService
             return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
         }
 
-        if (!TryReadTimestamp(principal, AuthConstants.LastActivityAtClaim, out var lastActivityAt))
+        // ── Idle check: prefer store (server-authoritative), fall back to claim ──
+        var sidClaim = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        var storeUsed = false;
+
+        if (!string.IsNullOrWhiteSpace(sidClaim))
         {
-            await AuditExpiryAsync(
-                principal,
-                AuditEventTypes.IdleExpiry,
-                "LastActivityAtMissingOrInvalid",
-                cancellationToken);
-            return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
+            var storeResult = _sessionStore.TryValidateAndTouch(
+                sidClaim,
+                now,
+                AuthConstants.SessionAbsoluteLifetime,
+                AuthConstants.SessionIdleTimeout,
+                securityStampValid: true); // stamp is validated separately in OnValidatePrincipal
+
+            switch (storeResult)
+            {
+                case SessionValidationOutcome.AbsoluteExpired:
+                    await AuditSessionExpiryOnceAsync(
+                        principal,
+                        AuditEventTypes.SessionTimeout,
+                        "StoreAbsoluteLifetimeExceeded",
+                        cancellationToken);
+                    return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
+
+                case SessionValidationOutcome.IdleExpired:
+                    await AuditSessionExpiryOnceAsync(
+                        principal,
+                        AuditEventTypes.IdleExpiry,
+                        "StoreIdleTimeoutExceeded",
+                        cancellationToken);
+                    return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
+
+                case SessionValidationOutcome.Revoked:
+                    await AuditSessionExpiryOnceAsync(
+                        principal,
+                        AuditEventTypes.SessionTimeout,
+                        "SessionRevoked",
+                        cancellationToken);
+                    return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
+
+                case SessionValidationOutcome.Valid:
+                    storeUsed = true;
+                    break;
+
+                // EntryNotFound: fall through to claim-based check below
+            }
         }
 
-        if (lastActivityAt > now)
+        if (!storeUsed)
         {
-            await AuditExpiryAsync(
-                principal,
-                AuditEventTypes.IdleExpiry,
-                "LastActivityAtInFuture",
-                cancellationToken);
-            return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
-        }
+            // ── Claim-based idle fallback ─────────────────────────────
+            if (!TryReadTimestamp(principal, AuthConstants.LastActivityAtClaim, out var lastActivityAt))
+            {
+                await AuditSessionExpiryOnceAsync(
+                    principal,
+                    AuditEventTypes.IdleExpiry,
+                    "LastActivityAtMissingOrInvalid",
+                    cancellationToken);
+                return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
+            }
 
-        if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
-        {
-            await AuditExpiryAsync(
-                principal,
-                AuditEventTypes.IdleExpiry,
-                "IdleTimeoutExceeded",
-                cancellationToken);
-            return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
+            if (lastActivityAt > now)
+            {
+                await AuditSessionExpiryOnceAsync(
+                    principal,
+                    AuditEventTypes.IdleExpiry,
+                    "LastActivityAtInFuture",
+                    cancellationToken);
+                return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
+            }
+
+            if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
+            {
+                await AuditSessionExpiryOnceAsync(
+                    principal,
+                    AuditEventTypes.IdleExpiry,
+                    "IdleTimeoutExceeded",
+                    cancellationToken);
+                return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
+            }
         }
 
         return new SessionValidationResult(true, SessionExpiryReason.None);
@@ -159,12 +219,90 @@ public sealed class SessionManagementService
         return true;
     }
 
-    private async Task AuditExpiryAsync(
+    /// <summary>
+    /// Registers a new session in the activity store after successful sign-in.
+    /// Called from the sign-in endpoint.
+    /// </summary>
+    public void RegisterSession(ClaimsPrincipal principal)
+    {
+        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(sid)) return;
+
+        var userId = TryGetActorUserId(principal);
+        if (!userId.HasValue) return;
+
+        if (TryReadTimestamp(principal, AuthConstants.SessionCreatedAtClaim, out var createdAt))
+        {
+            _sessionStore.Register(sid, userId.Value, createdAt);
+        }
+    }
+
+    /// <summary>
+    /// Returns deadline information for the header chip UI (future task).
+    /// </summary>
+    public SessionDeadlines? GetDeadlines(ClaimsPrincipal principal, DateTimeOffset now)
+    {
+        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(sid)) return null;
+
+        return _sessionStore.GetDeadlines(
+            sid,
+            now,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout);
+    }
+
+    /// <summary>
+    /// Server-side Continue-session decision. The future UI's Continue button
+    /// calls this. Accepted only if now &lt; idleDeadline AND now &lt; absoluteDeadline
+    /// AND not revoked AND security stamp valid.
+    /// Must NOT change absolute creation, MFA freshness, or admin claims.
+    /// </summary>
+    public bool TryContinue(ClaimsPrincipal principal, DateTimeOffset now, bool securityStampValid)
+    {
+        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(sid)) return false;
+
+        return _sessionStore.TryContinue(
+            sid,
+            now,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout,
+            securityStampValid);
+    }
+
+    /// <summary>
+    /// Returns the effective deadline = min(absolute, idle).
+    /// If absolute expires within 60s, no new idle window may open.
+    /// </summary>
+    public DateTimeOffset GetEffectiveDeadline(ClaimsPrincipal principal, DateTimeOffset now)
+    {
+        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(sid)) return now;
+
+        return _sessionStore.GetEffectiveDeadline(
+            sid,
+            now,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout);
+    }
+
+    private async Task AuditSessionExpiryOnceAsync(
         ClaimsPrincipal? principal,
         string eventType,
         string reason,
         CancellationToken cancellationToken)
     {
+        // Deduplicate via the store's audited flag (3 tabs must not produce 3 audit rows)
+        var sid = principal?.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        if (!string.IsNullOrWhiteSpace(sid))
+        {
+            if (!_sessionStore.MarkAudited(sid))
+            {
+                return; // Already audited or entry gone — skip duplicate
+            }
+        }
+
         var actorUserId = TryGetActorUserId(principal);
         var actorType = actorUserId.HasValue
             ? AuditActorTypes.User

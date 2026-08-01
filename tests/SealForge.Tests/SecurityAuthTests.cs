@@ -1377,12 +1377,32 @@ public class AuthConstantsTests
 
 public class SessionManagementServiceTests
 {
+    /// <summary>
+    /// Fake store that always returns EntryNotFound so existing tests
+    /// exercise the claim-based fallback path (preserving original behavior).
+    /// </summary>
+    private sealed class FakeSessionActivityStore : ISessionActivityStore
+    {
+        public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc) { }
+        public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
+            => SessionValidationOutcome.EntryNotFound;
+        public bool RecordActivity(string sid, DateTimeOffset now, TimeSpan coalesceWindow) => false;
+        public void Revoke(string sid, string reason) { }
+        public SessionDeadlines? GetDeadlines(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => null;
+        public bool TryContinue(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid) => false;
+        public DateTimeOffset GetEffectiveDeadline(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => now;
+        public bool MarkAudited(string sid) => true;
+        public SessionActivityEntry? GetEntry(string sid) => null;
+        public int RevokeAllForUser(Guid userId, string reason) => 0;
+    }
+
     [Fact]
     public async Task Validate_AbsoluteLifetimeExceeded_RejectsAndAuditsSessionTimeout()
     {
         var auditService = new RecordingAuditService();
         var service = new SessionManagementService(
             auditService,
+            new FakeSessionActivityStore(),
             NullLogger<SessionManagementService>.Instance);
         var now = DateTimeOffset.UtcNow;
         var userId = Guid.NewGuid();
@@ -1409,6 +1429,7 @@ public class SessionManagementServiceTests
         var auditService = new RecordingAuditService();
         var service = new SessionManagementService(
             auditService,
+            new FakeSessionActivityStore(),
             NullLogger<SessionManagementService>.Instance);
         var now = DateTimeOffset.UtcNow;
         var userId = Guid.NewGuid();
@@ -1434,6 +1455,7 @@ public class SessionManagementServiceTests
         var auditService = new RecordingAuditService();
         var service = new SessionManagementService(
             auditService,
+            new FakeSessionActivityStore(),
             NullLogger<SessionManagementService>.Instance);
         var now = DateTimeOffset.UtcNow;
         var principal = CreatePrincipal(
@@ -1474,6 +1496,7 @@ public class SessionManagementServiceTests
             new List<Claim>
             {
                 new(AuthConstants.AdminUserIdClaim, userId.ToString()),
+                new(AuthConstants.SessionIdClaim, "test-sid-" + Guid.NewGuid().ToString("N")[..8]),
                 new(AuthConstants.SessionCreatedAtClaim, sessionCreatedAt.ToString("O")),
                 new(AuthConstants.LastActivityAtClaim, lastActivityAt.ToString("O")),
             },

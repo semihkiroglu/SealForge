@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
@@ -529,6 +530,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
+            new(AuthConstants.SessionIdClaim, GenerateSessionId()),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
         };
 
@@ -596,6 +598,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
+            new(AuthConstants.SessionIdClaim, GenerateSessionId()),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
         };
 
@@ -830,6 +833,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
+            new(AuthConstants.SessionIdClaim, GenerateSessionId()),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
             // Intentionally no MfaAuthenticatedClaim or AdminRoleClaim.
         };
@@ -1171,4 +1175,14 @@ public class InteractiveLoginService
 
     private static InteractiveLoginResult Failure(string reason)
         => new(false, reason, null);
+
+    /// <summary>
+    /// Generates a cryptographically random session identifier (32 bytes, base64url-encoded).
+    /// </summary>
+    internal static string GenerateSessionId()
+    {
+        var bytes = new byte[32];
+        RandomNumberGenerator.Fill(bytes);
+        return Base64UrlTextEncoder.Encode(bytes);
+    }
 }

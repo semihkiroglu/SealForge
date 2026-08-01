@@ -68,7 +68,7 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
             AuthConstants.MfaAuthenticatedClaim,
             AuthConstants.MfaAuthenticatedValue);
 
-        var sessionId = user.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
+        var sessionId = user.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         var isMfaFresh = isMfaAuthenticated
             && _ticketStore.IsFresh(parsedAdminUserId, sessionId);
         var mfaVerifiedAtValue = user.FindFirst(AuthConstants.MfaVerifiedAtClaim)?.Value;

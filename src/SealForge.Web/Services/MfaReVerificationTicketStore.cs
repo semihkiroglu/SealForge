@@ -95,7 +95,7 @@ public sealed class MfaReVerificationTicketStore
             return false;
         }
 
-        var sessionId = principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
+        var sessionId = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         if (string.IsNullOrWhiteSpace(sessionId))
         {
             return false;

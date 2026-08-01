@@ -232,7 +232,8 @@ public sealed class AdminUserManagementServiceTests
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
         IAuditService auditService) =>
-        new(db, new StubAdminActionAuthorizationService(authorization), auditService);
+        new(db, new StubAdminActionAuthorizationService(authorization), auditService,
+            new StubSessionActivityStore());
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {
@@ -270,4 +271,19 @@ internal sealed class StubAuditService : IAuditService
 
     public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
+}
+
+internal sealed class StubSessionActivityStore : ISessionActivityStore
+{
+    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc) { }
+    public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
+        => SessionValidationOutcome.EntryNotFound;
+    public bool RecordActivity(string sid, DateTimeOffset now, TimeSpan coalesceWindow) => false;
+    public void Revoke(string sid, string reason) { }
+    public SessionDeadlines? GetDeadlines(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => null;
+    public bool TryContinue(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid) => false;
+    public DateTimeOffset GetEffectiveDeadline(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => now;
+    public bool MarkAudited(string sid) => true;
+    public SessionActivityEntry? GetEntry(string sid) => null;
+    public int RevokeAllForUser(Guid userId, string reason) => 0;
 }

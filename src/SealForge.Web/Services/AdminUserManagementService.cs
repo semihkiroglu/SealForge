@@ -16,16 +16,19 @@ public sealed class AdminUserManagementService : IUserManagementService
     private readonly SealForgeDbContext _db;
     private readonly IAdminActionAuthorizationService _authorizationService;
     private readonly IAuditService _auditService;
+    private readonly ISessionActivityStore _sessionStore;
     private readonly PasswordHasher<User> _passwordHasher = new();
 
     public AdminUserManagementService(
         SealForgeDbContext db,
         IAdminActionAuthorizationService authorizationService,
-        IAuditService auditService)
+        IAuditService auditService,
+        ISessionActivityStore sessionStore)
     {
         _db = db;
         _authorizationService = authorizationService;
         _auditService = auditService;
+        _sessionStore = sessionStore;
     }
 
     public async Task<UserManagementResult> SetEnabledAsync(
@@ -55,7 +58,10 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (enabled)
             target.Enable();
         else
+        {
             target.Disable();
+            _sessionStore.RevokeAllForUser(targetUserId, "user-disabled");
+        }
 
         await _db.SaveChangesAsync(cancellationToken);
 
