@@ -587,7 +587,7 @@ html[data-theme-mode="light"] {
 .sf-health-card {
     --sf-health-accent: var(--sf-accent);
     width: 100%;
-    min-height: 25rem;
+    min-height: 12rem;
     display: flex;
     flex-direction: column;
     overflow: hidden;
