@@ -447,6 +447,7 @@ app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<MaintenanceModeMiddleware>();
+app.UseMiddleware<DatabaseUnavailableMiddleware>();
 
 // ── Public health endpoint (dual-mode) ──────────────────────────
 // Unauthenticated: minimal {"status":"Healthy"} for Docker/orchestrator
