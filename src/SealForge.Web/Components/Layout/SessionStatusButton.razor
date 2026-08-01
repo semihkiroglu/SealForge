@@ -1,13 +1,18 @@
 @using System.Globalization
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
 @using SealForge.Web.Auth
 @using SealForge.Application.Interfaces
+@using SealForge.Web.Components.Layout.SessionDialogs
 @implements IDisposable
 @inject SessionManagementService SessionManagement
 @inject AuthenticationStateProvider AuthStateProvider
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+@inject IHttpClientFactory ClientFactory
 
-@* Session countdown in the appbar — renders next to the account menu. *@
+@* Session countdown in the appbar + warning dialogs (Part 2/3). *@
 
 @if (_hasSession && !_isRevoked)
 {
@@ -76,6 +81,11 @@
 @code {
     private enum Severity { Default, Warning, Error }
 
+    // ── Dialog thresholds (user-approved: 1 min idle / 5 min absolute) ──
+    private const double IdleWarningThresholdSeconds = 60;   // 1 minute
+    private const double AbsoluteWarningThresholdSeconds = 300; // 5 minutes
+    private const double NoIdleWindowBelowAbsoluteSeconds = 60; // no idle dialog if absolute ≤ 60s
+
     private Timer? _timer;
     private bool _hasSession;
     private bool _isRevoked;
@@ -98,6 +108,12 @@
     private bool _showWarning;
     private bool _isError;
     private bool _mfaExpired;
+
+    // ── Dialog state ──
+    private IDialogReference? _activeDialog;
+    private bool _idleDialogOpen;
+    private bool _absoluteDialogOpen;
+    private DateTimeOffset _lastIdleDeadline;
 
     // Severity per row
     private Severity AbsoluteSeverity => ComputeSeverity(_absoluteRemaining, isAbsolute: true);
@@ -140,6 +156,10 @@
         _mfaDeadline = ResolveMfaDeadlineFromClaims(user);
         _effectiveDeadline = SessionManagement.GetEffectiveDeadline(user, now);
 
+        // Track idle deadline for multi-tab dismiss detection
+        if (_lastIdleDeadline == default)
+            _lastIdleDeadline = _idleDeadline;
+
         UpdateRemaining(now);
         ComputeDisplayState();
         await InvokeAsync(StateHasChanged);
@@ -150,10 +170,184 @@
         if (_disposed || !_hasSession || _isRevoked) return;
 
         var now = DateTimeOffset.UtcNow;
+
+        // ── Multi-tab dismiss: detect activity from other tabs ──
+        if (_idleDialogOpen && _lastIdleDeadline != default)
+        {
+            var deadlines = SessionManagement.GetDeadlines(
+                (await AuthStateProvider.GetAuthenticationStateAsync()).User, now);
+            if (deadlines is not null && deadlines.IdleDeadline > _lastIdleDeadline)
+            {
+                // Activity refreshed in another tab → dismiss idle dialog
+                await DismissActiveDialogAsync();
+            }
+        }
+
         UpdateRemaining(now);
+
+        // Update _lastIdleDeadline from store (may have changed via RecordActivity)
+        var refreshState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var refreshDeadlines = SessionManagement.GetDeadlines(refreshState.User, now);
+        if (refreshDeadlines is not null)
+            _lastIdleDeadline = refreshDeadlines.IdleDeadline;
+
         ComputeDisplayState();
+
+        // ── Dialog trigger logic ──
+        await EvaluateDialogTriggersAsync(now);
+
         await InvokeAsync(StateHasChanged);
     }
+
+    private async Task EvaluateDialogTriggersAsync(DateTimeOffset now)
+    {
+        // Conflict rule: exactly one dialog at a time. Absolute wins.
+        var absoluteRemaining = (_absoluteDeadline - now).TotalSeconds;
+        var idleRemaining = (_idleDeadline - now).TotalSeconds;
+
+        // ── Active dialog lifecycle ──
+        // If the idle dialog is open but idle deadline passed, close it
+        if (_idleDialogOpen && idleRemaining <= 0)
+        {
+            await DismissActiveDialogAsync();
+        }
+
+        // If the absolute dialog is open but absolute deadline passed, close it
+        if (_absoluteDialogOpen && absoluteRemaining <= 0)
+        {
+            await DismissActiveDialogAsync();
+        }
+
+        // Already have a dialog open — don't open another
+        if (_activeDialog is not null) return;
+
+        // ── Absolute warning: ≤ 5 min, no exception ──
+        if (absoluteRemaining > 0 && absoluteRemaining <= AbsoluteWarningThresholdSeconds)
+        {
+            await ShowAbsoluteDialogAsync(absoluteRemaining);
+            return;
+        }
+
+        // ── Idle warning: ≤ 1 min, BUT only when absolute > 60s (no idle window below 60s) ──
+        if (idleRemaining > 0 && idleRemaining <= IdleWarningThresholdSeconds)
+        {
+            // Conflict guard: if absolute ≤ 60s, idle dialog NEVER opens
+            if (absoluteRemaining <= NoIdleWindowBelowAbsoluteSeconds)
+                return;
+
+            await ShowIdleDialogAsync(idleRemaining);
+        }
+    }
+
+    // ── Dialog management ────────────────────────────────────────────────
+
+    private async Task ShowIdleDialogAsync(double idleSeconds)
+    {
+        if (_disposed) return;
+
+        var parameters = new DialogParameters
+        {
+            [nameof(IdleWarningDialog.InitialSeconds)] = idleSeconds,
+            [nameof(IdleWarningDialog.OnContinue)] = () => TryContinueSessionAsync(),
+            [nameof(IdleWarningDialog.OnRejected)] = () => SignOutAsync(),
+        };
+
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = false,
+            BackdropClick = false,
+            MaxWidth = MaxWidth.ExtraSmall,
+            FullWidth = true,
+            NoHeader = true,
+        };
+
+        _activeDialog = await DialogService.ShowAsync<IdleWarningDialog>(
+            title: string.Empty, parameters, options);
+        _idleDialogOpen = true;
+
+        var result = await _activeDialog.Result;
+
+        _activeDialog = null;
+        _idleDialogOpen = false;
+    }
+
+    private async Task ShowAbsoluteDialogAsync(double absoluteSeconds)
+    {
+        if (_disposed) return;
+
+        var parameters = new DialogParameters
+        {
+            [nameof(AbsoluteWarningDialog.InitialSeconds)] = absoluteSeconds,
+            [nameof(AbsoluteWarningDialog.OnSignOut)] = () => SignOutAsync(),
+        };
+
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = false,
+            BackdropClick = false,
+            MaxWidth = MaxWidth.ExtraSmall,
+            FullWidth = true,
+            NoHeader = true,
+        };
+
+        _activeDialog = await DialogService.ShowAsync<AbsoluteWarningDialog>(
+            title: string.Empty, parameters, options);
+        _absoluteDialogOpen = true;
+
+        var result = await _activeDialog.Result;
+
+        _activeDialog = null;
+        _absoluteDialogOpen = false;
+    }
+
+    private async Task DismissActiveDialogAsync()
+    {
+        if (_activeDialog is not null)
+        {
+            _activeDialog.Close(DialogResult.Ok(false));
+            _activeDialog = null;
+        }
+        _idleDialogOpen = false;
+        _absoluteDialogOpen = false;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // ── Server-side continue ─────────────────────────────────────────────
+
+    private async Task<bool> TryContinueSessionAsync()
+    {
+        try
+        {
+            var client = ClientFactory.CreateClient();
+            var baseUri = Navigation.BaseUri.TrimEnd('/');
+            var response = await client.PostAsync($"{baseUri}/auth/session-continue", null);
+
+            if (response.IsSuccessStatusCode)
+            {
+                // Refresh deadlines after successful continue
+                await RefreshDeadlinesAsync();
+                return true;
+            }
+
+            // Server rejected — deadline passed
+            return false;
+        }
+        catch
+        {
+            // Network error — treat as rejection (fail closed)
+            return false;
+        }
+    }
+
+    // ── Sign-out flow (clean exit via parent's sign-out endpoint) ─────────
+
+    private async Task SignOutAsync()
+    {
+        // Full-load navigation so the server clears the cookie
+        await InvokeAsync(() => Navigation.NavigateTo("/auth/signout", forceLoad: true));
+    }
+
+    // ── Existing compute helpers (unchanged) ─────────────────────────────
 
     private void UpdateRemaining(DateTimeOffset now)
     {
@@ -175,18 +369,13 @@
 
     private void ComputeDisplayState()
     {
-        // Clamp negative to 0
         var effective = Math.Max(0, _effectiveRemaining);
         var absolute = Math.Max(0, _absoluteRemaining);
         var idle = Math.Max(0, _idleRemaining);
 
         _displayTime = FormatCountdown(effective);
 
-        // Warning icon thresholds:
-        // idle ≤ 2min OR absolute ≤ 5min OR MFA expired (freshness = 0)
         _showWarning = idle <= 120 || absolute <= 300 || _mfaExpired;
-
-        // Error (red) when absolute ≤ 1min
         _isError = absolute <= 60;
     }
 
@@ -197,11 +386,10 @@
         if (isAbsolute)
         {
             if (remainingSeconds <= 60) return Severity.Error;
-            if (remainingSeconds <= 300) return Severity.Warning; // 5 min
+            if (remainingSeconds <= 300) return Severity.Warning;
         }
         else
         {
-            // Idle critical at ≤ 2min
             if (remainingSeconds <= 120) return Severity.Warning;
         }
 
@@ -212,7 +400,7 @@
     {
         if (totalSeconds <= 0) return "00:00";
 
-        var clamped = Math.Min(totalSeconds, 5999); // cap at 99:59
+        var clamped = Math.Min(totalSeconds, 5999);
         var minutes = (int)(clamped / 60);
         var seconds = (int)(clamped % 60);
         return $"{minutes:D2}:{seconds:D2}";
