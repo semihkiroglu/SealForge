@@ -88,9 +88,13 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
         {
             var now = DateTimeOffset.UtcNow;
 
-            // 1. Store validation (fail-closed on entry not found)
+            // 1. Store validation (fail-closed on entry not found).
+            //    TryValidate (NOT TryValidateAndTouch): this is an automatic
+            //    background check — it must NOT extend the idle deadline.
+            //    Only genuine user activity (HTTP requests / browser events)
+            //    may touch the store; otherwise idle timeout never fires.
             var store = scopedProvider.GetRequiredService<ISessionActivityStore>();
-            var storeOutcome = store.TryValidateAndTouch(
+            var storeOutcome = store.TryValidate(
                 sid,
                 now,
                 AuthConstants.SessionAbsoluteLifetime,

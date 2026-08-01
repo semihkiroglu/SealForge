@@ -85,6 +85,35 @@ public sealed class SessionActivityStoreTests
         Assert.Equal(SessionValidationOutcome.AbsoluteExpired, outcome2);
     }
 
+    [Fact]
+    public void TryValidate_DoesNotTouchActivityTimestamp()
+    {
+        // Regression: the 30s revalidating auth-state provider must NOT extend
+        // the idle deadline (it uses TryValidate, not TryValidateAndTouch).
+        // Otherwise idle timeout never fires and the idle warning dialog never opens.
+        var store = CreateStore();
+        var sid = "sid-validate-no-touch";
+        var userId = Guid.NewGuid();
+        var createdAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        store.Register(sid, userId, createdAt);
+
+        // Just before idle deadline: valid
+        var outcome1 = store.TryValidate(
+            sid, createdAt.AddMinutes(14.9),
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout,
+            securityStampValid: true);
+        Assert.Equal(SessionValidationOutcome.Valid, outcome1);
+
+        // 30s later the idle deadline has passed — a touch would have kept it valid.
+        var outcome2 = store.TryValidate(
+            sid, createdAt.AddMinutes(15.4),
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout,
+            securityStampValid: true);
+        Assert.Equal(SessionValidationOutcome.IdleExpired, outcome2);
+    }
+
     // ── Coalescing ──
 
     [Fact]
