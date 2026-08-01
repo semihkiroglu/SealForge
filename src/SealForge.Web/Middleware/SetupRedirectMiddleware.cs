@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
 
@@ -63,8 +64,22 @@ public sealed class SetupRedirectMiddleware
             return;
         }
 
-        // Check setup status
-        var requiresSetup = await InitialSetupService.IsSetupRequiredAsync(db);
+        // Check setup status. Fail-open: when the database is unreachable the
+        // setup status cannot be determined — assume setup is complete and let
+        // the request continue (DatabaseUnavailableMiddleware, which runs
+        // BEFORE this middleware, already redirects interactive requests to
+        // /database-unavailable; this catch merely prevents a 500 for the
+        // exempt paths like /login, /health, /database-unavailable).
+        bool requiresSetup;
+        try
+        {
+            requiresSetup = await InitialSetupService.IsSetupRequiredAsync(db);
+        }
+        catch (Exception ex) when (ex is NpgsqlException or System.Data.Common.DbException
+            or InvalidOperationException)
+        {
+            requiresSetup = false;
+        }
 
         if (requiresSetup)
         {
