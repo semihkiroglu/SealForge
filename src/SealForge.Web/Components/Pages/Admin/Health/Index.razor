@@ -235,7 +235,7 @@
                 </MudItem>
 
                 <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                    <MudPaper Class="@GetTsaCardClass()" Elevation="0"
                               data-testid="health-card-tsa">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenTsaDialogAsync())"
@@ -246,8 +246,8 @@
                                     <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
                                     <span class="sf-health-card__label">Timestamp authority</span>
                                 </div>
-                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
-                                    @GetStatusLabel(TokenEntry)
+                                <MudChip T="string" Color="@GetTsaColor()" Size="Size.Small">
+                                    @GetTsaLabel()
                                 </MudChip>
                             </div>
                             <span class="sf-health-card__value">@GetTsaValue()</span>
@@ -263,7 +263,7 @@
                 </MudItem>
 
                 <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                    <MudPaper Class="@GetToolsCardClass()" Elevation="0"
                               data-testid="health-card-tools">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenToolsDialogAsync())"
@@ -274,8 +274,8 @@
                                     <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Build" Size="Size.Small" /></span>
                                     <span class="sf-health-card__label">Signing tools</span>
                                 </div>
-                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
-                                    @GetStatusLabel(TokenEntry)
+                                <MudChip T="string" Color="@GetToolsColor()" Size="Size.Small">
+                                    @GetToolsLabel()
                                 </MudChip>
                             </div>
                             <span class="sf-health-card__value">@GetToolsValue()</span>
@@ -975,6 +975,39 @@
 
         return reachable == true ? "Reachable" : "Unreachable";
     }
+
+    // TSA and Tools are evaluated independently of the token entry's overall
+    // status — a missing token must not turn an otherwise reachable TSA or
+    // ready toolchain yellow/red.
+    private bool? GetTsaReachable() => GetDataBoolean(TokenEntry?.Data, "timestampReachable");
+
+    private string GetTsaLabel() => GetTsaReachable() switch
+    {
+        true => "Reachable",
+        _ => "Unreachable"
+    };
+
+    private Color GetTsaColor() => GetTsaReachable() == true ? Color.Success : Color.Warning;
+
+    private string GetTsaCardClass() =>
+        GetTsaReachable() == true
+            ? "sf-health-card sf-health-card--healthy"
+            : "sf-health-card sf-health-card--degraded";
+
+    private bool? GetToolsReady() => GetDataBoolean(TokenEntry?.Data, "toolsReady");
+
+    private string GetToolsLabel() => GetToolsReady() switch
+    {
+        true => "Ready",
+        _ => "Unavailable"
+    };
+
+    private Color GetToolsColor() => GetToolsReady() == true ? Color.Success : Color.Warning;
+
+    private string GetToolsCardClass() =>
+        GetToolsReady() == true
+            ? "sf-health-card sf-health-card--healthy"
+            : "sf-health-card sf-health-card--degraded";
 
     private string GetToolsValue()
     {
