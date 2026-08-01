@@ -68,6 +68,13 @@ public class InteractiveLoginService
     private readonly ILoginRateLimitAuditPublisher _rateLimitAuditPublisher;
     private readonly ITotpVerificationService _totpVerificationService;
 
+    /// <summary>
+    /// Server-authoritative session store. Every newly minted sid must be
+    /// registered here; otherwise the 30s revalidating auth-state provider
+    /// fails closed (EntryNotFound) and the session is dropped within 30s.
+    /// </summary>
+    private readonly ISessionActivityStore? _sessionActivityStore;
+
     private const string RateLimitedFailureMessage = "Too many login attempts. Please try again later.";
     private const string InMemoryProviderName = "Microsoft.EntityFrameworkCore.InMemory";
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> NonRelationalRecoveryCodeConsumptionLocks = new();
@@ -106,7 +113,8 @@ public class InteractiveLoginService
         ILdapAuthenticator? ldapAuthenticator = null,
         IInteractiveLoginRateLimiter? rateLimiter = null,
         ILoginRateLimitAuditPublisher? rateLimitAuditPublisher = null,
-        ITotpVerificationService? totpVerificationService = null)
+        ITotpVerificationService? totpVerificationService = null,
+        ISessionActivityStore? sessionActivityStore = null)
     {
         _db = db;
         _passwordHasher = new PasswordHasher<User>();
@@ -122,6 +130,7 @@ public class InteractiveLoginService
             _db,
             _secretProtector,
             TimeProvider.System);
+        _sessionActivityStore = sessionActivityStore;
     }
 
     /// <summary>
@@ -517,6 +526,8 @@ public class InteractiveLoginService
 
         var isMfaEnrolledAndValid = true;
         var now = DateTimeOffset.UtcNow;
+        var sid = GenerateSessionId();
+        _sessionActivityStore?.Register(sid, user.Id, now);
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, user.DisplayName),
@@ -530,7 +541,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
-            new(AuthConstants.SessionIdClaim, GenerateSessionId()),
+            new(AuthConstants.SessionIdClaim, sid),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
         };
 
@@ -585,6 +596,8 @@ public class InteractiveLoginService
         CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
+        var sid = GenerateSessionId();
+        _sessionActivityStore?.Register(sid, user.Id, now);
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, user.DisplayName),
@@ -598,7 +611,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
-            new(AuthConstants.SessionIdClaim, GenerateSessionId()),
+            new(AuthConstants.SessionIdClaim, sid),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
         };
 
@@ -821,6 +834,8 @@ public class InteractiveLoginService
         }
 
         var now = DateTimeOffset.UtcNow;
+        var sid = GenerateSessionId();
+        _sessionActivityStore?.Register(sid, user.Id, now);
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, user.DisplayName),
@@ -833,7 +848,7 @@ public class InteractiveLoginService
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.SecurityStampClaim, user.SecurityStamp),
             new(AuthConstants.SessionCreatedAtClaim, now.ToString("O")),
-            new(AuthConstants.SessionIdClaim, GenerateSessionId()),
+            new(AuthConstants.SessionIdClaim, sid),
             new(AuthConstants.LastActivityAtClaim, now.ToString("O")),
             // Intentionally no MfaAuthenticatedClaim or AdminRoleClaim.
         };

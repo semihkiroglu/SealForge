@@ -993,6 +993,31 @@ public class InteractiveLoginServiceContractTests
     }
 
     [Fact]
+    public async Task LoginWithPassword_RegistersSessionInActivityStore()
+    {
+        // Regression: the session must be registered in ISessionActivityStore at
+        // login time. Without it, the 30s revalidating auth-state provider fails
+        // closed (EntryNotFound) and the session is dropped within 30s.
+        var db = CreateSeededDbContext();
+        var store = new RegisterCountingSessionActivityStore();
+        var service = new InteractiveLoginService(
+            db,
+            new TestInteractiveMfaPolicy(),
+            new TestSecretProtector(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance,
+            new RecordingAuditService(),
+            sessionActivityStore: store);
+
+        var result = await service.LoginWithPasswordAsync("admin", "admin-password", ComputeTotpCode());
+
+        Assert.True(result.Success);
+        Assert.Equal(1, store.RegisterCount);
+        var sid = result.Principal!.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        Assert.False(string.IsNullOrWhiteSpace(sid));
+        Assert.Equal(store.LastRegisteredSid, sid);
+    }
+
+    [Fact]
     public async Task LoginWithPassword_NonAdminUser_GetsMfaButNotAdminClaim()
     {
         // Arrange
@@ -1322,6 +1347,31 @@ public class InteractiveMfaFreshnessServiceTests
     }
 }
 
+internal sealed class RegisterCountingSessionActivityStore : ISessionActivityStore
+{
+    public int RegisterCount { get; private set; }
+    public string? LastRegisteredSid { get; private set; }
+
+    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc)
+    {
+        RegisterCount++;
+        LastRegisteredSid = sid;
+    }
+
+    public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
+        => SessionValidationOutcome.Valid;
+    public SessionValidationOutcome TryValidate(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
+        => SessionValidationOutcome.Valid;
+    public bool RecordActivity(string sid, DateTimeOffset now, TimeSpan coalesceWindow) => true;
+    public void Revoke(string sid, string reason) { }
+    public SessionDeadlines? GetDeadlines(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => null;
+    public bool TryContinue(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid) => true;
+    public DateTimeOffset GetEffectiveDeadline(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => now;
+    public bool MarkAudited(string sid) => true;
+    public SessionActivityEntry? GetEntry(string sid) => null;
+    public int RevokeAllForUser(Guid userId, string reason) => 0;
+}
+
 // ══════════════════════════════════════════════════════════════
 // 9. AuthConstants Values
 // ══════════════════════════════════════════════════════════════
@@ -1383,7 +1433,14 @@ public class SessionManagementServiceTests
     /// </summary>
     private sealed class FakeSessionActivityStore : ISessionActivityStore
     {
-        public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc) { }
+        public int RegisterCount { get; private set; }
+        public string? LastRegisteredSid { get; private set; }
+
+        public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc)
+        {
+            RegisterCount++;
+            LastRegisteredSid = sid;
+        }
         public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
             => SessionValidationOutcome.EntryNotFound;
         public SessionValidationOutcome TryValidate(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
