@@ -1,0 +1,192 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using SealForge.Application.Dtos;
+
+namespace SealForge.Web.HealthChecks;
+
+/// <summary>
+/// Fetches token health data from the worker status API and derives
+/// a composite health status. All token issues degrade the system
+/// (the web app itself remains up).
+///
+/// Data payload passes through the worker response fields so the UI
+/// can render the four token health cards (Token, Certificate, TSA, Tools).
+/// </summary>
+public sealed class WorkerTokenHealthCheck : IHealthCheck
+{
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IConfiguration _configuration;
+
+    public WorkerTokenHealthCheck(
+        IHttpClientFactory httpClientFactory,
+        IConfiguration configuration)
+    {
+        _httpClientFactory = httpClientFactory;
+        _configuration = configuration;
+    }
+
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var workerStatusApiUrl = _configuration["Worker:StatusApiUrl"]
+            ?? "http://sealforge-worker-jsign:8081/";
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient("WorkerTokenHealth");
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                new Uri(new Uri(workerStatusApiUrl), "api/v1/token-status"));
+            using var response = await client.SendAsync(request, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return Degraded(
+                    "Signing worker status is unavailable.",
+                    workerStatusApiUrl);
+            }
+
+            var status = await response.Content
+                .ReadFromJsonAsync<HardwareTokenStatusResponse>(cancellationToken: cancellationToken);
+
+            if (status is null)
+            {
+                return Degraded(
+                    "Signing worker status is unavailable.",
+                    workerStatusApiUrl);
+            }
+
+            return DeriveStatus(status, workerStatusApiUrl);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return Degraded(
+                "Signing worker status is unavailable.",
+                workerStatusApiUrl);
+        }
+    }
+
+    private static HealthCheckResult DeriveStatus(
+        HardwareTokenStatusResponse status,
+        string workerStatusApiUrl)
+    {
+        var issues = new List<string>();
+        var data = new Dictionary<string, object>
+        {
+            ["workerStatusApiUrl"] = workerStatusApiUrl,
+            ["tokenStatus"] = status.Status.ToString(),
+            ["moduleConfigured"] = status.ModuleConfigured,
+            ["moduleAvailable"] = status.ModuleAvailable,
+            ["configurationComplete"] = status.ConfigurationComplete,
+            ["tokenDetected"] = status.TokenDetected,
+            ["tokenLabel"] = status.TokenLabel ?? string.Empty,
+            ["tokenSerialNumber"] = status.TokenSerialNumber ?? string.Empty,
+            ["pinConfigured"] = status.PinConfigured,
+            ["toolsReady"] = status.ToolsReady,
+            ["timestampReachable"] = status.TimestampReachable,
+            ["timestampUrl"] = status.TimestampUrl ?? string.Empty,
+            ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
+        };
+
+        // Token not detected / unavailable
+        if (status.Status == HardwareTokenStatus.Unavailable ||
+            status.Status == HardwareTokenStatus.NotDetected ||
+            (status.Status == HardwareTokenStatus.NotConfigured && !status.ConfigurationComplete))
+        {
+            issues.Add("Signing token is not available.");
+        }
+
+        // Signing certificate check
+        if (status.SigningCertificate is { } cert)
+        {
+            data["signingCertificateValid"] = cert.Valid;
+            data["signingCertificateNotAfter"] = cert.NotAfter ?? string.Empty;
+            data["signingCertificateDaysRemaining"] = cert.DaysRemaining?.ToString() ?? string.Empty;
+            data["signingCertificateThumbprintMatch"] = cert.ThumbprintMatch?.ToString() ?? string.Empty;
+
+            if (!cert.Valid || (cert.DaysRemaining.HasValue && cert.DaysRemaining.Value <= 30))
+            {
+                issues.Add(cert.DaysRemaining <= 0
+                    ? "Signing certificate has expired."
+                    : "Signing certificate expires soon or is invalid.");
+            }
+        }
+        else
+        {
+            data["signingCertificateValid"] = "false";
+            data["signingCertificateNotAfter"] = string.Empty;
+            data["signingCertificateDaysRemaining"] = string.Empty;
+            data["signingCertificateThumbprintMatch"] = string.Empty;
+        }
+
+        // Tools check
+        if (!status.ToolsReady)
+        {
+            issues.Add("Signing or verification tools are unavailable.");
+        }
+
+        // TSA check
+        if (!status.TimestampReachable)
+        {
+            issues.Add("Timestamp authority is unreachable or not configured.");
+        }
+
+        // Locked instances
+        if (status.LockedInstances is { Count: > 0 } locked)
+        {
+            issues.Add($"{locked.Count} token key access instance(s) are locked.");
+
+            // Pass locked instances through for the UI dialog
+            var lockedData = new List<Dictionary<string, object>>();
+            foreach (var entry in locked)
+            {
+                lockedData.Add(new Dictionary<string, object>
+                {
+                    ["keyInstanceId"] = entry.KeyInstanceId,
+                    ["displayName"] = entry.DisplayName,
+                    ["lockedAt"] = entry.LockedAt?.ToString("O") ?? string.Empty
+                });
+            }
+            data["lockedInstances"] = lockedData;
+        }
+
+        // Tools detail
+        if (status.Tools is { } tools)
+        {
+            data["jsignAvailable"] = tools.JsignAvailable;
+            data["verificationAvailable"] = tools.VerificationAvailable;
+        }
+
+        if (issues.Count > 0)
+        {
+            return HealthCheckResult.Degraded(
+                string.Join(" ", issues),
+                data: data);
+        }
+
+        return HealthCheckResult.Healthy(
+            "All token health checks passed.",
+            data: data);
+    }
+
+    private static HealthCheckResult Degraded(string description, string workerStatusApiUrl)
+    {
+        return HealthCheckResult.Degraded(
+            description,
+            data: new Dictionary<string, object>
+            {
+                ["workerStatusApiUrl"] = workerStatusApiUrl,
+                ["tokenStatus"] = "Unavailable",
+                ["pinConfigured"] = "false",
+                ["toolsReady"] = "false",
+                ["timestampReachable"] = "false",
+                ["lockedInstanceCount"] = "0"
+            });
+    }
+}

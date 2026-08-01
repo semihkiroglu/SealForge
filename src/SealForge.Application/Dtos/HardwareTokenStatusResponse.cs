@@ -37,7 +37,16 @@ public sealed record HardwareTokenStatusResponse(
     bool PinSecretFileOwnerOnly,
     bool PinSecretFileHasContent,
     string? Message,
-    DateTimeOffset CheckedAtUtc)
+    DateTimeOffset CheckedAtUtc,
+
+    // ── New fields (GEN-103) ──────────────────────────────────
+    bool PinConfigured = false,
+    bool ToolsReady = false,
+    ToolsStatus? Tools = null,
+    bool TimestampReachable = false,
+    string? TimestampUrl = null,
+    SigningCertificateStatus? SigningCertificate = null,
+    IReadOnlyList<LockedInstanceEntry>? LockedInstances = null)
 {
     public static HardwareTokenStatusResponse Unavailable(string message) => new(
         HardwareTokenStatus.Unavailable,
@@ -59,3 +68,29 @@ public sealed record HardwareTokenStatusResponse(
         Message: message,
         CheckedAtUtc: DateTimeOffset.UtcNow);
 }
+
+/// <summary>
+/// Readiness status of the signing and verification tools on the worker.
+/// </summary>
+public sealed record ToolsStatus(
+    bool JsignAvailable,
+    bool VerificationAvailable);
+
+/// <summary>
+/// Sanitized signing certificate metadata read from the hardware token.
+/// Never contains raw certificate bytes or private key material.
+/// </summary>
+public sealed record SigningCertificateStatus(
+    bool Valid,
+    string? NotAfter,
+    int? DaysRemaining,
+    bool? ThumbprintMatch);
+
+/// <summary>
+/// Minimal locked key-access instance entry for the health status endpoint.
+/// Contains no secrets or raw error details.
+/// </summary>
+public sealed record LockedInstanceEntry(
+    string KeyInstanceId,
+    string DisplayName,
+    DateTimeOffset? LockedAt);

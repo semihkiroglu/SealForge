@@ -168,6 +168,138 @@
                 </MudPaper>
             </MudItem>
         </MudGrid>
+
+        @* ── Token Health Group ────────────────────────────── *@
+        <section class="sf-health-section">
+            <div class="sf-health-section-header">
+                <div>
+                    <MudText Typo="Typo.h6">Token health</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Hardware signing token, certificate, timestamp authority, and tooling status.
+                    </MudText>
+                </div>
+            </div>
+
+            <MudGrid Class="sf-health-grid" Spacing="3">
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                              data-testid="health-card-token">
+                        <div class="sf-health-card__body"
+                             @onclick="@(() => OpenTokenDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTokenDialogAsync))"
+                             tabindex="0" role="button">
+                            <div class="sf-health-card__header">
+                                <div class="sf-health-card__title-group">
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Token" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">Token</span>
+                                </div>
+                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
+                                    @GetStatusLabel(TokenEntry)
+                                </MudChip>
+                            </div>
+                            <span class="sf-health-card__value">@GetTokenValue()</span>
+                            @if (GetLockedCount() > 0)
+                            {
+                                <MudChip T="string" Color="Color.Warning" Size="Size.Small" Variant="Variant.Outlined">
+                                    @GetLockedCount() locked
+                                </MudChip>
+                            }
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TokenEntry)
+                            </MudText>
+                            <div class="sf-health-card__updated">
+                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                                Updated @LastUpdatedLabel
+                            </div>
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                              data-testid="health-card-signing-cert">
+                        <div class="sf-health-card__body"
+                             @onclick="@(() => OpenSigningCertDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenSigningCertDialogAsync))"
+                             tabindex="0" role="button">
+                            <div class="sf-health-card__header">
+                                <div class="sf-health-card__title-group">
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">Signing certificate</span>
+                                </div>
+                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
+                                    @GetStatusLabel(TokenEntry)
+                                </MudChip>
+                            </div>
+                            <span class="sf-health-card__value">@GetSigningCertValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TokenEntry)
+                            </MudText>
+                            <div class="sf-health-card__updated">
+                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                                Updated @LastUpdatedLabel
+                            </div>
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                              data-testid="health-card-tsa">
+                        <div class="sf-health-card__body"
+                             @onclick="@(() => OpenTsaDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
+                             tabindex="0" role="button">
+                            <div class="sf-health-card__header">
+                                <div class="sf-health-card__title-group">
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">Timestamp authority</span>
+                                </div>
+                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
+                                    @GetStatusLabel(TokenEntry)
+                                </MudChip>
+                            </div>
+                            <span class="sf-health-card__value">@GetTsaValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TokenEntry)
+                            </MudText>
+                            <div class="sf-health-card__updated">
+                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                                Updated @LastUpdatedLabel
+                            </div>
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                              data-testid="health-card-tools">
+                        <div class="sf-health-card__body"
+                             @onclick="@(() => OpenToolsDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenToolsDialogAsync))"
+                             tabindex="0" role="button">
+                            <div class="sf-health-card__header">
+                                <div class="sf-health-card__title-group">
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Build" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">Signing tools</span>
+                                </div>
+                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
+                                    @GetStatusLabel(TokenEntry)
+                                </MudChip>
+                            </div>
+                            <span class="sf-health-card__value">@GetToolsValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TokenEntry)
+                            </MudText>
+                            <div class="sf-health-card__updated">
+                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                                Updated @LastUpdatedLabel
+                            </div>
+                        </div>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </section>
     }
 
     @if (_warnings is not null)
@@ -258,6 +390,7 @@
     private HealthReportEntry? WorkerEntry => GetEntry("worker");
     private HealthReportEntry? DiskEntry => GetEntry("disk-space");
     private HealthReportEntry? TlsEntry => GetEntry("tls_certificate");
+    private HealthReportEntry? TokenEntry => GetEntry("token-health");
     private string LastUpdatedLabel => _lastUpdatedAt.HasValue
         ? _lastUpdatedAt.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
         : "—";
@@ -770,5 +903,152 @@
         };
 
         await DialogService.ShowAsync<HealthCardDetailsDialog>(title, parameters, options);
+    }
+
+    // ── Token health value helpers ──────────────────────────
+
+    private string GetTokenValue()
+    {
+        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
+        if (string.IsNullOrWhiteSpace(tokenStatus) || tokenStatus == "Unavailable")
+            return "Unavailable";
+
+        return tokenStatus switch
+        {
+            "Detected" => "Detected",
+            "NotDetected" => "Not detected",
+            "NotConfigured" => "Not configured",
+            _ => "Unavailable"
+        };
+    }
+
+    private int GetLockedCount()
+    {
+        return (int?)GetDataLong(TokenEntry, "lockedInstanceCount") ?? 0;
+    }
+
+    private string GetSigningCertValue()
+    {
+        var valid = GetDataBoolean(TokenEntry?.Data, "signingCertificateValid");
+        var days = (int?)GetDataLong(TokenEntry, "signingCertificateDaysRemaining");
+
+        if (valid is null)
+            return "Not observed";
+
+        if (valid == false && days <= 0)
+            return "Expired";
+
+        if (valid == false)
+            return "Invalid";
+
+        if (days <= 30 && days > 0)
+            return $"Expiring soon";
+
+        if (days > 0)
+            return $"Valid · {days} days";
+
+        return "Valid";
+    }
+
+    private string GetTsaValue()
+    {
+        var reachable = GetDataBoolean(TokenEntry?.Data, "timestampReachable");
+        var url = GetDataString(TokenEntry, "timestampUrl");
+
+        if (string.IsNullOrWhiteSpace(url))
+            return "Not configured";
+
+        return reachable == true ? "Reachable" : "Unreachable";
+    }
+
+    private string GetToolsValue()
+    {
+        var ready = GetDataBoolean(TokenEntry?.Data, "toolsReady");
+        return ready == true ? "Ready" : "Unavailable";
+    }
+
+    // ── Token dialog handlers ───────────────────────────────
+
+    private async Task OpenTokenDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Token status", GetTokenValue()),
+            new("PIN", GetDataBoolean(TokenEntry?.Data, "pinConfigured") == true ? "Configured" : "Missing"),
+            new("Module configured", GetDataBoolean(TokenEntry?.Data, "moduleConfigured") == true ? "Yes" : "No"),
+            new("Module available", GetDataBoolean(TokenEntry?.Data, "moduleAvailable") == true ? "Yes" : "No"),
+            new("Token label", GetDataString(TokenEntry, "tokenLabel") != "—" ? GetDataString(TokenEntry, "tokenLabel") : "—"),
+            new("Serial number", GetDataString(TokenEntry, "tokenSerialNumber") != "—" ? GetDataString(TokenEntry, "tokenSerialNumber") : "—")
+        };
+
+        // Add locked instances list
+        var lockedData = GetNestedData(TokenEntry, "lockedInstances");
+        if (lockedData is System.Collections.IList lockedList && lockedList.Count > 0)
+        {
+            foreach (var item in lockedList)
+            {
+                if (item is IReadOnlyDictionary<string, object> dict)
+                {
+                    var displayName = GetDataString(dict, "displayName") ?? "—";
+                    var lockedAt = GetDataString(dict, "lockedAt");
+                    details.Add(new($"Locked: {displayName}",
+                        FormatTimestamp(lockedAt)));
+                }
+            }
+        }
+        else if (GetLockedCount() == 0)
+        {
+            details.Add(new("Locked instances", "None"));
+        }
+
+        var inlineAlert = GetLockedCount() > 0
+            ? $"{GetLockedCount()} key access instance(s) are locked and require admin review."
+            : null;
+
+        await ShowCardDetailsDialogAsync("Token", "token", TokenEntry, details, inlineAlert);
+    }
+
+    private async Task OpenSigningCertDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Valid until",
+                FormatTimestamp(GetDataString(TokenEntry, "signingCertificateNotAfter"))),
+            new("Days remaining",
+                GetDataString(TokenEntry, "signingCertificateDaysRemaining") != "—"
+                    ? GetDataString(TokenEntry, "signingCertificateDaysRemaining")
+                    : "—"),
+            new("Thumbprint match",
+                GetDataString(TokenEntry, "signingCertificateThumbprintMatch") switch
+                {
+                    "True" => "Yes",
+                    "False" => "No",
+                    _ => "Not observed"
+                })
+        };
+
+        await ShowCardDetailsDialogAsync("Signing certificate", "signing-cert", TokenEntry, details);
+    }
+
+    private async Task OpenTsaDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl")),
+            new("Reachable", GetDataBoolean(TokenEntry?.Data, "timestampReachable") == true ? "Yes" : "No")
+        };
+
+        await ShowCardDetailsDialogAsync("Timestamp authority", "tsa", TokenEntry, details);
+    }
+
+    private async Task OpenToolsDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("Jsign", GetDataBoolean(TokenEntry?.Data, "jsignAvailable") == true ? "Ready" : "Missing"),
+            new("Verification", GetDataBoolean(TokenEntry?.Data, "verificationAvailable") == true ? "Ready" : "Missing")
+        };
+
+        await ShowCardDetailsDialogAsync("Signing tools", "tools", TokenEntry, details);
     }
 }
