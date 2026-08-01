@@ -52,11 +52,11 @@
         <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
-                          data-testid="health-card-postgres"
-                          OnClick="@(() => OpenPostgresDialogAsync())"
-                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenPostgresDialogAsync))"
-                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
-                    <div class="sf-health-card__body">
+                          data-testid="health-card-postgres">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenPostgresDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenPostgresDialogAsync))"
+                         tabindex="0" role="button">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
@@ -83,11 +83,11 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0"
-                          data-testid="health-card-worker"
-                          OnClick="@(() => OpenWorkerDialogAsync())"
-                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenWorkerDialogAsync))"
-                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
-                    <div class="sf-health-card__body">
+                          data-testid="health-card-worker">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenWorkerDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenWorkerDialogAsync))"
+                         tabindex="0" role="button">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" /></span>
@@ -114,11 +114,11 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0"
-                          data-testid="health-card-disk"
-                          OnClick="@(() => OpenDiskDialogAsync())"
-                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenDiskDialogAsync))"
-                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
-                    <div class="sf-health-card__body">
+                          data-testid="health-card-disk">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenDiskDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenDiskDialogAsync))"
+                         tabindex="0" role="button">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
@@ -145,11 +145,11 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0"
-                          data-testid="health-card-tls"
-                          OnClick="@(() => OpenTlsDialogAsync())"
-                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTlsDialogAsync))"
-                          @attributes="@(new Dictionary<string, object> { ["tabindex"] = "0", ["role"] = "button" })">
-                    <div class="sf-health-card__body">
+                          data-testid="health-card-tls">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenTlsDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTlsDialogAsync))"
+                         tabindex="0" role="button">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" /></span>
