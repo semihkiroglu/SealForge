@@ -19,9 +19,9 @@
 <div class="sf-health-page">
     <div class="sf-health-header">
         <div>
-            <MudText Typo="Typo.h4" GutterBottom="true">System health</MudText>
+            <MudText Typo="Typo.h4" GutterBottom="true">Health</MudText>
             <MudText Typo="Typo.body1" Class="mud-text-secondary">
-                Live status of the system's core services and dependencies.
+                Live status of the system's core services, dependencies, and token infrastructure.
             </MudText>
         </div>
         <div class="sf-health-actions">
@@ -49,7 +49,16 @@
 
     @if (_healthReport is not null)
     {
-        <MudGrid Class="sf-health-grid" Spacing="3">
+        <section class="sf-health-section">
+            <div class="sf-health-section-header">
+                <div>
+                    <MudText Typo="Typo.h5" GutterBottom="true">System health</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Live status of the system's core services and dependencies.
+                    </MudText>
+                </div>
+            </div>
+            <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
                           data-testid="health-card-postgres">
@@ -168,12 +177,13 @@
                 </MudPaper>
             </MudItem>
         </MudGrid>
+        </section>
 
         @* ── Token Health Group ────────────────────────────── *@
         <section class="sf-health-section">
             <div class="sf-health-section-header">
                 <div>
-                    <MudText Typo="Typo.h6">Token health</MudText>
+                    <MudText Typo="Typo.h5" GutterBottom="true">Token health</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
                         Hardware signing token, certificate, timestamp authority, and tooling status.
                     </MudText>
@@ -650,6 +660,26 @@
     private static object? GetDataValue(IReadOnlyDictionary<string, object>? data, string key) =>
         data is not null && data.TryGetValue(key, out var value) ? value : null;
 
+    private static long? ToLong(object? value)
+    {
+        if (value is null)
+            return null;
+        if (value is long longValue)
+            return longValue;
+        if (value is int intValue)
+            return intValue;
+        if (value is double doubleValue && double.IsFinite(doubleValue))
+            return (long)doubleValue;
+
+        return long.TryParse(
+            Convert.ToString(value, CultureInfo.InvariantCulture),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var parsed)
+            ? parsed
+            : null;
+    }
+
     private static IReadOnlyDictionary<string, object>? GetNestedData(
         HealthReportEntry? entry,
         string key)
@@ -816,23 +846,25 @@
             new("Check", "Connection")
         };
 
-        // pgdata volume usage (when available)
+        // pgdata volume usage (when available) — same volume presentation as the Disk dialog
+        var volumes = new List<HealthVolumeMetric>();
         var pgdataVolume = GetNestedData(PostgresEntry, "pgdataVolume");
-        var pgdataUsedPct = GetDataDouble(pgdataVolume, "usedPercentage");
-        if (pgdataUsedPct.HasValue)
+        if (pgdataVolume is not null)
         {
-            details.Add(new("Data volume usage", $"{pgdataUsedPct.Value:0.##}%"));
-        }
-        else
-        {
-            details.Add(new("Data volume usage", "—"));
+            volumes.Add(new HealthVolumeMetric(
+                "Data volume",
+                GetDataString(pgdataVolume, "path") ?? "",
+                ToLong(GetDataValue(pgdataVolume, "totalBytes")),
+                ToLong(GetDataValue(pgdataVolume, "availableBytes")),
+                GetDataDouble(pgdataVolume, "usedPercentage")));
         }
 
+        var pgdataUsedPct = GetDataDouble(pgdataVolume, "usedPercentage");
         var inlineAlert = pgdataUsedPct is >= 90d
             ? $"PostgreSQL data volume usage is at {pgdataUsedPct.Value:0.##}%."
             : null;
 
-        await ShowCardDetailsDialogAsync("PostgreSQL", "postgres", PostgresEntry, details, inlineAlert);
+        await ShowCardDetailsDialogAsync("PostgreSQL", "postgres", PostgresEntry, details, inlineAlert, volumes);
     }
 
     private async Task OpenWorkerDialogAsync()
@@ -884,7 +916,8 @@
         string cardType,
         HealthReportEntry? entry,
         List<DetailItem> details,
-        string? inlineAlert = null)
+        string? inlineAlert = null,
+        List<HealthVolumeMetric>? volumes = null)
     {
         var parameters = new DialogParameters<HealthCardDetailsDialog>
         {
@@ -893,7 +926,8 @@
             { d => d.StatusLabel, GetStatusLabel(entry) },
             { d => d.StatusColor, GetStatusColor(entry) },
             { d => d.DetailItems, details },
-            { d => d.InlineAlert, inlineAlert }
+            { d => d.InlineAlert, inlineAlert },
+            { d => d.Volumes, volumes ?? [] }
         };
 
         var options = new DialogOptions
