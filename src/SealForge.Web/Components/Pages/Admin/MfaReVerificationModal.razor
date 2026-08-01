@@ -9,7 +9,7 @@
        MudAppBar), which trapped it at 64px — the modal appeared near the top
        of the screen. .mud-overlay { height: 100vh } in app.css guarantees a
        full-viewport box + flex centering. *@
-    <MudOverlay Visible="true">
+    <MudOverlay Visible="true" Class="sf-mfa-overlay">
         <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card--sm sf-mfa-modal" data-testid="mfa-reverification-modal">
             <MudText Typo="Typo.h5">Fresh MFA verification required</MudText>
             <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">

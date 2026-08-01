@@ -883,8 +883,10 @@ html[data-theme-mode="light"] {
 
 /* MFA re-verification modal — MudOverlay is display:flex + align/justify center
    (fixed, full-viewport), so the paper centers by itself. Keep it out of the
-   way: no custom positioning that fights the flex centering. The MudPortal in
-   the component lifts it out of the appbar box. */
+   way: no custom positioning that fights the flex centering. */
+.sf-mfa-overlay {
+    background-color: rgba(33, 33, 33, 0.5); /* backdrop, matching MudDialog scrim */
+}
 .sf-mfa-modal {
     margin: 0;
     max-height: calc(100vh - 160px);
