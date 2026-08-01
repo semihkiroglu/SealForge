@@ -34,6 +34,7 @@
                 <MudChip T="string" Color="Color.Error" Size="Size.Small" Class="mr-2">Admin</MudChip>
             </Authorized>
         </AuthorizeView>
+        <SessionStatusButton />
         <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                        Color="Color.Inherit"
                        OnClick="ToggleThemeAsync"
@@ -110,11 +111,6 @@
                         </div>
                     </ChildContent>
                 </MudMenu>
-            </Authorized>
-        </AuthorizeView>
-        <AuthorizeView>
-            <Authorized>
-                <SessionStatusButton />
             </Authorized>
         </AuthorizeView>
         <AuthorizeView>

@@ -23,16 +23,13 @@
         <ActivatorContent Context="menuCtx">
             <MudButton Variant="Variant.Text"
                        Color="Color.Inherit"
-                       Class="@ActivatorCssClass"
+                       Class="sf-session-activator"
                        OnClick="@menuCtx.ToggleAsync"
                        aria-label="Session status">
-                @if (_showWarning)
-                {
-                    <MudIcon Icon="@Icons.Material.Filled.Warning"
-                             Size="Size.Small"
-                             Class="sf-session-warning-icon" />
-                }
                 <span class="sf-session-time">@_displayTime</span>
+                <MudIcon Icon="@ActivatorIcon"
+                         Size="Size.Small"
+                         Class="sf-session-activator-icon" />
             </MudButton>
         </ActivatorContent>
         <ChildContent>
@@ -517,6 +514,13 @@
             return cls;
         }
     }
+
+    // Activator icon: clock by default, warning triangle when a warning is shown
+    // (icon swap + orange/red tinting stay as before).
+    private string ActivatorIcon =>
+        _showWarning || _isError
+            ? Icons.Material.Filled.Warning
+            : Icons.Material.Outlined.AccessTime;
 
     private static string GetRowClass(Severity severity) => severity switch
     {

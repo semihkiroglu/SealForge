@@ -1070,29 +1070,33 @@ html[data-theme-mode="light"] {
 .sf-session-activator {
     display: inline-flex !important;
     align-items: center;
-    gap: .35rem;
+    gap: .45rem;
     min-width: auto !important;
-    padding: .25rem .5rem !important;
+    padding: .42rem .9rem !important;
     font-variant-numeric: tabular-nums;
     text-transform: none !important;
-    font-size: .8125rem;
+    font-size: .875rem;
     font-weight: 600;
     letter-spacing: .02em;
-    border-radius: var(--sf-radius-sm);
+    border-radius: 999px;
+    background: var(--mud-palette-action-default-hover);
+    line-height: 1;
     transition: color .15s ease, background .15s ease;
 }
 .sf-session-activator:hover {
-    background: var(--mud-palette-action-default-hover);
+    background: var(--mud-palette-actions-default);
 }
 .sf-session-activator--warning {
     color: var(--mud-palette-warning) !important;
+    background: color-mix(in srgb, var(--mud-palette-warning) 14%, transparent);
 }
 .sf-session-activator--error {
     color: var(--mud-palette-error) !important;
+    background: color-mix(in srgb, var(--mud-palette-error) 14%, transparent);
 }
-.sf-session-warning-icon {
+.sf-session-activator-icon {
     flex: 0 0 auto;
-    font-size: 1rem;
+    font-size: 1.1rem;
 }
 .sf-session-time {
     line-height: 1;
