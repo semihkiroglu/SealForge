@@ -576,6 +576,12 @@ html[data-theme-mode="light"] {
     margin-bottom: 2.5rem;
 }
 
+/* Two 4-card grids share one section (no subgroup headings) — keep breathing
+   room between the grids. */
+.sf-health-grid + .sf-health-grid {
+    margin-top: 2.5rem;
+}
+
 .sf-health-actions {
     display: flex;
     flex-wrap: wrap;

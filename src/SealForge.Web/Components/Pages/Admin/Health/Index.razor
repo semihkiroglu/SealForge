@@ -50,11 +50,6 @@
     @if (_healthReport is not null)
     {
         <section class="sf-health-section">
-            <div class="sf-health-section-header">
-                <div>
-                    <MudText Typo="Typo.h5" Class="mb-3">System health</MudText>
-                </div>
-            </div>
             <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
@@ -174,16 +169,8 @@
                 </MudPaper>
             </MudItem>
         </MudGrid>
-        </section>
 
         @* ── Token Health Group ────────────────────────────── *@
-        <section class="sf-health-section">
-            <div class="sf-health-section-header">
-                <div>
-                    <MudText Typo="Typo.h5" Class="mb-3">Token health</MudText>
-                </div>
-            </div>
-
             <MudGrid Class="sf-health-grid" Spacing="3">
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
