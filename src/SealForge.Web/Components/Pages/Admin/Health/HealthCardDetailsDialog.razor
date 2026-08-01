@@ -11,7 +11,38 @@
         </div>
     </TitleContent>
     <DialogContent>
-        @if (CardType is "disk" or "postgres")
+        @if (DetailItems.Count > 0)
+        {
+            <div class="sf-health-detail-grid">
+                @if (CardType == "worker")
+                {
+                    <div class="sf-health-detail-grid--full">
+                        <span>@DetailItems[0].Label</span>
+                        <strong>@DetailItems[0].Value</strong>
+                    </div>
+                    <div>
+                        <span>@DetailItems[1].Label</span>
+                        <strong>@DetailItems[1].Value</strong>
+                    </div>
+                    <div>
+                        <span>@DetailItems[2].Label</span>
+                        <strong>@DetailItems[2].Value</strong>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var item in DetailItems)
+                    {
+                        <div>
+                            <span>@item.Label</span>
+                            <strong>@item.Value</strong>
+                        </div>
+                    }
+                }
+            </div>
+        }
+
+        @if (Volumes.Count > 0)
         {
             <div class="sf-health-volume-list">
                 @foreach (var volume in Volumes)
@@ -30,18 +61,6 @@
                             <span>Total @FormatBytes(volume.TotalBytes)</span>
                             <span>Available @FormatBytes(volume.AvailableBytes)</span>
                         </div>
-                    </div>
-                }
-            </div>
-        }
-        else
-        {
-            <div class="sf-health-detail-grid">
-                @foreach (var item in DetailItems)
-                {
-                    <div>
-                        <span>@item.Label</span>
-                        <strong>@item.Value</strong>
                     </div>
                 }
             </div>
