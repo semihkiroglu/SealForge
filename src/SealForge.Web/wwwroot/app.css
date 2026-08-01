@@ -572,6 +572,10 @@ html[data-theme-mode="light"] {
     margin-bottom: 1.5rem;
 }
 
+.sf-health-section {
+    margin-bottom: 2.5rem;
+}
+
 .sf-health-actions {
     display: flex;
     flex-wrap: wrap;
