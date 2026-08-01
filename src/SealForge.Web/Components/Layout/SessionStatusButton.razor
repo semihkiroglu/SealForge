@@ -210,6 +210,12 @@
         {
             _idleDeadline = refreshDeadlines.IdleDeadline;
             _lastIdleDeadline = refreshDeadlines.IdleDeadline;
+            // GEN-121: Refresh the effective deadline too — GEN-119 only pulled
+            // _idleDeadline, but the outer _displayTime reads _effectiveRemaining
+            // which depends on _effectiveDeadline (set once at init). Without
+            // this refresh, the outer countdown stayed stale while the inner
+            // dropdown idle row refreshed correctly.
+            _effectiveDeadline = SessionManagement.GetEffectiveDeadline(refreshState.User, now);
             UpdateRemaining(now); // recompute immediately with the refreshed deadline
         }
 

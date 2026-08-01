@@ -1070,9 +1070,9 @@ html[data-theme-mode="light"] {
 .sf-session-activator {
     display: inline-flex !important;
     align-items: center;
-    gap: .45rem;
+    gap: .6rem;
     min-width: auto !important;
-    padding: .42rem .9rem !important;
+    padding: .2rem .65rem !important;
     font-variant-numeric: tabular-nums;
     text-transform: none !important;
     font-size: .875rem;
