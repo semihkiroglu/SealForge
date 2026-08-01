@@ -723,7 +723,7 @@
 
     private string GetTlsSelfSignedLabel() =>
         _tlsStatus?.CachedMetadata is null
-            ? "—"
+            ? "Not observed"
             : _tlsStatus.CachedMetadata.SelfSigned ? "Yes" : "No";
 
     private string GetTlsFingerprintLabel()
