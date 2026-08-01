@@ -14,6 +14,10 @@
 <MudSnackbarProvider />
 <MudPopoverProvider />
 
+@* Session coordinator: watches for revalidation-driven auth loss and triggers
+   full-load sign-out navigation to clear the cookie server-side. *@
+<SessionCoordinator />
+
 <MudLayout>
     <MudAppBar Elevation="0" Class="sf-appbar">
         <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"

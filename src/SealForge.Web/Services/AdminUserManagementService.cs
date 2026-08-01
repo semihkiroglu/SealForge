@@ -15,6 +15,7 @@ public sealed class AdminUserManagementService : IUserManagementService
 
     private readonly SealForgeDbContext _db;
     private readonly IAdminActionAuthorizationService _authorizationService;
+    private readonly ISessionAuthorizationGuard _sessionGuard;
     private readonly IAuditService _auditService;
     private readonly ISessionActivityStore _sessionStore;
     private readonly PasswordHasher<User> _passwordHasher = new();
@@ -22,11 +23,13 @@ public sealed class AdminUserManagementService : IUserManagementService
     public AdminUserManagementService(
         SealForgeDbContext db,
         IAdminActionAuthorizationService authorizationService,
+        ISessionAuthorizationGuard sessionGuard,
         IAuditService auditService,
         ISessionActivityStore sessionStore)
     {
         _db = db;
         _authorizationService = authorizationService;
+        _sessionGuard = sessionGuard;
         _auditService = auditService;
         _sessionStore = sessionStore;
     }
@@ -36,6 +39,11 @@ public sealed class AdminUserManagementService : IUserManagementService
         bool enabled,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
@@ -86,6 +94,11 @@ public sealed class AdminUserManagementService : IUserManagementService
         bool isAdmin,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
@@ -140,6 +153,11 @@ public sealed class AdminUserManagementService : IUserManagementService
         string? realmName,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;

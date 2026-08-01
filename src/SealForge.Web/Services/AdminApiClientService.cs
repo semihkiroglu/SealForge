@@ -17,17 +17,20 @@ public sealed class AdminApiClientService
     private readonly SealForgeDbContext _db;
     private readonly IApiKeyCredentialService _credentialService;
     private readonly IAdminActionAuthorizationService _authorizationService;
+    private readonly ISessionAuthorizationGuard _sessionGuard;
     private readonly IAuditService _auditService;
 
     public AdminApiClientService(
         SealForgeDbContext db,
         IApiKeyCredentialService credentialService,
         IAdminActionAuthorizationService authorizationService,
+        ISessionAuthorizationGuard sessionGuard,
         IAuditService auditService)
     {
         _db = db;
         _credentialService = credentialService;
         _authorizationService = authorizationService;
+        _sessionGuard = sessionGuard;
         _auditService = auditService;
     }
 
@@ -42,6 +45,11 @@ public sealed class AdminApiClientService
         string? ipAllowlist,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return null;
+
         var authFailure = await AuthorizeAsync(cancellationToken);
         if (authFailure != null)
             return null;
@@ -82,6 +90,11 @@ public sealed class AdminApiClientService
     /// </summary>
     public async Task<bool> DisableAsync(Guid clientId, CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return false;
+
         var authFailure = await AuthorizeAsync(cancellationToken);
         if (authFailure != null)
             return false;
@@ -116,6 +129,11 @@ public sealed class AdminApiClientService
     /// </summary>
     public async Task<bool> EnableAsync(Guid clientId, CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return false;
+
         var authFailure = await AuthorizeAsync(cancellationToken);
         if (authFailure != null)
             return false;
@@ -153,6 +171,11 @@ public sealed class AdminApiClientService
         Guid clientId,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return null;
+
         var authFailure = await AuthorizeAsync(cancellationToken);
         if (authFailure != null)
             return null;

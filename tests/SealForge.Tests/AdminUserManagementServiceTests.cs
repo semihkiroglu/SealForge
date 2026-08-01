@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -232,7 +233,8 @@ public sealed class AdminUserManagementServiceTests
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
         IAuditService auditService) =>
-        new(db, new StubAdminActionAuthorizationService(authorization), auditService,
+        new(db, new StubAdminActionAuthorizationService(authorization),
+            new StubSessionAuthorizationGuard(), auditService,
             new StubSessionActivityStore());
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
@@ -286,4 +288,22 @@ internal sealed class StubSessionActivityStore : ISessionActivityStore
     public bool MarkAudited(string sid) => true;
     public SessionActivityEntry? GetEntry(string sid) => null;
     public int RevokeAllForUser(Guid userId, string reason) => 0;
+}
+
+internal sealed class StubSessionAuthorizationGuard : ISessionAuthorizationGuard
+{
+    public Task<SessionGuardResult> AuthorizeAsync(
+        string category,
+        bool requireAdmin = true,
+        bool requireMfaFresh = true,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new SessionGuardResult(true, null));
+
+    public Task<SessionGuardResult> AuthorizeAsync(
+        ClaimsPrincipal principal,
+        string category,
+        bool requireAdmin = true,
+        bool requireMfaFresh = true,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new SessionGuardResult(true, null));
 }
