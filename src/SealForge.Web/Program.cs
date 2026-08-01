@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.Dtos;
@@ -253,10 +254,23 @@ builder.Services
 
                 // Validate user security stamp against DB — reject if user missing,
                 // disabled, or stamp has been rotated (session revoked).
+                // Fail-closed: when the DB is unreachable the stamp cannot be
+                // verified — reject the principal instead of letting the
+                // request surface a 500 (the DB-down middleware redirects
+                // interactive requests to /database-unavailable shortly after).
                 var validator = context.HttpContext.RequestServices
                     .GetRequiredService<SecurityStampValidator>();
-                var stampResult = await validator.ValidateAsync(principal);
-                if (!stampResult.IsValid)
+                try
+                {
+                    var stampResult = await validator.ValidateAsync(principal);
+                    if (!stampResult.IsValid)
+                    {
+                        context.RejectPrincipal();
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is NpgsqlException or System.Data.Common.DbException
+                    || ex.InnerException is NpgsqlException or System.Data.Common.DbException)
                 {
                     context.RejectPrincipal();
                     return;
@@ -432,6 +446,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+// DB-down gate runs BEFORE authentication: the cookie security-stamp
+// validator hits the DB without a try/catch (SecurityStampValidator.cs),
+// so a down DB would throw 500 inside OnValidatePrincipal before any
+// post-auth middleware could redirect. Snapshot-based check is DB-free.
+app.UseMiddleware<DatabaseUnavailableMiddleware>();
 // Serve real static/component assets before the setup gate so fingerprinted
 // paths don't need brittle entries in SetupRedirectMiddleware.AllowList.
 app.UseStaticFiles();

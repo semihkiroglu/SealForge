@@ -9,7 +9,7 @@ namespace SealForge.Web.Middleware;
 /// itself never touches the database on the hot path.
 ///
 /// Exempted paths (pass through unconditionally):
-///   /health /login /setup /database-unavailable
+///   /health /login /database-unavailable
 ///   static assets (/css /js /lib /favicon etc.)
 ///   any path with a file extension
 ///
@@ -24,8 +24,10 @@ public sealed class DatabaseUnavailableMiddleware
     [
         "/health",
         "/login",
-        "/setup",
         "/database-unavailable",
+        // API clients get structured error responses (e.g. 503 + error code)
+        // from the endpoints themselves; a 302 would break their semantics.
+        "/api",
         "/css",
         "/js",
         "/lib",

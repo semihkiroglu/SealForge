@@ -211,10 +211,21 @@
     {
         SetInitialMessageFromQuery();
 
-        if (await InitialSetupService.IsSetupRequiredAsync(DbContext))
+        // Fail-open: if the setup status cannot be read (database down), assume
+        // setup is complete and continue — LoadRealmsAsync below surfaces the
+        // friendly database-unavailable state instead of a 500.
+        try
         {
-            Navigation.NavigateTo("/setup", forceLoad: true);
-            return;
+            if (await InitialSetupService.IsSetupRequiredAsync(DbContext))
+            {
+                Navigation.NavigateTo("/setup", forceLoad: true);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is NpgsqlException or System.Data.Common.DbException
+            or InvalidOperationException)
+        {
+            // database unreachable — fall through to LoadRealmsAsync
         }
 
         await LoadRealmsAsync();
@@ -236,8 +247,12 @@
             LoginRealms = await LoginService.GetLoginRealmsAsync();
             SelectedRealmId = LoginRealms.FirstOrDefault()?.Id ?? Guid.Empty;
         }
-        catch (NpgsqlException)
+        catch (Exception ex) when (ex is NpgsqlException or System.Data.Common.DbException
+            || ex.InnerException is NpgsqlException or System.Data.Common.DbException)
         {
+            // EF Core's Npgsql execution strategy wraps connection failures in
+            // InvalidOperationException with the NpgsqlException as inner —
+            // check both levels so a real DB outage lands on the friendly state.
             DatabaseUnavailable = true;
         }
         catch (Exception ex)
