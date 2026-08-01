@@ -874,8 +874,8 @@ html[data-theme-mode="light"] {
    which pushed our dialogs underneath the sidebar. 100 matches the MudDialogProvider level. */
 .mud-overlay {
     z-index: 100;
-    height: 100vh; /* guarantee full-viewport overlay (MudPortal wrapper can
-                      collapse the containing box otherwise) */
+    height: 100vh; /* guarantee full-viewport overlay — without it an overlay
+                      rendered inside the appbar collapses to the appbar box */
 }
 .sf-dialog-card--sm {
     max-width: 420px;
