@@ -51,8 +51,7 @@ public sealed class DriveInfoDiskSpaceProbe : IDiskSpaceProbe
 
 /// <summary>
 /// Checks artifact storage capacity. Reaching 90% usage is degraded;
-/// inability to inspect a volume is unhealthy. PostgreSQL data volume
-/// is included when PgDataPath is configured.
+/// inability to inspect a volume is unhealthy.
 /// </summary>
 public sealed class DiskSpaceHealthCheck : IHealthCheck
 {
@@ -96,34 +95,6 @@ public sealed class DiskSpaceHealthCheck : IHealthCheck
                 volumes[name] = new Dictionary<string, object>
                 {
                     ["path"] = path,
-                    ["errorType"] = exception.GetType().Name
-                };
-            }
-        }
-
-        // PostgreSQL data volume — only checked when PgDataPath is configured
-        if (!string.IsNullOrWhiteSpace(_options.PgDataPath))
-        {
-            var pgdataPath = _options.PgDataPath;
-            try
-            {
-                var snapshot = _probe.GetSnapshot(pgdataPath);
-                var usedFraction = snapshot.UsedFraction;
-                degraded |= usedFraction >= _options.DegradedUsageThreshold;
-                volumes["pgdata"] = new Dictionary<string, object>
-                {
-                    ["path"] = pgdataPath,
-                    ["totalBytes"] = snapshot.TotalBytes,
-                    ["availableBytes"] = snapshot.AvailableBytes,
-                    ["usedPercentage"] = Math.Round(usedFraction * 100d, 2)
-                };
-            }
-            catch (Exception exception)
-            {
-                unavailableVolumes.Add("pgdata");
-                volumes["pgdata"] = new Dictionary<string, object>
-                {
-                    ["path"] = pgdataPath,
                     ["errorType"] = exception.GetType().Name
                 };
             }
