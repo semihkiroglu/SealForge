@@ -105,7 +105,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<NpgsqlHealthCheck>("postgres", failureStatus: HealthStatus.Unhealthy)
     .AddCheck<WorkerLivenessHealthCheck>("worker", failureStatus: HealthStatus.Degraded)
     .AddCheck<DiskSpaceHealthCheck>("disk-space", failureStatus: HealthStatus.Degraded)
-    .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded);
+    .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded)
+    .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded);
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
@@ -200,6 +201,12 @@ var workerStatusApiUrl = builder.Configuration["Worker:StatusApiUrl"]
 var workerStatusApiTimeoutSeconds = builder.Configuration.GetValue(
     "Worker:StatusApiTimeoutSeconds", 5);
 builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+});
+
+builder.Services.AddHttpClient("WorkerTokenHealth", client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));

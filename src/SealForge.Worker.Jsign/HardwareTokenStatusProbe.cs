@@ -1,7 +1,11 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Net.Pkcs11Interop.Common;
 using Net.Pkcs11Interop.HighLevelAPI;
 using SealForge.Application.Dtos;
+using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Worker.Jsign;
 
@@ -12,13 +16,23 @@ namespace SealForge.Worker.Jsign;
 public sealed class HardwareTokenStatusProbe
 {
     private readonly JsignOptions _options;
+    private readonly AuthenticodeVerificationOptions _verificationOptions;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IServiceScopeFactory _scopeFactory;
 
-    public HardwareTokenStatusProbe(JsignOptions options)
+    public HardwareTokenStatusProbe(
+        JsignOptions options,
+        AuthenticodeVerificationOptions verificationOptions,
+        IHttpClientFactory httpClientFactory,
+        IServiceScopeFactory scopeFactory)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _verificationOptions = verificationOptions ?? throw new ArgumentNullException(nameof(verificationOptions));
+        _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
-    public Task<HardwareTokenStatusResponse> GetStatusAsync(
+    public async Task<HardwareTokenStatusResponse> GetStatusAsync(
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -26,27 +40,56 @@ public sealed class HardwareTokenStatusProbe
         var moduleConfigured = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath);
         var configuredThumbprint = NormalizeThumbprint(_options.CertificateThumbprint);
         var pinStatus = InspectPinSecretFile(_options.PinSecretFilePath);
+        var pinConfigured = pinStatus.Configured && pinStatus.Exists && pinStatus.Readable;
+
+        // Tools readiness (independent of token)
+        var toolsReady = CheckToolsReady();
+        var tools = new ToolsStatus(
+            JsignAvailable: CheckJsignAvailable(),
+            VerificationAvailable: CheckVerificationAvailable());
+
+        // TSA reachability (cheap probe)
+        var timestampUrl = _options.TimestampUrl;
+        var timestampReachable = !string.IsNullOrWhiteSpace(timestampUrl) &&
+            await ProbeTimestampAuthorityAsync(timestampUrl!, cancellationToken);
+
+        // Locked instances (from DB)
+        var lockedInstances = await GetLockedInstancesAsync(cancellationToken);
 
         if (!moduleConfigured)
         {
-            return Task.FromResult(CreateStatus(
+            return CreateStatus(
                 moduleConfigured: false,
                 moduleAvailable: false,
                 tokenDetected: false,
                 configuredThumbprint,
                 pinStatus,
-                message: "PKCS#11 module path is not configured."));
+                pinConfigured,
+                toolsReady,
+                tools,
+                timestampReachable,
+                timestampUrl,
+                signingCertificate: null,
+                lockedInstances,
+                message: "PKCS#11 module path is not configured.");
         }
 
         if (!TryOpenReadableFile(_options.Pkcs11ModulePath!, out _))
         {
-            return Task.FromResult(CreateStatus(
+            return CreateStatus(
                 moduleConfigured: true,
                 moduleAvailable: false,
                 tokenDetected: false,
                 configuredThumbprint,
                 pinStatus,
-                message: "PKCS#11 module is not available."));
+                pinConfigured,
+                toolsReady,
+                tools,
+                timestampReachable,
+                timestampUrl,
+                signingCertificate: null,
+                lockedInstances,
+                message: "PKCS#11 module is not available.");
         }
 
         try
@@ -61,20 +104,29 @@ public sealed class HardwareTokenStatusProbe
             var slot = library.GetSlotList(SlotsType.WithTokenPresent).FirstOrDefault();
             if (slot is null)
             {
-                return Task.FromResult(CreateStatus(
+                return CreateStatus(
                     moduleConfigured: true,
                     moduleAvailable: true,
                     tokenDetected: false,
                     configuredThumbprint,
                     pinStatus,
-                    message: "No token is present in the configured PKCS#11 module."));
+                    pinConfigured,
+                    toolsReady,
+                    tools,
+                    timestampReachable,
+                    timestampUrl,
+                    signingCertificate: null,
+                    lockedInstances,
+                    message: "No token is present in the configured PKCS#11 module.");
             }
 
             var tokenInfo = slot.GetTokenInfo();
             List<string> certificateThumbprints;
+            SigningCertificateStatus? signingCertificate = null;
             try
             {
-                certificateThumbprints = ReadCertificateThumbprints(slot, factories, cancellationToken);
+                (certificateThumbprints, signingCertificate) = ReadCertificateMetadata(
+                    slot, factories, configuredThumbprint, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -96,12 +148,19 @@ public sealed class HardwareTokenStatusProbe
                         configuredThumbprint,
                         StringComparison.OrdinalIgnoreCase));
 
-            return Task.FromResult(CreateStatus(
+            return CreateStatus(
                 moduleConfigured: true,
                 moduleAvailable: true,
                 tokenDetected: true,
                 configuredThumbprint,
                 pinStatus,
+                pinConfigured,
+                toolsReady,
+                tools,
+                timestampReachable,
+                timestampUrl,
+                signingCertificate,
+                lockedInstances,
                 tokenLabel: NullIfEmpty(tokenInfo.Label),
                 tokenSerialNumber: NullIfEmpty(tokenInfo.SerialNumber),
                 certificateThumbprints,
@@ -109,7 +168,7 @@ public sealed class HardwareTokenStatusProbe
                 matches,
                 message: configuredThumbprint is null
                     ? "Token detected, but certificate thumbprint is not configured."
-                    : "PKCS#11 token detected."));
+                    : "PKCS#11 token detected.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -117,13 +176,83 @@ public sealed class HardwareTokenStatusProbe
         }
         catch (Exception)
         {
-            return Task.FromResult(CreateStatus(
+            return CreateStatus(
                 moduleConfigured: true,
                 moduleAvailable: true,
                 tokenDetected: false,
                 configuredThumbprint,
                 pinStatus,
-                message: "PKCS#11 token status could not be queried."));
+                pinConfigured,
+                toolsReady,
+                tools,
+                timestampReachable,
+                timestampUrl,
+                signingCertificate: null,
+                lockedInstances,
+                message: "PKCS#11 token status could not be queried.");
+        }
+    }
+
+    private bool CheckToolsReady() =>
+        CheckJsignAvailable() && CheckVerificationAvailable();
+
+    private bool CheckJsignAvailable()
+    {
+        if (string.IsNullOrWhiteSpace(_options.ExecutablePath))
+            return false;
+        return File.Exists(_options.ExecutablePath);
+    }
+
+    private bool CheckVerificationAvailable()
+    {
+        var osslAvailable = !string.IsNullOrWhiteSpace(_verificationOptions.OsslsigncodeExecutablePath)
+            && File.Exists(_verificationOptions.OsslsigncodeExecutablePath);
+        var dotnetAvailable = !string.IsNullOrWhiteSpace(_verificationOptions.DotnetExecutablePath)
+            && File.Exists(_verificationOptions.DotnetExecutablePath);
+        return osslAvailable || dotnetAvailable;
+    }
+
+    private async Task<bool> ProbeTimestampAuthorityAsync(
+        string url,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var client = _httpClientFactory.CreateClient("TimestampProbe");
+            using var request = new HttpRequestMessage(HttpMethod.Head, url);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            using var response = await client.SendAsync(request, cts.Token);
+            // Any response (even 4xx) means the endpoint is reachable
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<IReadOnlyList<LockedInstanceEntry>> GetLockedInstancesAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var locked = await db.KeyAccessStates
+                .AsNoTracking()
+                .Where(k => k.IsLocked)
+                .OrderBy(k => k.LockedAt)
+                .Select(k => new LockedInstanceEntry(
+                    k.KeyInstanceId,
+                    k.DisplayName,
+                    k.LockedAt))
+                .ToListAsync(cancellationToken);
+            return locked;
+        }
+        catch
+        {
+            return Array.Empty<LockedInstanceEntry>();
         }
     }
 
@@ -133,6 +262,13 @@ public sealed class HardwareTokenStatusProbe
         bool tokenDetected,
         string? configuredThumbprint,
         PinSecretStatus pinStatus,
+        bool pinConfigured,
+        bool toolsReady,
+        ToolsStatus tools,
+        bool timestampReachable,
+        string? timestampUrl,
+        SigningCertificateStatus? signingCertificate,
+        IReadOnlyList<LockedInstanceEntry> lockedInstances,
         string? tokenLabel = null,
         string? tokenSerialNumber = null,
         IReadOnlyList<string>? certificateThumbprints = null,
@@ -166,17 +302,26 @@ public sealed class HardwareTokenStatusProbe
             PinSecretFileOwnerOnly: pinStatus.OwnerOnly,
             PinSecretFileHasContent: pinStatus.HasContent,
             Message: message,
-            CheckedAtUtc: DateTimeOffset.UtcNow);
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PinConfigured: pinConfigured,
+            ToolsReady: toolsReady,
+            Tools: tools,
+            TimestampReachable: timestampReachable,
+            TimestampUrl: timestampUrl,
+            SigningCertificate: signingCertificate,
+            LockedInstances: lockedInstances);
     }
 
-    private static List<string> ReadCertificateThumbprints(
+    private static (List<string> Thumbprints, SigningCertificateStatus? CertStatus) ReadCertificateMetadata(
         ISlot slot,
         Pkcs11InteropFactories factories,
+        string? configuredThumbprint,
         CancellationToken cancellationToken)
     {
         using var session = slot.OpenSession(SessionType.ReadOnly);
         var objects = FindCertificateObjects(session, factories);
         var thumbprints = new List<string>();
+        SigningCertificateStatus? certStatus = null;
 
         foreach (var objectHandle in objects)
         {
@@ -193,6 +338,12 @@ public sealed class HardwareTokenStatusProbe
                 var thumbprint = Convert.ToHexString(SHA1.HashData(value));
                 if (!thumbprints.Contains(thumbprint, StringComparer.OrdinalIgnoreCase))
                     thumbprints.Add(thumbprint);
+
+                // Try to parse X.509 certificate for expiry (first match wins)
+                if (certStatus is null)
+                {
+                    certStatus = ParseCertificateStatus(value, configuredThumbprint, thumbprint);
+                }
             }
             catch (Pkcs11Exception)
             {
@@ -204,7 +355,37 @@ public sealed class HardwareTokenStatusProbe
             }
         }
 
-        return thumbprints;
+        return (thumbprints, certStatus);
+    }
+
+    private static SigningCertificateStatus? ParseCertificateStatus(
+        byte[] derBytes,
+        string? configuredThumbprint,
+        string actualThumbprint)
+    {
+        try
+        {
+            using var cert = X509CertificateLoader.LoadCertificate(derBytes);
+            var now = DateTimeOffset.UtcNow;
+            var notAfter = cert.NotAfter.ToUniversalTime();
+            var valid = now < notAfter;
+            var daysRemaining = (int)(notAfter - now).TotalDays;
+            var thumbprintMatch = configuredThumbprint is not null
+                && string.Equals(
+                    NormalizeThumbprint(actualThumbprint),
+                    configuredThumbprint,
+                    StringComparison.OrdinalIgnoreCase);
+
+            return new SigningCertificateStatus(
+                Valid: valid,
+                NotAfter: notAfter.ToString("O"),
+                DaysRemaining: daysRemaining,
+                ThumbprintMatch: thumbprintMatch);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static List<IObjectHandle> FindCertificateObjects(
