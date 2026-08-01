@@ -99,6 +99,19 @@ public interface ISessionActivityStore
         bool securityStampValid);
 
     /// <summary>
+    /// Validates the session WITHOUT touching the activity timestamp.
+    /// Used by automatic background checks (e.g. the 30s revalidating
+    /// auth-state provider) that must NOT extend the idle deadline —
+    /// only genuine user activity may do that.
+    /// </summary>
+    SessionValidationOutcome TryValidate(
+        string sid,
+        DateTimeOffset now,
+        TimeSpan absoluteLimit,
+        TimeSpan idleLimit,
+        bool securityStampValid);
+
+    /// <summary>
     /// Records a browser activity signal. The server-side coalescing
     /// skips writes if the last touch was within the coalesce window.
     /// </summary>

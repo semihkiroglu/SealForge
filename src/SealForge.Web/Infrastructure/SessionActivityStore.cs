@@ -65,6 +65,33 @@ public sealed class SessionActivityStore : ISessionActivityStore
         TimeSpan idleLimit,
         bool securityStampValid)
     {
+        var outcome = TryValidate(sid, now, absoluteLimit, idleLimit, securityStampValid);
+        if (outcome != SessionValidationOutcome.Valid)
+        {
+            return outcome;
+        }
+
+        // ── Valid — touch the activity timestamp ────────────
+        if (!_cache.TryGetValue<SessionActivityEntry>(sid, out var entry) || entry is null)
+        {
+            return SessionValidationOutcome.EntryNotFound;
+        }
+        entry.LastActivityAtUtc = now;
+
+        // Re-set to refresh the cache entry's absolute expiration
+        var absoluteDeadline = entry.CreatedAtUtc.Add(absoluteLimit);
+        _cache.Set(sid, entry, absoluteDeadline);
+
+        return SessionValidationOutcome.Valid;
+    }
+
+    public SessionValidationOutcome TryValidate(
+        string sid,
+        DateTimeOffset now,
+        TimeSpan absoluteLimit,
+        TimeSpan idleLimit,
+        bool securityStampValid)
+    {
         if (!_cache.TryGetValue<SessionActivityEntry>(sid, out var entry) || entry is null)
         {
             return SessionValidationOutcome.EntryNotFound;
@@ -93,13 +120,6 @@ public sealed class SessionActivityStore : ISessionActivityStore
         {
             return SessionValidationOutcome.IdleExpired;
         }
-
-        // ── Valid — touch the activity timestamp ────────────
-        entry.LastActivityAtUtc = now;
-
-        // Re-set to refresh the cache entry's absolute expiration
-        var absoluteDeadline = entry.CreatedAtUtc.Add(absoluteLimit);
-        _cache.Set(sid, entry, absoluteDeadline);
 
         return SessionValidationOutcome.Valid;
     }

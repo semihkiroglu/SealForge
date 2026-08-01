@@ -280,6 +280,8 @@ internal sealed class StubSessionActivityStore : ISessionActivityStore
     public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc) { }
     public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
         => SessionValidationOutcome.EntryNotFound;
+    public SessionValidationOutcome TryValidate(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
+        => SessionValidationOutcome.EntryNotFound;
     public bool RecordActivity(string sid, DateTimeOffset now, TimeSpan coalesceWindow) => false;
     public void Revoke(string sid, string reason) { }
     public SessionDeadlines? GetDeadlines(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => null;
