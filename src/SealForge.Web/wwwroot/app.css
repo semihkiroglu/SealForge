@@ -722,6 +722,10 @@ html[data-theme-mode="light"] {
     white-space: nowrap;
 }
 
+.sf-health-detail-grid--full {
+    grid-column: 1 / -1;
+}
+
 .sf-health-fingerprint {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     font-size: 0.68rem !important;
