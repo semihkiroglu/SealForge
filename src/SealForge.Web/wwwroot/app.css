@@ -1115,6 +1115,15 @@ html[data-theme-mode="light"] {
 .sf-session-row:hover {
     background: var(--mud-palette-action-default-hover);
 }
+.sf-session-row--clickable {
+    cursor: pointer;
+    user-select: none;
+}
+.sf-session-row--clickable:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+    border-radius: 4px;
+}
 .sf-session-row--warning {
     background: rgba(var(--mud-palette-warning-rgb), .08);
 }

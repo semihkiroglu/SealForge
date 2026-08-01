@@ -75,6 +75,32 @@ public sealed class MfaReVerificationTicketStore
         return true;
     }
 
+    /// <summary>
+    /// Returns the <c>verifiedAt</c> timestamp stored in the cache for the given
+    /// user and session, if the ticket is still fresh. Returns <c>false</c> when
+    /// no ticket exists, the ticket has expired, or the timestamp is in the future.
+    /// </summary>
+    public bool TryGetVerifiedAt(Guid userId, string? sessionId, out DateTimeOffset verifiedAt)
+    {
+        verifiedAt = default;
+        if (userId == Guid.Empty || string.IsNullOrWhiteSpace(sessionId))
+            return false;
+
+        var key = new TicketKey(userId, sessionId);
+        if (!_cache.TryGetValue<DateTimeOffset>(key, out verifiedAt))
+            return false;
+
+        var elapsed = _timeProvider.GetUtcNow() - verifiedAt;
+        if (elapsed < TimeSpan.Zero || elapsed > AuthConstants.HighRiskActionMfaFreshnessWindow)
+        {
+            _cache.Remove(key);
+            verifiedAt = default;
+            return false;
+        }
+
+        return true;
+    }
+
     public void Remove(ClaimsPrincipal principal)
     {
         if (TryGetTicketKey(principal, out var key))
