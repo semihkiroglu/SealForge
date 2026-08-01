@@ -259,47 +259,134 @@ curl -H "Authorization: Bearer ${SEAL...KEY}" https://sealforge.example.com/heal
       "name": "disk-space",
       "status": "Healthy",
       "duration": 0.105,
-      "description": "Disk usage 45.2% — under degraded threshold (90%)",
-      "data": {}
+      "description": "Sufficient space available on artifact disk.",
+      "data": {
+        "thresholdPercentage": 90.0,
+        "volumes": {
+          "artifactStorage": {
+            "path": "/var/lib/sealforge/artifacts",
+            "totalBytes": 107374182400,
+            "availableBytes": 64424509440,
+            "usedPercentage": 40.0
+          }
+        }
+      }
     },
     {
       "name": "postgres",
       "status": "Healthy",
       "duration": 8.2,
-      "description": "PostgreSQL connection pool OK",
-      "data": {}
+      "description": "PostgreSQL connection is healthy.",
+      "data": {
+        "provider": "Npgsql",
+        "pgdataVolume": {
+          "path": "/var/lib/postgresql/data",
+          "totalBytes": 53687091200,
+          "availableBytes": 34913288192,
+          "usedPercentage": 35.0
+        }
+      }
     },
     {
       "name": "tls_certificate",
       "status": "Healthy",
       "duration": 0.001,
-      "description": "TLS certificate OK",
-      "data": {}
+      "description": "TLS certificate is healthy.",
+      "data": {
+        "observed": true,
+        "fingerprintChanged": false,
+        "expiryWarning": false,
+        "notAfter": "2027-03-15T12:00:00Z",
+        "mode": "Production"
+      }
+    },
+    {
+      "name": "token-health",
+      "status": "Healthy",
+      "duration": 250.0,
+      "description": "All token health checks passed.",
+      "data": {
+        "workerStatusApiUrl": "http://sealforge-worker-jsign:8081/",
+        "tokenStatus": "Detected",
+        "moduleConfigured": true,
+        "moduleAvailable": true,
+        "configurationComplete": true,
+        "tokenDetected": true,
+        "tokenLabel": "SafeNet eToken 5110",
+        "tokenSerialNumber": "0123456789ABCDEF",
+        "pinConfigured": true,
+        "toolsReady": true,
+        "timestampReachable": true,
+        "timestampUrl": "http://timestamp.digicert.com",
+        "lockedInstanceCount": 0,
+        "signingCertificateValid": "true",
+        "signingCertificateNotAfter": "2027-03-15T12:00:00Z",
+        "signingCertificateDaysRemaining": "225",
+        "signingCertificateThumbprintMatch": "true",
+        "jsignAvailable": true,
+        "verificationAvailable": true
+      }
     },
     {
       "name": "worker",
       "status": "Healthy",
-      "duration": 0.001,
-      "description": "Last worker heartbeat within window",
-      "data": {}
+      "duration": 15.0,
+      "description": "Worker is running with active leases.",
+      "data": {
+        "activeLeases": 1,
+        "staleLeases": 0,
+        "lastHeartbeat": "2026-06-15T10:29:55.0000000+00:00"
+      }
     }
   ],
   "checkedAt": "2026-06-15T10:30:00.0000000+00:00"
 }
 ```
 
-#### Fields (detailed response)
+#### Fields (detailed response — Mode 2 only)
+
+All fields in the table below are returned **only** in authenticated (Mode 2) responses. The anonymous (Mode 1) response contains only `status` and `checkedAt`.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `status` | string | Aggregate health: `Healthy`, `Degraded`, or `Unhealthy` |
 | `duration` | number | Total check duration in milliseconds |
 | `components` | array | Per-component health entries |
-| `components[].name` | string | Component key (e.g. `postgres`, `disk-space`) |
+| `components[].name` | string | Component key (`disk-space`, `postgres`, `tls_certificate`, `token-health`, `worker`) |
 | `components[].status` | string | Component health: `Healthy`, `Degraded`, or `Unhealthy` |
 | `components[].duration` | number | Component check duration in milliseconds |
 | `components[].description` | string | Human-readable component health description |
-| `components[].data` | object | Arbitrary per-component data dictionary |
+| `components[].data` | object | Per-component data dictionary — content varies by component and configuration |
+| `components[].data.volumes` | object | **disk-space** only — map of volume name to volume info (path, totalBytes, availableBytes, usedPercentage) |
+| `components[].data.thresholdPercentage` | number | **disk-space** only — usage percentage that triggers Degraded status |
+| `components[].data.provider` | string | **postgres** only — connection provider (`"Npgsql"`) |
+| `components[].data.pgdataVolume` | object | **postgres** only — present only when `HealthChecks__PgDataPath` is configured. Fields: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. When not configured, the postgres `data` object contains only `provider`. |
+| `components[].data.observed` | bool | **tls_certificate** only — whether TLS certificate metadata has been observed via a trusted proxy request |
+| `components[].data.fingerprintChanged` | bool | **tls_certificate** only — true if the TLS certificate fingerprint has changed |
+| `components[].data.expiryWarning` | bool | **tls_certificate** only — true if the certificate will expire within 30 days |
+| `components[].data.notAfter` | string | **tls_certificate** only — certificate expiry date (ISO 8601) |
+| `components[].data.mode` | string | **tls_certificate** only — TLS operation mode |
+| `components[].data.tokenStatus` | string | **token-health** only — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
+| `components[].data.moduleConfigured` | bool | **token-health** only — whether the PKCS#11 module path is configured |
+| `components[].data.moduleAvailable` | bool | **token-health** only — whether the PKCS#11 module is accessible on disk |
+| `components[].data.configurationComplete` | bool | **token-health** only — whether all required token configuration is present |
+| `components[].data.tokenDetected` | bool | **token-health** only — whether a hardware token was detected |
+| `components[].data.tokenLabel` | string | **token-health** only — human-readable token label |
+| `components[].data.tokenSerialNumber` | string | **token-health** only — token serial number |
+| `components[].data.pinConfigured` | bool | **token-health** only — whether the token PIN has been configured |
+| `components[].data.toolsReady` | bool | **token-health** only — whether signing and verification tools are available |
+| `components[].data.timestampReachable` | bool | **token-health** only — whether the timestamp authority is reachable |
+| `components[].data.timestampUrl` | string | **token-health** only — configured timestamp authority URL |
+| `components[].data.lockedInstanceCount` | number | **token-health** only — number of locked key access instances |
+| `components[].data.signingCertificateValid` | string | **token-health** only — whether the signing certificate is valid (`"true"` or `"false"`) |
+| `components[].data.signingCertificateNotAfter` | string | **token-health** only — signing certificate expiry date |
+| `components[].data.signingCertificateDaysRemaining` | string | **token-health** only — days until certificate expires |
+| `components[].data.signingCertificateThumbprintMatch` | string | **token-health** only — whether the certificate thumbprint matches the configured value |
+| `components[].data.jsignAvailable` | bool | **token-health** only — whether the Jsign tool is available |
+| `components[].data.verificationAvailable` | bool | **token-health** only — whether the verification tool is available |
+| `components[].data.activeLeases` | number | **worker** only — number of actively leased signing jobs |
+| `components[].data.staleLeases` | number | **worker** only — number of expired leases (indicates unresponsive worker) |
+| `components[].data.lastHeartbeat` | string | **worker** only — timestamp of most recent worker lease (ISO 8601, empty string when no lease exists) |
 | `checkedAt` | string | ISO 8601 UTC timestamp of when the background service collected this snapshot (at most ~30 seconds old) |
 
 ### HTTP Status Semantics
@@ -320,6 +407,14 @@ Health data is collected every **30 seconds** by a background service (`HealthSn
 Rate-limited API keys receive `429 Too Many Requests` with `{"error":"Rate limit exceeded"}`. No other error responses are returned — the endpoint never produces `401` or `403`.
 
 The response also includes `Cache-Control: no-store`.
+
+### DB-Down Behavior
+
+When the PostgreSQL database is unreachable, the aggregate health status is `Unhealthy` and the endpoint returns HTTP `503 Service Unavailable`. The `/health` endpoint itself remains available — it is exempt from the `DatabaseUnavailableMiddleware` redirect that applies to interactive UI paths.
+
+API clients calling `/api/*` endpoints are **not** redirected to `/database-unavailable`. When the database is down, API endpoints return their own structured error responses (e.g., the restore endpoint returns `503 Service Unavailable` with `{"error":"..."}`).
+
+The health endpoint's background snapshot service may briefly return stale data until the next collection cycle (up to 30 seconds) when the database becomes unreachable or recovers. After recovery, the snapshot updates automatically.
 
 ## Admin Endpoints
 
