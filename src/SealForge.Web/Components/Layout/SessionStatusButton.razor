@@ -23,7 +23,7 @@
         <ActivatorContent Context="menuCtx">
             <MudButton Variant="Variant.Text"
                        Color="Color.Inherit"
-                       Class="sf-session-activator"
+                       Class="@ActivatorCssClass"
                        OnClick="@menuCtx.ToggleAsync"
                        aria-label="Session status">
                 <span class="sf-session-time">@_displayTime</span>
@@ -70,7 +70,7 @@
                         <span class="sf-session-row-label">MFA freshness</span>
                         @if (_mfaExpired)
                         {
-                            <span class="sf-session-row-value sf-session-row-value--error">Re-verification required</span>
+                            <span class="sf-session-row-value sf-session-row-value--error">Expired</span>
                         }
                         else
                         {
