@@ -209,12 +209,14 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 
 ## Health Endpoint
 
-The health check endpoint operates in two modes depending on authentication. It does **not** return `401 Unauthorized` or `403 Forbidden` — unauthenticated callers always receive a valid response.
+The health check endpoint returns the latest snapshot from a **background health collection service** that runs every 30 seconds. It does **not** run a live health check per request; snapshot staleness is at most ~30 seconds.
+
+The endpoint operates in two modes depending on authentication. It does **not** return `401 Unauthorized` or `403 Forbidden` — unauthenticated callers always receive a valid response.
 
 ### Purpose
 
-- **Docker / orchestrator liveness probes** — call without authentication for a minimal status check.
-- **Operational dashboards** — call with an API key that has the `health:read` scope to get a full component-level breakdown.
+- **Docker / orchestrator liveness probes** — call without authentication for a minimal status check that includes `checkedAt`.
+- **Operational dashboards** — call with an API key that has the `health:read` scope to get a full component-level breakdown with `checkedAt`.
 
 ### Request
 
@@ -224,7 +226,7 @@ GET /health
 
 ### Mode 1 — Anonymous / Unauthenticated (Minimal)
 
-No authentication required. Returns a single `status` field. Cookie-based interactive sessions (logged-in admin browser) also receive the minimal response — the endpoint only inspects the `Authorization: Bearer` header.
+No authentication required. Returns `status` and `checkedAt` (ISO 8601 UTC timestamp of when the background service collected this data). Cookie-based interactive sessions (logged-in admin browser) also receive the minimal response — the endpoint only inspects the `Authorization: *** header.
 
 **curl**:
 ```bash
@@ -233,18 +235,18 @@ curl https://sealforge.example.com/health
 
 **Response** `200 OK`:
 ```json
-{"status":"Healthy"}
+{"status":"Healthy","checkedAt":"2026-06-15T10:30:00.0000000+00:00"}
 ```
 
-Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`.
+Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`. The `checkedAt` value is the UTC timestamp of the most recent background health collection (at most ~30 seconds old).
 
 ### Mode 2 — Authenticated (Detailed)
 
-When the request includes a valid `Authorization: Bearer <api-key>` header and the key holds the `health:read` scope, the endpoint returns a full component breakdown.
+When the request includes a valid `Authorization: Bearer *** header and the key holds the `health:read` scope, the endpoint returns a full component breakdown with `checkedAt`.
 
 **curl**:
 ```bash
-curl -H "Authorization: Bearer ${SEALFORGE_API_KEY}" https://sealforge.example.com/health
+curl -H "Authorization: Bearer ${SEAL...KEY}" https://sealforge.example.com/health
 ```
 
 **Response** `200 OK`:
@@ -281,7 +283,8 @@ curl -H "Authorization: Bearer ${SEALFORGE_API_KEY}" https://sealforge.example.c
       "description": "Last worker heartbeat within window",
       "data": {}
     }
-  ]
+  ],
+  "checkedAt": "2026-06-15T10:30:00.0000000+00:00"
 }
 ```
 
@@ -297,6 +300,7 @@ curl -H "Authorization: Bearer ${SEALFORGE_API_KEY}" https://sealforge.example.c
 | `components[].duration` | number | Component check duration in milliseconds |
 | `components[].description` | string | Human-readable component health description |
 | `components[].data` | object | Arbitrary per-component data dictionary |
+| `checkedAt` | string | ISO 8601 UTC timestamp of when the background service collected this snapshot (at most ~30 seconds old) |
 
 ### HTTP Status Semantics
 
@@ -306,6 +310,10 @@ The HTTP status code is set by ASP.NET Core's default health-check middleware **
 - `503 Service Unavailable` — aggregate status is `Unhealthy`
 
 A `Degraded` component does not change the HTTP status — the endpoint still returns `200`.
+
+### Background Collection
+
+Health data is collected every **30 seconds** by a background service (`HealthSnapshotService`) and cached in memory. All requests to `/health` and the Admin Health page read from this cache. A manual **Refresh** on the Admin Health page forces an immediate re-check and cache update.
 
 ### Error Responses
 
