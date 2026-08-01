@@ -642,25 +642,6 @@ html[data-theme-mode="light"] {
     gap: 0.75rem;
 }
 
-.sf-health-card__header-actions {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.sf-health-card__expand-icon {
-    color: var(--sf-muted);
-    font-size: 1rem;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-}
-
-.sf-health-card:hover .sf-health-card__expand-icon,
-.sf-health-card:focus-visible .sf-health-card__expand-icon {
-    opacity: 1;
-}
-
 .sf-health-card__title-group {
     display: flex;
     min-width: 0;

@@ -62,12 +62,9 @@
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">PostgreSQL</span>
                             </div>
-                            <div class="sf-health-card__header-actions">
-                                <MudChip T="string" Color="@GetStatusColor(PostgresEntry)" Size="Size.Small">
-                                    @GetStatusLabel(PostgresEntry)
-                                </MudChip>
-                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
-                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(PostgresEntry)" Size="Size.Small">
+                                @GetStatusLabel(PostgresEntry)
+                            </MudChip>
                         </div>
                         <span class="sf-health-card__value">@GetDatabaseValue(PostgresEntry)</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
@@ -93,12 +90,9 @@
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">Worker</span>
                             </div>
-                            <div class="sf-health-card__header-actions">
-                                <MudChip T="string" Color="@GetStatusColor(WorkerEntry)" Size="Size.Small">
-                                    @GetStatusLabel(WorkerEntry)
-                                </MudChip>
-                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
-                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(WorkerEntry)" Size="Size.Small">
+                                @GetStatusLabel(WorkerEntry)
+                            </MudChip>
                         </div>
                         <span class="sf-health-card__value">@GetWorkerValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
@@ -124,12 +118,9 @@
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Storage" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">Disk</span>
                             </div>
-                            <div class="sf-health-card__header-actions">
-                                <MudChip T="string" Color="@GetStatusColor(DiskEntry)" Size="Size.Small">
-                                    @GetStatusLabel(DiskEntry)
-                                </MudChip>
-                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
-                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(DiskEntry)" Size="Size.Small">
+                                @GetStatusLabel(DiskEntry)
+                            </MudChip>
                         </div>
                         <span class="sf-health-card__value">@GetDiskValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
@@ -155,12 +146,9 @@
                                 <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" /></span>
                                 <span class="sf-health-card__label">TLS certificate</span>
                             </div>
-                            <div class="sf-health-card__header-actions">
-                                <MudChip T="string" Color="@GetStatusColor(TlsEntry)" Size="Size.Small">
-                                    @GetStatusLabel(TlsEntry)
-                                </MudChip>
-                                <MudIcon Icon="@Icons.Material.Filled.OpenInFull" Size="Size.Small" Class="sf-health-card__expand-icon" />
-                            </div>
+                            <MudChip T="string" Color="@GetStatusColor(TlsEntry)" Size="Size.Small">
+                                @GetStatusLabel(TlsEntry)
+                            </MudChip>
                         </div>
                         <span class="sf-health-card__value">@GetTlsValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
