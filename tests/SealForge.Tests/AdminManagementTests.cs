@@ -208,6 +208,7 @@ public sealed class AdminMutationAuthorizationTests
             new(AuthConstants.AdminUserIdClaim, Guid.NewGuid().ToString()),
             new(ClaimTypes.Role, "InteractiveUser"),
             new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+            new(AuthConstants.SessionIdClaim, "test-admin-sid-" + Guid.NewGuid().ToString("N")[..8]),
             new(AuthConstants.SessionCreatedAtClaim, DateTimeOffset.UtcNow.ToString("O")),
         };
 

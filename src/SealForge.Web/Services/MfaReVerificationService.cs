@@ -273,7 +273,7 @@ public sealed class MfaReVerificationService
 
     private static bool TryGetSessionId(ClaimsPrincipal? principal, out string sessionId)
     {
-        sessionId = principal?.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value ?? string.Empty;
+        sessionId = principal?.FindFirst(AuthConstants.SessionIdClaim)?.Value ?? string.Empty;
         return !string.IsNullOrWhiteSpace(sessionId);
     }
 

@@ -23,6 +23,7 @@ using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
 using SealForge.Web.Components;
 using SealForge.Web.HealthChecks;
+using SealForge.Web.Infrastructure;
 using SealForge.Web.Middleware;
 using SealForge.Web.Security;
 using SealForge.Web.Services;
@@ -134,6 +135,7 @@ builder.Services.AddScoped<IApiClientAccessPolicy, ApiClientAccessPolicy>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<MfaReVerificationTicketStore>();
+builder.Services.AddSingleton<ISessionActivityStore, SessionActivityStore>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
 builder.Services.AddSingleton<IInteractiveLoginRateLimiter>(_ =>
@@ -232,8 +234,9 @@ builder.Services
         options.LogoutPath = "/logout";
         options.AccessDeniedPath = "/access-denied";
 
-        // Enforce idle timeout and absolute lifetime via cookie claims,
-        // and validate user security stamp for session revocation.
+        // Enforce idle timeout and absolute lifetime via cookie claims
+        // and server-authoritative activity store, then validate user
+        // security stamp for session revocation.
         options.Events = new CookieAuthenticationEvents
         {
             OnValidatePrincipal = async context =>
@@ -272,6 +275,15 @@ builder.Services
                     var stampResult = await validator.ValidateAsync(principal);
                     if (!stampResult.IsValid)
                     {
+                        // Proactively revoke in the store so sibling circuits
+                        // see the revocation immediately.
+                        var store = context.HttpContext.RequestServices
+                            .GetRequiredService<ISessionActivityStore>();
+                        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+                        if (!string.IsNullOrWhiteSpace(sid))
+                        {
+                            store.Revoke(sid, "security-stamp-invalid");
+                        }
                         context.RejectPrincipal();
                         return;
                     }
@@ -1209,6 +1221,7 @@ app.MapPost("/admin/rate-limits/unlock", async (
 app.MapGet("/auth/signin", async (
     HttpContext httpContext,
     LoginResultCache cache,
+    SessionManagementService sessionManagement,
     string nonce,
     string? destination) =>
 {
@@ -1217,6 +1230,8 @@ app.MapGet("/auth/signin", async (
     {
         return Results.Redirect("/login?error=expired");
     }
+
+    sessionManagement.RegisterSession(principal);
 
     await httpContext.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
@@ -1230,6 +1245,7 @@ app.MapPost("/auth/mfa-reverify", async (
     HttpContext httpContext,
     MfaReVerificationService mfaReVerificationService,
     MfaReVerificationTicketStore ticketStore,
+    SessionManagementService sessionManagement,
     MfaReVerificationRequest request,
     CancellationToken cancellationToken) =>
 {
@@ -1245,6 +1261,8 @@ app.MapPost("/auth/mfa-reverify", async (
             httpContext.User,
             verifiedAt);
         SessionManagementService.RefreshLastActivityClaim(refreshedPrincipal, verifiedAt);
+
+        sessionManagement.RegisterSession(refreshedPrincipal);
 
         await httpContext.SignInAsync(
             CookieAuthenticationDefaults.AuthenticationScheme,
@@ -1263,6 +1281,9 @@ app.MapPost("/auth/mfa-reverify", async (
     if (result.ShouldTerminateSession)
     {
         ticketStore.Remove(httpContext.User);
+        RevokeSessionIfAuthenticated(httpContext.User,
+            httpContext.RequestServices.GetRequiredService<ISessionActivityStore>(),
+            "mfa-reverify-rate-limited");
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return Results.Json(
             new MfaReVerificationClientResult(
@@ -1301,7 +1322,8 @@ app.MapPost("/auth/mfa-reverify", async (
 
 app.MapGet("/auth/mfa-reenroll-complete", async (
     HttpContext httpContext,
-    SealForgeDbContext db) =>
+    SealForgeDbContext db,
+    SessionManagementService sessionManagement) =>
 {
     var currentPrincipal = httpContext.User;
     if (currentPrincipal.Identity?.IsAuthenticated != true ||
@@ -1349,6 +1371,9 @@ app.MapGet("/auth/mfa-reenroll-complete", async (
     var upgradedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
         claims,
         CookieAuthenticationDefaults.AuthenticationScheme));
+
+    sessionManagement.RegisterSession(upgradedPrincipal);
+
     await httpContext.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         upgradedPrincipal,
@@ -1359,11 +1384,28 @@ app.MapGet("/auth/mfa-reenroll-complete", async (
 
 app.MapGet("/auth/signout", async (
     HttpContext httpContext,
-    MfaReVerificationTicketStore ticketStore) =>
+    MfaReVerificationTicketStore ticketStore,
+    ISessionActivityStore sessionStore) =>
 {
     ticketStore.Remove(httpContext.User);
+    RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "signout");
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
+});
+
+// ── Activity signal endpoint (browser event observer) ────────────
+app.MapPost("/auth/activity", (
+    HttpContext httpContext,
+    ISessionActivityStore sessionStore) =>
+{
+    var sid = httpContext.User?.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+    if (string.IsNullOrWhiteSpace(sid))
+    {
+        return Results.Ok(); // Not authenticated — silently ignore
+    }
+
+    sessionStore.RecordActivity(sid, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(20));
+    return Results.Ok();
 });
 
 // Password changes are also available as a small JSON endpoint for clients that
@@ -1402,6 +1444,22 @@ if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalI
 
 app.Run();
 return 0;
+
+/// <summary>
+/// Revokes the session in the activity store when the user signs out, is disabled,
+/// or their security stamp is rotated.
+/// </summary>
+static void RevokeSessionIfAuthenticated(
+    ClaimsPrincipal? principal,
+    ISessionActivityStore sessionStore,
+    string reason)
+{
+    var sid = principal?.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+    if (!string.IsNullOrWhiteSpace(sid))
+    {
+        sessionStore.Revoke(sid, reason);
+    }
+}
 
 /// <summary>Request body for the interactive MFA re-verification endpoint.</summary>
 internal sealed record MfaReVerificationRequest

@@ -178,3 +178,50 @@ window.sealForge.focusById = function (id) {
         el.focus();
     }
 };
+
+// ── Session Activity Observer ────────────────────────────────
+// Signals user activity to the server for idle-timeout tracking.
+// Listens for pointerdown, keydown, touchstart (NOT mousemove/hover/scroll).
+// Filters synthetic events (isTrusted). Throttled to one signal per ~20s.
+(function () {
+    const THROTTLE_MS = 20000;
+    let lastSignal = 0;
+    let pending = false;
+
+    function onActivity(event) {
+        if (!event || !event.isTrusted) return;
+
+        const now = Date.now();
+        if (now - lastSignal < THROTTLE_MS) {
+            // Schedule a deferred signal so the last event within the window fires
+            if (!pending) {
+                pending = true;
+                setTimeout(function () {
+                    pending = false;
+                    notify();
+                }, THROTTLE_MS - (now - lastSignal));
+            }
+            return;
+        }
+
+        lastSignal = now;
+        pending = false;
+        notify();
+    }
+
+    function notify() {
+        lastSignal = Date.now();
+        fetch('/auth/activity', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        }).catch(function () {
+            // Silently ignore — activity signal is best-effort
+        });
+    }
+
+    document.addEventListener('pointerdown', onActivity, { passive: true });
+    document.addEventListener('keydown', onActivity, { passive: true });
+    document.addEventListener('touchstart', onActivity, { passive: true });
+})();

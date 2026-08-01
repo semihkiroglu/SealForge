@@ -132,6 +132,7 @@ public sealed class MfaReVerificationServiceTests
         {
             new(AuthConstants.AdminUserIdClaim, userId.ToString()),
             new(AuthConstants.MfaStateIdClaim, mfaStateId.ToString()),
+            new(AuthConstants.SessionIdClaim, "test-mfa-sid-" + Guid.NewGuid().ToString("N")[..8]),
             new(AuthConstants.SessionCreatedAtClaim, DateTimeOffset.UtcNow.ToString("O")),
             new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue)
         };

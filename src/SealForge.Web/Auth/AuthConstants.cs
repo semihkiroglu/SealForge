@@ -77,6 +77,9 @@ public static class AuthConstants
     /// <summary>Claim type for last activity timestamp (ISO 8601 UTC). Used to enforce idle timeout.</summary>
     public const string LastActivityAtClaim = "sealforge:last_activity_at";
 
+    /// <summary>Claim type for session identifier (cryptographically random). Used as the authoritative session key.</summary>
+    public const string SessionIdClaim = "sealforge:sid";
+
     /// <summary>Claim type for the user security stamp. Used to validate session integrity against the database.</summary>
     public const string SecurityStampClaim = "sealforge:security_stamp";
 
