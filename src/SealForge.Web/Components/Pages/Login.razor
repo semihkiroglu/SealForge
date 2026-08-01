@@ -268,17 +268,30 @@
     private void SetInitialMessageFromQuery()
     {
         var query = QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query);
-        if (!query.TryGetValue("error", out var error))
+
+        // Session-ended reason (from revalidating provider / session coordinator)
+        if (query.TryGetValue("reason", out var reason))
         {
-            return;
+            Message = reason.ToString() switch
+            {
+                "session-ended" => "Your session has ended — sign in again.",
+                "session-expired" => "Your session has expired — sign in again.",
+                "user-disabled" => "Your account has been disabled.",
+                "session-invalid" => "Your session is no longer valid — sign in again.",
+                "session-error" => "A session validation error occurred — sign in again.",
+                _ => null
+            };
         }
 
-        ErrorMessage = error.ToString() switch
+        if (query.TryGetValue("error", out var error))
         {
-            "session-terminated" => "Session terminated — too many invalid attempts.",
-            "expired" => "The login session expired. Please sign in again.",
-            _ => null
-        };
+            ErrorMessage = error.ToString() switch
+            {
+                "session-terminated" => "Session terminated — too many invalid attempts.",
+                "expired" => "The login session expired. Please sign in again.",
+                _ => null
+            };
+        }
     }
 
     private async Task ValidateCredentials()

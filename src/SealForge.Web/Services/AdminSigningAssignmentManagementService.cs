@@ -13,15 +13,18 @@ public sealed class AdminSigningAssignmentManagementService
 
     private readonly SealForgeDbContext _db;
     private readonly IAdminActionAuthorizationService _authorizationService;
+    private readonly ISessionAuthorizationGuard _sessionGuard;
     private readonly IAuditService _auditService;
 
     public AdminSigningAssignmentManagementService(
         SealForgeDbContext db,
         IAdminActionAuthorizationService authorizationService,
+        ISessionAuthorizationGuard sessionGuard,
         IAuditService auditService)
     {
         _db = db;
         _authorizationService = authorizationService;
+        _sessionGuard = sessionGuard;
         _auditService = auditService;
     }
 
@@ -29,6 +32,11 @@ public sealed class AdminSigningAssignmentManagementService
         SigningAssignmentChange change,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "SigningAssignment", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return SigningAssignmentManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
@@ -70,6 +78,11 @@ public sealed class AdminSigningAssignmentManagementService
         SigningAssignmentChange change,
         CancellationToken cancellationToken = default)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "SigningAssignment", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return SigningAssignmentManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;

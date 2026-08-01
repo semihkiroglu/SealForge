@@ -7,7 +7,10 @@ using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
@@ -192,6 +195,19 @@ builder.Services.AddSingleton<ISecretProtector>(secretProtector);
 
 // Register the admin action auth service BEFORE auth middleware so it's available
 builder.Services.AddScoped<IAdminActionAuthorizationService, DefaultAdminActionAuthorizationService>();
+
+// ── Session C-layer: circuit-aware session validation ────────────
+// Revalidating provider — checks session store + security stamp every 30 s
+// and flips stale circuits to anonymous.
+builder.Services.AddScoped<SealForgeRevalidatingAuthenticationStateProvider>();
+builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
+    sp.GetRequiredService<SealForgeRevalidatingAuthenticationStateProvider>());
+
+// Per-action guard — closes the ≤30 s revalidation window for mutating ops.
+builder.Services.AddScoped<ISessionAuthorizationGuard, SessionAuthorizationGuard>();
+
+// Circuit handler — defense-in-depth reconnect validation + observability.
+builder.Services.AddScoped<CircuitHandler, SessionCircuitHandler>();
 
 // Admin management services for user enable/disable/role and signing assignment CRUD
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
@@ -1391,6 +1407,26 @@ app.MapGet("/auth/signout", async (
     RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "signout");
     await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
+});
+
+// ── Session-ended endpoint (full-load sign-out from circuit revalidation) ──
+// Hit by the session coordinator after the revalidating provider detects a dead
+// session. Calls SignOutAsync to clear the cookie server-side, then redirects to
+// /login with the reason so the login page can surface a contextual message.
+app.MapGet("/auth/session-ended", async (
+    HttpContext httpContext,
+    MfaReVerificationTicketStore ticketStore,
+    ISessionActivityStore sessionStore,
+    [FromQuery] string? reason) =>
+{
+    ticketStore.Remove(httpContext.User);
+    RevokeSessionIfAuthenticated(httpContext.User, sessionStore, "session-ended");
+    await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+    var redirectReason = !string.IsNullOrWhiteSpace(reason)
+        ? Uri.EscapeDataString(reason)
+        : "session-ended";
+    return Results.Redirect($"/login?reason={redirectReason}");
 });
 
 // ── Activity signal endpoint (browser event observer) ────────────

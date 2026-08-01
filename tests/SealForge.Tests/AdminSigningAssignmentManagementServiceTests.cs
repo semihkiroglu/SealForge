@@ -155,7 +155,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
         IAuditService auditService) =>
-        new(db, new StubAdminActionAuthorizationService(authorization), auditService);
+        new(db, new StubAdminActionAuthorizationService(authorization),
+            new StubSessionAuthorizationGuard(), auditService);
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {
