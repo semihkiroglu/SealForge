@@ -1146,6 +1146,67 @@ html[data-theme-mode="light"] {
     color: var(--mud-palette-error) !important;
 }
 
+/* ── Session warning dialogs (Part 2/3) ── SweetAlert-style ────────── */
+.sf-dialog-session .mud-dialog-content {
+    padding: 0 !important;
+}
+
+.sf-dialog-session__body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 1.5rem 1.25rem 0.75rem;
+    gap: .625rem;
+}
+
+.sf-dialog-session__icon {
+    margin-bottom: .25rem;
+}
+
+.sf-dialog-session__title {
+    font-weight: 700;
+    font-size: 1.0625rem;
+    line-height: 1.4;
+    color: var(--mud-palette-text-primary);
+}
+
+.sf-dialog-session__text {
+    font-size: .875rem;
+    line-height: 1.5;
+    max-width: 280px;
+}
+
+.sf-dialog-session__countdown {
+    font-size: 1.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-warning);
+    letter-spacing: .03em;
+    margin: .25rem 0;
+}
+
+.sf-dialog-session__countdown--urgent {
+    color: var(--mud-palette-error);
+    animation: sf-pulse 1s ease-in-out infinite;
+}
+
+.sf-dialog-session__countdown--error {
+    color: var(--mud-palette-error);
+}
+
+.sf-dialog-session__btn {
+    min-width: 160px;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: .02em;
+}
+
+@keyframes sf-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .55; }
+}
+
 /* -- Notification menu items: full-row clickable, no link look ------ */
 .sf-notification-menu .mud-menu-item {
     cursor: pointer;

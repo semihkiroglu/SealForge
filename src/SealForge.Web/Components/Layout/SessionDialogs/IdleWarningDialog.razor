@@ -1,0 +1,132 @@
+@using Microsoft.AspNetCore.Components
+@using MudBlazor
+@implements IDisposable
+
+@* SweetAlert-style idle warning dialog — triggered when idle timeout ≤ 1 minute. *@
+
+<MudDialog Class="sf-dialog-session">
+    <DialogContent>
+        <div class="sf-dialog-session__body">
+            <MudIcon Icon="@Icons.Material.Outlined.TimerOff"
+                     Size="Size.Large"
+                     Color="Color.Warning"
+                     Class="sf-dialog-session__icon" />
+            <MudText Typo="Typo.h6" Class="sf-dialog-session__title">
+                Session will expire due to inactivity
+            </MudText>
+            <MudText Typo="Typo.body2" Class="sf-dialog-session__text mud-text-secondary">
+                You have not interacted with the page for a while.
+                Your session will expire in
+            </MudText>
+            <span class="sf-dialog-session__countdown @(_urgent ? "sf-dialog-session__countdown--urgent" : "")">
+                @FormatCountdown(_remaining)
+            </span>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   OnClick="OnContinueAsync"
+                   Class="sf-dialog-session__btn">
+            Continue session
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    public IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Initial seconds remaining for the countdown display.</summary>
+    [Parameter] public double InitialSeconds { get; set; }
+
+    /// <summary>Callback invoked when the user clicks Continue. Returns the session-continue endpoint URL string.</summary>
+    [Parameter] public Func<Task<bool>>? OnContinue { get; set; }
+
+    /// <summary>Callback invoked when the continue request is rejected (server says deadline passed).</summary>
+    [Parameter] public Func<Task>? OnRejected { get; set; }
+
+    private Timer? _timer;
+    private double _remaining;
+    private bool _urgent;
+    private bool _disposed;
+    private bool _continueInFlight;
+
+    protected override void OnInitialized()
+    {
+        _remaining = Math.Max(0, InitialSeconds);
+        _timer = new Timer(async _ => await TickAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private async Task TickAsync()
+    {
+        if (_disposed) return;
+
+        _remaining -= 1;
+        _urgent = _remaining <= 10;
+
+        if (_remaining <= 0)
+        {
+            _remaining = 0;
+            await DisposeTimerAsync();
+
+            // Deadline hit — close dialog and trigger sign-out
+            MudDialog.Close(DialogResult.Ok(false));
+            return;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnContinueAsync()
+    {
+        if (_continueInFlight) return;
+        _continueInFlight = true;
+
+        try
+        {
+            if (OnContinue is not null)
+            {
+                var accepted = await OnContinue.Invoke();
+                if (accepted)
+                {
+                    MudDialog.Close(DialogResult.Ok(true));
+                    return;
+                }
+
+                // Server rejected — deadline passed
+                if (OnRejected is not null)
+                    await OnRejected.Invoke();
+            }
+
+            MudDialog.Close(DialogResult.Ok(false));
+        }
+        finally
+        {
+            _continueInFlight = false;
+        }
+    }
+
+    private async Task DisposeTimerAsync()
+    {
+        if (_timer is not null)
+        {
+            await _timer.DisposeAsync();
+            _timer = null;
+        }
+    }
+
+    private static string FormatCountdown(double totalSeconds)
+    {
+        var clamped = Math.Max(0, totalSeconds);
+        var minutes = (int)(clamped / 60);
+        var seconds = (int)(clamped % 60);
+        return $"{minutes:D2}:{seconds:D2}";
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer?.Dispose();
+    }
+}
