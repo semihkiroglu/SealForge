@@ -870,6 +870,12 @@ html[data-theme-mode="light"] {
 .sf-dialog-card--sm {
     max-width: 420px;
 }
+
+/* Health card details dialog — content is naturally narrow (short labels),
+   so give the Medium-sized dialog a floor width to stay readable. */
+.sf-health-details-dialog {
+    min-width: 560px;
+}
 .sf-dialog-card--wide {
     max-width: 550px;
 }
