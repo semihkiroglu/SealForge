@@ -51,8 +51,13 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
     protected override TimeSpan RevalidationInterval => TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Validates the current circuit's authentication state against the
-    /// server-authoritative session store and the database security stamp.
+    /// IMPORTANT SEMANTICS: returns TRUE when the session is VALID (no change),
+    /// FALSE when INVALID (framework flips the circuit auth state to anonymous).
+    /// This is the opposite of the "changed" intuition — the framework contract is
+    /// "true = still valid". Verified against
+    /// https://github.com/dotnet/aspnetcore/blob/release/10.0/src/Components/Server/src/Circuits/RevalidatingServerAuthenticationStateProvider.cs
+    /// (RevalidationLoop: isValid = await ValidateAuthenticationStateAsync(...);
+    ///  if (!isValid) → SetAuthenticationStateAsync(anonymous)).
     /// </summary>
     protected override async Task<bool> ValidateAuthenticationStateAsync(
         AuthenticationState authenticationState,
@@ -69,7 +74,8 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
         var authMethod = user.FindFirst(AuthConstants.AuthMethodClaim)?.Value;
         if (!string.Equals(authMethod, AuthConstants.AuthMethodInteractive, StringComparison.Ordinal))
         {
-            return false;
+            // true = VALID — non-interactive sessions are skipped, not invalidated.
+            return true;
         }
 
         var sid = user.FindFirst(AuthConstants.SessionIdClaim)?.Value;
@@ -77,7 +83,7 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
         {
             _logger.LogWarning("Revalidation: interactive principal missing sid claim — treating as invalid");
             LastSessionEndReason = "session-invalid";
-            return true; // Changed = true → framework flips to anonymous
+            return false; // false = INVALID → framework flips to anonymous
         }
 
         // ── Fresh scope ──────────────────────────────────────────
@@ -140,7 +146,7 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
             if (reason is not null)
             {
                 LastSessionEndReason = reason;
-                return true; // Changed → framework flips to anonymous
+                return false; // false = INVALID → framework flips to anonymous
             }
 
             // 2. Security stamp validation against DB (fail-closed)
@@ -157,10 +163,11 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
                 LastSessionEndReason = stampResult.UserExists && !stampResult.UserEnabled
                     ? "user-disabled"
                     : "session-ended";
-                return true;
+                return false; // false = INVALID → framework flips to anonymous
             }
 
-            return false; // No change — session is still valid
+            // true = VALID — no change; the session is still good.
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -169,7 +176,7 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
             // zombie circuit running.
             _logger.LogError(ex, "Revalidation failed for sid {Sid} — fail-closed", sid);
             LastSessionEndReason = "session-error";
-            return true;
+            return false; // false = INVALID → framework flips to anonymous
         }
     }
 

@@ -33,7 +33,7 @@ public sealed class SessionCLayerTests
     }
 
     [Fact]
-    public async Task ValidateAuthenticationState_ApiKeyPrincipal_ReturnsFalse()
+    public async Task ValidateAuthenticationState_ApiKeyPrincipal_ReturnsTrue()
     {
         var provider = CreateProvider();
         var identity = new ClaimsIdentity("ApiKey");
@@ -43,11 +43,11 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.False(changed);
+        Assert.True(changed);
     }
 
     [Fact]
-    public async Task ValidateAuthenticationState_MissingSidClaim_ReturnsTrue()
+    public async Task ValidateAuthenticationState_MissingSidClaim_ReturnsFalse()
     {
         var provider = CreateProvider();
         var identity = new ClaimsIdentity("InteractiveCookie");
@@ -57,12 +57,12 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.True(changed);
+        Assert.False(changed);
         Assert.NotNull(provider.LastSessionEndReason);
     }
 
     [Fact]
-    public async Task ValidateAuthenticationState_StoreEntryNotFound_ReturnsTrue()
+    public async Task ValidateAuthenticationState_StoreEntryNotFound_ReturnsFalse()
     {
         var provider = CreateProvider(withStore: false);
         var identity = CreateInteractiveIdentity("sid-nonexistent");
@@ -71,12 +71,12 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.True(changed);
+        Assert.False(changed);
         Assert.Equal("session-expired", provider.LastSessionEndReason);
     }
 
     [Fact]
-    public async Task ValidateAuthenticationState_ValidSession_ReturnsFalse()
+    public async Task ValidateAuthenticationState_ValidSession_ReturnsTrue()
     {
         var sid = "sid-valid-provider";
         var userId = Guid.NewGuid();
@@ -97,12 +97,12 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.False(changed);
+        Assert.True(changed);
         Assert.Null(provider.LastSessionEndReason);
     }
 
     [Fact]
-    public async Task ValidateAuthenticationState_RevokedSession_ReturnsTrue()
+    public async Task ValidateAuthenticationState_RevokedSession_ReturnsFalse()
     {
         var sid = "sid-revoked-provider";
         var userId = Guid.NewGuid();
@@ -130,12 +130,12 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.True(changed);
+        Assert.False(changed);
         Assert.Equal("session-ended", provider.LastSessionEndReason);
     }
 
     [Fact]
-    public async Task ValidateAuthenticationState_StampMismatch_ReturnsTrue()
+    public async Task ValidateAuthenticationState_StampMismatch_ReturnsFalse()
     {
         var sid = "sid-stamp-mismatch";
         var userId = Guid.NewGuid();
@@ -162,7 +162,7 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.True(changed);
+        Assert.False(changed);
         Assert.Equal("session-ended", provider.LastSessionEndReason);
     }
 
@@ -289,7 +289,7 @@ public sealed class SessionCLayerTests
 
         var changed = await provider.TestValidateAsync(authState);
 
-        Assert.True(changed); // Fail-closed: session not revived
+        Assert.False(changed); // Fail-closed: session not revived (false = INVALID → anonymous)
     }
 
     // ── Helpers ────────────────────────────────────────────────
