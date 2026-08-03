@@ -94,6 +94,40 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
         };
 
+        // New workers expose each component independently. Do not synthesize
+        // these keys for old workers so clients can retain legacy fallbacks.
+        if (status.Pkcs11Module is { } module)
+        {
+            data["pkcs11Module"] = new Dictionary<string, object>
+            {
+                ["state"] = module.State.ToString(),
+                ["failureCode"] = module.FailureCode?.ToString() ?? string.Empty,
+                ["reason"] = module.Reason ?? string.Empty
+            };
+            data["certificateThumbprintConfigured"] = status.CertificateThumbprintConfigured;
+        }
+
+        if (status.Token is { } token)
+        {
+            data["token"] = new Dictionary<string, object>
+            {
+                ["state"] = token.State.ToString(),
+                ["label"] = token.Label ?? string.Empty,
+                ["serialNumber"] = token.SerialNumber ?? string.Empty,
+                ["reason"] = token.Reason ?? string.Empty
+            };
+        }
+
+        if (status.SigningReadiness is { } signingReadiness)
+        {
+            data["signingReadiness"] = new Dictionary<string, object>
+            {
+                ["state"] = signingReadiness.State.ToString(),
+                ["reasonCode"] = signingReadiness.ReasonCode ?? string.Empty,
+                ["reason"] = signingReadiness.Reason ?? string.Empty
+            };
+        }
+
         // Token not detected / unavailable
         if (status.Status == HardwareTokenStatus.Unavailable ||
             status.Status == HardwareTokenStatus.NotDetected ||

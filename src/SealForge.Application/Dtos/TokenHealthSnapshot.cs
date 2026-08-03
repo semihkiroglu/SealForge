@@ -19,4 +19,9 @@ public sealed record TokenHealthSnapshot(
     // Signing-tool readiness (defaults to healthy when unknown)
     bool JsignAvailable = true,
     bool VerificationAvailable = true,
-    bool TimestampReachable = true);
+    bool TimestampReachable = true,
+    // Structured contract is nullable so a new Web can safely read an old Worker.
+    Pkcs11ModuleStatus? Pkcs11Module = null,
+    HardwareTokenDetails? Token = null,
+    bool? CertificateThumbprintConfigured = null,
+    SigningReadinessStatus? SigningReadiness = null);

@@ -27,28 +27,28 @@ public sealed class WorkerTokenStatusService
             using var response = await _httpClient.GetAsync(StatusPath, cancellationToken);
             if (response.StatusCode != HttpStatusCode.OK)
             {
-                return HardwareTokenStatusResponse.Unavailable(
+                return HardwareTokenStatusResponse.TransportUnavailable(
                     "Worker status endpoint returned an unexpected response.");
             }
 
             var status = await response.Content.ReadFromJsonAsync<HardwareTokenStatusResponse>(
                 cancellationToken: cancellationToken);
-            return status ?? HardwareTokenStatusResponse.Unavailable(
+            return status ?? HardwareTokenStatusResponse.TransportUnavailable(
                 "Worker status endpoint returned an empty response.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return HardwareTokenStatusResponse.Unavailable(
+            return HardwareTokenStatusResponse.TransportUnavailable(
                 "Worker status endpoint timed out.");
         }
         catch (HttpRequestException)
         {
-            return HardwareTokenStatusResponse.Unavailable(
+            return HardwareTokenStatusResponse.TransportUnavailable(
                 "Worker status endpoint is unavailable.");
         }
         catch (JsonException)
         {
-            return HardwareTokenStatusResponse.Unavailable(
+            return HardwareTokenStatusResponse.TransportUnavailable(
                 "Worker status endpoint returned an invalid response.");
         }
     }

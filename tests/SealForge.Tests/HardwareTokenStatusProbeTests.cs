@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using SealForge.Application.Dtos;
 using SealForge.Worker.Jsign;
 
@@ -47,11 +49,13 @@ public sealed class HardwareTokenStatusProbeTests
         Assert.NotNull(status.LockedInstances);
         Assert.Empty(status.LockedInstances);
 
+        AssertMatchesNotConfiguredContractFixture(status);
+
         Assert.DoesNotContain("PIN", status.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task ConfiguredButMissingModule_ReturnsNotDetectedAndReportsPinFileState()
+    public async Task ConfiguredButMissingModule_ReturnsUnavailableAndReportsPinFileState()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-status-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -74,7 +78,7 @@ public sealed class HardwareTokenStatusProbeTests
 
             var status = await probe.GetStatusAsync();
 
-            Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
+            Assert.Equal(HardwareTokenStatus.Unavailable, status.Status);
             Assert.True(status.ModuleConfigured);
             Assert.False(status.ModuleAvailable);
             Assert.True(status.ConfigurationComplete);
@@ -84,6 +88,12 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.True(status.PinSecretFileReadable);
             Assert.True(status.PinSecretFileOwnerOnly);
             Assert.True(status.PinSecretFileHasContent);
+            Assert.Equal(Pkcs11ModuleState.Missing, status.Pkcs11Module?.State);
+            Assert.Equal(Pkcs11ModuleFailureCode.FileNotFound, status.Pkcs11Module?.FailureCode);
+            Assert.Equal(HardwareTokenState.NotQueried, status.Token?.State);
+            Assert.True(status.CertificateThumbprintConfigured);
+            Assert.Equal(SigningReadinessState.Blocked, status.SigningReadiness?.State);
+            Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
 
             // New fields — PIN should be configured, tools may be unavailable
             Assert.True(status.PinConfigured);
@@ -91,10 +101,71 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.False(status.TimestampReachable);
 
             Assert.DoesNotContain("test-pin", status.Message, StringComparison.OrdinalIgnoreCase);
+            var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.DoesNotContain(root, json, StringComparison.Ordinal);
+            Assert.DoesNotContain(pinPath, json, StringComparison.Ordinal);
+            Assert.DoesNotContain("test-pin", json, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task InvalidModuleBinary_ReturnsSanitizedInvalidBinaryClassification()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-status-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var modulePath = Path.Combine(root, "not-a-pkcs11-module.so");
+
+        try
+        {
+            await File.WriteAllTextAsync(modulePath, "not an ELF library");
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+                CertificateThumbprint = "AA:BB",
+                PinSecretFilePath = null
+            });
+
+            var status = await probe.GetStatusAsync();
+
+            Assert.Equal(HardwareTokenStatus.Unavailable, status.Status);
+            Assert.Equal(Pkcs11ModuleState.PresentButNotLoadable, status.Pkcs11Module?.State);
+            Assert.Equal(Pkcs11ModuleFailureCode.InvalidBinary, status.Pkcs11Module?.FailureCode);
+            Assert.Equal(HardwareTokenState.NotQueried, status.Token?.State);
+            Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
+
+            var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Assert.DoesNotContain(root, json, StringComparison.Ordinal);
+            Assert.DoesNotContain(modulePath, json, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void AssertMatchesNotConfiguredContractFixture(
+        HardwareTokenStatusResponse status)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var actual = JsonNode.Parse(JsonSerializer.Serialize(status, options))!.AsObject();
+        var expected = JsonNode.Parse(File.ReadAllText(FindRepoFile(
+            "tests", "SealForge.Tests", "Fixtures", "hardware-token-status-not-configured.json")))!.AsObject();
+
+        actual.Remove("checkedAtUtc");
+        expected.Remove("checkedAtUtc");
+
+        Assert.Equal(expected.ToJsonString(), actual.ToJsonString());
+    }
+
+    private static string FindRepoFile(params string[] parts)
+    {
+        var root = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory,
+            "..", "..", "..", "..", ".."));
+        return Path.Combine(new[] { root }.Concat(parts).ToArray());
     }
 }

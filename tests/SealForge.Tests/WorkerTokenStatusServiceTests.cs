@@ -51,6 +51,7 @@ public sealed class WorkerTokenStatusServiceTests
         var result = await service.GetStatusAsync();
 
         Assert.Equal(HardwareTokenStatus.Unavailable, result.Status);
+        Assert.True(result.IsTransportFailure);
         Assert.Contains("unexpected response", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 

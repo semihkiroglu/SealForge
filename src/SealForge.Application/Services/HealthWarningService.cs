@@ -236,36 +236,16 @@ public class HealthWarningService : IHealthWarningService
             }
 
             // ── Token-status checks ────────────────────────────
-            switch (snapshot.Status)
+            // New Workers expose structured component states. Older Workers do
+            // not, so retain the legacy aggregate-status fallback for one
+            // compatibility window.
+            if (snapshot.Pkcs11Module is not null)
             {
-                case Dtos.HardwareTokenStatus.NotDetected:
-                    warnings.Add(new HealthWarning
-                    {
-                        Code = "TOKEN_NOT_DETECTED",
-                        Message = "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.",
-                        Severity = HealthWarningSeverity.Warning
-                    });
-                    break;
-
-                case Dtos.HardwareTokenStatus.NotConfigured:
-                    warnings.Add(new HealthWarning
-                    {
-                        Code = "TOKEN_NOT_CONFIGURED",
-                        Message = "Hardware token configuration is incomplete. The PKCS#11 module path or certificate thumbprint is not set.",
-                        Severity = HealthWarningSeverity.Critical
-                    });
-                    break;
-
-                case Dtos.HardwareTokenStatus.Unavailable:
-                    warnings.Add(new HealthWarning
-                    {
-                        Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
-                        Message = "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.",
-                        Severity = HealthWarningSeverity.Critical
-                    });
-                    break;
-
-                // Detected — no warning needed, token is healthy
+                AddStructuredTokenStatusWarnings(warnings, snapshot);
+            }
+            else
+            {
+                AddLegacyTokenStatusWarnings(warnings, snapshot.Status);
             }
 
             // ── Certificate thumbprint mismatch ────────────────
@@ -295,5 +275,107 @@ public class HealthWarningService : IHealthWarningService
                 Severity = HealthWarningSeverity.Critical
             });
         }
+    }
+
+    private static void AddStructuredTokenStatusWarnings(
+        List<HealthWarning> warnings,
+        Dtos.TokenHealthSnapshot snapshot)
+    {
+        var module = snapshot.Pkcs11Module!;
+        switch (module.State)
+        {
+            case Dtos.Pkcs11ModuleState.NotConfigured:
+                AddTokenNotConfiguredWarning(warnings, module.Reason);
+                break;
+
+            case Dtos.Pkcs11ModuleState.Missing:
+            case Dtos.Pkcs11ModuleState.PresentButNotLoadable:
+                warnings.Add(new HealthWarning
+                {
+                    Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
+                    Message = module.Reason
+                        ?? "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+                break;
+        }
+
+        if (module.State == Dtos.Pkcs11ModuleState.Loaded)
+        {
+            switch (snapshot.Token?.State)
+            {
+                case Dtos.HardwareTokenState.NoTokenPresent:
+                case Dtos.HardwareTokenState.TokenUninitialized:
+                    warnings.Add(new HealthWarning
+                    {
+                        Code = "TOKEN_NOT_DETECTED",
+                        Message = snapshot.Token.Reason
+                            ?? "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.",
+                        Severity = HealthWarningSeverity.Warning
+                    });
+                    break;
+
+                case Dtos.HardwareTokenState.TokenQueryFailed:
+                case Dtos.HardwareTokenState.NotQueried:
+                case null:
+                    warnings.Add(new HealthWarning
+                    {
+                        Code = "TOKEN_STATUS_UNAVAILABLE",
+                        Message = snapshot.Token?.Reason
+                            ?? "PKCS#11 token status could not be queried.",
+                        Severity = HealthWarningSeverity.Warning
+                    });
+                    break;
+            }
+        }
+
+        if (snapshot.CertificateThumbprintConfigured == false &&
+            module.State != Dtos.Pkcs11ModuleState.NotConfigured)
+        {
+            AddTokenNotConfiguredWarning(warnings, "Certificate thumbprint is not configured.");
+        }
+    }
+
+    private static void AddLegacyTokenStatusWarnings(
+        List<HealthWarning> warnings,
+        Dtos.HardwareTokenStatus status)
+    {
+        switch (status)
+        {
+            case Dtos.HardwareTokenStatus.NotDetected:
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TOKEN_NOT_DETECTED",
+                    Message = "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+                break;
+
+            case Dtos.HardwareTokenStatus.NotConfigured:
+                AddTokenNotConfiguredWarning(warnings, reason: null);
+                break;
+
+            case Dtos.HardwareTokenStatus.Unavailable:
+                warnings.Add(new HealthWarning
+                {
+                    Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
+                    Message = "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+                break;
+
+            // Detected — no warning needed, token is healthy
+        }
+    }
+
+    private static void AddTokenNotConfiguredWarning(List<HealthWarning> warnings, string? reason)
+    {
+        warnings.Add(new HealthWarning
+        {
+            Code = "TOKEN_NOT_CONFIGURED",
+            Message = reason
+                ?? "Hardware token configuration is incomplete. The PKCS#11 module path or certificate thumbprint is not set.",
+            Severity = HealthWarningSeverity.Critical
+        });
     }
 }

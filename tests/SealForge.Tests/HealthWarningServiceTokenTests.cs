@@ -39,6 +39,112 @@ public sealed class HealthWarningServiceTokenTests
         EndpointReachable: true,
         UnreachableMessage: null);
 
+    [Fact]
+    public void TokenHealthSnapshot_ExposesStructuredPkcs11Contract()
+    {
+        var properties = typeof(TokenHealthSnapshot)
+            .GetProperties()
+            .ToDictionary(property => property.Name, property => property.PropertyType);
+
+        Assert.Equal(typeof(Pkcs11ModuleStatus), properties["Pkcs11Module"]);
+        Assert.Equal(typeof(HardwareTokenDetails), properties["Token"]);
+        Assert.Equal(typeof(bool?), properties["CertificateThumbprintConfigured"]);
+        Assert.Equal(typeof(SigningReadinessStatus), properties["SigningReadiness"]);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_NewContractTokenQueryFailure_EmitsStatusUnavailableInsteadOfModuleWarning()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.TokenQueryFailed,
+                null,
+                null,
+                "PKCS#11 token information could not be queried."),
+            CertificateThumbprintConfigured = true,
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_STATUS_UNAVAILABLE",
+                "PKCS#11 token information could not be queried.")
+        };
+
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        Assert.Contains(warnings, warning => warning.Code == "TOKEN_STATUS_UNAVAILABLE");
+        Assert.DoesNotContain(warnings, warning => warning.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_NewContractUninitializedToken_EmitsNotDetectedWarning()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.TokenUninitialized,
+                null,
+                null,
+                "No initialized PKCS#11 token is present."),
+            CertificateThumbprintConfigured = true,
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_DETECTED",
+                "No initialized PKCS#11 token is present.")
+        };
+
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        Assert.Contains(warnings, warning => warning.Code == "TOKEN_NOT_DETECTED");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_NewContractUnusableModule_EmitsPkcs11ModuleWarning()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.PresentButNotLoadable,
+                Pkcs11ModuleFailureCode.InitializationFailed,
+                "PKCS#11 module initialization failed."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "PKCS#11 module initialization failed."),
+            CertificateThumbprintConfigured = true,
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "PKCS11_MODULE_MISSING_UNLOADABLE",
+                "PKCS#11 module initialization failed.")
+        };
+
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        Assert.Contains(warnings, warning => warning.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
+        Assert.DoesNotContain(warnings, warning => warning.Code == "TOKEN_NOT_DETECTED");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_NewContractWithoutCertificateConfiguration_EmitsNotConfiguredWarning()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+            Token = new HardwareTokenDetails(HardwareTokenState.TokenPresent, "Test", "1234", null),
+            CertificateThumbprintConfigured = false,
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_CONFIGURED",
+                "Certificate thumbprint is not configured.")
+        };
+
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        Assert.Contains(warnings, warning => warning.Code == "TOKEN_NOT_CONFIGURED");
+    }
+
     // ── Fallback (no provider) ─────────────────────────────────
 
     [Fact]
