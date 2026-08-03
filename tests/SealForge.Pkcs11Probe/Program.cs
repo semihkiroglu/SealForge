@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application.Interfaces;
 using SealForge.Worker.Jsign;
 
@@ -9,6 +11,9 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 4 && string.Equals(args[0], "--status", StringComparison.Ordinal))
+            return await RunStatusProbeAsync(args[1], args[2], args[3]);
+
         if (args.Length != 3)
             return 2;
 
@@ -28,6 +33,37 @@ internal static class Program
             return 1;
         }
 
+        return 0;
+    }
+
+    private static async Task<int> RunStatusProbeAsync(
+        string modulePath,
+        string pinSecretFilePath,
+        string certificateThumbprint)
+    {
+        var services = new ServiceCollection();
+        services.AddHttpClient("TimestampProbe");
+        using var serviceProvider = services.BuildServiceProvider();
+
+        var probe = new HardwareTokenStatusProbe(
+            new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+                PinSecretFilePath = string.IsNullOrWhiteSpace(pinSecretFilePath)
+                    ? null
+                    : pinSecretFilePath,
+                CertificateThumbprint = string.IsNullOrWhiteSpace(certificateThumbprint)
+                    ? null
+                    : certificateThumbprint
+            },
+            new AuthenticodeVerificationOptions(),
+            serviceProvider.GetRequiredService<IHttpClientFactory>(),
+            serviceProvider.GetRequiredService<IServiceScopeFactory>());
+
+        var status = await probe.GetStatusAsync();
+        Console.WriteLine(JsonSerializer.Serialize(
+            status,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         return 0;
     }
 }
