@@ -91,6 +91,7 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             ["toolsReady"] = status.ToolsReady,
             ["timestampReachable"] = status.TimestampReachable,
             ["timestampUrl"] = status.TimestampUrl ?? string.Empty,
+            ["checkedAtUtc"] = status.CheckedAtUtc.ToString("O"),
             ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
         };
 
