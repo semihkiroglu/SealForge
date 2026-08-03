@@ -103,6 +103,15 @@ jobs:
           echo "PID UID = $uid"
           [ "$uid" = "1654" ] || { echo "::error ::worker image does not run as UID 1654"; exit 1; }
 
+      - name: Verify hardened Compose CA and USB contracts
+        run: python3 tests/ci/verify-compose-usb.py
+
+      - name: Verify one-shot CA import runtime contract
+        run: bash tests/ci/verify-ca-import.sh sf-worker
+
+      - name: Verify pcscd sidecar runtime contract
+        run: bash tests/ci/verify-pcscd-sidecar.sh sf-worker
+
       - name: Hardened runtime — zero capabilities + read-only rootfs
         run: |
           docker run -d --name sf-hardened \
