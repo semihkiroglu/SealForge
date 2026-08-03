@@ -33,7 +33,10 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime
 ARG SEALFORGE_APP_UID=1654
 ENV APP_UID=${SEALFORGE_APP_UID}
 
-# Install runtime dependencies for Jsign, Authenticode verification, and PKCS#11 token diagnostics
+# Install runtime dependencies for Jsign, Authenticode verification, and
+# PKCS#11 token diagnostics. pcscd only recommends libccid; because this image
+# uses --no-install-recommends, install libccid explicitly for eToken 5110
+# CCID reader support in the dedicated pcscd sidecar.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     curl \
@@ -41,6 +44,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     osslsigncode \
     opensc \
     opensc-pkcs11 \
+    libccid \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 

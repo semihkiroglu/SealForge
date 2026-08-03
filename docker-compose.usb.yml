@@ -1,18 +1,61 @@
 # SealForge USB eToken passthrough (optional override)
 #
-# Use this override when running locally with a physical SafeNet eToken 5110+
-# CC connected via USB (or usbipd-win on Windows Docker Desktop).
+# Use this override with a physical SafeNet eToken 5110-series device on a
+# Linux Docker Engine host or attached to WSL 2 with usbipd-win. Requires
+# Docker Compose 2.24.4+ for the !reset merge tag.
 #
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
+# Usage (Linux Docker Engine):
+#   lsusb
+#   test -d /dev/bus/usb
+#   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
+#   tests/ci/smoke-test-usb-token.sh
 #
-# On Windows Docker Desktop:
-#   1. Install usbipd-win (https://github.com/dorssel/usbipd-win)
-#   2. Bind the eToken:   usbipd bind --busid <bus-id>
-#   3. Start compose:     docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
+# Usage (Windows Docker Desktop, WSL 2 backend):
+#   1. Elevated PowerShell, one-time bind:
+#        usbipd list
+#        usbipd bind --busid <BUSID>
+#   2. PowerShell, attach after every reboot/physical detach:
+#        usbipd attach --wsl --busid <BUSID>
+#   3. In the Docker-integrated WSL distro (checkout must be on WSL ext4):
+#        lsusb
+#        docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
+#        tests/ci/smoke-test-usb-token.sh
+#
+# Production images (override order is significant):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.usb.yml up -d
+#   tests/ci/smoke-test-usb-token.sh --prod
+#
+# `usbipd list` supplies the Windows BUSID; `lsusb` verifies that the attached
+# device reached Linux. Inside Linux the USB nodes use character-device major
+# 189. The directory mapping and wildcard-minor cgroup rule below tolerate
+# hot-plug minor-number changes.
+#
+# Security model:
+#   - the non-root signing worker never receives a USB device mapping;
+#   - a network-isolated pcscd sidecar receives only USB character devices
+#     (major 189), with every Linux capability dropped;
+#   - worker-to-pcscd traffic uses a read-only shared Unix-socket volume;
+#   - privileged: true is neither required nor permitted.
 
 services:
   sealforge-worker-jsign:
-    privileged: true
+    environment:
+      - PCSCLITE_CSOCK_NAME=/run/pcscd/pcscd.comm
+    volumes:
+      - pcscd-socket:/run/pcscd:ro
+    depends_on:
+      sealforge-pcscd:
+        condition: service_healthy
+        restart: true
+
+  sealforge-pcscd:
+    # Remove the base file's opt-in profile: selecting this override is the
+    # explicit act that enables physical USB access.
+    profiles: !reset []
     devices:
-      - /dev/bus/usb:/dev/bus/usb
+      # Directory mapping survives USB bus/device-number changes after a
+      # detach/reattach. The cgroup rule below covers newly created minors.
+      - /dev/bus/usb:/dev/bus/usb:rwm
+    device_cgroup_rules:
+      - "c 189:* rwm"

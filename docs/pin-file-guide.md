@@ -33,7 +33,10 @@ Write the file without a trailing newline. `PlainFileSecretProvider` removes onl
 
 ## Ownership and Permissions
 
-The worker image starts its entrypoint as root to import trust certificates, then drops to `APP_UID`. In the current .NET runtime image, `APP_UID` is `1654`. The bind-mounted file must therefore be readable by UID 1654 and must not be group- or other-readable.
+The long-running worker starts directly as UID/GID `1654:1654`; trust import is
+performed separately by the root-only, one-shot CA init container, which never
+mounts the PIN. The bind-mounted PIN file must therefore be readable by UID
+1654 and must not be group- or other-readable.
 
 The recommended production settings are:
 
