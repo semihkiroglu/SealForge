@@ -117,6 +117,7 @@ builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPub
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
+builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider>();
 builder.Services.AddScoped<ITokenHealthProvider, TokenHealthProvider>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 

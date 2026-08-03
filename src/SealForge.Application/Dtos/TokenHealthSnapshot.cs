@@ -15,4 +15,8 @@ public sealed record TokenHealthSnapshot(
     bool? CertificateThumbprintMatches,
     int SoftLockedKeyCount,
     bool EndpointReachable,
-    string? UnreachableMessage);
+    string? UnreachableMessage,
+    // Signing-tool readiness (defaults to healthy when unknown)
+    bool JsignAvailable = true,
+    bool VerificationAvailable = true,
+    bool TimestampReachable = true);

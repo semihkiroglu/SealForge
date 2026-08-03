@@ -3,29 +3,31 @@ using SealForge.Application.Interfaces;
 namespace SealForge.Application.Services;
 
 /// <summary>
-/// V1 health/security warning service. Returns a code-defined set of checks
-/// over the current DB/config state. Token-related warnings are now backed
-/// by real data via <see cref="ITokenHealthProvider"/>; other warnings
-/// remain static placeholders for V1.
-/// Includes TLS certificate metadata warnings from the injected
-/// <see cref="ITlsCertificateMetadataService"/>.
+/// V1 health/security warning service. All emitted warnings are backed by
+/// real data: token/signing-tool state via <see cref="ITokenHealthProvider"/>,
+/// TLS certificate metadata via <see cref="ITlsCertificateMetadataService"/>,
+/// and runtime configuration / API client state via
+/// <see cref="IHealthWarningDataProvider"/>. No static placeholders remain.
 /// </summary>
 public class HealthWarningService : IHealthWarningService
 {
     private readonly ITlsCertificateMetadataService? _tlsMetadata;
     private readonly ITokenHealthProvider? _tokenHealth;
+    private readonly IHealthWarningDataProvider? _dataProvider;
 
     /// <summary>
-    /// Creates a HealthWarningService with optional TLS metadata and token-health providers.
-    /// When called without arguments (as existing tests may do), no TLS or token
-    /// warnings are emitted — only the static placeholder set.
+    /// Creates a HealthWarningService with optional providers. When called
+    /// without arguments (as existing tests may do), no TLS, token, or
+    /// DB-backed warnings are emitted.
     /// </summary>
     public HealthWarningService(
         ITlsCertificateMetadataService? tlsMetadata = null,
-        ITokenHealthProvider? tokenHealth = null)
+        ITokenHealthProvider? tokenHealth = null,
+        IHealthWarningDataProvider? dataProvider = null)
     {
         _tlsMetadata = tlsMetadata;
         _tokenHealth = tokenHealth;
+        _dataProvider = dataProvider;
     }
 
     /// <summary>
@@ -33,90 +35,7 @@ public class HealthWarningService : IHealthWarningService
     /// </summary>
     public async Task<List<HealthWarning>> GetWarningsAsync()
     {
-        var warnings = new List<HealthWarning>
-        {
-            // ── Static Critical ────────────────────────────────
-            new()
-            {
-                Code = "SETUP_INCOMPLETE",
-                Message = "Initial setup has not been completed. No admin user exists and the system is not operational. Complete the setup flow via the web UI using the setup code from the Docker logs.",
-                Severity = HealthWarningSeverity.Critical
-            },
-            new()
-            {
-                Code = "JSIGN_UNAVAILABLE",
-                Message = "Jsign signing tool (jsign) is not found on PATH or is not executable. Artifact signing is unavailable.",
-                Severity = HealthWarningSeverity.Critical
-            },
-            new()
-            {
-                Code = "TIMESTAMP_UNAVAILABLE",
-                Message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.",
-                Severity = HealthWarningSeverity.Critical
-            },
-            new()
-            {
-                Code = "VERIFICATION_UNAVAILABLE",
-                Message = "Verification tool is unavailable or misconfigured. Post-sign verification cannot be performed.",
-                Severity = HealthWarningSeverity.Critical
-            },
-            new()
-            {
-                Code = "HTTPS_URL_MISCONFIG",
-                Message = "Service is not configured with a valid HTTPS public URL. Artifact download links and redirects may be insecure or broken.",
-                Severity = HealthWarningSeverity.Critical
-            },
-            new()
-            {
-                Code = "ADMIN_MFA_SETUP_MISSING",
-                Message = "No admin user has MFA enrolled. Admin setup or MFA enrollment is required before administrative operations can be authenticated.",
-                Severity = HealthWarningSeverity.Critical
-            },
-            // ── Static Warning ──────────────────────────────────
-            new()
-            {
-                Code = "NOOP_SCANNER_ACTIVE",
-                Message = "NoOpScanner is active — uploaded artifacts are not being scanned for malware. Configure a real antivirus scanner for production use.",
-                Severity = HealthWarningSeverity.Warning
-            },
-            new()
-            {
-                Code = "DEBUG_RETENTION_ENABLED",
-                Message = "Debug-level artifact retention is enabled. Artifacts may be retained longer than necessary, increasing storage and compliance risk.",
-                Severity = HealthWarningSeverity.Warning
-            },
-            new()
-            {
-                Code = "WORKER_PRIVILEGED",
-                Message = "Worker process is running with elevated privileges (e.g., root). Production workers should run with minimal required permissions.",
-                Severity = HealthWarningSeverity.Warning
-            },
-            new()
-            {
-                Code = "API_CLIENT_IP_ALLOWLIST_MISSING",
-                Message = "One or more API clients have no IP allowlist configured. Consider restricting API client access by source IP.",
-                Severity = HealthWarningSeverity.Warning
-            },
-            new()
-            {
-                Code = "OUTPUT_RETENTION_LONG",
-                Message = "Artifact output retention period is longer than the recommended maximum (default). Review retention settings to mitigate storage and compliance risk.",
-                Severity = HealthWarningSeverity.Warning
-            },
-            new()
-            {
-                Code = "BREAK_GLASS_ADMIN_ENABLED",
-                Message = "Break-glass local admin account is enabled. This account should only be enabled for emergency access and its use should be monitored.",
-                Severity = HealthWarningSeverity.Warning
-            },
-            // ── Static Info ─────────────────────────────────────
-            new()
-            {
-                Code = "SERVICE_RUNNING",
-                Message = "SealForge V1 service is running and accepting requests.",
-                Severity = HealthWarningSeverity.Info
-            },
-        };
+        var warnings = new List<HealthWarning>();
 
         // ── Dynamic: Token-health warnings (real data) ─────────
         if (_tokenHealth is not null)
@@ -167,7 +86,7 @@ public class HealthWarningService : IHealthWarningService
             });
         }
 
-        // ── TLS Certificate Metadata Warnings ─────────────────
+        // ── Dynamic: TLS Certificate Metadata Warnings ─────────
         if (_tlsMetadata is not null)
         {
             var tlsStatus = _tlsMetadata.GetStatus();
@@ -182,14 +101,27 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
-            if (tlsStatus.HasMetadata && string.Equals(tlsStatus.CachedMetadata!.Mode, "local-self-signed", StringComparison.OrdinalIgnoreCase))
+            if (tlsStatus.HasMetadata)
             {
-                warnings.Add(new HealthWarning
+                if (string.Equals(tlsStatus.CachedMetadata!.Mode, "local-self-signed", StringComparison.OrdinalIgnoreCase))
                 {
-                    Code = "TLS_LOCAL_SELF_SIGNED",
-                    Message = "SealForge is running with a locally generated self-signed TLS certificate. This mode is for local, demo, or lab environments only — do NOT use in production.",
-                    Severity = HealthWarningSeverity.Warning
-                });
+                    warnings.Add(new HealthWarning
+                    {
+                        Code = "TLS_LOCAL_SELF_SIGNED",
+                        Message = "SealForge is running with a locally generated self-signed TLS certificate. This mode is for local, demo, or lab environments only — do NOT use in production.",
+                        Severity = HealthWarningSeverity.Warning
+                    });
+                }
+
+                if (tlsStatus.CachedMetadata.SanMatchesPublicUrl == false)
+                {
+                    warnings.Add(new HealthWarning
+                    {
+                        Code = "HTTPS_URL_MISCONFIG",
+                        Message = "The TLS certificate subjectAltName does not match the configured public URL (SEALFORGE_PUBLIC_URL). Artifact download links and redirects may be broken — update the public URL or the certificate.",
+                        Severity = HealthWarningSeverity.Critical
+                    });
+                }
             }
 
             if (tlsStatus.ExpiryWarning)
@@ -198,6 +130,30 @@ public class HealthWarningService : IHealthWarningService
                 {
                     Code = "TLS_CERTIFICATE_EXPIRY_SOON",
                     Message = "The TLS certificate will expire within 30 days. Renew the certificate before the current one expires to avoid service disruption.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+            }
+        }
+
+        // ── Dynamic: DB-backed configuration warnings ─────────
+        if (_dataProvider is not null)
+        {
+            if (await _dataProvider.IsDebugRetentionEnabledAsync())
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "DEBUG_RETENTION_ENABLED",
+                    Message = "Debug-level artifact retention is enabled (artifacts.debug_retention). Artifacts are never cleaned up — review retention settings to mitigate storage and compliance risk.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+            }
+
+            if (await _dataProvider.HasApiClientWithoutIpAllowlistAsync())
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "API_CLIENT_IP_ALLOWLIST_MISSING",
+                    Message = "One or more API clients have no IP allowlist configured. Consider restricting API client access by source IP.",
                     Severity = HealthWarningSeverity.Warning
                 });
             }
@@ -220,11 +176,42 @@ public class HealthWarningService : IHealthWarningService
                     ?? "Unable to reach token status endpoint — hardware token health cannot be assessed.",
                 Severity = HealthWarningSeverity.Warning
             });
-            // When unreachable, we cannot evaluate PIN / token / thumbprint;
-            // still check soft-locked keys from the DB.
+            // When unreachable, we cannot evaluate PIN / token / thumbprint
+            // or signing-tool readiness; still check soft-locked keys.
         }
         else
         {
+            // ── Signing-tool readiness ─────────────────────────
+            if (!snapshot.JsignAvailable)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "JSIGN_UNAVAILABLE",
+                    Message = "Jsign signing tool (jsign) is not found or not executable on the worker. Artifact signing is unavailable.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            if (!snapshot.VerificationAvailable)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "VERIFICATION_UNAVAILABLE",
+                    Message = "Verification tool is unavailable on the worker (neither osslsigncode nor dotnet verification is usable). Post-sign verification cannot be performed.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            if (!snapshot.TimestampReachable)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TIMESTAMP_UNAVAILABLE",
+                    Message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
             // ── PIN secret file checks ─────────────────────────
             if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
                 || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
@@ -264,7 +251,7 @@ public class HealthWarningService : IHealthWarningService
                     warnings.Add(new HealthWarning
                     {
                         Code = "TOKEN_NOT_CONFIGURED",
-                        Message = "Hardware token configuration is incomplete. The PKCS#11 module path or token label may not be set.",
+                        Message = "Hardware token configuration is incomplete. The PKCS#11 module path or certificate thumbprint is not set.",
                         Severity = HealthWarningSeverity.Critical
                     });
                     break;

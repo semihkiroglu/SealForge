@@ -783,27 +783,61 @@ public class HealthWarningServiceTlsTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_PreservesAllExistingWarnings()
+    public async Task GetWarningsAsync_SanDoesNotMatchPublicUrl_EmitsHttpsUrlMisconfig()
+    {
+        var tlsService = new TlsCertificateMetadataService();
+        tlsService.Observe(new TlsCertificateMetadata
+        {
+            FingerprintSha256 = "HH:II",
+            Mode = "external",
+            SanMatchesPublicUrl = false
+        });
+
+        var service = new HealthWarningService(tlsService);
+        var warnings = await service.GetWarningsAsync();
+
+        var warning = Assert.Single(warnings, w => w.Code == "HTTPS_URL_MISCONFIG");
+        Assert.Equal(HealthWarningSeverity.Critical, warning.Severity);
+        Assert.Contains("public URL", warning.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_SanMatchesPublicUrl_NoHttpsUrlWarning()
+    {
+        var tlsService = new TlsCertificateMetadataService();
+        tlsService.Observe(new TlsCertificateMetadata
+        {
+            FingerprintSha256 = "JJ:KK",
+            Mode = "external",
+            SanMatchesPublicUrl = true
+        });
+
+        var service = new HealthWarningService(tlsService);
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "HTTPS_URL_MISCONFIG");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_WithoutTlsService_NoHttpsUrlWarning()
     {
         var service = new HealthWarningService();
         var warnings = await service.GetWarningsAsync();
 
-        Assert.Contains(warnings, w => w.Code == "SETUP_INCOMPLETE");
-        Assert.Contains(warnings, w => w.Code == "TOKEN_SOFT_LOCK_ADMIN_REVIEW");
-        Assert.Contains(warnings, w => w.Code == "PIN_SECRET_MISSING");
-        Assert.Contains(warnings, w => w.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
-        Assert.Contains(warnings, w => w.Code == "JSIGN_UNAVAILABLE");
-        Assert.Contains(warnings, w => w.Code == "TIMESTAMP_UNAVAILABLE");
-        Assert.Contains(warnings, w => w.Code == "VERIFICATION_UNAVAILABLE");
-        Assert.Contains(warnings, w => w.Code == "HTTPS_URL_MISCONFIG");
-        Assert.Contains(warnings, w => w.Code == "ADMIN_MFA_SETUP_MISSING");
-        Assert.Contains(warnings, w => w.Code == "NOOP_SCANNER_ACTIVE");
-        Assert.Contains(warnings, w => w.Code == "DEBUG_RETENTION_ENABLED");
-        Assert.Contains(warnings, w => w.Code == "WORKER_PRIVILEGED");
-        Assert.Contains(warnings, w => w.Code == "API_CLIENT_IP_ALLOWLIST_MISSING");
-        Assert.Contains(warnings, w => w.Code == "OUTPUT_RETENTION_LONG");
-        Assert.Contains(warnings, w => w.Code == "BREAK_GLASS_ADMIN_ENABLED");
-        Assert.Contains(warnings, w => w.Code == "SERVICE_RUNNING");
+        Assert.DoesNotContain(warnings, w => w.Code == "HTTPS_URL_MISCONFIG");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_WithoutProviders_OnlyFallbackTokenWarnings()
+    {
+        var service = new HealthWarningService();
+        var warnings = await service.GetWarningsAsync();
+
+        // No static placeholders anymore — only the backward-compatibility
+        // fallback token warnings when no provider is registered.
+        Assert.Equal(
+            new[] { "PIN_SECRET_MISSING", "PKCS11_MODULE_MISSING_UNLOADABLE", "TOKEN_SOFT_LOCK_ADMIN_REVIEW" },
+            warnings.Select(w => w.Code).OrderBy(c => c, StringComparer.Ordinal).ToArray());
     }
 }
 

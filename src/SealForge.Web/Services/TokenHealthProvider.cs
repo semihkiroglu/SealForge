@@ -86,6 +86,9 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             CertificateThumbprintMatches: tokenResponse.CertificateThumbprintMatches,
             SoftLockedKeyCount: softLockedCount,
             EndpointReachable: endpointReachable,
-            UnreachableMessage: unreachableMessage);
+            UnreachableMessage: unreachableMessage,
+            JsignAvailable: tokenResponse.Tools?.JsignAvailable ?? true,
+            VerificationAvailable: tokenResponse.Tools?.VerificationAvailable ?? true,
+            TimestampReachable: tokenResponse.TimestampReachable);
     }
 }

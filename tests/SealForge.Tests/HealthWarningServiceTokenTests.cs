@@ -16,8 +16,9 @@ public sealed class HealthWarningServiceTokenTests
 
     private static HealthWarningService CreateService(
         ITokenHealthProvider? tokenHealth = null,
-        ITlsCertificateMetadataService? tlsMetadata = null)
-        => new(tlsMetadata, tokenHealth);
+        ITlsCertificateMetadataService? tlsMetadata = null,
+        IHealthWarningDataProvider? dataProvider = null)
+        => new(tlsMetadata, tokenHealth, dataProvider);
 
     private static ITokenHealthProvider CreateMockProvider(
         TokenHealthSnapshot snapshot)
@@ -347,25 +348,155 @@ public sealed class HealthWarningServiceTokenTests
         Assert.DoesNotContain(warnings, w => w.Code == "PIN_SECRET_MISSING");
     }
 
-    // ── Static warnings preserved ──────────────────────────────
+    // ── No static placeholders remain ─────────────────────────
 
     [Fact]
-    public async Task GetWarningsAsync_WithTokenHealthProvider_StillEmitsStaticNonTokenWarnings()
+    public async Task GetWarningsAsync_WithTokenHealthProvider_EmitsNoStaticPlaceholderWarnings()
     {
         var service = CreateService(CreateMockProvider(HealthySnapshot));
 
         var warnings = await service.GetWarningsAsync();
 
-        // Non-token static warnings
-        Assert.Contains(warnings, w => w.Code == "SETUP_INCOMPLETE");
-        Assert.Contains(warnings, w => w.Code == "JSIGN_UNAVAILABLE");
-        Assert.Contains(warnings, w => w.Code == "TIMESTAMP_UNAVAILABLE");
-        Assert.Contains(warnings, w => w.Code == "VERIFICATION_UNAVAILABLE");
-        Assert.Contains(warnings, w => w.Code == "HTTPS_URL_MISCONFIG");
-        Assert.Contains(warnings, w => w.Code == "ADMIN_MFA_SETUP_MISSING");
-        Assert.Contains(warnings, w => w.Code == "NOOP_SCANNER_ACTIVE");
-        Assert.Contains(warnings, w => w.Code == "WORKER_PRIVILEGED");
-        Assert.Contains(warnings, w => w.Code == "SERVICE_RUNNING");
+        // All former static placeholders are gone — every remaining warning
+        // is backed by real data (token, TLS, or DB-backed).
+        foreach (var code in new[]
+                 {
+                     "SETUP_INCOMPLETE", "JSIGN_UNAVAILABLE", "TIMESTAMP_UNAVAILABLE",
+                     "VERIFICATION_UNAVAILABLE", "HTTPS_URL_MISCONFIG", "ADMIN_MFA_SETUP_MISSING",
+                     "NOOP_SCANNER_ACTIVE", "DEBUG_RETENTION_ENABLED", "WORKER_PRIVILEGED",
+                     "API_CLIENT_IP_ALLOWLIST_MISSING", "OUTPUT_RETENTION_LONG",
+                     "BREAK_GLASS_ADMIN_ENABLED", "SERVICE_RUNNING"
+                 })
+        {
+            Assert.DoesNotContain(warnings, w => w.Code == code);
+        }
+    }
+
+    // ── Signing-tool readiness (real worker data) ─────────────
+
+    [Fact]
+    public async Task GetWarningsAsync_ToolsUnavailable_EmitsCriticalToolWarnings()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            JsignAvailable = false,
+            VerificationAvailable = false,
+            TimestampReachable = false
+        };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.Contains(warnings, w =>
+            w.Code == "JSIGN_UNAVAILABLE" && w.Severity == HealthWarningSeverity.Critical);
+        Assert.Contains(warnings, w =>
+            w.Code == "VERIFICATION_UNAVAILABLE" && w.Severity == HealthWarningSeverity.Critical);
+        Assert.Contains(warnings, w =>
+            w.Code == "TIMESTAMP_UNAVAILABLE" && w.Severity == HealthWarningSeverity.Critical);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_ToolsAvailable_NoToolWarnings()
+    {
+        var service = CreateService(CreateMockProvider(HealthySnapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "JSIGN_UNAVAILABLE");
+        Assert.DoesNotContain(warnings, w => w.Code == "VERIFICATION_UNAVAILABLE");
+        Assert.DoesNotContain(warnings, w => w.Code == "TIMESTAMP_UNAVAILABLE");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_EndpointUnreachable_ToolWarningsSuppressed()
+    {
+        // Tool state is unknown when the endpoint is unreachable —
+        // only TOKEN_STATUS_UNAVAILABLE should surface.
+        var snapshot = HealthySnapshot with
+        {
+            EndpointReachable = false,
+            UnreachableMessage = "Worker status endpoint timed out.",
+            JsignAvailable = false,
+            TimestampReachable = false
+        };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.Contains(warnings, w => w.Code == "TOKEN_STATUS_UNAVAILABLE");
+        Assert.DoesNotContain(warnings, w => w.Code == "JSIGN_UNAVAILABLE");
+        Assert.DoesNotContain(warnings, w => w.Code == "TIMESTAMP_UNAVAILABLE");
+    }
+
+    // ── DB-backed warnings (real data) ────────────────────────
+
+    [Fact]
+    public async Task GetWarningsAsync_DebugRetentionEnabled_EmitsWarning()
+    {
+        var service = CreateService(
+            CreateMockProvider(HealthySnapshot),
+            dataProvider: new StubHealthWarningDataProvider(
+                debugRetentionEnabled: true,
+                apiClientWithoutAllowlist: false));
+
+        var warnings = await service.GetWarningsAsync();
+
+        var warning = Assert.Single(warnings, w => w.Code == "DEBUG_RETENTION_ENABLED");
+        Assert.Equal(HealthWarningSeverity.Warning, warning.Severity);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_DebugRetentionDisabled_NoWarning()
+    {
+        var service = CreateService(
+            CreateMockProvider(HealthySnapshot),
+            dataProvider: new StubHealthWarningDataProvider(
+                debugRetentionEnabled: false,
+                apiClientWithoutAllowlist: false));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "DEBUG_RETENTION_ENABLED");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_ApiClientWithoutAllowlist_EmitsWarning()
+    {
+        var service = CreateService(
+            CreateMockProvider(HealthySnapshot),
+            dataProvider: new StubHealthWarningDataProvider(
+                debugRetentionEnabled: false,
+                apiClientWithoutAllowlist: true));
+
+        var warnings = await service.GetWarningsAsync();
+
+        var warning = Assert.Single(warnings, w => w.Code == "API_CLIENT_IP_ALLOWLIST_MISSING");
+        Assert.Equal(HealthWarningSeverity.Warning, warning.Severity);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_AllApiClientsAllowlisted_NoWarning()
+    {
+        var service = CreateService(
+            CreateMockProvider(HealthySnapshot),
+            dataProvider: new StubHealthWarningDataProvider(
+                debugRetentionEnabled: false,
+                apiClientWithoutAllowlist: false));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "API_CLIENT_IP_ALLOWLIST_MISSING");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_WithoutDataProvider_NoDbBackedWarnings()
+    {
+        var service = CreateService(CreateMockProvider(HealthySnapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "DEBUG_RETENTION_ENABLED");
+        Assert.DoesNotContain(warnings, w => w.Code == "API_CLIENT_IP_ALLOWLIST_MISSING");
     }
 
     // ── Fully healthy token: no token warnings ─────────────────
@@ -414,5 +545,27 @@ public sealed class HealthWarningServiceTokenTests
 
         public Task<TokenHealthSnapshot> GetTokenHealthAsync()
             => throw _exception;
+    }
+
+    private sealed class StubHealthWarningDataProvider : IHealthWarningDataProvider
+    {
+        private readonly bool _debugRetentionEnabled;
+        private readonly bool _apiClientWithoutAllowlist;
+
+        public StubHealthWarningDataProvider(
+            bool debugRetentionEnabled,
+            bool apiClientWithoutAllowlist)
+        {
+            _debugRetentionEnabled = debugRetentionEnabled;
+            _apiClientWithoutAllowlist = apiClientWithoutAllowlist;
+        }
+
+        public Task<bool> IsDebugRetentionEnabledAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(_debugRetentionEnabled);
+
+        public Task<bool> HasApiClientWithoutIpAllowlistAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(_apiClientWithoutAllowlist);
     }
 }
