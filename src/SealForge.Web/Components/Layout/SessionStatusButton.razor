@@ -216,6 +216,11 @@
             // this refresh, the outer countdown stayed stale while the inner
             // dropdown idle row refreshed correctly.
             _effectiveDeadline = SessionManagement.GetEffectiveDeadline(refreshState.User, now);
+            // Refresh the MFA freshness deadline on every tick as well — the
+            // ticket store is shared across tabs (same session id), so a TOTP
+            // re-verification performed in another tab must flip this tab's
+            // MFA row from Expired back to a live countdown within a second.
+            _mfaDeadline = ResolveMfaDeadline(refreshState.User, now);
             UpdateRemaining(now); // recompute immediately with the refreshed deadline
         }
 

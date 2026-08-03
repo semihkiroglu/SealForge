@@ -873,7 +873,8 @@
         var options = new DialogOptions
         {
             MaxWidth = MaxWidth.Medium,
-            CloseButton = true
+            CloseButton = true,
+            BackdropClick = false
         };
 
         await DialogService.ShowAsync<HealthCardDetailsDialog>("Disk", parameters, options);
@@ -916,7 +917,8 @@
         var options = new DialogOptions
         {
             MaxWidth = MaxWidth.Medium,
-            CloseButton = true
+            CloseButton = true,
+            BackdropClick = false
         };
 
         await DialogService.ShowAsync<HealthCardDetailsDialog>(title, parameters, options);
