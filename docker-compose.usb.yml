@@ -1,7 +1,7 @@
-# SealForge USB eToken passthrough (optional override)
+# SealForge physical USB security-token passthrough
 #
-# Use this override with a physical SafeNet eToken 5110-series device on a
-# Linux Docker Engine host or attached to WSL 2 with usbipd-win. Requires
+# This override is required for physical USB-token signing on a Linux Docker
+# Engine host or when the token is attached to WSL 2 with usbipd-win. Requires
 # Docker Compose 2.24.4+ for the !reset merge tag.
 #
 # Usage (Linux Docker Engine):
@@ -50,8 +50,8 @@ services:
         restart: true
 
   sealforge-pcscd:
-    # Remove the base file's opt-in profile: selecting this override is the
-    # explicit act that enables physical USB access.
+    # Remove the base file's inactive profile: selecting this required override
+    # activates physical USB access.
     profiles: !reset []
     devices:
       # Directory mapping survives USB bus/device-number changes after a

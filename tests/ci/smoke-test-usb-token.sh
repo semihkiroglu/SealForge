@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Physical SafeNet/Thales USB token smoke test.
+# Physical USB security-token smoke test.
 #
 # This script never asks for or prints the token PIN. It verifies the host USB
 # attachment, Compose hardening, the pcscd Unix socket, CCID reader discovery,
@@ -166,7 +166,7 @@ esac
 pass "worker sees at least one PC/SC reader through the sidecar"
 
 module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv PKCS11_MODULE 2>/dev/null || true)"
-[ -n "$module_path" ] || module_path=/usr/lib/pkcs11/libeToken.so
+[ -n "$module_path" ] || fail "PKCS11_MODULE is not configured"
 "${compose[@]}" exec -T sealforge-worker-jsign test -r "$module_path" \
     || fail "PKCS#11 module is not readable at $module_path"
 
@@ -193,5 +193,5 @@ case "$slots_output" in
     *) fail "PKCS#11 output did not contain evidence of a present token" ;;
 esac
 
-pass "physical token is visible through the vendor PKCS#11 module (no PIN used)"
+pass "physical token is visible through the configured PKCS#11 module (no PIN used)"
 printf '%s\n' "USB token smoke test passed."

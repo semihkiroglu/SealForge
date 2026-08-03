@@ -149,10 +149,11 @@ services:
       - no-new-privileges:true
     logging: *default-logging
 
-  # Optional PC/SC resource-manager sidecar. The base profile prevents it from
-  # starting unless docker-compose.usb.yml explicitly activates it. Only this
-  # tightly constrained service ever receives USB device access; the signing
-  # worker remains UID 1654 with zero capabilities and no device mappings.
+  # PC/SC resource-manager sidecar for physical USB-token deployments. The base
+  # profile keeps it inactive until the required docker-compose.usb.yml override
+  # activates it. Only this tightly constrained service ever receives USB device
+  # access; the signing worker remains UID 1654 with zero capabilities and no
+  # device mappings.
   sealforge-pcscd:
     build:
       context: .

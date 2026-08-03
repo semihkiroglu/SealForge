@@ -100,7 +100,7 @@ worker and web container images.
 
 === Notes ===
 
-- SafeNet/Thales PKCS#11 middleware is NOT bundled. Deployers provide it.
+- No vendor PKCS#11 middleware is bundled, named, or endorsed. Deployers provide it.
 - Microsoft SignTool is NOT included (Linux-only worker).
 - osslsigncode is included only in the worker image for supported Authenticode verification.
 - Java runtime is included only in the worker image, not in the web image.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Jsign eToken 5110 POC - Test signing script
+# Jsign physical USB security-token POC - test signing script
 set -euo pipefail
 
 JAVA=java
@@ -15,7 +15,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m'
 
 echo "========================================"
-echo "  Jsign + eToken 5110 POC"
+echo "  Jsign + physical USB security-token POC"
 echo "  $(date -Iseconds)"
 echo "========================================"
 
@@ -66,18 +66,9 @@ for f in $FILES; do
     echo ""
     echo "  --- Signing: $BASENAME ---"
 
-    # Try ETOKEN storetype first, fallback to PKCS11
+    # Use the vendor-neutral PKCS#11 store type and configured module.
     set +e
     if java -jar "$JSIGN" \
-        --storetype ETOKEN \
-        --alias "Certificate 1" \
-        --storepass env:PIN \
-        --tsaurl "http://timestamp.digicert.com" \
-        --tsretries 3 \
-        "$f" 2>&1; then
-        echo -e "  ${GREEN}ETOKEN: SIGN OK${NC}"
-        RESULT="OK (ETOKEN)"
-    elif java -jar "$JSIGN" \
         --storetype PKCS11 \
         --keystore "$CONFIG" \
         --alias "Certificate 1" \
