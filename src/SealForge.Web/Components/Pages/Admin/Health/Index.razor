@@ -995,8 +995,6 @@
             : string.IsNullOrWhiteSpace(legacyStatus) ? "Not observed" : "Blocked";
     }
 
-    private string? GetSigningReadinessReason() =>
-        GetOptionalDataString(GetNestedData(TokenEntry, "signingReadiness"), "reason");
 
     private string GetPkcs11ModuleValue()
     {
@@ -1023,11 +1021,7 @@
         return "Not observed";
     }
 
-    private string? GetPkcs11ModuleReason() =>
-        GetOptionalDataString(GetNestedData(TokenEntry, "pkcs11Module"), "reason");
 
-    private string? GetTokenReason() =>
-        GetOptionalDataString(GetNestedData(TokenEntry, "token"), "reason");
 
     private string GetCertificateThumbprintConfigurationValue()
     {
@@ -1248,9 +1242,9 @@
         var lockedInstances = GetLockedInstances();
         var details = new List<DetailItem>
         {
-            new("Signing readiness", GetSigningReadinessValue(), GetSigningReadinessReason()),
-            new("PKCS#11 module", GetPkcs11ModuleValue(), GetPkcs11ModuleReason()),
-            new("Token", GetTokenValue(), GetTokenReason())
+            new("Signing readiness", GetSigningReadinessValue()),
+            new("PKCS#11 module", GetPkcs11ModuleValue()),
+            new("Token", GetTokenValue())
         };
 
         var tokenData = GetNestedData(TokenEntry, "token");
