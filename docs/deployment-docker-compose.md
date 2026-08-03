@@ -3,26 +3,26 @@
 ## Overview
 
 SealForge ships with a reference Docker Compose configuration for single-host deployment.
+Physical USB security-token signing is the primary production path. The USB
+override is required for physical-token deployments; the base stack without it
+is intended for development and CI with a software token.
 
 | Path | Use case |
 |------|----------|
 | `docker-compose.yml` (base) | Development, testing, custom builds |
 | `docker-compose.prod.yml` (override) | Production — pre-built images from Docker Hub |
-| `docker-compose.usb.yml` (optional override) | Least-privilege USB token passthrough via a dedicated pcscd sidecar |
+| `docker-compose.usb.yml` (physical-token override) | Required least-privilege USB token passthrough via a dedicated pcscd sidecar |
 
 **Usage:**
 
 ```bash
-# Local / test (build from source)
+# Development / CI with a software token (build from source)
 docker compose up -d
 
-# Local / test with USB token
+# Local validation with a physical USB token
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
-# Production (Docker Hub images)
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-
-# Production with USB token
+# Production with a physical USB token (required production path)
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
@@ -33,7 +33,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compos
 | `nginx` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
 | `sealforge-web` | Build (local) / `docker.io/semihkiroglu/sealforge:web-*` (production) | none (internal) | REST API, Admin UI |
 | `sealforge-worker-ca-init` | Same worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
-| `sealforge-pcscd` | Same worker image | none; `network_mode: none` | Optional USB/CCID resource manager; active only with the USB override |
+| `sealforge-pcscd` | Same worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager; activated by the physical-token override |
 | `sealforge-worker-jsign` | Build (local) / `docker.io/semihkiroglu/sealforge:worker-jsign-*` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
@@ -46,18 +46,20 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 ## Prerequisites
 
 1. **Docker** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides).
-2. **PKCS#11 middleware** (vendor-provided `.so` file) — not bundled.
-3. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
-4. **SecretProtector key** — exactly 32 raw random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
-5. **Trust certificates** — CA certificates for certificate chain building.
-6. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+2. **Physical USB security token** — required for production signing.
+3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
+4. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
+5. **SecretProtector key** — exactly 32 raw random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
+6. **Trust certificates** — CA certificates for certificate chain building.
+7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
 ### Windows (Docker Desktop)
 
 SealForge runs on **Windows Docker Desktop** in **Linux container mode**, and the
 published application images target both `linux/amd64` and `linux/arm64`.
-Physical eToken passthrough is a separate, mandatory owner acceptance test; it
-has not been established merely by multi-architecture image execution.
+Physical USB-token passthrough requires a separate, mandatory operator
+acceptance test; multi-architecture image execution alone does not establish
+this path.
 
 **Git line endings:**
 
@@ -97,7 +99,7 @@ docker compose up -d
 sealforge-deployment/
 ├── docker-compose.yml
 ├── docker-compose.prod.yml    (override — Docker Hub images)
-├── docker-compose.usb.yml     (optional — physical USB token sidecar)
+├── docker-compose.usb.yml     (required — physical USB token sidecar)
 ├── .env
 ├── certs/
 │   ├── fullchain.pem        (HTTPS certificate — production; see TLS section)
@@ -181,7 +183,7 @@ ASP.NET DataProtection keys are stored at `/var/lib/sealforge/dataprotection-key
 
 ## Deployment Steps
 
-### Local / Test (build from source)
+### Development / CI with a Software Token (build from source)
 
 ```bash
 # 1. Clone deployment files
@@ -223,23 +225,27 @@ docker compose ps
 curl -k https://localhost/health
 ```
 
-### Production (Docker Hub images)
+### Production with a Physical USB Token (Docker Hub images)
 
 ```bash
 # 1. Clone deployment files
 git clone <repo> sealforge
 cd sealforge
 
-# 2. Prepare environment and secrets (same as above)
+# 2. Prepare environment, secrets, middleware, and trust (same as above)
+#    Attach the physical token using the host procedure below.
 
 # 3. Set desired image tag (optional — defaults to v1.0.0-beta.3)
 export SEALFORGE_IMAGE_TAG=v1.0.0
 
-# 4. Start using pre-built Docker Hub images
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# 4. Start using pre-built Docker Hub images and USB-token passthrough
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.usb.yml up -d
 
 # 5. Verify
-docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.usb.yml ps
+tests/ci/smoke-test-usb-token.sh --prod
 curl -k https://localhost/health
 ```
 
@@ -257,13 +263,14 @@ Example overriding the tag:
 
 ```bash
 SEALFORGE_IMAGE_TAG=v2.0.0 \
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+  -f docker-compose.usb.yml up -d
 ```
 
 ## Sensitive Mount Boundaries
 
 Security-sensitive resources are deliberately split across the one-shot CA
-importer, the long-running non-root worker, and the optional pcscd sidecar:
+importer, the long-running non-root worker, and the dedicated pcscd sidecar:
 
 | Resource | Service | Container path | Mode |
 |----------|---------|----------------|------|
@@ -292,17 +299,18 @@ mount cannot be made portable to Docker Desktop.
 See [Trust Store Guide](trust-store-guide.md) for import, refresh, and
 verification procedures.
 
-## Physical USB eToken Passthrough
+## Physical USB Token Passthrough
 
 ### Architecture and security boundary
 
-SafeNet Authentication Client's `libeToken.so` remains mounted only in the
-signing worker. For CCID eToken 5110-series devices, the PKCS#11 middleware uses
-the PC/SC client interface; `libccid` and `pcscd` own the actual USB reader.
-SealForge therefore uses this path:
+The user's PKCS#11 module remains mounted only in the signing worker. For
+compatible CCID USB security tokens, the module uses the PC/SC client interface;
+`libccid` and `pcscd` own the actual USB reader. SealForge supports any physical
+token and module pair that exposes the required PKCS#11 interface, and uses this
+path:
 
 ```text
-SafeNet/Thales USB token
+USB security token
         │  /dev/bus/usb (character-device major 189 only)
         ▼
 sealforge-pcscd (root UID, ALL capabilities dropped, read-only rootfs,
@@ -332,9 +340,9 @@ The signing worker must never receive `/dev/bus/usb` directly.
 
 > **Physical acceptance gate:** repository CI validates the merged Compose model,
 > pcscd socket boundary, and non-root client without a token. It does not prove
-> SafeNet hardware or SAC compatibility. Before production, the owner must run
-> the PIN-free smoke test below once on Linux Engine and once on Docker Desktop /
-> WSL 2 with the real eToken 5110 attached.
+> compatibility with the operator's physical token or PKCS#11 module. Before
+> production, the operator must run the PIN-free smoke test below once on Linux
+> Engine and once on Docker Desktop / WSL 2 with the production token attached.
 
 ### Linux host procedure
 
@@ -353,8 +361,10 @@ The signing worker must never receive `/dev/bus/usb` directly.
    find /dev/bus/usb -type c -print
    ```
 
-3. Place the vendor library that matches the worker architecture at
-   `./pkcs11/libeToken.so`. It is not bundled with SealForge.
+3. Place the user's PKCS#11 module that matches the worker architecture at
+   `./pkcs11/your-module.so`, then set
+   `PKCS11_MODULE=/usr/lib/pkcs11/your-module.so`. It is not bundled with
+   SealForge.
 
 4. If the host's own `pcscd` has already claimed the reader, stop it for the
    duration of the container deployment (do not disable it on shared hosts):
@@ -480,10 +490,9 @@ permissions.
   `docker compose -f docker-compose.yml -f docker-compose.usb.yml exec sealforge-pcscd dpkg-query -W libccid`,
   then reattach the token and restart the sidecar.
 - **Reader is visible but PKCS#11 slot enumeration fails:** verify
-  `PKCS11_MODULE`, use a SafeNet middleware build matching the container
-  architecture, and inspect dependencies with
-  `ldd ./pkcs11/libeToken.so` from a compatible Linux environment. Do not copy
-  a Windows DLL into the Linux container.
+  `PKCS11_MODULE`, use a module build matching the container architecture, and
+  inspect dependencies with `ldd ./pkcs11/your-module.so` from a compatible
+  Linux environment. Do not copy a Windows DLL into the Linux container.
 - **Compose reports an unknown `!reset` tag:** upgrade Docker Compose to 2.24.4
   or newer. Do not replace the tag with `privileged: true`.
 - **Smoke test reports no present token:** reseat/reattach the token and rerun

@@ -1,5 +1,5 @@
 FROM eclipse-temurin:17-jre AS base
-LABEL description="Jsign + SafeNet eToken 5110 POC (arm64)"
+LABEL description="Jsign + physical USB security-token POC (arm64)"
 
 ARG JAR_URL=https://github.com/ebourg/jsign/releases/download/7.4/jsign-7.4.jar
 
@@ -17,9 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Download Jsign JAR
 RUN curl -fsSL -o /opt/jsign.jar "${JAR_URL}"
 
-# OpenSC PKCS#11 module path (aarch64-native; POC uses OpenSC, not the
-# vendor Thales SAC — SealForge itself is PKCS#11-agnostic and the user
-# supplies the module in production)
+# OpenSC PKCS#11 module path (aarch64-native). SealForge itself is
+# PKCS#11-agnostic, and the user supplies the module in production.
 RUN mkdir -p /usr/local/lib
 COPY pkcs11.cfg /opt/pkcs11.cfg
 COPY test-sign.sh /opt/test-sign.sh

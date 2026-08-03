@@ -13,7 +13,7 @@ services:
       # pcscd socket sharing (alternative to running pcscd in container)
       - /run/pcscd:/run/pcscd
     devices:
-      # Map the specific eToken USB device
+      # Map the specific USB security-token device
       - /dev/bus/usb/001/004:/dev/bus/usb/001/004
     # Group add for USB access
     group_add:
