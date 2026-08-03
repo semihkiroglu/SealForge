@@ -50,6 +50,15 @@ it; an unset path is reported as *"module not configured"*.
 - Support for any specific commercial middleware (e.g. SafeNet/Thales SAC) is
   the vendor's domain, not ours.
 
+> **Windows note:** even when SealForge runs on Windows (Docker Desktop), the
+> worker is a **Linux container**, so the module must be a Linux shared object
+> (`.so`, not a Windows `.dll`). The module must also match the **architecture
+> of the Docker Engine** (x86_64 host → x86_64 `.so`; arm64 host → arm64 `.so`;
+> Windows Docker Desktop's WSL2 backend is x86_64 on typical x64 machines).
+> A mismatched module is detected and shown on the Health page as a module
+> load failure with its cause (e.g. *wrong architecture*, *not a valid shared
+> library*) — see the token card details.
+
 ---
 
 ## Documentation
