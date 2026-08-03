@@ -223,7 +223,7 @@ The following gaps were verified against the current V1 code and Compose files. 
 ## Legal / Packaging
 
 - Jsign is bundled in the worker image with version pinning and license notice.
-- SafeNet/Thales PKCS#11 middleware is **not bundled**. Deployers provide it via mount.
+- No vendor PKCS#11 middleware is **bundled**. Deployers provide it via mount.
 - Microsoft SignTool is not included (Linux-only worker).
 - `osslsigncode` and the .NET SDK are included for supported artifact verification; their third-party notices are retained in the image.
 

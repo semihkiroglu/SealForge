@@ -226,7 +226,7 @@ TRUST_DIR=./trust
 
 Key overrides explained:
 
-- `PKCS11_MODULE` — points to `libsofthsm2.so` instead of the production module (e.g. `libeToken.so`)
+- `PKCS11_MODULE` — points to `libsofthsm2.so` instead of the production module
 - `WORKER_CERT_THUMBPRINT` — SHA-1 fingerprint from the SoftHSM certificate (no colons)
 - `PIN_FILE` — local path to the PIN text file (worker reads it at startup)
 - `WORKER_TIMESTAMP_URL` — set empty to skip timestamping during local dev (saves time)
@@ -654,7 +654,7 @@ keys (see §B).
 
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
-| `PKCS11_MODULE` | No | _(none — user supplies)_ | Path to your PKCS#11 shared library (e.g. `/usr/lib/pkcs11/libeToken.so`; SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`) |
+| `PKCS11_MODULE` | No | _(none — user supplies)_ | Path to your PKCS#11 shared library (SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`; any vendor module you supply) |
 | `WORKER_CERT_THUMBPRINT` | **Yes** | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Worker fails startup if unset |
 | `PIN_FILE` | No | `/run/secrets/token_pin` | Path to file containing the token PIN (inside container) |
 | `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
