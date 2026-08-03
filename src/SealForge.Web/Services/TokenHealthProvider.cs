@@ -32,33 +32,14 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
         try
         {
             tokenResponse = await _tokenStatus.GetStatusAsync();
-            endpointReachable = tokenResponse.Status != HardwareTokenStatus.Unavailable
-                || tokenResponse.Message?.StartsWith("Worker status endpoint") == false;
-            // If the service itself returned Unavailable because the endpoint
-            // was actually unreachable (our catch block or HTTP error), mark it.
-            if (tokenResponse.Status == HardwareTokenStatus.Unavailable
-                && tokenResponse.Message is not null
-                && tokenResponse.Message.StartsWith("Worker status endpoint"))
-            {
-                endpointReachable = false;
-                unreachableMessage = tokenResponse.Message;
-            }
-            else if (tokenResponse.Status == HardwareTokenStatus.Unavailable
-                     && tokenResponse.Message is not null)
-            {
-                // Some other Unavailable reason — endpoint was reachable
-                endpointReachable = true;
-            }
-            else
-            {
-                endpointReachable = true;
-            }
+            endpointReachable = !tokenResponse.IsTransportFailure;
+            unreachableMessage = endpointReachable ? null : tokenResponse.Message;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // WorkerTokenStatusService already catches most exceptions,
             // but guard against any unhandled ones.
-            tokenResponse = HardwareTokenStatusResponse.Unavailable(
+            tokenResponse = HardwareTokenStatusResponse.TransportUnavailable(
                 "Unable to reach token status endpoint.");
             endpointReachable = false;
             unreachableMessage = "Unable to reach token status endpoint.";
@@ -89,6 +70,12 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             UnreachableMessage: unreachableMessage,
             JsignAvailable: tokenResponse.Tools?.JsignAvailable ?? true,
             VerificationAvailable: tokenResponse.Tools?.VerificationAvailable ?? true,
-            TimestampReachable: tokenResponse.TimestampReachable);
+            TimestampReachable: tokenResponse.TimestampReachable,
+            Pkcs11Module: tokenResponse.Pkcs11Module,
+            Token: tokenResponse.Token,
+            CertificateThumbprintConfigured: tokenResponse.Pkcs11Module is null
+                ? null
+                : tokenResponse.CertificateThumbprintConfigured,
+            SigningReadiness: tokenResponse.SigningReadiness);
     }
 }

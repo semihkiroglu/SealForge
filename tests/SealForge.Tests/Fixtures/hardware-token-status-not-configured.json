@@ -1,0 +1,47 @@
+{
+  "status": "NotConfigured",
+  "moduleConfigured": false,
+  "moduleAvailable": false,
+  "configurationComplete": false,
+  "tokenDetected": false,
+  "tokenLabel": null,
+  "tokenSerialNumber": null,
+  "tokenCertificateThumbprints": [],
+  "tokenCertificateThumbprint": null,
+  "configuredCertificateThumbprint": null,
+  "certificateThumbprintMatches": null,
+  "pinSecretFileConfigured": false,
+  "pinSecretFileExists": false,
+  "pinSecretFileReadable": false,
+  "pinSecretFileOwnerOnly": false,
+  "pinSecretFileHasContent": false,
+  "message": "PKCS#11 module path is not configured.",
+  "checkedAtUtc": "2026-08-03T12:00:00+00:00",
+  "pinConfigured": false,
+  "toolsReady": false,
+  "tools": {
+    "jsignAvailable": false,
+    "verificationAvailable": false
+  },
+  "timestampReachable": false,
+  "timestampUrl": null,
+  "signingCertificate": null,
+  "lockedInstances": [],
+  "pkcs11Module": {
+    "state": "NotConfigured",
+    "failureCode": null,
+    "reason": "PKCS#11 module path is not configured."
+  },
+  "token": {
+    "state": "NotQueried",
+    "label": null,
+    "serialNumber": null,
+    "reason": "PKCS#11 module path is not configured."
+  },
+  "certificateThumbprintConfigured": false,
+  "signingReadiness": {
+    "state": "Blocked",
+    "reasonCode": "TOKEN_NOT_CONFIGURED",
+    "reason": "PKCS#11 module path is not configured."
+  }
+}
