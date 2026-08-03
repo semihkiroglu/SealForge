@@ -100,7 +100,7 @@ sealforge-deployment/
 │   ├── token_pin            (chmod 0400, UID 1654 — worker only)
 │   └── sealforge_protector_key  (chmod 0400, UID 1654 — web only)
 ├── pkcs11/
-│   └── libeToken.so         (vendor PKCS#11 middleware)
+│   └── your-module.so       (your PKCS#11 middleware, e.g. libeToken.so)
 ├── trust/
 │   ├── ca-bundle.crt
 │   └── ...                  (additional CA certificates)
@@ -117,7 +117,7 @@ POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 
 # Worker: PKCS#11 HSM (production)
-PKCS11_MODULE=/usr/lib/pkcs11/libeToken.so
+PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # e.g. libeToken.so for SafeNet eToken 5110
 WORKER_CERT_THUMBPRINT=ABC123DEF456
 PIN_FILE=/run/secrets/token_pin
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
@@ -196,7 +196,7 @@ sudo chown 1654:1654 secrets/sealforge_protector_key && sudo chmod 0400 secrets/
 > **Windows (PowerShell):** Replace `echo -n` with `'your-pin-here' | Out-File -NoNewline secrets/token_pin`. For the key file, use the PowerShell snippet from the [SecretProtector Key](#secretprotector-key) section above. File permissions are handled inside the container.
 
 # 4. Place PKCS#11 middleware
-cp /path/to/libeToken.so pkcs11/
+cp /path/to/your-module.so pkcs11/   # e.g. libeToken.so for SafeNet eToken 5110
 
 # 5. Place trust certificates
 cp /path/to/ca-bundle.crt trust/

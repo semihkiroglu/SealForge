@@ -23,7 +23,7 @@ echo -n 'your-token-pin' > ./secrets/token_pin
 sudo chown 1654:1654 ./secrets/token_pin && sudo chmod 0400 ./secrets/token_pin
 
 # 3. Place PKCS#11 middleware and trust certs
-cp /path/to/libeToken.so ./pkcs11/
+cp /path/to/your-module.so ./pkcs11/   # e.g. libeToken.so for SafeNet eToken 5110
 cp /path/to/trust-ca.crt ./trust/
 
 # 4. Start

@@ -226,7 +226,7 @@ TRUST_DIR=./trust
 
 Key overrides explained:
 
-- `PKCS11_MODULE` — points to `libsofthsm2.so` instead of production `libeToken.so`
+- `PKCS11_MODULE` — points to `libsofthsm2.so` instead of the production module (e.g. `libeToken.so`)
 - `WORKER_CERT_THUMBPRINT` — SHA-1 fingerprint from the SoftHSM certificate (no colons)
 - `PIN_FILE` — local path to the PIN text file (worker reads it at startup)
 - `WORKER_TIMESTAMP_URL` — set empty to skip timestamping during local dev (saves time)
@@ -263,7 +263,7 @@ docker compose logs sealforge-worker-jsign | grep -i "pkcs11\|token\|thumbprint"
 ```
 
 You should see lines about loading the PKCS#11 module successfully. If you see
-errors about `libeToken.so` not found, check that `.env` is being read —
+errors about your PKCS#11 module not found, check that `.env` is being read —
 `docker compose` reads `.env` from the project directory by default.
 
 ### 4. Debug the web app
@@ -399,7 +399,7 @@ docker compose logs sealforge-worker-jsign --tail 30
 ```
 
 You should see the worker finding the SoftHSM token. Look for lines matching
-`pkcs11`, `token`, or `thumbprint`. If you see `libeToken.so` errors, double-check
+`pkcs11`, `token`, or `thumbprint`. If you see PKCS#11 module errors, double-check
 your `.env` — the compose file reads it automatically from the project root.
 
 ---
@@ -654,7 +654,7 @@ keys (see §B).
 
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
-| `PKCS11_MODULE` | No | `/usr/lib/pkcs11/libeToken.so` | PKCS#11 shared library path. SoftHSM: `/usr/lib/softhsm/libsofthsm2.so` |
+| `PKCS11_MODULE` | No | _(none — user supplies)_ | Path to your PKCS#11 shared library (e.g. `/usr/lib/pkcs11/libeToken.so`; SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`) |
 | `WORKER_CERT_THUMBPRINT` | **Yes** | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Worker fails startup if unset |
 | `PIN_FILE` | No | `/run/secrets/token_pin` | Path to file containing the token PIN (inside container) |
 | `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
@@ -1097,7 +1097,7 @@ error during connect: Get "...": open //./pipe/docker_engine: The system cannot 
 → Start Docker Desktop from the Start Menu. Wait for the whale icon to stop
 animating in the system tray.
 
-### "libeToken.so: cannot open shared object file" (worker)
+### "PKCS#11 module: cannot open shared object file" (worker)
 
 The worker is looking for the production HSM driver. Set `.env`:
 

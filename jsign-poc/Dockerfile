@@ -17,10 +17,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Download Jsign JAR
 RUN curl -fsSL -o /opt/jsign.jar "${JAR_URL}"
 
-# OpenSC PKCS#11 module path
-RUN mkdir -p /usr/local/lib && \
-    ln -s /usr/lib/aarch64-linux-gnu/pkcs11/opensc-pkcs11.so /usr/local/lib/libeToken.so && \
-    ln -s /usr/lib/aarch64-linux-gnu/pkcs11/opensc-pkcs11.so /usr/local/lib/libeTPkcs11.so
+# OpenSC PKCS#11 module path (aarch64-native; POC uses OpenSC, not the
+# vendor Thales SAC — SealForge itself is PKCS#11-agnostic and the user
+# supplies the module in production)
+RUN mkdir -p /usr/local/lib
 COPY pkcs11.cfg /opt/pkcs11.cfg
 COPY test-sign.sh /opt/test-sign.sh
 RUN chmod +x /opt/test-sign.sh

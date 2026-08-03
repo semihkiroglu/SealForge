@@ -488,6 +488,11 @@ $RECYCLE.BIN/
 
 # Local deployment secrets
 /secrets/
+
+# User-provided PKCS#11 module mount (never commit vendor .so files)
+/pkcs11/
+# User-provided trust certificates mount
+/trust/
 # Hermes kanban worktrees
 .worktrees/
 

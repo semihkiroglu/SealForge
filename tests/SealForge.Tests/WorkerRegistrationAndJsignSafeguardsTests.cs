@@ -161,7 +161,7 @@ public class WorkerServiceRegistrationTests
         var jsignOptions = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "test-thumbprint",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -292,7 +292,7 @@ public class JsignCommandBuilderTests
     private static readonly JsignOptions DefaultOptions = new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
-        Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+        Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
         CertificateThumbprint = "ABC123DEF456",
         PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
@@ -441,7 +441,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = "/nonexistent/path/to/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -460,7 +460,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = null,
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -491,7 +491,7 @@ public class JsignSigningToolExecutionTests
             var tool = new JsignSigningTool(new JsignOptions
             {
                 ExecutablePath = executablePath,
-                Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
                 CertificateThumbprint = "ABC123",
                 PinSecretFilePath = "/run/secrets/token_pin",
                 TimestampUrl = "http://timestamp.example.test"
@@ -517,7 +517,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = "/nonexistent/path",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -540,7 +540,7 @@ public class JsignSigningToolExecutionTests
         var options = new JsignOptions
         {
             ExecutablePath = "/nonexistent/path", // will cause SignAsync to fail
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
