@@ -36,7 +36,7 @@ seconds without user interaction; a **Refresh** button forces an immediate re-ch
 Warnings reported:
 
 - **Critical** — Token soft-lock, PIN secret missing, PKCS#11 module unavailable, Jsign unavailable, timestamp unavailable, verification unavailable, HTTPS misconfiguration, missing admin MFA setup
-- **Warning** — NoOp scanner active, debug retention enabled, worker privileged, missing API client IP allowlist, long output retention, break-glass local admin
+- **Warning** — NoOp scanner active, debug retention enabled, unexpected worker privilege/hardening drift, missing API client IP allowlist, long output retention, break-glass local admin
 - **Info** — General system information
 
 ## Startup Checks
@@ -48,6 +48,24 @@ When starting the worker, verify:
 3. **Jsign executable** is available and runnable.
 4. **Timestamp server** is reachable.
 5. **PostgreSQL** is reachable and migrations are applied.
+6. **USB deployments only:** `sealforge-pcscd` is healthy, the worker can see `/run/pcscd/pcscd.comm`, and the PIN-free USB smoke test passes.
+
+The CA importer is fail-closed. If any trust input is rejected,
+`sealforge-worker-ca-init` exits non-zero and the worker remains blocked on its
+`service_completed_successfully` dependency while web/nginx/postgres may still
+be running. Diagnose and recover with the same Compose file list used by the
+deployment:
+
+```bash
+docker compose ps --all
+docker compose logs sealforge-worker-ca-init
+# Correct trust/ input, then:
+docker compose up --no-deps sealforge-worker-ca-init
+docker compose up -d sealforge-worker-jsign
+```
+
+Do not treat a healthy public `/health` response alone as proof that physical
+token signing is available.
 
 When starting the web container, verify:
 

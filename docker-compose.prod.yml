@@ -2,6 +2,7 @@
 #
 # Production override for pre-built images from Docker Hub.
 # Combines with docker-compose.yml — does NOT build locally.
+# Requires Docker Compose 2.24.4+ for the !reset merge tag.
 #
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
@@ -21,11 +22,11 @@
 services:
   nginx:
     image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
-    build: ~
+    build: !reset null
 
   sealforge-web:
     image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
-    build: ~
+    build: !reset null
     environment:
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
@@ -34,4 +35,15 @@ services:
 
   sealforge-worker-jsign:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
-    build: ~
+    build: !reset null
+
+  # The one-shot CA importer and optional pcscd sidecar intentionally reuse
+  # the exact published worker image so production never falls back to a local
+  # source build.
+  sealforge-worker-ca-init:
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    build: !reset null
+
+  sealforge-pcscd:
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    build: !reset null

@@ -8,7 +8,7 @@ SealForge ships with a reference Docker Compose configuration for single-host de
 |------|----------|
 | `docker-compose.yml` (base) | Development, testing, custom builds |
 | `docker-compose.prod.yml` (override) | Production — pre-built images from Docker Hub |
-| `docker-compose.usb.yml` (optional override) | Physical SafeNet eToken 5110+ CC passthrough |
+| `docker-compose.usb.yml` (optional override) | Least-privilege SafeNet/Thales USB token passthrough via a dedicated pcscd sidecar |
 
 **Usage:**
 
@@ -31,8 +31,10 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compos
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
 | `nginx` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
-| `sealforge-web` | sealforge-web:latest | none (internal) | REST API, Admin UI |
-| `sealforge-worker-jsign` | sealforge-worker:latest | none (8081 internal only) | Jsign signing/verification and token status |
+| `sealforge-web` | Build (local) / `docker.io/semihkiroglu/sealforge:web-*` (production) | none (internal) | REST API, Admin UI |
+| `sealforge-worker-ca-init` | Same worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
+| `sealforge-pcscd` | Same worker image | none; `network_mode: none` | Optional USB/CCID resource manager; active only with the USB override |
+| `sealforge-worker-jsign` | Build (local) / `docker.io/semihkiroglu/sealforge:worker-jsign-*` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
 ## Proxy Trust Boundary
@@ -43,7 +45,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Docker** 24+ and **Docker Compose** v2+.
+1. **Docker** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides).
 2. **PKCS#11 middleware** (vendor-provided `.so` file) — not bundled.
 3. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
 4. **SecretProtector key** — exactly 32 raw random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
@@ -52,7 +54,10 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ### Windows (Docker Desktop)
 
-SealForge runs on **Windows Docker Desktop** in **Linux container mode**. Tested on x64 and ARM64-based Windows machines.
+SealForge runs on **Windows Docker Desktop** in **Linux container mode**, and the
+published application images target both `linux/amd64` and `linux/arm64`.
+Physical eToken passthrough is a separate, mandatory owner acceptance test; it
+has not been established merely by multi-architecture image execution.
 
 **Git line endings:**
 
@@ -67,17 +72,20 @@ The `.gitattributes` file in the repo root ensures shell scripts, YAML, and Mark
 
 **Docker Desktop setup:**
 
-1. Install [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) (enable Linux container mode).
-2. In Docker Desktop Settings → **Resources → File Sharing**, ensure your project directory (e.g., `C:\Projects\`) is shared.
-3. From PowerShell or CMD:
+1. Install [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) and enable Linux-container / WSL 2 mode.
+2. Enable Docker Desktop WSL integration for the distribution that owns the deployment checkout.
+3. Clone under that distribution's ext4 filesystem and start Compose from its WSL shell:
 
-```powershell
-cd C:\Projects\sealforge
+```bash
+cd /home/<user>/sealforge
 docker compose up -d
 ```
 
 > **Notes for Windows users:**
-> - `chmod` does not work on Windows — file permissions (PIN file, SecretProtector key) are handled **inside the Linux container** via Dockerfile or entrypoint. The PEM file is read by the container process running as UID 1654.
+> - Native Windows `chmod` does not apply to NTFS bind mounts. The worker still
+>   runs as the configured non-root UID and rejects PIN files with group/other
+>   read bits. Production and physical-token deployments must use a WSL 2 ext4
+>   checkout so the documented Linux ownership/mode contract is enforceable.
 > - `tmpfs` mounts work in Linux container mode (used for `/run/nginx-certs`).
 > - Volume paths are translated automatically by Docker Desktop — Windows paths (`C:\...`) map correctly to Linux paths inside the container.
 > - Images are built as multi-arch (`linux/amd64`, `linux/arm64`) — Docker automatically selects the correct architecture for the host.
@@ -89,6 +97,7 @@ docker compose up -d
 sealforge-deployment/
 ├── docker-compose.yml
 ├── docker-compose.prod.yml    (override — Docker Hub images)
+├── docker-compose.usb.yml     (optional — physical USB token sidecar)
 ├── .env
 ├── certs/
 │   ├── fullchain.pem        (HTTPS certificate — production; see TLS section)
@@ -104,6 +113,8 @@ sealforge-deployment/
 ├── trust/
 │   ├── ca-bundle.crt
 │   └── ...                  (additional CA certificates)
+├── tests/ci/
+│   └── smoke-test-usb-token.sh
 └── artifacts/                (shared volume)
 ```
 
@@ -146,19 +157,13 @@ sudo chown 1654:1654 secrets/sealforge_protector_key
 sudo chmod 0400 secrets/sealforge_protector_key
 ```
 
-### Windows (PowerShell)
+### Windows (Docker Desktop with WSL 2)
 
-```powershell
-# Create secrets directory if it doesn't exist
-New-Item -ItemType Directory -Force -Path secrets
-
-# Generate 32 random raw bytes
-$key = [byte[]]::new(32)
-[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
-[System.IO.File]::WriteAllBytes("$pwd\secrets\sealforge_protector_key", $key)
-```
-
-> File permissions are handled inside the Linux container — the bind-mounted file on the Windows host does not need `chmod`/`chown`. See the Windows notes above.
+Keep the deployment checkout under the WSL ext4 filesystem (for example,
+`/home/<user>/sealforge`), open the WSL shell, and use the Linux commands above.
+Do not keep these files under `/mnt/c`: NTFS bind mounts do not reliably expose
+the owner-only Unix modes required by SealForge. The containers do not repair
+host-file ownership or permissions at startup.
 
 ### Verification
 
@@ -193,13 +198,17 @@ sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin
 openssl rand -out secrets/sealforge_protector_key 32
 sudo chown 1654:1654 secrets/sealforge_protector_key && sudo chmod 0400 secrets/sealforge_protector_key
 
-> **Windows (PowerShell):** Replace `echo -n` with `'your-pin-here' | Out-File -NoNewline secrets/token_pin`. For the key file, use the PowerShell snippet from the [SecretProtector Key](#secretprotector-key) section above. File permissions are handled inside the container.
+> **Windows (Docker Desktop):** Run these deployment commands from the WSL
+> ext4 checkout, not PowerShell or `/mnt/c`. Create both secret files and set
+> their UID/mode with the same Linux commands shown above; containers do not
+> alter host secret permissions.
 
 # 4. Place PKCS#11 middleware
 cp /path/to/libeToken.so pkcs11/
 
-# 5. Place trust certificates
+# 5. Place trust certificates (public CA material; readable by capless CA init)
 cp /path/to/ca-bundle.crt trust/
+chmod 0755 trust && chmod 0644 trust/*.crt
 
 # 6. TLS mode: default is external (requires ./certs/fullchain.pem + ./certs/key.pem).
 #    For local/demo/lab without production certs, set explicitly:
@@ -207,7 +216,7 @@ cp /path/to/ca-bundle.crt trust/
 #    See TLS/HTTPS Configuration section for details.
 
 # 7. Start (builds images locally)
-docker compose up -d
+docker compose up -d --build
 
 # 8. Verify
 docker compose ps
@@ -251,30 +260,241 @@ SEALFORGE_IMAGE_TAG=v2.0.0 \
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-## Worker-Only Mounts
+## Sensitive Mount Boundaries
 
-The following mounts are defined **only** on the `sealforge-worker-jsign` service:
+Security-sensitive resources are deliberately split across the one-shot CA
+importer, the long-running non-root worker, and the optional pcscd sidecar:
 
-| Host path | Container path | Mode | Purpose |
-|-----------|---------------|------|---------|
-| `${SECRETS_DIR:-./secrets}/token_pin` | `/run/secrets/token_pin` | `ro` | Token PIN |
-| `${PKCS11_DIR:-./pkcs11}` | `/usr/lib/pkcs11` | `ro` | PKCS#11 vendor middleware |
-| `${TRUST_DIR:-./trust}` | `/etc/ssl/certs/sealforge` | `ro` | Trust CA certificates |
-| `artifacts:/var/lib/sealforge/artifacts` | — | `rw` | Artifact storage volume |
+| Resource | Service | Container path | Mode |
+|----------|---------|----------------|------|
+| `${SECRETS_DIR:-./secrets}/token_pin` | `sealforge-worker-jsign` only | `/run/secrets/token_pin` | `ro` |
+| `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
+| `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
+| `ca-store` | CA init / worker | `/etc/ssl/certs` | init `rw`; worker `ro` |
+| `/dev/bus/usb` | `sealforge-pcscd` only | `/dev/bus/usb` | device `rwm` |
+| `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
-At worker startup, approved `.crt` files are imported into `/etc/ssl/certs/ca-certificates.crt`. The worker uses that rebuilt bundle to validate signer and timestamp chains for EXE/DLL/MSI artifacts and NuGet package signatures; see [Trust Store Guide](trust-store-guide.md).
+The root-only `sealforge-worker-ca-init` service has no network, drops every
+Linux capability, runs `/usr/local/bin/sealforge-import-trust.sh` as its actual
+entrypoint, rebuilds the shared CA store, and exits. Approved certificates are
+stored in the shared volume with mode `0644`. The worker then mounts that store
+read-only and starts directly as UID/GID `1654:1654`; it never imports trust and
+never runs as root.
 
-## Privileged Mode
+Docker does not expose a portable per-container `noexec` flag for named-volume
+mounts (`ro,noexec` is rejected by Docker). SealForge therefore combines a
+read-only worker mount, root-owned `0644` certificate files, a read-only root
+filesystem, `cap_drop: ALL`, and `no-new-privileges:true`. On Linux hosts whose
+policy requires the kernel `MS_NOEXEC` flag, back `ca-store` with an
+operator-managed filesystem mounted `noexec,nodev,nosuid`; this host-specific
+mount cannot be made portable to Docker Desktop.
 
-**Privileged mode is not the default** and should be avoided. Some USB token devices may require it. If necessary:
+See [Trust Store Guide](trust-store-guide.md) for import, refresh, and
+verification procedures.
 
-```yaml
-sealforge-worker-jsign:
-  # ... other config ...
-  privileged: true   # last resort — prefer device mapping
+## Physical USB eToken Passthrough
+
+### Architecture and security boundary
+
+SafeNet Authentication Client's `libeToken.so` remains mounted only in the
+signing worker. For CCID eToken 5110-series devices, the PKCS#11 middleware uses
+the PC/SC client interface; `libccid` and `pcscd` own the actual USB reader.
+SealForge therefore uses this path:
+
+```text
+SafeNet/Thales USB token
+        │  /dev/bus/usb (character-device major 189 only)
+        ▼
+sealforge-pcscd (root UID, ALL capabilities dropped, read-only rootfs,
+                  no network, no PIN, no vendor PKCS#11 module)
+        │  /run/pcscd/pcscd.comm on pcscd-socket
+        ▼
+sealforge-worker-jsign (UID 1654, socket volume ro, cap_drop ALL,
+                         read-only rootfs, no USB device mapping)
 ```
 
-Documented as a warning in the health dashboard when detected.
+`docker-compose.usb.yml` maps the complete `/dev/bus/usb` directory into the
+sidecar and adds `c 189:* rwm` to its device cgroup. The directory mapping keeps
+new bus/device nodes visible after unplug/replug, while the wildcard minor rule
+allows those newly allocated USB minors. Device cgroups are an allowlist, not a
+Unix-mode bypass: a typical root-owned USB node cannot be opened read/write by
+UID 1654. The dedicated sidecar therefore runs as UID 0 so normal owner bits
+apply, but drops **all** capabilities; the signing worker stays non-root and has
+no device mapping.
+
+This grants the sidecar access to all USB devices visible to the Docker host,
+not just the token; the compensating controls are its dedicated process, no
+network namespace, no secrets, no artifacts, zero capabilities, and read-only
+root filesystem.
+
+`privileged: true` is not used by any service and is not a supported fallback.
+The signing worker must never receive `/dev/bus/usb` directly.
+
+> **Physical acceptance gate:** repository CI validates the merged Compose model,
+> pcscd socket boundary, and non-root client without a token. It does not prove
+> SafeNet hardware or SAC compatibility. Before production, the owner must run
+> the PIN-free smoke test below once on Linux Engine and once on Docker Desktop /
+> WSL 2 with the real eToken 5110 attached.
+
+### Linux host procedure
+
+1. Confirm the engine and Compose versions:
+
+   ```bash
+   docker version
+   docker compose version   # must be 2.24.4 or newer
+   ```
+
+2. Attach the token and confirm Linux created USB character-device nodes:
+
+   ```bash
+   lsusb
+   test -d /dev/bus/usb
+   find /dev/bus/usb -type c -print
+   ```
+
+3. Place the vendor library that matches the worker architecture at
+   `./pkcs11/libeToken.so`. It is not bundled with SealForge.
+
+4. If the host's own `pcscd` has already claimed the reader, stop it for the
+   duration of the container deployment (do not disable it on shared hosts):
+
+   ```bash
+   sudo systemctl stop pcscd.socket pcscd.service
+   ```
+
+5. Start the USB stack and run the PIN-free physical-token smoke test:
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
+   tests/ci/smoke-test-usb-token.sh
+   ```
+
+6. When SealForge no longer owns the reader, restore the host service if it was
+   stopped:
+
+   ```bash
+   sudo systemctl start pcscd.socket pcscd.service
+   ```
+
+### Windows Docker Desktop with usbipd-win
+
+Use Docker Desktop in Linux-container mode with the WSL 2 backend. Enable
+Docker Desktop's WSL integration for the Linux distribution from which Compose
+will be run. Run the Compose command **inside that WSL distribution**, so
+`/dev/bus/usb` is the Linux device tree seen by Docker.
+
+1. In an elevated PowerShell window, install `usbipd-win`, identify the token,
+   and bind it once:
+
+   ```powershell
+   winget install --interactive --exact dorssel.usbipd-win
+   usbipd list
+   usbipd bind --busid <BUSID>
+   ```
+
+2. Attach the bound device to WSL 2. This command does not require elevation
+   after the one-time bind:
+
+   ```powershell
+   usbipd attach --wsl --busid <BUSID>
+   usbipd list
+   ```
+
+   While attached, Windows cannot use the device. The bind is persistent, but
+   the attach must be repeated after reboot or a physical detach.
+
+3. Enter the Docker-integrated WSL distribution and verify the device before
+   starting Compose:
+
+   ```powershell
+   wsl -d Ubuntu
+   ```
+
+   ```bash
+   lsusb
+   test -d /dev/bus/usb
+   docker info
+   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
+   tests/ci/smoke-test-usb-token.sh
+   ```
+
+4. To return the token to Windows:
+
+   ```powershell
+   usbipd detach --busid <BUSID>
+   ```
+
+The official Microsoft procedure is documented at
+[Connect USB devices under WSL](https://learn.microsoft.com/windows/wsl/connect-usb).
+Docker Desktop's related USB/IP model is documented at
+[USB/IP support](https://docs.docker.com/desktop/features/usbip/).
+
+### Production images
+
+Keep the USB override last so its explicit profile reset activates pcscd, while
+the production override supplies the pre-built worker image to the worker, CA
+init, and pcscd services:
+
+```bash
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.prod.yml \
+  -f docker-compose.usb.yml \
+  up -d
+
+tests/ci/smoke-test-usb-token.sh --prod
+```
+
+`tests/ci/verify-compose-usb.py` can be run without a token to validate the
+merged security contract and confirm that production services contain no local
+`build` definitions.
+
+### Hot-plug behavior
+
+The directory-level device mapping and major-189 cgroup rule survive changing
+USB minor numbers. Reattach the token at the host/WSL layer first. pcscd should
+detect the reader automatically; if it does not, restart only the sidecar and
+rerun the smoke test:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.usb.yml restart sealforge-pcscd
+tests/ci/smoke-test-usb-token.sh
+```
+
+The worker reconnects through the persistent socket path; it does not need USB
+permissions.
+
+### USB troubleshooting
+
+- **`/dev/bus/usb` does not exist:** on Windows, repeat `usbipd attach --wsl`
+  and verify with `lsusb` inside the same WSL distribution. On Linux, verify the
+  host detects the device before starting Compose.
+- **pcscd sidecar is unhealthy:** inspect
+  `docker compose -f docker-compose.yml -f docker-compose.usb.yml logs --tail 100 sealforge-pcscd`.
+  The health check requires `/run/pcscd/pcscd.comm`.
+- **`LIBUSB_ERROR_BUSY`, `Resource busy`, or reader claim failure:** stop the
+  host `pcscd`/smart-card service or detach the device from the other consumer.
+  One USB interface cannot be claimed by two resource managers.
+- **Socket exists but no reader is listed:** confirm `libccid` exists with
+  `docker compose -f docker-compose.yml -f docker-compose.usb.yml exec sealforge-pcscd dpkg-query -W libccid`,
+  then reattach the token and restart the sidecar.
+- **Reader is visible but PKCS#11 slot enumeration fails:** verify
+  `PKCS11_MODULE`, use a SafeNet middleware build matching the container
+  architecture, and inspect dependencies with
+  `ldd ./pkcs11/libeToken.so` from a compatible Linux environment. Do not copy
+  a Windows DLL into the Linux container.
+- **Compose reports an unknown `!reset` tag:** upgrade Docker Compose to 2.24.4
+  or newer. Do not replace the tag with `privileged: true`.
+- **Smoke test reports no present token:** reseat/reattach the token and rerun
+  the test. The script deliberately does not use the PIN and never logs in.
+
+### Upstream References
+
+- [Microsoft: Connect USB devices under WSL](https://learn.microsoft.com/windows/wsl/connect-usb)
+- [Docker Compose: `devices` and `device_cgroup_rules`](https://docs.docker.com/reference/compose-file/services/#devices)
+- [Docker Engine: runtime privilege and Linux devices](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
+- [pcsc-lite `pcscd(8)`](https://manpages.debian.org/bookworm/pcscd/pcscd.8.en.html)
 
 ## TLS/HTTPS Configuration
 

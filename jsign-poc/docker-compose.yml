@@ -26,18 +26,3 @@ services:
     # Do NOT auto-remove so we can inspect logs
     # Entrypoint handles the flow; override with bash for debugging:
     # docker compose run jsign-poc bash
-
-  # Fallback privileged profile — use if device mapping fails
-  jsign-poc-privileged:
-    build: .
-    image: jsign-poc:latest
-    container_name: jsign-poc-priv
-    hostname: jsign-poc-priv
-    working_dir: /work
-    profiles:
-      - privileged
-    volumes:
-      - ./test-files:/work/test-files
-    privileged: true
-    stdin_open: true
-    tty: true
