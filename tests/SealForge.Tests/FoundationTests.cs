@@ -35,7 +35,7 @@ public class JsignSigningToolTests
     private static JsignOptions DefaultOptions => new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
-        Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+        Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
         CertificateThumbprint = "ABC123DEF456",
         PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
@@ -71,7 +71,7 @@ public class JsignSigningToolTests
         var options = new JsignOptions
         {
             ExecutablePath = "/bin/ls",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123DEF456",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"

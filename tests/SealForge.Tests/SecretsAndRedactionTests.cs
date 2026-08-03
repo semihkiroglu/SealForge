@@ -468,7 +468,7 @@ public class SensitiveDataSanitizerRedactionTests
     [Fact]
     public void Sanitize_JsignCommandDoesNotLeakPin()
     {
-        var input = "--keystore /usr/lib/libeToken.so --storetype PKCS11 --alias ABC123 --tsaurl http://tsa --storepass mysecretpin file.exe";
+        var input = "--keystore /usr/lib/libpkcs11.so --storetype PKCS11 --alias ABC123 --tsaurl http://tsa --storepass mysecretpin file.exe";
         var result = SensitiveDataSanitizer.Sanitize(input);
         Assert.DoesNotContain("mysecretpin", result);
         Assert.Contains("[REDACTED]", result, StringComparison.OrdinalIgnoreCase);
@@ -583,7 +583,7 @@ public class JsignCommandBuilderPinSecurityTests
     private static readonly JsignOptions DefaultOptions = new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
-        Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+        Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
         CertificateThumbprint = "ABC123DEF456",
         PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
@@ -620,7 +620,7 @@ public class JsignCommandBuilderPinSecurityTests
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = null,
             TimestampUrl = "http://timestamp.digicert.com"
@@ -637,7 +637,7 @@ public class JsignCommandBuilderPinSecurityTests
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -681,7 +681,7 @@ public class JsignCommandBuilderPinSecurityTests
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libeToken.so",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = null
