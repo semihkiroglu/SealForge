@@ -1,7 +1,10 @@
 # SealForge — Internal Code Signing Gateway
 
-**SealForge** is an internal code signing gateway for automated, auditable, hardware-backed artifact signing. It provides:
+**SealForge** is an internal code signing gateway built around a physical USB
+security token. It provides automated, auditable, hardware-backed artifact
+signing through any operator-supplied PKCS#11 module, with:
 
+- **Physical USB token signing** — hardware-backed key operations through a vendor-neutral PKCS#11 interface
 - **REST API** — submit signing jobs, check status, download signed artifacts
 - **Admin UI** — manage users, API clients, signing assignments, audit, and token health
 - **Worker** — Jsign-based signing and verification via PKCS#11 tokens
@@ -26,10 +29,13 @@ sudo chown 1654:1654 ./secrets/token_pin && sudo chmod 0400 ./secrets/token_pin
 cp /path/to/your-module.so ./pkcs11/   # your PKCS#11 module
 cp /path/to/trust-ca.crt ./trust/
 
-# 4. Start
-docker compose up -d
+# 4. Start with physical USB token passthrough
+docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
-# 5. Check health (nginx is the only published endpoint)
+# 5. Verify token detection and deployment hardening (does not request the PIN)
+tests/ci/smoke-test-usb-token.sh
+
+# 6. Check health (nginx is the only published endpoint)
 curl -k https://localhost/health
 ```
 
@@ -37,12 +43,13 @@ curl -k https://localhost/health
 
 ---
 
-## Physical USB Token (Optional)
+## Physical USB Token
 
-Physical SafeNet/Thales eToken deployments use `docker-compose.usb.yml`. The
-non-root signing worker is never privileged and never receives a device mount.
-A dedicated, network-isolated `sealforge-pcscd` sidecar receives USB character
-devices (Linux major 189) and exposes only its Unix socket to the worker.
+Physical USB security-token signing is SealForge's primary production path and
+uses `docker-compose.usb.yml`. The non-root signing worker is never privileged
+and never receives a device mount. A dedicated, network-isolated
+`sealforge-pcscd` sidecar receives USB character devices (Linux major 189) and
+exposes only its Unix socket to the worker.
 
 ```bash
 # Linux, or WSL 2 after attaching the token with usbipd-win
@@ -54,7 +61,7 @@ tests/ci/smoke-test-usb-token.sh
 
 For Linux host preparation, Windows Docker Desktop + `usbipd-win` commands,
 production override order, hot-plug behavior, and troubleshooting, see
-[Physical USB eToken Passthrough](docs/deployment-docker-compose.md#physical-usb-etoken-passthrough).
+[Physical USB Token Passthrough](docs/deployment-docker-compose.md#physical-usb-token-passthrough).
 
 ### PKCS#11 module (user-provided)
 
@@ -62,14 +69,15 @@ SealForge is **PKCS#11-agnostic** — no vendor module is bundled, named, or
 endorsed. You supply the module (`.so` / `.dll`) and point `PKCS11_MODULE` at
 it; an unset path is reported as *"module not configured"*.
 
-- **Tested with:** SoftHSM (development & CI test suite) and a SafeNet eToken 5110
-  via the OpenSC PKCS#11 module (ARM64 proof-of-concept, real EV signature).
+- **Tested with:** SoftHSM (development & CI) and a commercial EV code-signing
+  USB token via an open-source PKCS#11 module (ARM64 proof-of-concept, real EV
+  signature).
 - **Open-source option:** [OpenSC](https://github.com/OpenSC/OpenSC) provides a
   PKCS#11 module (`opensc-pkcs11.so`) that supports many smart cards and USB
   tokens (`apt install opensc`). We point to it as a convenience only and take
   **no responsibility** for third-party modules or their vendors.
-- Support for any specific commercial middleware (e.g. SafeNet/Thales SAC) is
-  the vendor's domain, not ours.
+- **Commercial middleware:** compatibility depends on the operator-supplied
+  module; SealForge does not bundle, name, or endorse any vendor module.
 
 > **Windows note:** even when SealForge runs on Windows (Docker Desktop), the
 > worker is a **Linux container**, so the module must be a Linux shared object
@@ -102,7 +110,7 @@ it; an unset path is reported as *"module not configured"*.
 | Artifact types | `.exe` `.dll` `.msi` `.nupkg` |
 | Signing tool | Jsign (bundled in worker image) |
 | Key access | PKCS#11 token (thumbprint selector) |
-| Deployment | Docker Compose (4 long-running services + one-shot CA init; optional pcscd sidecar) |
+| Deployment | Docker Compose (4 long-running services + one-shot CA init; dedicated pcscd sidecar for physical USB-token access) |
 | API | Submit → poll status → download (async only) |
 | Auth | Password + TOTP MFA, LDAP realms, API keys |
 | Admin UI | Users, MFA reset, LDAP realms, API clients, signing assignments, jobs, audit, token review, health |
@@ -132,7 +140,7 @@ SealForge V1 is **single-worker, single-host** and intentionally keeps scope nar
 | `nginx` | HTTPS termination, routing | Token, PIN, PKCS#11, Jsign |
 | `sealforge-web` | REST API, Admin UI, DB | Token, PIN, PKCS#11, Jsign |
 | `sealforge-worker-ca-init` | Operator-approved CA input, generated CA store | Network, PIN, token, PKCS#11 |
-| `sealforge-pcscd` (USB override only) | `/dev/bus/usb`, PC/SC socket volume; trusted APDU path | Network, PIN file, PKCS#11 middleware, artifacts |
+| `sealforge-pcscd` (physical USB path) | `/dev/bus/usb`, PC/SC socket volume; trusted APDU path | Network, PIN file, PKCS#11 middleware, artifacts |
 | `sealforge-worker-jsign` | Jsign, PKCS#11, PIN file, artifacts, read-only PC/SC socket | USB devices, root, capabilities, public ports |
 | `postgres` | Jobs, audit, users, config | Token PIN |
 

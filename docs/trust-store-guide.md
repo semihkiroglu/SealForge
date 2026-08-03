@@ -71,7 +71,8 @@ sealforge-worker-jsign:
 
 Only the one-shot init container mounts the operator input directory. The
 worker sees the generated `ca-store` volume read-only; Web, nginx, postgres,
-and the optional pcscd sidecar see neither trust input nor generated store.
+and the dedicated physical-token pcscd sidecar see neither trust input nor
+generated store.
 
 ## One-Shot CA Import
 

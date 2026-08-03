@@ -148,7 +148,7 @@ This document distinguishes security invariants from known implementation gaps. 
 - Worker exposes **no public ports** and starts directly as UID/GID `1654:1654`.
 - Web container **must not mount** the PIN file, PKCS#11 module, token device, or Jsign.
 - No service uses `privileged: true`; it is not an accepted token-access fallback.
-- Physical USB access is isolated to the optional `sealforge-pcscd` sidecar. It receives `/dev/bus/usb` plus only character-device major 189, has no network, no secrets, no artifacts, a read-only root filesystem, `cap_drop: ALL`, and `no-new-privileges:true`.
+- Physical USB access is isolated to the dedicated `sealforge-pcscd` sidecar. It receives `/dev/bus/usb` plus only character-device major 189, has no network, no secrets, no artifacts, a read-only root filesystem, `cap_drop: ALL`, and `no-new-privileges:true`.
 - The worker receives no USB device. It uses a read-only `pcscd-socket` volume and waits for the sidecar health check only when `docker-compose.usb.yml` is selected.
 - The root-only `sealforge-worker-ca-init` service is a one-shot process with no network and no capabilities. It validates trust input, writes the shared `ca-store`, and exits before the worker starts.
 - The worker mounts `ca-store` read-only. Imported regular files are root-owned mode `0644`; Docker has no portable per-mount `noexec` option for named volumes.
@@ -172,7 +172,7 @@ split so the long-running worker never needs root or direct device access:
 worker; they do not change bind-mount targets. The trust input accepts only
 reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the
 one-shot `.crt` import contract, and
-[Deployment Guide](deployment-docker-compose.md#physical-usb-etoken-passthrough)
+[Deployment Guide](deployment-docker-compose.md#physical-usb-token-passthrough)
 for Linux and Windows USB procedures.
 
 ## Shared Artifact Storage

@@ -4,8 +4,9 @@
 # Combines with docker-compose.yml — does NOT build locally.
 # Requires Docker Compose 2.24.4+ for the !reset merge tag.
 #
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Usage (physical USB-token production path):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.usb.yml up -d
 #
 # Environment variables (set in .env or shell):
 #   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.3)
@@ -17,7 +18,8 @@
 #
 # Example:
 #   SEALFORGE_IMAGE_TAG=v1.0.0 \
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.usb.yml up -d
 
 services:
   nginx:
@@ -37,9 +39,9 @@ services:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null
 
-  # The one-shot CA importer and optional pcscd sidecar intentionally reuse
-  # the exact published worker image so production never falls back to a local
-  # source build.
+  # The one-shot CA importer and physical-token pcscd sidecar intentionally
+  # reuse the exact published worker image so production never falls back to a
+  # local source build.
   sealforge-worker-ca-init:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null

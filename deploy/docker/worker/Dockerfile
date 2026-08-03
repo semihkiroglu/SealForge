@@ -35,8 +35,8 @@ ENV APP_UID=${SEALFORGE_APP_UID}
 
 # Install runtime dependencies for Jsign, Authenticode verification, and
 # PKCS#11 token diagnostics. pcscd only recommends libccid; because this image
-# uses --no-install-recommends, install libccid explicitly for eToken 5110
-# CCID reader support in the dedicated pcscd sidecar.
+# uses --no-install-recommends, install libccid explicitly for compatible CCID
+# reader support in the dedicated pcscd sidecar.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     curl \
