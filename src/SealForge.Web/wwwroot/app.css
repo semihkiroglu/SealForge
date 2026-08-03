@@ -1253,6 +1253,13 @@ html[data-theme-mode="light"] {
     letter-spacing: .02em;
 }
 
+/* Center the single action button instead of MudBlazor's default right-aligned actions row. */
+.sf-dialog-session-actions {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+}
+
 @keyframes sf-pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: .55; }
