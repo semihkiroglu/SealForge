@@ -868,7 +868,10 @@ public sealed class HardwareTokenStatusProbe
             return Pkcs11ModuleFailureCode.ArchitectureMismatch;
         }
 
-        if (ExceptionChainContains(exception, "cannot open shared object file") ||
+        if ((exception is UnmanagedException &&
+             string.Equals(exception.Message, "Unable to load library", StringComparison.OrdinalIgnoreCase)) ||
+            exception is DllNotFoundException ||
+            ExceptionChainContains(exception, "cannot open shared object file") ||
             ExceptionChainContains(exception, "no such file or directory"))
         {
             return Pkcs11ModuleFailureCode.DependencyMissing;
