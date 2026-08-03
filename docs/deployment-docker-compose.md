@@ -3,9 +3,9 @@
 ## Overview
 
 SealForge ships with a reference Docker Compose configuration for single-host deployment.
-Physical USB security-token signing is the primary production path. The USB
-override is required for physical-token deployments; the base stack without it
-is intended for development and CI with a software token.
+Hardware-token signing is the primary production path. For a physical USB
+token, the USB override is required for physical-token deployments; the base
+stack without it is intended for development and CI with a software token.
 
 | Path | Use case |
 |------|----------|

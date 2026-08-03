@@ -1,10 +1,11 @@
 # SealForge — Internal Code Signing Gateway
 
-**SealForge** is an internal code signing gateway built around a physical USB
-security token. It provides automated, auditable, hardware-backed artifact
-signing through any operator-supplied PKCS#11 module, with:
+**SealForge** is an internal code signing gateway built around PKCS#11: it
+provides automated, auditable, hardware-backed artifact signing through any
+operator-supplied PKCS#11 module — a USB security token, smart card, HSM, or
+software module. With:
 
-- **Physical USB token signing** — hardware-backed key operations through a vendor-neutral PKCS#11 interface
+- **Hardware token signing** — key operations through any vendor-neutral PKCS#11 module (USB token, smart card, HSM)
 - **REST API** — submit signing jobs, check status, download signed artifacts
 - **Admin UI** — manage users, API clients, signing assignments, audit, and token health
 - **Worker** — Jsign-based signing and verification via PKCS#11 tokens
@@ -29,7 +30,7 @@ sudo chown 1654:1654 ./secrets/token_pin && sudo chmod 0400 ./secrets/token_pin
 cp /path/to/your-module.so ./pkcs11/   # your PKCS#11 module
 cp /path/to/trust-ca.crt ./trust/
 
-# 4. Start with physical USB token passthrough
+# 4. Start with the hardware token passthrough profile
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
 # 5. Verify token detection and deployment hardening (does not request the PIN)
@@ -43,13 +44,13 @@ curl -k https://localhost/health
 
 ---
 
-## Physical USB Token
+## Hardware Token Signing
 
-Physical USB security-token signing is SealForge's primary production path and
-uses `docker-compose.usb.yml`. The non-root signing worker is never privileged
-and never receives a device mount. A dedicated, network-isolated
-`sealforge-pcscd` sidecar receives USB character devices (Linux major 189) and
-exposes only its Unix socket to the worker.
+Hardware-token signing is SealForge's primary production path. With a physical
+USB token it uses `docker-compose.usb.yml`; the non-root signing worker is
+never privileged and never receives a device mount. A dedicated,
+network-isolated `sealforge-pcscd` sidecar receives USB character devices
+(Linux major 189) and exposes only its Unix socket to the worker.
 
 ```bash
 # Linux, or WSL 2 after attaching the token with usbipd-win
