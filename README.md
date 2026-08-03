@@ -29,11 +29,32 @@ cp /path/to/trust-ca.crt ./trust/
 # 4. Start
 docker compose up -d
 
-# 5. Check health
-curl -s http://localhost:5000/api/v1/signing-jobs/health
+# 5. Check health (nginx is the only published endpoint)
+curl -k https://localhost/health
 ```
 
-> **Note:** The worker container requires the PKCS#11 middleware, PIN file, and trust certificates to be mounted. The web container **must not** access these.
+> **Note:** The signing worker requires the PKCS#11 middleware and PIN file; the one-shot CA init service, not the worker, mounts operator trust input. The web container **must not** access these resources.
+
+---
+
+## Physical USB Token (Optional)
+
+Physical SafeNet/Thales eToken deployments use `docker-compose.usb.yml`. The
+non-root signing worker is never privileged and never receives a device mount.
+A dedicated, network-isolated `sealforge-pcscd` sidecar receives USB character
+devices (Linux major 189) and exposes only its Unix socket to the worker.
+
+```bash
+# Linux, or WSL 2 after attaching the token with usbipd-win
+docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
+
+# Token detection and hardening smoke test (does not request the PIN)
+tests/ci/smoke-test-usb-token.sh
+```
+
+For Linux host preparation, Windows Docker Desktop + `usbipd-win` commands,
+production override order, hot-plug behavior, and troubleshooting, see
+[Physical USB eToken Passthrough](docs/deployment-docker-compose.md#physical-usb-etoken-passthrough).
 
 ### PKCS#11 module (user-provided)
 
@@ -81,7 +102,7 @@ it; an unset path is reported as *"module not configured"*.
 | Artifact types | `.exe` `.dll` `.msi` `.nupkg` |
 | Signing tool | Jsign (bundled in worker image) |
 | Key access | PKCS#11 token (thumbprint selector) |
-| Deployment | Docker Compose (4 containers) |
+| Deployment | Docker Compose (4 long-running services + one-shot CA init; optional pcscd sidecar) |
 | API | Submit → poll status → download (async only) |
 | Auth | Password + TOTP MFA, LDAP realms, API keys |
 | Admin UI | Users, MFA reset, LDAP realms, API clients, signing assignments, jobs, audit, token review, health |
@@ -110,7 +131,9 @@ SealForge V1 is **single-worker, single-host** and intentionally keeps scope nar
 |-----------|----------|----------------|
 | `nginx` | HTTPS termination, routing | Token, PIN, PKCS#11, Jsign |
 | `sealforge-web` | REST API, Admin UI, DB | Token, PIN, PKCS#11, Jsign |
-| `sealforge-worker-jsign` | Jsign, PKCS#11, PIN file, artifacts, internal token status API | No public ports |
+| `sealforge-worker-ca-init` | Operator-approved CA input, generated CA store | Network, PIN, token, PKCS#11 |
+| `sealforge-pcscd` (USB override only) | `/dev/bus/usb`, PC/SC socket volume; trusted APDU path | Network, PIN file, PKCS#11 middleware, artifacts |
+| `sealforge-worker-jsign` | Jsign, PKCS#11, PIN file, artifacts, read-only PC/SC socket | USB devices, root, capabilities, public ports |
 | `postgres` | Jobs, audit, users, config | Token PIN |
 
 See [Security Model](docs/security-model.md) for details.
