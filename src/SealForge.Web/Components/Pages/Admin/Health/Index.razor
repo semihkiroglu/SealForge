@@ -1,8 +1,11 @@
 @page "/admin/health"
+@using System.Collections
 @using System.Globalization
+@using System.Text.Json
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.Extensions.Diagnostics.HealthChecks
 @using MudBlazor
+@using SealForge.Application.Dtos
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -578,7 +581,16 @@
     private static string? GetDataString(IReadOnlyDictionary<string, object>? data, string key)
     {
         var value = GetDataValue(data, key);
-        return value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
+        if (value is null)
+            return null;
+        if (value is JsonElement json)
+        {
+            return json.ValueKind == JsonValueKind.String
+                ? json.GetString()
+                : json.ToString();
+        }
+
+        return Convert.ToString(value, CultureInfo.InvariantCulture);
     }
 
     private static string GetDataNumber(HealthReportEntry? entry, string key) =>
@@ -633,7 +645,7 @@
         if (value is bool boolValue)
             return boolValue;
 
-        return bool.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), out var parsed)
+        return bool.TryParse(GetDataString(data, key), out var parsed)
             ? parsed
             : null;
     }
@@ -665,13 +677,7 @@
         HealthReportEntry? entry,
         string key)
     {
-        var value = GetDataValue(entry?.Data, key);
-        if (value is IReadOnlyDictionary<string, object> readOnlyDictionary)
-            return readOnlyDictionary;
-        if (value is IDictionary<string, object> dictionary)
-            return new Dictionary<string, object>(dictionary);
-
-        return null;
+        return GetDataDictionary(GetDataValue(entry?.Data, key));
     }
 
     private static IReadOnlyList<HealthVolumeMetric> BuildVolumeMetrics(HealthReportEntry? entry)
@@ -700,13 +706,7 @@
         IReadOnlyDictionary<string, object>? data,
         string key)
     {
-        var value = GetDataValue(data, key);
-        if (value is IReadOnlyDictionary<string, object> readOnlyDictionary)
-            return readOnlyDictionary;
-        if (value is IDictionary<string, object> dictionary)
-            return new Dictionary<string, object>(dictionary);
-
-        return null;
+        return GetDataDictionary(GetDataValue(data, key));
     }
 
     private string GetTlsMode()
@@ -901,7 +901,8 @@
         string? inlineAlert = null,
         List<HealthVolumeMetric>? volumes = null,
         string? statusLabel = null,
-        Color? statusColor = null)
+        Color? statusColor = null,
+        IReadOnlyList<LockedInstanceDetail>? lockedInstances = null)
     {
         var parameters = new DialogParameters<HealthCardDetailsDialog>
         {
@@ -910,6 +911,7 @@
             { d => d.StatusLabel, statusLabel ?? GetStatusLabel(entry) },
             { d => d.StatusColor, statusColor ?? GetStatusColor(entry) },
             { d => d.DetailItems, details },
+            { d => d.LockedInstances, lockedInstances?.ToList() ?? [] },
             { d => d.InlineAlert, inlineAlert },
             { d => d.Volumes, volumes ?? [] }
         };
@@ -928,6 +930,37 @@
 
     private string GetTokenValue()
     {
+        var moduleState = GetDataString(GetNestedData(TokenEntry, "pkcs11Module"), "state");
+        switch (moduleState)
+        {
+            case nameof(Pkcs11ModuleState.NotConfigured):
+                return "Not configured";
+            case nameof(Pkcs11ModuleState.Missing):
+            case nameof(Pkcs11ModuleState.PresentButNotLoadable):
+                return "Module missing/not loadable";
+            case nameof(Pkcs11ModuleState.Loaded):
+                return GetStructuredTokenValue() ?? GetLegacyTokenValue();
+        }
+
+        return GetLegacyTokenValue();
+    }
+
+    private string? GetStructuredTokenValue()
+    {
+        var tokenState = GetDataString(GetNestedData(TokenEntry, "token"), "state");
+        return tokenState switch
+        {
+            nameof(HardwareTokenState.NoTokenPresent) => "Not detected",
+            nameof(HardwareTokenState.TokenUninitialized) => "Not initialized",
+            nameof(HardwareTokenState.TokenQueryFailed) => "Query failed",
+            nameof(HardwareTokenState.NotQueried) => "Query failed",
+            nameof(HardwareTokenState.TokenPresent) => "Detected",
+            _ => null
+        };
+    }
+
+    private string GetLegacyTokenValue()
+    {
         var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
         if (string.IsNullOrWhiteSpace(tokenStatus) || tokenStatus == "Unavailable")
             return "Unavailable";
@@ -943,7 +976,190 @@
 
     private int GetLockedCount()
     {
-        return (int?)GetDataLong(TokenEntry, "lockedInstanceCount") ?? 0;
+        var reportedCount = (int?)GetDataLong(TokenEntry, "lockedInstanceCount") ?? 0;
+        return Math.Max(reportedCount, GetLockedInstances().Count);
+    }
+
+    private string GetSigningReadinessValue()
+    {
+        var state = GetDataString(GetNestedData(TokenEntry, "signingReadiness"), "state");
+        if (state == nameof(SigningReadinessState.Ready))
+            return "Ready";
+        if (state == nameof(SigningReadinessState.Blocked))
+            return "Blocked";
+
+        var legacyStatus = GetDataString(TokenEntry, "tokenStatus");
+        return legacyStatus == nameof(HardwareTokenStatus.Detected) &&
+               GetStatus(TokenEntry) == HealthStatus.Healthy
+            ? "Ready"
+            : string.IsNullOrWhiteSpace(legacyStatus) ? "Not observed" : "Blocked";
+    }
+
+
+    private string GetPkcs11ModuleValue()
+    {
+        var state = GetDataString(GetNestedData(TokenEntry, "pkcs11Module"), "state");
+        if (!string.IsNullOrWhiteSpace(state))
+        {
+            return state switch
+            {
+                nameof(Pkcs11ModuleState.NotConfigured) => "Not configured",
+                nameof(Pkcs11ModuleState.Missing) => "Missing",
+                nameof(Pkcs11ModuleState.PresentButNotLoadable) => "Not loadable",
+                nameof(Pkcs11ModuleState.Loaded) => "Loaded",
+                _ => "Not observed"
+            };
+        }
+
+        var configured = GetDataBoolean(TokenEntry?.Data, "moduleConfigured");
+        if (configured == false)
+            return "Not configured";
+        if (configured == true)
+            return GetDataBoolean(TokenEntry?.Data, "moduleAvailable") == true
+                ? "Loaded"
+                : "Not loadable";
+        return "Not observed";
+    }
+
+
+
+    private string GetCertificateThumbprintConfigurationValue()
+    {
+        var configured = GetDataBoolean(TokenEntry?.Data, "certificateThumbprintConfigured");
+        if (configured.HasValue)
+            return configured.Value ? "Configured" : "Not configured";
+
+        var legacyThumbprint = GetOptionalDataString(TokenEntry?.Data, "configuredCertificateThumbprint");
+        if (legacyThumbprint is not null)
+            return "Configured";
+
+        var legacyConfigurationComplete = GetDataBoolean(TokenEntry?.Data, "configurationComplete");
+        if (legacyConfigurationComplete == true)
+            return "Configured";
+        if (legacyConfigurationComplete == false &&
+            GetDataBoolean(TokenEntry?.Data, "moduleConfigured") == true)
+        {
+            return "Not configured";
+        }
+
+        return "Not observed";
+    }
+
+    private string GetPinSecretValue()
+    {
+        var configured = GetDataBoolean(TokenEntry?.Data, "pinSecretFileConfigured");
+        if (configured == false)
+            return "Not configured";
+        if (configured == true)
+        {
+            if (GetDataBoolean(TokenEntry?.Data, "pinSecretFileExists") == false)
+                return "File missing";
+            if (GetDataBoolean(TokenEntry?.Data, "pinSecretFileReadable") == false)
+                return "Not readable";
+            if (GetDataBoolean(TokenEntry?.Data, "pinSecretFileOwnerOnly") == false)
+                return "Permissions too broad";
+            if (GetDataBoolean(TokenEntry?.Data, "pinSecretFileHasContent") == false)
+                return "File empty";
+            return "Configured";
+        }
+
+        var legacyPinConfigured = GetDataBoolean(TokenEntry?.Data, "pinConfigured");
+        return legacyPinConfigured switch
+        {
+            true => "Configured",
+            false => "Not configured",
+            _ => "Not observed"
+        };
+    }
+
+    private string GetLockedKeyAccessValue(IReadOnlyList<LockedInstanceDetail> lockedInstances)
+    {
+        var reportedCount = (int?)GetDataLong(TokenEntry, "lockedInstanceCount") ?? 0;
+        var count = Math.Max(reportedCount, lockedInstances.Count);
+        return count == 0 ? "None" : $"{count} locked";
+    }
+
+    private string GetTokenLastCheckedLabel()
+    {
+        var checkedAt = GetOptionalDataString(TokenEntry?.Data, "checkedAtUtc");
+        if (DateTimeOffset.TryParse(
+                checkedAt,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var parsed))
+        {
+            return parsed.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+        }
+
+        return _lastUpdatedAt.HasValue
+            ? _lastUpdatedAt.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
+            : "Not observed";
+    }
+
+    private IReadOnlyList<LockedInstanceDetail> GetLockedInstances()
+    {
+        var value = GetDataValue(TokenEntry?.Data, "lockedInstances");
+        if (value is JsonElement json && json.ValueKind == JsonValueKind.Array)
+            return GetLockedInstances(json.EnumerateArray().Cast<object>());
+        if (value is not IEnumerable enumerable || value is string)
+            return [];
+
+        return GetLockedInstances(enumerable.Cast<object>());
+    }
+
+    private static IReadOnlyList<LockedInstanceDetail> GetLockedInstances(
+        IEnumerable<object> values)
+    {
+        var result = new List<LockedInstanceDetail>();
+        foreach (var value in values)
+        {
+            var data = GetDataDictionary(value);
+            if (data is null)
+                continue;
+
+            var displayName = GetOptionalDataString(data, "displayName") ?? "Locked key access instance";
+            var lockedAt = GetOptionalDataString(data, "lockedAt");
+            result.Add(new(displayName, FormatLockedTimestamp(lockedAt)));
+        }
+
+        return result;
+    }
+
+    private static IReadOnlyDictionary<string, object>? GetDataDictionary(object? value)
+    {
+        if (value is IReadOnlyDictionary<string, object> readOnlyDictionary)
+            return readOnlyDictionary;
+        if (value is IDictionary<string, object> dictionary)
+            return new Dictionary<string, object>(dictionary);
+        if (value is not JsonElement json || json.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var result = new Dictionary<string, object>();
+        foreach (var property in json.EnumerateObject())
+            result[property.Name] = property.Value;
+        return result;
+    }
+
+    private static string? GetOptionalDataString(
+        IReadOnlyDictionary<string, object>? data,
+        string key)
+    {
+        var value = GetDataString(data, key);
+        return string.IsNullOrWhiteSpace(value) || value == "—" ? null : value;
+    }
+
+    private static string FormatLockedTimestamp(string? value)
+    {
+        if (!DateTimeOffset.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var timestamp))
+        {
+            return "Not recorded";
+        }
+
+        return timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
     }
 
     private string GetSigningCertValue()
@@ -1023,41 +1239,45 @@
 
     private async Task OpenTokenDialogAsync()
     {
+        var lockedInstances = GetLockedInstances();
         var details = new List<DetailItem>
         {
-            new("Token status", GetTokenValue()),
-            new("PIN", GetDataBoolean(TokenEntry?.Data, "pinConfigured") == true ? "Configured" : "Missing"),
-            new("Module configured", GetDataBoolean(TokenEntry?.Data, "moduleConfigured") == true ? "Yes" : "No"),
-            new("Module available", GetDataBoolean(TokenEntry?.Data, "moduleAvailable") == true ? "Yes" : "No"),
-            new("Token label", GetDataString(TokenEntry, "tokenLabel") != "—" ? GetDataString(TokenEntry, "tokenLabel") : "—"),
-            new("Serial number", GetDataString(TokenEntry, "tokenSerialNumber") != "—" ? GetDataString(TokenEntry, "tokenSerialNumber") : "—")
+            new("Signing readiness", GetSigningReadinessValue()),
+            new("PKCS#11 module", GetPkcs11ModuleValue()),
+            new("Token", GetTokenValue())
         };
 
-        // Add locked instances list
-        var lockedData = GetNestedData(TokenEntry, "lockedInstances");
-        if (lockedData is System.Collections.IList lockedList && lockedList.Count > 0)
+        var tokenData = GetNestedData(TokenEntry, "token");
+        var tokenLabel = GetOptionalDataString(tokenData, "label")
+            ?? GetOptionalDataString(TokenEntry?.Data, "tokenLabel");
+        if (tokenLabel is not null)
         {
-            foreach (var item in lockedList)
-            {
-                if (item is IReadOnlyDictionary<string, object> dict)
-                {
-                    var displayName = GetDataString(dict, "displayName") ?? "—";
-                    var lockedAt = GetDataString(dict, "lockedAt");
-                    details.Add(new($"Locked: {displayName}",
-                        FormatTimestamp(lockedAt)));
-                }
-            }
-        }
-        else if (GetLockedCount() == 0)
-        {
-            details.Add(new("Locked instances", "None"));
+            details.Add(new("Token label", tokenLabel));
         }
 
-        var inlineAlert = GetLockedCount() > 0
-            ? $"{GetLockedCount()} key access instance(s) are locked and require admin review."
+        var tokenSerialNumber = GetOptionalDataString(tokenData, "serialNumber")
+            ?? GetOptionalDataString(TokenEntry?.Data, "tokenSerialNumber");
+        if (tokenSerialNumber is not null)
+        {
+            details.Add(new("Token serial", tokenSerialNumber));
+        }
+
+        details.Add(new("Certificate thumbprint configuration", GetCertificateThumbprintConfigurationValue()));
+        details.Add(new("PIN secret", GetPinSecretValue()));
+        details.Add(new("Locked key access", GetLockedKeyAccessValue(lockedInstances)));
+        details.Add(new("Last checked", GetTokenLastCheckedLabel()));
+
+        var inlineAlert = lockedInstances.Count > 0
+            ? $"{lockedInstances.Count} key access instance(s) are locked and require admin review."
             : null;
 
-        await ShowCardDetailsDialogAsync("Token", "token", TokenEntry, details, inlineAlert);
+        await ShowCardDetailsDialogAsync(
+            "Token",
+            "token",
+            TokenEntry,
+            details,
+            inlineAlert,
+            lockedInstances: lockedInstances);
     }
 
     private async Task OpenSigningCertDialogAsync()

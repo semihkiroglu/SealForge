@@ -9,4 +9,11 @@ public sealed record HealthVolumeMetric(
     long? AvailableBytes,
     double? UsedPercentage);
 
-public sealed record DetailItem(string Label, string Value);
+public sealed record DetailItem(
+    string Label,
+    string Value,
+    string? SecondaryText = null);
+
+public sealed record LockedInstanceDetail(
+    string DisplayName,
+    string LockedAt);
