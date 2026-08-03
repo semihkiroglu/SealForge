@@ -81,7 +81,7 @@ else
 @* ── Create Dialog ── *@
 @if (showCreateDialog)
 {
-    <MudOverlay Visible="@showCreateDialog">
+    <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">Create API Client</MudText>
             <div class="mb-3">
@@ -118,7 +118,7 @@ else
 @* ── Key Display Dialog (shown once after Create or Rotate) ── *@
 @if (showKeyDialog)
 {
-    <MudOverlay Visible="@showKeyDialog">
+    <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="pa-6 sf-dialog-card">
             <MudText Typo="Typo.h5">@keyDialogTitle</MudText>
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">

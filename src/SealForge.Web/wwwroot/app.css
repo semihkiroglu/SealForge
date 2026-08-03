@@ -883,6 +883,32 @@ html[data-theme-mode="light"] {
     height: 100vh; /* guarantee full-viewport overlay — without it an overlay
                       rendered inside the appbar collapses to the appbar box */
 }
+
+/* Overlays rendered inside the MudAppBar (e.g. the MFA re-verification modal)
+   are trapped in the appbar's stacking context. MudBlazor z-index defaults:
+   appbar 10 < drawer 12, so the drawer painted over the modal backdrop and the
+   sidebar showed no scrim. Lift the appbar above the drawer (but below the
+   dialog provider at 100) so appbar-hosted overlays cover the whole viewport. */
+.mud-appbar {
+    z-index: 20;
+}
+
+/* User Details modal — separate the tab header from the tab content. */
+.sf-user-details-tabs .mud-tabs-panels {
+    padding-top: 1.25rem;
+}
+
+/* Health card details dialog — no DialogActions anymore (GEN-137), so give the
+   content extra bottom breathing room instead of hugging the dialog edge. */
+.sf-health-details-dialog .mud-dialog-content {
+    padding-bottom: 28px;
+}
+
+/* Health card details dialog — subtle 1px divider between header and content
+   (lines-default is a light gray, not a heavy line). */
+.sf-health-details-dialog .mud-dialog-title {
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
 .sf-dialog-card--sm {
     max-width: 420px;
 }
