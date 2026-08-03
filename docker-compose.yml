@@ -35,11 +35,20 @@ services:
       context: .
       dockerfile: deploy/docker/web/Dockerfile
     restart: unless-stopped
+    # SEC-REVIEW P1-1: web already runs non-root (USER in image) — drop all
+    # kernel capabilities and forbid future privilege gains.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "8080"
     environment:
       - ASPNETCORE_URLS=http://+:8080
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      # SEC-REVIEW P1-2: password for the least-privilege worker role,
+      # ensured by the web on startup (must match the worker's connection).
+      - WorkerDbPassword=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
       - SEALFORGE_MAX_UPLOAD_SIZE=1024m
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
@@ -65,7 +74,10 @@ services:
       dockerfile: deploy/docker/worker/Dockerfile
     restart: unless-stopped
     environment:
-      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      # Least-privilege DB role (SEC-REVIEW P1-2) — never the superuser.
+      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
+      # Explicit non-root contract (SEC-REVIEW P0-1) — overridable but never implicit.
+      - APP_UID=${APP_UID:-1654}
       - Worker__JsignExecutablePath=${JSIGN_PATH:-/usr/local/bin/jsign}
       - Worker__Pkcs11ModulePath=${PKCS11_MODULE:-/usr/lib/pkcs11/libeToken.so}
       - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
@@ -76,12 +88,27 @@ services:
       - Worker__SecretsDirectory=/run/secrets
       - Worker__StatusApiPort=8081
     volumes:
-      # Worker-only mounts — PIN, PKCS#11, trust certs, artifact storage
+      # Worker-only mounts — PIN, PKCS#11, shared CA store (imported by the
+      # init container), artifact storage
       - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro
       - ${PKCS11_DIR:-./pkcs11}:/usr/lib/pkcs11:ro
-      - ${TRUST_DIR:-./trust}:/etc/ssl/certs/sealforge:ro
+      - ca-store:/etc/ssl/certs
       - artifacts:/var/lib/sealforge/artifacts
+    # SEC-REVIEW P1-1: no kernel capabilities; root (never started by this
+    # image) would only need SETUID/SETGID for the privilege drop, which the
+    # image-level USER directive makes unnecessary.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # SEC-REVIEW P2-1: read-only rootfs; only artifacts (volume) and /tmp
+    # (tmpfs, for Jsign/Java scratch files) are writable.
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
+      sealforge-worker-ca-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     expose:
@@ -90,6 +117,25 @@ services:
       sealforge:
         ipv4_address: 172.30.0.4
     # The status API is available only to services on the internal network.
+    logging: *default-logging
+
+  # SEC-REVIEW P2-1: one-shot trust-CA import. Runs as root ONLY here (compose
+  # user override); the worker image itself has no root path. Writes the
+  # system CA store into the shared ca-store volume, which the worker mounts
+  # at /etc/ssl/certs so its trust store stays in sync.
+  sealforge-worker-ca-init:
+    build:
+      context: .
+      dockerfile: deploy/docker/worker/Dockerfile
+    user: "0:0"
+    command: ["/usr/local/bin/sealforge-import-trust.sh"]
+    restart: "no"
+    volumes:
+      - ${TRUST_DIR:-./trust}:/etc/ssl/certs/sealforge:ro
+      - ca-store:/etc/ssl/certs
+    networks:
+      sealforge:
+        ipv4_address: 172.30.0.6
     logging: *default-logging
 
   postgres:
@@ -115,6 +161,7 @@ volumes:
   pgdata:
   artifacts:
   nginx-local-certs:
+  ca-store:
 
 networks:
   sealforge:
