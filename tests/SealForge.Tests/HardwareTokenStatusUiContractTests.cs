@@ -31,6 +31,63 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("HardwareTokenStatusProbe", program);
     }
 
+    [Fact]
+    public void AdminHealthTokenModal_UsesStructuredStatesAndRequiredRows()
+    {
+        var page = File.ReadAllText(FindRepoFile(
+            "src", "SealForge.Web", "Components", "Pages", "Admin", "Health", "Index.razor"));
+
+        Assert.Contains("nameof(Pkcs11ModuleState.NotConfigured)", page);
+        Assert.Contains("nameof(Pkcs11ModuleState.PresentButNotLoadable)", page);
+        Assert.Contains("nameof(HardwareTokenState.NoTokenPresent)", page);
+        Assert.Contains("nameof(HardwareTokenState.TokenUninitialized)", page);
+        Assert.Contains("nameof(HardwareTokenState.TokenQueryFailed)", page);
+        Assert.Contains("GetLegacyTokenValue()", page);
+
+        var modalStart = page.IndexOf(
+            "private async Task OpenTokenDialogAsync()",
+            StringComparison.Ordinal);
+        var modalEnd = page.IndexOf(
+            "private async Task OpenSigningCertDialogAsync()",
+            modalStart,
+            StringComparison.Ordinal);
+        Assert.True(modalStart >= 0 && modalEnd > modalStart);
+
+        var modal = page[modalStart..modalEnd];
+        foreach (var row in new[]
+                 {
+                     "Signing readiness",
+                     "PKCS#11 module",
+                     "Token",
+                     "Token label",
+                     "Token serial",
+                     "Certificate thumbprint configuration",
+                     "PIN secret",
+                     "Locked key access",
+                     "Last checked"
+                 })
+        {
+            Assert.Contains(row, modal);
+        }
+
+        Assert.Contains("GetLockedInstances()", modal);
+        Assert.DoesNotContain("Timestamp URL", modal);
+        Assert.DoesNotContain("Jsign", modal);
+        Assert.DoesNotContain("Signing certificate", modal);
+    }
+
+    [Fact]
+    public void HealthDetailsDialog_RendersSecondaryReasonsAndLockedInstances()
+    {
+        var dialog = File.ReadAllText(FindRepoFile(
+            "src", "SealForge.Web", "Components", "Pages", "Admin", "Health", "HealthCardDetailsDialog.razor"));
+
+        Assert.Contains("item.SecondaryText", dialog);
+        Assert.Contains("LockedInstances.Count > 0", dialog);
+        Assert.Contains("foreach (var instance in LockedInstances)", dialog);
+        Assert.Contains("health-token-locked-instances", dialog);
+    }
+
     private static string FindRepoFile(params string[] parts)
     {
         var root = Path.GetFullPath(Path.Combine(

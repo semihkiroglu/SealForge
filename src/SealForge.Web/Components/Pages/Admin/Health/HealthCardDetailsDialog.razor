@@ -36,8 +36,26 @@
                         <div>
                             <span>@item.Label</span>
                             <strong>@(string.IsNullOrWhiteSpace(item.Value) ? "None" : item.Value)</strong>
+                            @if (!string.IsNullOrWhiteSpace(item.SecondaryText))
+                            {
+                                <small class="sf-health-detail-secondary">@item.SecondaryText</small>
+                            }
                         </div>
                     }
+                }
+            </div>
+        }
+
+        @if (CardType == "token" && LockedInstances.Count > 0)
+        {
+            <div class="sf-health-locked-list" data-testid="health-token-locked-instances">
+                <div class="sf-health-locked-list__header">Locked key access details</div>
+                @foreach (var instance in LockedInstances)
+                {
+                    <div class="sf-health-locked-list__item">
+                        <span>@instance.DisplayName</span>
+                        <strong>@instance.LockedAt</strong>
+                    </div>
                 }
             </div>
         }
@@ -84,6 +102,7 @@
     [Parameter] public string StatusLabel { get; set; } = "";
     [Parameter] public Color StatusColor { get; set; } = Color.Default;
     [Parameter] public List<DetailItem> DetailItems { get; set; } = [];
+    [Parameter] public List<LockedInstanceDetail> LockedInstances { get; set; } = [];
     [Parameter] public List<HealthVolumeMetric> Volumes { get; set; } = [];
     [Parameter] public string? InlineAlert { get; set; }
 
