@@ -312,7 +312,7 @@ curl -H "Authorization: Bearer ${SEAL...KEY}" https://sealforge.example.com/heal
         "moduleAvailable": true,
         "configurationComplete": true,
         "tokenDetected": true,
-        "tokenLabel": "SafeNet eToken 5110",
+        "tokenLabel": "Example EV Code Signing Token",
         "tokenSerialNumber": "0123456789ABCDEF",
         "pinConfigured": true,
         "toolsReady": true,

@@ -23,7 +23,7 @@ echo -n 'your-token-pin' > ./secrets/token_pin
 sudo chown 1654:1654 ./secrets/token_pin && sudo chmod 0400 ./secrets/token_pin
 
 # 3. Place PKCS#11 middleware and trust certs
-cp /path/to/your-module.so ./pkcs11/   # e.g. libeToken.so for SafeNet eToken 5110
+cp /path/to/your-module.so ./pkcs11/   # your PKCS#11 module
 cp /path/to/trust-ca.crt ./trust/
 
 # 4. Start
@@ -34,6 +34,21 @@ curl -s http://localhost:5000/api/v1/signing-jobs/health
 ```
 
 > **Note:** The worker container requires the PKCS#11 middleware, PIN file, and trust certificates to be mounted. The web container **must not** access these.
+
+### PKCS#11 module (user-provided)
+
+SealForge is **PKCS#11-agnostic** — no vendor module is bundled, named, or
+endorsed. You supply the module (`.so` / `.dll`) and point `PKCS11_MODULE` at
+it; an unset path is reported as *"module not configured"*.
+
+- **Tested with:** SoftHSM (development & CI test suite) and a SafeNet eToken 5110
+  via the OpenSC PKCS#11 module (ARM64 proof-of-concept, real EV signature).
+- **Open-source option:** [OpenSC](https://github.com/OpenSC/OpenSC) provides a
+  PKCS#11 module (`opensc-pkcs11.so`) that supports many smart cards and USB
+  tokens (`apt install opensc`). We point to it as a convenience only and take
+  **no responsibility** for third-party modules or their vendors.
+- Support for any specific commercial middleware (e.g. SafeNet/Thales SAC) is
+  the vendor's domain, not ours.
 
 ---
 

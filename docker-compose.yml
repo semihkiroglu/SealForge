@@ -79,10 +79,10 @@ services:
       # Explicit non-root contract (SEC-REVIEW P0-1) — overridable but never implicit.
       - APP_UID=${APP_UID:-1654}
       - Worker__JsignExecutablePath=${JSIGN_PATH:-/usr/local/bin/jsign}
-      # User-provided PKCS#11 module — no vendor default. The user mounts
-      # their module (e.g. libeToken.so, libsofthsm2.so) into /usr/lib/pkcs11
-      # and points PKCS11_MODULE at it. Empty by design: an unset path is
-      # reported as "module not configured" until the user supplies one.
+      # User-provided PKCS#11 module — no vendor default or endorsement. The
+      # user mounts their module into /usr/lib/pkcs11 and points PKCS11_MODULE
+      # at it. Empty by design: an unset path is reported as "module not
+      # configured" until the user supplies one.
       - Worker__Pkcs11ModulePath=${PKCS11_MODULE:-}
       - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
       - Worker__PinSecretFilePath=${PIN_FILE:-/run/secrets/token_pin}

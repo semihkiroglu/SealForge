@@ -8,7 +8,7 @@ SealForge ships with a reference Docker Compose configuration for single-host de
 |------|----------|
 | `docker-compose.yml` (base) | Development, testing, custom builds |
 | `docker-compose.prod.yml` (override) | Production — pre-built images from Docker Hub |
-| `docker-compose.usb.yml` (optional override) | Physical SafeNet eToken 5110+ CC passthrough |
+| `docker-compose.usb.yml` (optional override) | Physical USB token passthrough |
 
 **Usage:**
 
@@ -100,7 +100,7 @@ sealforge-deployment/
 │   ├── token_pin            (chmod 0400, UID 1654 — worker only)
 │   └── sealforge_protector_key  (chmod 0400, UID 1654 — web only)
 ├── pkcs11/
-│   └── your-module.so       (your PKCS#11 middleware, e.g. libeToken.so)
+│   └── your-module.so       (your PKCS#11 middleware)
 ├── trust/
 │   ├── ca-bundle.crt
 │   └── ...                  (additional CA certificates)
@@ -117,7 +117,7 @@ POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 
 # Worker: PKCS#11 HSM (production)
-PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # e.g. libeToken.so for SafeNet eToken 5110
+PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # path to your PKCS#11 module
 WORKER_CERT_THUMBPRINT=ABC123DEF456
 PIN_FILE=/run/secrets/token_pin
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
@@ -196,7 +196,7 @@ sudo chown 1654:1654 secrets/sealforge_protector_key && sudo chmod 0400 secrets/
 > **Windows (PowerShell):** Replace `echo -n` with `'your-pin-here' | Out-File -NoNewline secrets/token_pin`. For the key file, use the PowerShell snippet from the [SecretProtector Key](#secretprotector-key) section above. File permissions are handled inside the container.
 
 # 4. Place PKCS#11 middleware
-cp /path/to/your-module.so pkcs11/   # e.g. libeToken.so for SafeNet eToken 5110
+cp /path/to/your-module.so pkcs11/   # your PKCS#11 module
 
 # 5. Place trust certificates
 cp /path/to/ca-bundle.crt trust/
@@ -383,7 +383,7 @@ The Web container caches TLS certificate metadata from the first trusted proxied
 - The worker exposes **no public ports**.
 - The reverse proxy is the only public-facing service.
 - Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, hard cap `4096m`). Invalid or over-cap values cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB overhead for multipart headers).
-- SafeNet/Thales middleware is not bundled — deployers mount it.
+- No vendor PKCS#11 middleware is bundled — deployers mount theirs.
 - Jsign is bundled in the worker image with version pinning.
 - Docker Hub images are published via the `Publish Docker Hub images` GitHub Actions workflow. See `.github/workflows/docker-hub-publish.yml` for details.
 - GitHub Actions secrets required for publishing: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.

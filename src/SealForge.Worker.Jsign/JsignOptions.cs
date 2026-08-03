@@ -25,7 +25,7 @@ public class JsignOptions
 
     /// <summary>
     /// Path to the PKCS#11 module (.so or .dll) provided by deployer.
-    /// Example: /usr/lib/pkcs11/libeToken.so
+    /// Example: /usr/lib/pkcs11/your-module.so
     /// </summary>
     public string? Pkcs11ModulePath { get; set; }
 

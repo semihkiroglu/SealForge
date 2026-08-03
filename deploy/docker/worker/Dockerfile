@@ -1,7 +1,7 @@
 # SealForge Worker Dockerfile
 # Build and runtime for the Jsign-based signing worker.
 # Bundles Jsign with version pinning.
-# Does NOT bundle SafeNet/Thales middleware — deployers mount it.
+# Does NOT bundle any vendor PKCS#11 middleware — deployers mount theirs.
 #
 # Hardening (SEC-REVIEW):
 #   - Explicit APP_UID contract (ARG + ENV), independent of the base image.
