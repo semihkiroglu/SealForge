@@ -96,5 +96,9 @@ jobs:
           push: true
           tags: ${{ steps.tags.outputs.image }}
           platforms: linux/amd64,linux/arm64
+          # SEC-REVIEW P0-1: explicit non-root UID contract — never rely on
+          # the base image's APP_UID env silently changing.
+          build-args: |
+            SEALFORGE_APP_UID=1654
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -17,6 +17,13 @@ RUN dotnet publish src/SealForge.Web/SealForge.Web.csproj -c Release -o /app/pub
 
 # Runtime image
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+
+# ── Explicit non-root UID contract (SEC-REVIEW P0-1) ─────────
+# Declare APP_UID ourselves instead of relying on the base image's ENV, so a
+# base-image change cannot silently flip the web process back to root.
+ARG SEALFORGE_APP_UID=1654
+ENV APP_UID=${SEALFORGE_APP_UID}
+
 WORKDIR /app
 COPY --from=build /app/publish .
 

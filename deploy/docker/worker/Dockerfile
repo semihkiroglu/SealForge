@@ -2,6 +2,13 @@
 # Build and runtime for the Jsign-based signing worker.
 # Bundles Jsign with version pinning.
 # Does NOT bundle SafeNet/Thales middleware — deployers mount it.
+#
+# Hardening (SEC-REVIEW):
+#   - Explicit APP_UID contract (ARG + ENV), independent of the base image.
+#   - Runtime image runs as USER $APP_UID (non-root, default 1654) — the
+#     trust-CA import that needs root moved to import-trust.sh, executed by
+#     the dedicated init container (see docker-compose.yml).
+#   - The worker entrypoint is a plain `dotnet` launch; no root anywhere.
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -19,6 +26,12 @@ RUN dotnet publish src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj -c R
 
 # Runtime image. The SDK is required for `dotnet nuget verify --all`.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime
+
+# ── Explicit non-root UID contract (SEC-REVIEW P0-1) ─────────
+# The base image happens to ship APP_UID=1654 today; declare it ourselves so
+# a base-image change cannot silently flip the worker back to root.
+ARG SEALFORGE_APP_UID=1654
+ENV APP_UID=${SEALFORGE_APP_UID}
 
 # Install runtime dependencies for Jsign, Authenticode verification, and PKCS#11 token diagnostics
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -48,11 +61,12 @@ RUN printf '#!/bin/sh\nexec java -jar /usr/local/bin/jsign.jar "$@"\n' > /usr/lo
 RUN mkdir -p /usr/share/doc/sealforge
 COPY deploy/docker/worker/NOTICE.txt /usr/share/doc/sealforge/NOTICE.txt
 
-# Copy entrypoint for trust certificate import (runs as root, drops to APP_UID)
-COPY deploy/docker/worker/entrypoint.sh /usr/local/bin/sealforge-entrypoint.sh
-RUN chmod +x /usr/local/bin/sealforge-entrypoint.sh
+# Trust-CA import script — runs as root ONLY in the dedicated init container
+# (compose overrides user + command); the worker itself never runs it.
+COPY deploy/docker/worker/import-trust.sh /usr/local/bin/sealforge-import-trust.sh
+RUN chmod +x /usr/local/bin/sealforge-import-trust.sh
 
-# Create artifacts directory (writable by non-root user, for worker storage)
+# Create artifacts directory (writable by the app user, for worker storage)
 RUN mkdir -p /var/lib/sealforge/artifacts && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts
 
 WORKDIR /app
@@ -61,5 +75,7 @@ COPY --from=build /app/publish .
 # Port 8081 is the internal worker status API; compose exposes it only on the
 # private SealForge network and does not publish it to the host.
 EXPOSE 8081
-# Entrypoint runs as root for trust cert import, then drops to APP_UID
-ENTRYPOINT ["/usr/local/bin/sealforge-entrypoint.sh"]
+
+# Non-root worker process (SEC-REVIEW P2-1): root is never started by this image.
+USER $APP_UID
+ENTRYPOINT ["dotnet", "SealForge.Worker.Jsign.dll"]

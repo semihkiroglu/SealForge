@@ -81,3 +81,51 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build
+
+  # SEC-REVIEW P0-1/P1-1/P2-1: the worker image must start non-root with zero
+  # capabilities, tolerate a read-only rootfs, and fail the trust-CA init when
+  # the trust mount contains invalid certificates. This job re-builds the
+  # worker image and asserts the runtime contract.
+  worker-container-hardening:
+    name: Worker container hardening check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build worker image
+        run: docker build -f deploy/docker/worker/Dockerfile -t sf-worker .
+
+      - name: Image runs as non-root app user (UID 1654)
+        run: |
+          uid=$(docker run --rm --entrypoint /bin/sh sf-worker -c 'id -u')
+          echo "PID UID = $uid"
+          [ "$uid" = "1654" ] || { echo "::error ::worker image does not run as UID 1654"; exit 1; }
+
+      - name: Hardened runtime — zero capabilities + read-only rootfs
+        run: |
+          docker run -d --name sf-hardened \
+            --cap-drop=ALL --security-opt no-new-privileges:true \
+            --read-only --tmpfs /tmp \
+            -e Worker__StatusApiPort=8081 sf-worker
+          sleep 12
+          uid=$(docker exec sf-hardened sh -c 'id -u')
+          capeff=$(docker exec sf-hardened sh -c 'grep CapEff /proc/1/status | awk "{print \$2}"')
+          echo "runtime UID=$uid CapEff=$capeff"
+          [ "$uid" = "1654" ] || { echo "::error ::worker PID 1 is not UID 1654"; exit 1; }
+          [ "$capeff" = "0000000000000000" ] || { echo "::error ::worker PID 1 has capabilities (CapEff=$capeff)"; exit 1; }
+          docker rm -f sf-hardened >/dev/null
+
+      - name: Trust-CA init fails closed on invalid certificates
+        run: |
+          mkdir -p /tmp/sf-trust && printf 'not-a-certificate\n' > /tmp/sf-trust/bad.crt
+          set +e
+          docker run --rm -v /tmp/sf-trust:/etc/ssl/certs/sealforge:ro \
+            -v sf-ca-test:/etc/ssl/certs --user 0:0 \
+            --entrypoint /usr/local/bin/sealforge-import-trust.sh sf-worker
+          init_exit=$?
+          set -e
+          echo "init exit = $init_exit"
+          [ "$init_exit" -ne 0 ] || { echo "::error ::trust init must fail on invalid certificates"; exit 1; }
+          docker volume rm sf-ca-test >/dev/null 2>&1 || true

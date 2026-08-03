@@ -442,7 +442,12 @@ if (!app.Environment.IsEnvironment("IntegrationTest"))
         {
             db.Database.Migrate();
             await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
-            app.Logger.LogInformation("Database migrations applied and local authentication realm verified");
+            // SEC-REVIEW P1-2: least-privilege worker DB role (idempotent).
+            // The worker connects with this role instead of the superuser.
+            var workerDbPassword = builder.Configuration["WorkerDbPassword"]
+                ?? "sealforge_worker_pw";
+            await DbRoleBootstrapper.EnsureWorkerRoleAsync(db, workerDbPassword);
+            app.Logger.LogInformation("Database migrations applied, local authentication realm verified, worker role ensured");
         }
         catch (Exception ex)
         {
