@@ -57,7 +57,7 @@ jobs:
       - name: Setup SoftHSM + Signing Tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq softhsm2 opensc osslsigncode zip msitools wixl
+          sudo apt-get install -y -qq build-essential softhsm2 opensc osslsigncode zip msitools wixl
           # Java 17+ (Jsign requirement)
           sudo apt-get install -y -qq openjdk-17-jre-headless
           # Download Jsign
@@ -78,6 +78,9 @@ jobs:
         run: |
           chmod +x tests/ci/smoke-test-softhsm.sh
           bash tests/ci/smoke-test-softhsm.sh
+
+      - name: PKCS#11 status probe integration tests
+        run: dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-build --filter FullyQualifiedName~Pkcs11StatusProbeIntegrationTests
 
       - name: Test
         run: dotnet test --no-build
