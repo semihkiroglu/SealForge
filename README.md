@@ -60,6 +60,11 @@ docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
 tests/ci/smoke-test-usb-token.sh
 ```
 
+For a full owner-machine smoke test that starts the stack, performs a real
+signing operation with your PKCS#11 module, verifies the signature, and
+tears down, run `tests/ci/smoke-test-physical-token.sh` — see
+[Physical Token Smoke Test](docs/physical-token-smoke-test.md).
+
 For Linux host preparation, Windows Docker Desktop + `usbipd-win` commands,
 production override order, hot-plug behavior, and troubleshooting, see
 [Physical USB Token Passthrough](docs/deployment-docker-compose.md#physical-usb-token-passthrough).
@@ -100,6 +105,7 @@ it; an unset path is reported as *"module not configured"*.
 - [Operations Guide](docs/operations.md)
 - [PIN File Guide](docs/pin-file-guide.md)
 - [Trust Store Guide](docs/trust-store-guide.md)
+- [Physical Token Smoke Test](docs/physical-token-smoke-test.md)
 - [Changelog](CHANGELOG.md)
 
 ---
