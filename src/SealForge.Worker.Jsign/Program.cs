@@ -156,6 +156,11 @@ builder.Services.AddHostedService(sp => (ArtifactRetentionService)sp.GetRequired
 
 var app = builder.Build();
 
+// ── Internal API authentication ─────────────────────────────
+// The worker status API is bridge-only; every endpoint except /health
+// requires the X-Sealforge-Internal shared-secret header.
+app.UseMiddleware<InternalApiAuthMiddleware>();
+
 // ── Startup lease sweep ─────────────────────────────────────
 // Clean up any stale plaintext lease files left by a previous
 // crash or restart before the worker begins processing jobs.

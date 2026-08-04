@@ -147,6 +147,8 @@ This document distinguishes security invariants from known implementation gaps. 
 
 - `nginx` is the only service with a published host port.
 - Worker exposes **no public ports** and starts directly as UID/GID `1654:1654`.
+- **Worker internal API is bridge-only.** Publishing port 8081 to the host is not a supported deployment. The Web service reaches the worker exclusively through the internal Docker network, authenticated via a shared secret (`X-Sealforge-Internal` header). Direct host or external access to the worker status API bypasses this boundary and is outside the security model.
+- **Web→worker link is plain HTTP** (no mTLS). A compromised Web container could inspect PIN-related traffic on the bridge network, but a fully compromised Web process can already inject a JavaScript keylogger into every admin session. Full mTLS between Web and worker is therefore a disproportionate cost for the residual risk it would mitigate. Shared-secret authentication plus the bridge-only deployment invariant is the accepted protection level for V1.
 - Web container **must not mount** the PIN file, PKCS#11 module, token device, or Jsign.
 - No service uses `privileged: true`; it is not an accepted token-access fallback.
 - Physical USB access is isolated to the dedicated `sealforge-pcscd` sidecar. It receives `/dev/bus/usb` plus only character-device major 189, has no network, no secrets, no artifacts, a read-only root filesystem, `cap_drop: ALL`, and `no-new-privileges:true`.
