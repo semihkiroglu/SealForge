@@ -625,6 +625,92 @@ public sealed class HealthWarningServiceTokenTests
         Assert.Empty(tokenCodes);
     }
 
+    // ── Multi-token (V1 readiness) ──────────────────────────────
+
+    [Fact]
+    public async Task GetWarningsAsync_TwoTokensWithDifferentIssues_EmitsTwoSeparateWarnings()
+    {
+        // Token A: PIN secret missing
+        var snapshotA = HealthySnapshot with
+        {
+            PinSecretFileConfigured = false,
+            PinSecretFileExists = false,
+            PinSecretFileReadable = false,
+            PinSecretFileHasContent = false,
+            Token = new HardwareTokenDetails(HardwareTokenState.TokenPresent, "Token-A", "SN-A", null),
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+            CertificateThumbprintConfigured = true
+        };
+
+        // Token B: certificate thumbprint mismatch
+        var snapshotB = HealthySnapshot with
+        {
+            CertificateThumbprintMatches = false,
+            Token = new HardwareTokenDetails(HardwareTokenState.TokenPresent, "Token-B", "SN-B", null),
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+            CertificateThumbprintConfigured = true
+        };
+
+        var provider = new MultiTokenHealthProvider(new[] { snapshotA, snapshotB });
+        var service = CreateService(provider);
+        var warnings = await service.GetWarningsAsync();
+
+        // Both warnings must appear
+        Assert.Contains(warnings, w => w.Code == "PIN_SECRET_MISSING");
+        Assert.Contains(warnings, w => w.Code == "CERT_THUMBPRINT_MISMATCH");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_TwoTokensBothEndpointUnreachable_EmitsPerTokenUnreachableWarnings()
+    {
+        var snapshotA = HealthySnapshot with
+        {
+            EndpointReachable = false,
+            UnreachableMessage = "Worker A timed out.",
+            Token = new HardwareTokenDetails(HardwareTokenState.NotQueried, "Token-A", null, null),
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.NotConfigured, null, null),
+            CertificateThumbprintConfigured = true
+        };
+
+        var snapshotB = HealthySnapshot with
+        {
+            EndpointReachable = false,
+            UnreachableMessage = "Worker B connection refused.",
+            Token = new HardwareTokenDetails(HardwareTokenState.NotQueried, "Token-B", null, null),
+            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.NotConfigured, null, null),
+            CertificateThumbprintConfigured = true
+        };
+
+        var provider = new MultiTokenHealthProvider(new[] { snapshotA, snapshotB });
+        var service = CreateService(provider);
+        var warnings = await service.GetWarningsAsync();
+
+        // Two separate TOKEN_STATUS_UNAVAILABLE warnings
+        var unavailableWarnings = warnings.Where(w => w.Code == "TOKEN_STATUS_UNAVAILABLE").ToList();
+        Assert.Equal(2, unavailableWarnings.Count);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_SingleTokenFlowUnchanged()
+    {
+        // Verify the single-token flow is identical to before the multi-token refactor.
+        var snapshot = HealthySnapshot with
+        {
+            PinSecretFileConfigured = false,
+            PinSecretFileExists = false,
+            PinSecretFileReadable = false,
+            PinSecretFileHasContent = false
+        };
+
+        var service = CreateService(CreateMockProvider(snapshot));
+        var warnings = await service.GetWarningsAsync();
+
+        // Single token with PIN missing — should still produce exactly the same codes
+        Assert.Contains(warnings, w => w.Code == "PIN_SECRET_MISSING");
+        Assert.DoesNotContain(warnings, w => w.Code == "CERT_THUMBPRINT_MISMATCH");
+        Assert.DoesNotContain(warnings, w => w.Code == "TOKEN_SOFT_LOCK_ADMIN_REVIEW");
+    }
+
     // ── Stub implementations ───────────────────────────────────
 
     private sealed class StubTokenHealthProvider : ITokenHealthProvider
@@ -636,8 +722,8 @@ public sealed class HealthWarningServiceTokenTests
             _snapshot = snapshot;
         }
 
-        public Task<TokenHealthSnapshot> GetTokenHealthAsync()
-            => Task.FromResult(_snapshot);
+        public Task<IReadOnlyList<TokenHealthSnapshot>> GetTokenHealthAsync()
+            => Task.FromResult<IReadOnlyList<TokenHealthSnapshot>>(new[] { _snapshot });
     }
 
     private sealed class FailingTokenHealthProvider : ITokenHealthProvider
@@ -649,8 +735,21 @@ public sealed class HealthWarningServiceTokenTests
             _exception = exception;
         }
 
-        public Task<TokenHealthSnapshot> GetTokenHealthAsync()
+        public Task<IReadOnlyList<TokenHealthSnapshot>> GetTokenHealthAsync()
             => throw _exception;
+    }
+
+    private sealed class MultiTokenHealthProvider : ITokenHealthProvider
+    {
+        private readonly IReadOnlyList<TokenHealthSnapshot> _snapshots;
+
+        public MultiTokenHealthProvider(IReadOnlyList<TokenHealthSnapshot> snapshots)
+        {
+            _snapshots = snapshots;
+        }
+
+        public Task<IReadOnlyList<TokenHealthSnapshot>> GetTokenHealthAsync()
+            => Task.FromResult(_snapshots);
     }
 
     private sealed class StubHealthWarningDataProvider : IHealthWarningDataProvider

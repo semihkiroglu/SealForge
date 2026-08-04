@@ -45,6 +45,12 @@ public sealed class AdminSigningAssignmentManagementService
         if (validationFailure != null)
             return validationFailure;
 
+        // V2: remove single-token guard — allow multiple operational tokens.
+        var singleTokenFailure = await GuardSingleOperationalTokenAsync(
+            change, existingAssignmentId: null, cancellationToken);
+        if (singleTokenFailure != null)
+            return singleTokenFailure;
+
         var assignment = new SigningAssignment(change.Name);
         assignment.Configure(
             change.Name,
@@ -90,6 +96,12 @@ public sealed class AdminSigningAssignmentManagementService
         var validationFailure = await ValidateChangeAsync(change, cancellationToken);
         if (validationFailure != null)
             return validationFailure;
+
+        // V2: remove single-token guard — allow multiple operational tokens.
+        var singleTokenFailure = await GuardSingleOperationalTokenAsync(
+            change, existingAssignmentId: assignmentId, cancellationToken);
+        if (singleTokenFailure != null)
+            return singleTokenFailure;
 
         var assignment = await _db.SigningAssignments
             .SingleOrDefaultAsync(item => item.Id == assignmentId, cancellationToken);
@@ -194,5 +206,37 @@ public sealed class AdminSigningAssignmentManagementService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// V1 single-operational-token guard: rejects creation or update of a second
+    /// enabled signing assignment that has a certificate thumbprint configured.
+    /// </summary>
+    /// <remarks>
+    /// V2: remove single-token guard — delete this method and both call sites.
+    /// </remarks>
+    private async Task<SigningAssignmentManagementResult?> GuardSingleOperationalTokenAsync(
+        SigningAssignmentChange change,
+        Guid? existingAssignmentId,
+        CancellationToken cancellationToken)
+    {
+        // Only guard assignments that are enabled and have a certificate thumbprint.
+        if (!change.Enabled || string.IsNullOrWhiteSpace(change.CertificateThumbprint))
+            return null;
+
+        // V2: remove single-token guard — the query below rejects a second operational token.
+        var hasExisting = await _db.SigningAssignments.AsNoTracking().AnyAsync(
+            a => a.Enabled
+                && a.CertificateThumbprint != null
+                && a.CertificateThumbprint != ""
+                && (existingAssignmentId == null || a.Id != existingAssignmentId.Value),
+            cancellationToken);
+
+        return hasExisting
+            ? SigningAssignmentManagementResult.Failure(
+                "V1 supports only one operational hardware token. " +
+                "An enabled signing assignment with a certificate thumbprint already exists. " +
+                "Multi-token support will be available in V2.")
+            : null;
     }
 }
