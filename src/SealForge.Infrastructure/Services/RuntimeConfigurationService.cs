@@ -127,6 +127,7 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
         var defaults = RuntimeConfigurationDefaults.DefaultSnapshot;
         return new RuntimeConfigurationSnapshot(
             DebugRetention: ParseBoolean(Read(RuntimeConfigurationDefaults.DebugRetentionKey), defaults.DebugRetention),
+            PinPersist: ParseBoolean(Read(RuntimeConfigurationDefaults.PinPersistKey), defaults.PinPersist),
             NeverDownloadedTtl: ParseMinutes(
                 Read(RuntimeConfigurationDefaults.NeverDownloadedTtlKey),
                 defaults.NeverDownloadedTtl,

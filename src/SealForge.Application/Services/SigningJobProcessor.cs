@@ -89,6 +89,30 @@ public class SigningJobProcessor
             "ProcessingStarted",
             cancellationToken: cancellationToken);
 
+        // PIN provisioning is an administrator action. Never enter or retry
+        // PIN handling inside the signing operation; hold the job instead.
+        if (_secretFileLeaseProvider is not null)
+        {
+            var pinStatus = await ReadPinStatusAsync(cancellationToken);
+            if (!pinStatus.Available)
+            {
+                var reason = pinStatus.IsZeroized
+                    ? "PIN zeroized — administrator PIN re-entry is required."
+                    : pinStatus.Exists && pinStatus.HasContent
+                        ? "PIN required — administrator PIN re-entry is required."
+                        : "PIN required — administrator approval is required.";
+                job.AwaitAdminApproval(reason);
+                await RecordSigningAuditAsync(
+                    job,
+                    AuditEventTypes.JobAwaitingAdminApproval,
+                    AuditOutcomes.Blocked,
+                    "PinPreflight",
+                    reason,
+                    cancellationToken);
+                return job.Status;
+            }
+        }
+
         // A soft-lock is persistent and fail-closed. Do not touch the artifact
         // or open another token session until an MFA-authenticated admin has
         // explicitly re-enabled the key access state.
@@ -157,8 +181,8 @@ public class SigningJobProcessor
                 // Soft-lock the key access state — no automatic retry
                 var message = keyResult.Message ?? "Key access error";
                 keyAccessState.SoftLock(message);
-                await ZeroizePinAfterTokenFailureAsync(cancellationToken);
-                job.BlockByTokenState();
+                await ZeroizePinAfterTokenFailureAsync(job);
+                job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
                 await RecordTokenAuditAsync(
                     job,
                     keyAccessState,
@@ -170,9 +194,9 @@ public class SigningJobProcessor
                 await RecordTokenAuditAsync(
                     job,
                     keyAccessState,
-                    AuditEventTypes.JobBlockedByTokenState,
+                    AuditEventTypes.JobAwaitingAdminApproval,
                     AuditOutcomes.Blocked,
-                    "KeyAccess",
+                    "KeyAccessPinZeroized",
                     keyAccessState.SanitizedSummary,
                     cancellationToken);
                 return job.Status;
@@ -190,8 +214,8 @@ public class SigningJobProcessor
                 {
                     var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
                     keyAccessState.SoftLock(tokenMessage);
-                    await ZeroizePinAfterTokenFailureAsync(cancellationToken);
-                    job.BlockByTokenState();
+                    await ZeroizePinAfterTokenFailureAsync(job);
+                    job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
                     await RecordTokenAuditAsync(
                         job,
                         keyAccessState,
@@ -203,9 +227,9 @@ public class SigningJobProcessor
                     await RecordTokenAuditAsync(
                         job,
                         keyAccessState,
-                        AuditEventTypes.JobBlockedByTokenState,
+                        AuditEventTypes.JobAwaitingAdminApproval,
                         AuditOutcomes.Blocked,
-                        "JsignTokenAccess",
+                        "JsignTokenAccessPinZeroized",
                         keyAccessState.SanitizedSummary,
                         cancellationToken);
                     await CleanupFailedArtifacts(job, cancellationToken);
@@ -224,8 +248,8 @@ public class SigningJobProcessor
                 {
                     var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
                     keyAccessState.SoftLock(tokenMessage);
-                    await ZeroizePinAfterTokenFailureAsync(cancellationToken);
-                    job.BlockByTokenState();
+                    await ZeroizePinAfterTokenFailureAsync(job);
+                    job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
                     await RecordTokenAuditAsync(
                         job,
                         keyAccessState,
@@ -237,9 +261,9 @@ public class SigningJobProcessor
                     await RecordTokenAuditAsync(
                         job,
                         keyAccessState,
-                        AuditEventTypes.JobBlockedByTokenState,
+                        AuditEventTypes.JobAwaitingAdminApproval,
                         AuditOutcomes.Blocked,
-                        "PostSigningKeyAccess",
+                        "PostSigningKeyAccessPinZeroized",
                         keyAccessState.SanitizedSummary,
                         cancellationToken);
                     await CleanupFailedArtifacts(job, cancellationToken);
@@ -400,7 +424,34 @@ public class SigningJobProcessor
         }
     }
 
-    private async Task ZeroizePinAfterTokenFailureAsync(CancellationToken cancellationToken)
+    private async Task<SecretFileLeaseStatus> ReadPinStatusAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _secretFileLeaseProvider!.GetStatusAsync("token_pin", cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Fail closed without exposing provider or filesystem details.
+            return new SecretFileLeaseStatus(
+                Configured: true,
+                Exists: false,
+                Readable: false,
+                OwnerOnly: false,
+                HasContent: false,
+                Available: false,
+                IsEncryptedStore: true,
+                IsZeroized: false,
+                Source: "encrypted-blob",
+                FailureCode: "PIN_STATUS_UNAVAILABLE");
+        }
+    }
+
+    private async Task ZeroizePinAfterTokenFailureAsync(SigningJob job)
     {
         if (_secretFileLeaseProvider is null)
             return;
@@ -410,6 +461,13 @@ public class SigningJobProcessor
             // Zeroization is a safety action and must still run when the job's
             // cancellation token was signaled.
             await _secretFileLeaseProvider.ZeroizeAsync("token_pin", CancellationToken.None);
+            await RecordSigningAuditAsync(
+                job,
+                AuditEventTypes.PinZeroized,
+                AuditOutcomes.Blocked,
+                "TokenAccessFailure",
+                "PIN material was zeroized after token access failure.",
+                CancellationToken.None);
         }
         catch
         {

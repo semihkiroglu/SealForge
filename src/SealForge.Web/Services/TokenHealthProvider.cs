@@ -81,7 +81,9 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             PinStorageMode: tokenResponse.PinStorageMode,
             EncryptedPinBlobPresent: tokenResponse.EncryptedPinBlobPresent,
             PinZeroized: tokenResponse.PinZeroized,
-            SwapActive: tokenResponse.SwapActive);
+            SwapActive: tokenResponse.SwapActive,
+            PinPersistenceEnabled: tokenResponse.PinPersistenceEnabled,
+            PinLifecycleReason: tokenResponse.PinLifecycleReason);
 
         return new[] { snapshot };
     }

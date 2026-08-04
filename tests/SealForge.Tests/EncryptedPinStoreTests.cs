@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using SealForge.Application;
 using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
 using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
@@ -162,6 +164,129 @@ public sealed class EncryptedPinStoreTests
             TryDeleteDirectory(root.FullName);
         }
     }
+    [Fact]
+    public async Task PersistEnabled_RestartRetainsPrivateKeyAndEncryptedBlob()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-persist-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            var pin = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            string keyId;
+
+            using (var first = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases-1"),
+                PersistKey = true
+            }))
+            {
+                keyId = first.PublicKey.KeyId;
+                await first.StoreEncryptedBlobAsync(Encrypt(first.PublicKey, pin));
+            }
+
+            Assert.True(File.Exists(keyPath));
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                Assert.Equal(UnixFileMode.UserRead, File.GetUnixFileMode(keyPath));
+
+            using var restarted = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases-2"),
+                PersistKey = true
+            });
+            Assert.Equal(keyId, restarted.PublicKey.KeyId);
+            var status = await restarted.GetStatusAsync("token_pin");
+            Assert.True(status.Available);
+            Assert.True(status.IsPersistent);
+            await using var lease = await restarted.AcquireLeaseAsync("token_pin");
+            Assert.NotNull(lease);
+            Assert.Equal(pin, await File.ReadAllTextAsync(lease!.FilePath));
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task PersistDisabled_RestartRequiresAdminReentryWithNewWorkerKey()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-ephemeral-");
+        try
+        {
+            var blobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob");
+            var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            string firstKeyId;
+
+            using (var first = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases-1")
+            }))
+            {
+                firstKeyId = first.PublicKey.KeyId;
+                await first.StoreEncryptedBlobAsync(
+                    Encrypt(first.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+            }
+
+            Assert.False(File.Exists(keyPath));
+            using var restarted = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = blobPath,
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases-2")
+            });
+            Assert.NotEqual(firstKeyId, restarted.PublicKey.KeyId);
+            var awaiting = await restarted.GetStatusAsync("token_pin");
+            Assert.False(awaiting.Available);
+            Assert.False(awaiting.IsPersistent);
+            Assert.Equal("BLOB_INVALID_OR_TAMPERED", awaiting.FailureCode);
+
+            await restarted.StoreEncryptedBlobAsync(
+                Encrypt(restarted.PublicKey, Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+            Assert.True((await restarted.GetStatusAsync("token_pin")).Available);
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimePersistToggle_WritesAndRemovesPrivateKeyWithoutRestartingWorker()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pin-toggle-");
+        try
+        {
+            var runtime = new MutableRuntimeConfiguration();
+            var keyPath = Path.Combine(root.FullName, "pin", "private-key.der");
+            using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
+                KeyPath = keyPath,
+                LeaseDirectory = Path.Combine(root.FullName, "leases")
+            }, runtime);
+
+            Assert.False((await store.GetStatusAsync("token_pin")).IsPersistent);
+            runtime.SetPinPersist(true);
+            Assert.True((await store.GetStatusAsync("token_pin")).IsPersistent);
+            Assert.True(File.Exists(keyPath));
+
+            runtime.SetPinPersist(false);
+            Assert.False((await store.GetStatusAsync("token_pin")).IsPersistent);
+            Assert.False(File.Exists(keyPath));
+        }
+        finally
+        {
+            TryDeleteDirectory(root.FullName);
+        }
+    }
+
     private static EncryptedPinBlob Encrypt(PinPublicKeyResponse publicKey, string pin)
     {
         using var rsa = RSA.Create();
@@ -207,6 +332,27 @@ public sealed class EncryptedPinStoreTests
         catch
         {
             // Test cleanup only.
+        }
+    }
+
+    private sealed class MutableRuntimeConfiguration : IRuntimeConfigurationService
+    {
+        public RuntimeConfigurationSnapshot Current { get; private set; } =
+            RuntimeConfigurationDefaults.DefaultSnapshot;
+
+        public Task<RuntimeConfigurationSnapshot> RefreshAsync(
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Current);
+
+        public Task<RuntimeConfigurationChange> SetValueAsync(
+            string key,
+            string value,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public void SetPinPersist(bool value)
+        {
+            Current = Current with { PinPersist = value };
         }
     }
 }

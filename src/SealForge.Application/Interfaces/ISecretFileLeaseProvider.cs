@@ -57,7 +57,8 @@ public sealed record SecretFileLeaseStatus(
     bool IsEncryptedStore,
     bool IsZeroized,
     string? Source = null,
-    string? FailureCode = null);
+    string? FailureCode = null,
+    bool IsPersistent = false);
 
 /// <summary>
 /// A short-lived path lease. The path contains secret material only for the

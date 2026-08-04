@@ -13,7 +13,7 @@ public sealed class RuntimeConfigurationTests
     [Fact]
     public void Catalog_contains_bounded_runtime_settings_with_required_defaults()
     {
-        Assert.Equal(9, RuntimeConfigurationDefaults.Definitions.Count);
+        Assert.Equal(10, RuntimeConfigurationDefaults.Definitions.Count);
         Assert.Equal(15, RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes);
         Assert.Equal(60, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes);
         Assert.Equal(5, RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes);
@@ -76,6 +76,13 @@ public sealed class RuntimeConfigurationTests
         Assert.Equal("5", change.OldValue);
         Assert.Equal("10", change.NewValue);
         Assert.Equal(TimeSpan.FromMinutes(10), service.Current.MfaFreshnessWindow);
+
+        var pinChange = await service.SetValueAsync(
+            RuntimeConfigurationDefaults.PinPersistKey,
+            "true");
+        Assert.True(pinChange.Changed);
+        Assert.False(RuntimeConfigurationDefaults.DefaultSnapshot.PinPersist);
+        Assert.True(service.Current.PinPersist);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.SetValueAsync(
             RuntimeConfigurationDefaults.MfaFreshnessWindowKey,

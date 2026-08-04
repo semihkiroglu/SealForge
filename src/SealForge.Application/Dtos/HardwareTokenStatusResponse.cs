@@ -108,6 +108,10 @@ public sealed record HardwareTokenStatusResponse(
     string? Pkcs11ModulePath = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool SwapActive = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool PinPersistenceEnabled = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? PinLifecycleReason = null,
     [property: JsonIgnore] bool IsTransportFailure = false)
 {
     public static HardwareTokenStatusResponse Unavailable(string message)
