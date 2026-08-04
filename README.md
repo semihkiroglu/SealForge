@@ -20,27 +20,23 @@ software module. With:
 ```bash
 # 1. Prepare environment
 cp .env.example .env          # edit as needed
-mkdir -p ./secrets ./pkcs11 ./trust ./artifacts
+mkdir -p ./pkcs11 ./trust ./artifacts
 
-# 2. Place your PIN file (owned by container UID 1654, owner-read only)
-echo -n 'your-token-pin' > ./secrets/token_pin
-sudo chown 1654:1654 ./secrets/token_pin && sudo chmod 0400 ./secrets/token_pin
-
-# 3. Place PKCS#11 middleware and trust certs
+# 2. Place PKCS#11 middleware and trust certs
 cp /path/to/your-module.so ./pkcs11/   # your PKCS#11 module
 cp /path/to/trust-ca.crt ./trust/
 
-# 4. Start with the hardware token passthrough profile
+# 3. Start with the hardware token passthrough profile
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
-# 5. Verify token detection and deployment hardening (does not request the PIN)
+# 4. Verify token detection and deployment hardening (does not request the PIN)
 tests/ci/smoke-test-usb-token.sh
 
-# 6. Check health (nginx is the only published endpoint)
+# 5. Check health (nginx is the only published endpoint)
 curl -k https://localhost/health
 ```
 
-> **Note:** The signing worker requires the PKCS#11 middleware and PIN file; the one-shot CA init service, not the worker, mounts operator trust input. The web container **must not** access these resources.
+> **Note:** The worker stores only the browser-encrypted PIN envelope in the worker-owned `pin-store` volume. An administrator enters the PIN on the Admin → Token Review page; WebCrypto encrypts it with the worker's public RSA key before any server request. The worker materializes a short-lived owner-only lease under `/dev/shm` for Jsign/PKCS#11 and deletes it after use. The legacy PIN file fallback is disabled by default and is intended only for explicit local development overrides.
 
 ---
 

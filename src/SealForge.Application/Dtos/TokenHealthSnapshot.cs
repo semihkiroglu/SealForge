@@ -24,4 +24,7 @@ public sealed record TokenHealthSnapshot(
     Pkcs11ModuleStatus? Pkcs11Module = null,
     HardwareTokenDetails? Token = null,
     bool? CertificateThumbprintConfigured = null,
-    SigningReadinessStatus? SigningReadiness = null);
+    SigningReadinessStatus? SigningReadiness = null,
+    string? PinStorageMode = null,
+    bool EncryptedPinBlobPresent = false,
+    bool PinZeroized = false);

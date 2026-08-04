@@ -4,6 +4,8 @@
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject WorkerTokenStatusService WorkerTokenStatusService
+@inject WorkerPinSecretService WorkerPinSecretService
+@inject IJSRuntime JS
 
 <MudPaper Class="pa-6 mt-6" Elevation="1" data-testid="hardware-token-status">
     <div class="d-flex justify-space-between align-start gap-3">
@@ -64,6 +66,29 @@
             </MudItem>
         </MudGrid>
 
+        <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="encrypted-pin-panel">
+            <MudText Typo="Typo.subtitle2">Token PIN</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                PIN, WebCrypto ile tarayıcıda şifrelenir; sunucuya yalnızca RSA-OAEP/AES-GCM zarfı gönderilir.
+            </MudText>
+            <div class="d-flex align-center gap-3 mt-3">
+                <input id="sealforge-token-pin"
+                       type="password"
+                       autocomplete="new-password"
+                       aria-label="Token PIN"
+                       class="mud-input-control mud-input-outlined" />
+                <button type="button"
+                        class="mud-button-root mud-button mud-button-outlined mud-button-outlined-primary"
+                        @onclick="StoreEncryptedPin"
+                        disabled="@isPinSaving">
+                    @(isPinSaving ? "Saving..." : "Save encrypted PIN")
+                </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(pinMessage))
+            {
+                <MudText Typo="Typo.caption" Color="@PinMessageColor" Class="mt-2">@pinMessage</MudText>
+            }
+        </MudPaper>
         @if (!tokenStatus.TokenDetected || !tokenStatus.ConfigurationComplete)
         {
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
@@ -87,6 +112,8 @@
 @code {
     private HardwareTokenStatusResponse? tokenStatus;
     private bool isTokenStatusLoading;
+    private bool isPinSaving;
+    private string? pinMessage;
 
     private string TokenStatusLabel => tokenStatus?.Status switch
     {
@@ -113,30 +140,43 @@
 
     private string PinStatusLabel => tokenStatus is null
         ? "Loading..."
-        : tokenStatus.Status == HardwareTokenStatus.Unavailable
-            ? "Unavailable"
-            : !tokenStatus.PinSecretFileConfigured
-            ? "Not configured"
-            : !tokenStatus.PinSecretFileExists
-                ? "File missing"
-                : !tokenStatus.PinSecretFileReadable
-                    ? "Not readable"
-                    : !tokenStatus.PinSecretFileOwnerOnly
-                        ? "Permissions are too broad"
-                        : !tokenStatus.PinSecretFileHasContent
-                            ? "File is empty"
-                            : "Configured and readable";
+        : tokenStatus.PinZeroized
+            ? "PIN required — re-enter"
+            : string.Equals(tokenStatus.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase)
+                ? tokenStatus.EncryptedPinBlobPresent && tokenStatus.PinConfigured
+                    ? "Encrypted PIN ready"
+                    : "PIN required — re-enter"
+                : tokenStatus.Status == HardwareTokenStatus.Unavailable
+                    ? "Unavailable"
+                    : !tokenStatus.PinSecretFileConfigured
+                    ? "Not configured"
+                    : !tokenStatus.PinSecretFileExists
+                        ? "File missing"
+                        : !tokenStatus.PinSecretFileReadable
+                            ? "Not readable"
+                            : !tokenStatus.PinSecretFileOwnerOnly
+                                ? "Permissions are too broad"
+                                : !tokenStatus.PinSecretFileHasContent
+                                    ? "File is empty"
+                                    : "Configured and readable";
 
     private Color PinStatusColor => tokenStatus is null ||
         tokenStatus.Status == HardwareTokenStatus.Unavailable
             ? Color.Default
-            : !tokenStatus.PinSecretFileConfigured ||
+            : tokenStatus.PinZeroized ||
+              (string.Equals(tokenStatus.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase) &&
+               (!tokenStatus.EncryptedPinBlobPresent || !tokenStatus.PinConfigured)) ||
+              !tokenStatus.PinSecretFileConfigured ||
               !tokenStatus.PinSecretFileExists ||
               !tokenStatus.PinSecretFileReadable ||
               !tokenStatus.PinSecretFileOwnerOnly ||
               !tokenStatus.PinSecretFileHasContent
                 ? Color.Error
                 : Color.Success;
+
+    private Color PinMessageColor => pinMessage?.StartsWith("Encrypted PIN", StringComparison.Ordinal) == true
+        ? Color.Success
+        : Color.Error;
 
     protected override async Task OnInitializedAsync()
     {
@@ -153,6 +193,52 @@
         finally
         {
             isTokenStatusLoading = false;
+        }
+    }
+
+    private async Task StoreEncryptedPin()
+    {
+        isPinSaving = true;
+        pinMessage = null;
+        try
+        {
+            var publicKey = await WorkerPinSecretService.GetPublicKeyAsync();
+            if (publicKey is null)
+            {
+                pinMessage = "Worker public key is unavailable.";
+                return;
+            }
+
+            // The JS helper reads and clears the DOM input. Only the encrypted
+            // envelope crosses the Blazor interop boundary.
+            var encryptedBlob = await JS.InvokeAsync<EncryptedPinBlob>(
+                "SealForge.encryptPinFromInput",
+                publicKey.PublicKeySpkiBase64,
+                publicKey.KeyId,
+                "sealforge-token-pin");
+            var result = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedBlob);
+            pinMessage = result.Success
+                ? "Encrypted PIN stored successfully."
+                : result.Message ?? "Encrypted PIN could not be stored.";
+
+            if (result.Success)
+                await RefreshTokenStatus();
+        }
+        catch (JSException exception)
+        {
+            // The JS helper emits only sanitized validation/availability errors;
+            // do not copy any input value into the UI message.
+            pinMessage = exception.Message.Contains("required", StringComparison.OrdinalIgnoreCase)
+                ? "PIN is required."
+                : "PIN could not be encrypted in the browser.";
+        }
+        catch (HttpRequestException)
+        {
+            pinMessage = "Worker encrypted PIN store is unavailable.";
+        }
+        finally
+        {
+            isPinSaving = false;
         }
     }
 

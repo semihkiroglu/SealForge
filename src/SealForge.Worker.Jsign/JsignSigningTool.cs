@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
@@ -23,6 +24,7 @@ public class JsignSigningTool : ISigningTool
 {
     private readonly JsignOptions _options;
     private readonly JsignCommandBuilder _commandBuilder;
+    private readonly ISecretFileLeaseProvider? _secretFileLeaseProvider;
 
     /// <summary>
     /// Tracks whether a successful sign command (with timestamp URL)
@@ -32,10 +34,14 @@ public class JsignSigningTool : ISigningTool
     /// </summary>
     private bool _lastSignSucceededWithTimestampUrl;
 
-    public JsignSigningTool(JsignOptions options, JsignCommandBuilder commandBuilder)
+    public JsignSigningTool(
+        JsignOptions options,
+        JsignCommandBuilder commandBuilder,
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _commandBuilder = commandBuilder ?? throw new ArgumentNullException(nameof(commandBuilder));
+        _secretFileLeaseProvider = secretFileLeaseProvider;
     }
 
     /// <summary>
@@ -99,12 +105,12 @@ public class JsignSigningTool : ISigningTool
                 "Jsign signing requires certificate thumbprint (CertificateThumbprint) to be configured.");
         }
 
-        if (string.IsNullOrEmpty(_options.PinSecretFilePath))
+        if (_secretFileLeaseProvider is null && string.IsNullOrEmpty(_options.PinSecretFilePath))
         {
             return new SigningResult(
                 filePath,
                 false,
-                "Jsign signing requires PIN secret file path (PinSecretFilePath) to be configured.");
+                "Jsign signing requires a configured secret-file lease provider.");
         }
 
         if (string.IsNullOrEmpty(_options.TimestampUrl))
@@ -116,14 +122,30 @@ public class JsignSigningTool : ISigningTool
         }
 
         string? temporaryConfigPath = null;
+        SecretFileLease? pinLease = null;
         try
         {
             var commandOptions = _options;
+            if (_secretFileLeaseProvider is not null)
+            {
+                pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
+                    "token_pin", cancellationToken);
+                if (pinLease is null)
+                {
+                    return new SigningResult(
+                        filePath,
+                        false,
+                        "PIN secret provider could not materialize a usable secret-file lease.");
+                }
+
+                commandOptions = commandOptions.WithPinSecretFilePath(pinLease.FilePath);
+            }
+
             if (string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath))
             {
                 temporaryConfigPath = Pkcs11JsignConfigurationResolver
                     .CreateTemporaryConfigurationFile(_options);
-                commandOptions = _options.WithPkcs11ConfigPath(temporaryConfigPath);
+                commandOptions = commandOptions.WithPkcs11ConfigPath(temporaryConfigPath);
             }
 
             var processInfo = _commandBuilder.BuildSignProcess(filePath, artifactType, commandOptions);
@@ -153,6 +175,13 @@ public class JsignSigningTool : ISigningTool
                 false,
                 "Jsign signing was cancelled.");
         }
+        catch (CryptographicException)
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                "Jsign signing could not decrypt the configured PIN secret blob.");
+        }
         catch (Exception ex)
         {
             return new SigningResult(
@@ -162,6 +191,11 @@ public class JsignSigningTool : ISigningTool
         }
         finally
         {
+            if (pinLease is not null)
+            {
+                await pinLease.DisposeAsync();
+            }
+
             if (temporaryConfigPath is not null)
             {
                 try

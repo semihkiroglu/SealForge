@@ -1,4 +1,69 @@
-// SealForge — Admin UI helpers
+function _base64ToBytes(value) {
+    const binary = atob(String(value ?? ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) {
+        bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+}
+
+function _bytesToBase64(bytes) {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return btoa(binary);
+}
+
+async function _encryptPinWithWebCrypto(publicKeySpkiBase64, keyId, pin) {
+    if (!window.crypto?.subtle) {
+        throw new Error('WebCrypto is unavailable. Use HTTPS to enter the token PIN.');
+    }
+
+    const publicKey = await window.crypto.subtle.importKey(
+        'spki',
+        _base64ToBytes(publicKeySpkiBase64),
+        { name: 'RSA-OAEP', hash: 'SHA-256' },
+        false,
+        ['encrypt']);
+    const aesKey = await window.crypto.subtle.generateKey(
+        { name: 'AES-GCM', length: 256 },
+        true,
+        ['encrypt']);
+    const rawAesKey = new Uint8Array(
+        await window.crypto.subtle.exportKey('raw', aesKey));
+    const nonce = window.crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = new TextEncoder().encode(pin);
+    let encryptedPin;
+    let wrappedKey;
+
+    try {
+        encryptedPin = new Uint8Array(await window.crypto.subtle.encrypt(
+            { name: 'AES-GCM', iv: nonce, tagLength: 128 },
+            aesKey,
+            plaintext));
+        wrappedKey = new Uint8Array(await window.crypto.subtle.encrypt(
+            { name: 'RSA-OAEP' },
+            publicKey,
+            rawAesKey));
+
+        return {
+            version: 1,
+            keyId: String(keyId ?? ''),
+            wrappedKey: _bytesToBase64(wrappedKey),
+            nonce: _bytesToBase64(nonce),
+            ciphertext: _bytesToBase64(encryptedPin)
+        };
+    } finally {
+        plaintext.fill(0);
+        rawAesKey.fill(0);
+        nonce.fill(0);
+        encryptedPin?.fill(0);
+        wrappedKey?.fill(0);
+    }
+}
+
 const themeCookieName = 'sealforge-theme';
 
 function _getCookie(name) {
@@ -155,6 +220,25 @@ window.SealForge = {
                 attemptsRemaining: 0,
                 message: 'Unable to contact the MFA verification endpoint.'
             };
+        }
+    },
+
+    // Reads the password input only in the browser and returns an encrypted
+    // envelope. The plaintext value is never passed to Blazor/.NET.
+    encryptPinFromInput: async function (publicKeySpkiBase64, keyId, inputId) {
+        const input = document.getElementById(String(inputId ?? ''));
+        if (!input || input.tagName !== 'INPUT') {
+            throw new Error('PIN input is unavailable.');
+        }
+
+        const pin = input.value;
+        try {
+            if (!pin) {
+                throw new Error('PIN is required.');
+            }
+            return await _encryptPinWithWebCrypto(publicKeySpkiBase64, keyId, pin);
+        } finally {
+            input.value = '';
         }
     }
 };
