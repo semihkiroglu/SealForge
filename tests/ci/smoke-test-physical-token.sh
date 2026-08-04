@@ -52,7 +52,9 @@ Environment (from .env or the shell):
 
 The script must be run from the repository/deployment root (where the
 docker-compose files live). On Windows, run it inside the Docker-integrated
-WSL 2 distribution after `usbipd attach --wsl`.
+WSL 2 distribution after `usbipd attach --wsl` — or use the one-command
+PowerShell wrapper tests/ci/smoke-test-physical-token.ps1, which performs
+the attach, runs this script in WSL, and optionally detaches afterwards.
 EOF
 }
 
