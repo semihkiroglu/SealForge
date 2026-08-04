@@ -38,15 +38,20 @@ public sealed class Pkcs11TokenSlotScanner
     private readonly JsignOptions _options;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IPkcs11TokenSlotChildProcess _childProcess;
+    private readonly string _defaultModulePath;
 
     public Pkcs11TokenSlotScanner(
         JsignOptions options,
         IServiceScopeFactory scopeFactory,
-        IPkcs11TokenSlotChildProcess childProcess)
+        IPkcs11TokenSlotChildProcess childProcess,
+        string? defaultModulePath = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _childProcess = childProcess ?? throw new ArgumentNullException(nameof(childProcess));
+        _defaultModulePath = string.IsNullOrWhiteSpace(defaultModulePath)
+            ? DefaultOpenScModulePath
+            : defaultModulePath;
     }
 
     public async Task<TokenSlotsResponse> ScanAsync(CancellationToken cancellationToken = default)
@@ -93,7 +98,7 @@ public sealed class Pkcs11TokenSlotScanner
         var configuredModules = ParseModuleList(rawExtraLibraries).ToList();
         if (!string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath))
             configuredModules.Add(_options.Pkcs11ModulePath);
-        configuredModules.Add(DefaultOpenScModulePath);
+        configuredModules.Add(_defaultModulePath);
 
         foreach (var path in configuredModules)
         {
