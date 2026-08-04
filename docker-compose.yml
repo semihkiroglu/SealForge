@@ -78,7 +78,6 @@ services:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
       # Explicit non-root contract (SEC-REVIEW P0-1) — overridable but never implicit.
       - APP_UID=${APP_UID:-1654}
-      - Worker__JsignExecutablePath=${JSIGN_PATH:-/usr/local/bin/jsign}
       # User-provided PKCS#11 module — no vendor default or endorsement. The
       # user mounts their module into /usr/lib/pkcs11 and points PKCS11_MODULE
       # at it. Empty by design: an unset path is reported as "module not

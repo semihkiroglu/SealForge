@@ -102,6 +102,9 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.False(status.TimestampReachable);
 
             Assert.DoesNotContain("test-pin", status.Message, StringComparison.OrdinalIgnoreCase);
+            // The PKCS#11 module path is intentionally surfaced for the
+            // read-only health display (deploy-time setting); the PIN file
+            // path and PIN value must never leak.
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             // Module path is a deploy-time setting surfaced for the read-only
             // health display — it is not a secret. PIN path and value must
@@ -141,10 +144,14 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.Equal(HardwareTokenState.NotQueried, status.Token?.State);
             Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
 
+            // The module path is intentionally surfaced for the read-only
+            // health display (deploy-time setting) — the sanitization
+            // contract covers secrets (PIN), not the module library path.
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             // Same contract as the missing-module test: module path is
             // surfaced for the read-only health display, secrets never leak.
             Assert.Contains(modulePath, json, StringComparison.Ordinal);
+            Assert.DoesNotContain("test-pin", json, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

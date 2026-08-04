@@ -21,7 +21,9 @@ namespace SealForge.Worker.Jsign;
 public class JsignOptions
 {
     /// <summary>
-    /// Path to the Jsign executable (e.g. /usr/local/bin/jsign).
+    /// Path to the Jsign executable bundled in the worker image
+    /// (/usr/local/bin/jsign, pinned in deploy/docker/worker/Dockerfile).
+    /// Set by the worker at startup; it is not a configuration source.
     /// May be null when Jsign is not installed; signing returns a
     /// failure/unavailable result.
     /// </summary>
