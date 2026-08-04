@@ -1,3 +1,5 @@
+using SealForge.Application;
+
 namespace SealForge.Web.Auth;
 
 /// <summary>
@@ -83,15 +85,19 @@ public static class AuthConstants
     /// <summary>Claim type for the user security stamp. Used to validate session integrity against the database.</summary>
     public const string SecurityStampClaim = "sealforge:security_stamp";
 
-    /// <summary>Maximum idle time before session expires.</summary>
-    public static readonly TimeSpan SessionIdleTimeout = TimeSpan.FromMinutes(15);
+    public const string SessionIdleTimeoutConfigurationKey = RuntimeConfigurationDefaults.SessionIdleTimeoutKey;
+    public const string SessionAbsoluteLifetimeConfigurationKey = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey;
+    public const string MfaFreshnessWindowConfigurationKey = RuntimeConfigurationDefaults.MfaFreshnessWindowKey;
 
-    /// <summary>Absolute maximum session lifetime from creation.</summary>
-    public static readonly TimeSpan SessionAbsoluteLifetime = TimeSpan.FromMinutes(60);
+    /// <summary>Fallback idle time used when the runtime configuration database is unavailable.</summary>
+    public static readonly TimeSpan SessionIdleTimeout = RuntimeConfigurationDefaults.DefaultSnapshot.SessionIdleTimeout;
 
-    /// <summary>MFA freshness window for high-risk actions.</summary>
-    public static readonly TimeSpan HighRiskActionMfaFreshnessWindow = TimeSpan.FromMinutes(5);
+    /// <summary>Fallback absolute lifetime used when the runtime configuration database is unavailable.</summary>
+    public static readonly TimeSpan SessionAbsoluteLifetime = RuntimeConfigurationDefaults.DefaultSnapshot.SessionAbsoluteLifetime;
+
+    /// <summary>Fallback MFA freshness window used when the runtime configuration database is unavailable.</summary>
+    public static readonly TimeSpan HighRiskActionMfaFreshnessWindow = RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow;
 
     /// <summary>Default session duration for legacy compatibility (15 minutes).</summary>
-    public static readonly TimeSpan SessionDuration = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan SessionDuration = TimeSpan.FromMinutes(RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes);
 }

@@ -1,0 +1,399 @@
+@page "/admin/settings"
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@using SealForge.Application
+@using SealForge.Application.Interfaces
+@using SealForge.Web.Auth
+@using SealForge.Web.Services
+@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+
+@inject IRuntimeConfigurationService RuntimeConfiguration
+@inject IAdminActionAuthorizationService AdminAuthorization
+@inject IAuditService AuditService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Admin Settings — SealForge</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Runtime Settings</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    Changes are applied without restarting the Web or Worker processes. Values are stored as minutes unless noted.
+</MudText>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
+}
+else if (_accessDenied)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+        @_message
+    </MudAlert>
+}
+else
+{
+    @if (!string.IsNullOrWhiteSpace(_message))
+    {
+        <MudAlert Severity="@(_messageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+            @_message
+        </MudAlert>
+    }
+
+    <MudTabs @bind-ActivePanelIndex="_activeTab" Elevation="1" Rounded="true">
+        <MudTabPanel Text="Artifact Retention" Icon="@Icons.Material.Filled.DeleteSweep">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Configure cleanup behavior for output and input artifacts. Debug retention disables automatic deletion.
+            </MudText>
+
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_neverDownloadedTtl" Label="Never-downloaded artifact TTL (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes"
+                                     data-testid="setting-never-downloaded-ttl" />
+                    <SettingHint Recommended="1440 (24 hours)" Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetNeverDownloadedTtl">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_postDownloadTtl" Label="Post-download artifact TTL (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes"
+                                     data-testid="setting-post-download-ttl" />
+                    <SettingHint Recommended="60 (1 hour)" Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPostDownloadTtl">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_failedInputTtl" Label="Failed-input artifact TTL (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes"
+                                     data-testid="setting-failed-input-ttl" />
+                    <SettingHint Recommended="1440 (24 hours)" Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetFailedInputTtl">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_perJobPostDownloadExpiry" Label="Per-job post-download expiry (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes"
+                                     data-testid="setting-per-job-post-download-expiry" />
+                    <SettingHint Recommended="30" Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes" Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPerJobPostDownloadExpiry">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_sweepInterval" Label="Retention sweep interval (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes"
+                                     data-testid="setting-sweep-interval" />
+                    <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes" Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetSweepInterval">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudPaper Class="pa-3" Outlined="true">
+                        <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="Debug retention" data-testid="setting-debug-retention" />
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                            Recommended: Off. When enabled, automatic artifact deletion is skipped.
+                        </MudText>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetDebugRetention">Reset to recommended</MudButton>
+                    </MudPaper>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Authentication &amp; MFA" Icon="@Icons.Material.Filled.Security">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                These values affect newly issued sessions and the next server-side validation or high-risk action.
+            </MudText>
+
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_sessionIdleTimeout" Label="Session idle timeout (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes"
+                                     data-testid="setting-session-idle-timeout" />
+                    <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetSessionIdleTimeout">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_sessionAbsoluteLifetime" Label="Session absolute lifetime (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes"
+                                     data-testid="setting-session-absolute-lifetime" />
+                    <SettingHint Recommended="60 (1 hour)" Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetSessionAbsoluteLifetime">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudNumericField T="int" @bind-Value="_mfaFreshnessWindow" Label="MFA freshness window (minutes)"
+                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                     Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes"
+                                     Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes"
+                                     data-testid="setting-mfa-freshness-window" />
+                    <SettingHint Recommended="5" Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes" Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetMfaFreshnessWindow">Reset to recommended</MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudTabPanel>
+    </MudTabs>
+
+    <div class="d-flex justify-end align-center gap-3 mt-4">
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@(!_isDirty || _saving)" OnClick="@ResetAllToDefaults">
+            Reset all to recommended
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_isDirty || !_isValid || _saving)" OnClick="@SaveAsync" data-testid="settings-save">
+            @(_saving ? "Saving..." : "Save changes")
+        </MudButton>
+    </div>
+}
+
+<MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
+@code {
+    private RuntimeConfigurationSnapshot _loadedSnapshot = RuntimeConfigurationDefaults.DefaultSnapshot;
+    private bool _loading = true;
+    private bool _saving;
+    private bool _accessDenied;
+    private bool _showMfaReVerification;
+    private bool _awaitingInitialMfa;
+    private bool _messageIsError;
+    private string? _message;
+    private string _mfaActionDescription = "accessing runtime settings";
+    private Func<Task>? _pendingMfaAction;
+    private int _activeTab;
+
+    private bool _debugRetention;
+    private int _neverDownloadedTtl;
+    private int _postDownloadTtl;
+    private int _failedInputTtl;
+    private int _perJobPostDownloadExpiry;
+    private int _sweepInterval;
+    private int _sessionIdleTimeout;
+    private int _sessionAbsoluteLifetime;
+    private int _mfaFreshnessWindow;
+
+    private bool _isDirty =>
+        _debugRetention != _loadedSnapshot.DebugRetention
+        || _neverDownloadedTtl != (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes
+        || _postDownloadTtl != (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes
+        || _failedInputTtl != (int)_loadedSnapshot.FailedInputTtl.TotalMinutes
+        || _perJobPostDownloadExpiry != (int)_loadedSnapshot.PerJobPostDownloadExpiry.TotalMinutes
+        || _sweepInterval != (int)_loadedSnapshot.SweepInterval.TotalMinutes
+        || _sessionIdleTimeout != (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes
+        || _sessionAbsoluteLifetime != (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes
+        || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
+
+    private bool _isValid =>
+        InRange(_neverDownloadedTtl, RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes, RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes)
+        && InRange(_postDownloadTtl, RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes, RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes)
+        && InRange(_failedInputTtl, RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes, RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes)
+        && InRange(_perJobPostDownloadExpiry, RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes, RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes)
+        && InRange(_sweepInterval, RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes, RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes)
+        && InRange(_sessionIdleTimeout, RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes, RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes)
+        && InRange(_sessionAbsoluteLifetime, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes)
+        && InRange(_mfaFreshnessWindow, RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes, RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RuntimeConfiguration.RefreshAsync();
+        var authorization = await AdminAuthorization.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            Deny("An MFA-authenticated administrator session is required to access Runtime Settings.");
+            return;
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            _loading = false;
+            _awaitingInitialMfa = true;
+            _mfaActionDescription = "accessing runtime settings";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        await LoadSettingsAsync();
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        _loadedSnapshot = await RuntimeConfiguration.RefreshAsync();
+        _debugRetention = _loadedSnapshot.DebugRetention;
+        _neverDownloadedTtl = (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes;
+        _postDownloadTtl = (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes;
+        _failedInputTtl = (int)_loadedSnapshot.FailedInputTtl.TotalMinutes;
+        _perJobPostDownloadExpiry = (int)_loadedSnapshot.PerJobPostDownloadExpiry.TotalMinutes;
+        _sweepInterval = (int)_loadedSnapshot.SweepInterval.TotalMinutes;
+        _sessionIdleTimeout = (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes;
+        _sessionAbsoluteLifetime = (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes;
+        _mfaFreshnessWindow = (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
+        _loading = false;
+        _accessDenied = false;
+        _awaitingInitialMfa = false;
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!_isDirty || !_isValid || _saving)
+            return;
+
+        if (!await EnsureFreshMfaAsync("updating runtime settings", SaveCoreAsync))
+            return;
+
+        await SaveCoreAsync();
+    }
+
+    private async Task SaveCoreAsync()
+    {
+        _saving = true;
+        _message = null;
+        try
+        {
+            var changes = new List<(string Key, string Value)>
+            {
+                (RuntimeConfigurationDefaults.DebugRetentionKey, _debugRetention ? "true" : "false"),
+                (RuntimeConfigurationDefaults.NeverDownloadedTtlKey, _neverDownloadedTtl.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.PostDownloadTtlKey, _postDownloadTtl.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.FailedInputTtlKey, _failedInputTtl.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.PerJobPostDownloadExpiryKey, _perJobPostDownloadExpiry.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.SweepIntervalKey, _sweepInterval.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.SessionIdleTimeoutKey, _sessionIdleTimeout.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey, _sessionAbsoluteLifetime.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture))
+            };
+
+            var authorization = await AdminAuthorization.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh ||
+                !Guid.TryParse(authorization.AdminUserId, out var actorUserId))
+            {
+                Deny("Fresh MFA verification is required before saving runtime settings.");
+                return;
+            }
+
+            foreach (var (key, value) in changes)
+            {
+                var change = await RuntimeConfiguration.SetValueAsync(key, value);
+                if (!change.Changed)
+                    continue;
+
+                await AuditService.RecordAuditAsync(new AuditRecord(
+                    Category: "RuntimeConfiguration",
+                    EventType: AuditEventTypes.RuntimeConfigurationChanged,
+                    Outcome: AuditOutcomes.Success,
+                    ActorType: AuditActorTypes.AdminUser,
+                    ActorUserId: actorUserId,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["key"] = change.Key,
+                        ["oldValue"] = change.OldValue,
+                        ["newValue"] = change.NewValue
+                    }));
+            }
+
+            _message = "Runtime settings saved and applied without restart.";
+            _messageIsError = false;
+            await LoadSettingsAsync();
+        }
+        catch (Exception exception)
+        {
+            _message = $"Runtime settings could not be saved: {exception.Message}";
+            _messageIsError = true;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task<bool> EnsureFreshMfaAsync(string actionDescription, Func<Task> pendingAction)
+    {
+        var authorization = await AdminAuthorization.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            Deny("An MFA-authenticated administrator session is required for this action.");
+            return false;
+        }
+
+        if (authorization.IsMfaFresh)
+            return true;
+
+        _mfaActionDescription = actionDescription;
+        _pendingMfaAction = pendingAction;
+        _showMfaReVerification = true;
+        return false;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        if (pendingAction is not null)
+            await pendingAction();
+        else
+            await LoadSettingsAsync();
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        if (_awaitingInitialMfa)
+            Deny("Fresh MFA verification is required to access Runtime Settings.");
+        return Task.CompletedTask;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private void Deny(string message)
+    {
+        _loading = false;
+        _accessDenied = true;
+        _message = message;
+        _messageIsError = true;
+    }
+
+    private void ResetAllToDefaults()
+    {
+        ResetDebugRetention();
+        ResetNeverDownloadedTtl();
+        ResetPostDownloadTtl();
+        ResetFailedInputTtl();
+        ResetPerJobPostDownloadExpiry();
+        ResetSweepInterval();
+        ResetSessionIdleTimeout();
+        ResetSessionAbsoluteLifetime();
+        ResetMfaFreshnessWindow();
+    }
+
+    private void ResetDebugRetention() => _debugRetention = false;
+    private void ResetNeverDownloadedTtl() => _neverDownloadedTtl = RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes;
+    private void ResetPostDownloadTtl() => _postDownloadTtl = RuntimeConfigurationDefaults.PostDownloadTtlDefaultMinutes;
+    private void ResetFailedInputTtl() => _failedInputTtl = RuntimeConfigurationDefaults.FailedInputTtlDefaultMinutes;
+    private void ResetPerJobPostDownloadExpiry() => _perJobPostDownloadExpiry = RuntimeConfigurationDefaults.PerJobPostDownloadExpiryDefaultMinutes;
+    private void ResetSweepInterval() => _sweepInterval = RuntimeConfigurationDefaults.SweepIntervalDefaultMinutes;
+    private void ResetSessionIdleTimeout() => _sessionIdleTimeout = RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes;
+    private void ResetSessionAbsoluteLifetime() => _sessionAbsoluteLifetime = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes;
+    private void ResetMfaFreshnessWindow() => _mfaFreshnessWindow = RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes;
+
+    private static bool InRange(int value, int minimum, int maximum)
+        => value >= minimum && value <= maximum;
+}

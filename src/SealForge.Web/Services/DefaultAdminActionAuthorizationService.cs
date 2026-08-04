@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
 
@@ -22,17 +23,25 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
 {
     private readonly AuthenticationStateProvider _authStateProvider;
     private readonly MfaReVerificationTicketStore _ticketStore;
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
 
     public DefaultAdminActionAuthorizationService(
         AuthenticationStateProvider authStateProvider,
-        MfaReVerificationTicketStore ticketStore)
+        MfaReVerificationTicketStore ticketStore,
+        IRuntimeConfigurationService? runtimeConfiguration = null)
     {
         _authStateProvider = authStateProvider;
         _ticketStore = ticketStore;
+        _runtimeConfiguration = runtimeConfiguration;
     }
 
     public async Task<AdminActionAuthorization> GetCurrentAsync()
     {
+        if (_runtimeConfiguration is not null)
+        {
+            await _runtimeConfiguration.RefreshAsync();
+        }
+
         var authState = await _authStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
 
@@ -77,8 +86,10 @@ public sealed class DefaultAdminActionAuthorizationService : IAdminActionAuthori
             DateTimeOffset.TryParse(mfaVerifiedAtValue, out var mfaVerifiedAt))
         {
             var elapsed = DateTimeOffset.UtcNow - mfaVerifiedAt;
+            var freshnessWindow = _runtimeConfiguration?.Current.MfaFreshnessWindow
+                ?? RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow;
             isMfaFresh = elapsed >= TimeSpan.Zero
-                && elapsed <= AuthConstants.HighRiskActionMfaFreshnessWindow;
+                && elapsed <= freshnessWindow;
         }
 
         return new AdminActionAuthorization

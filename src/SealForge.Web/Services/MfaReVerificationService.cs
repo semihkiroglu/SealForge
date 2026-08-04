@@ -228,7 +228,9 @@ public sealed class MfaReVerificationService
     /// Re-issues cookie properties without moving the original absolute session
     /// deadline forward.
     /// </summary>
-    public static AuthenticationProperties CreateSessionProperties(ClaimsPrincipal principal)
+    public static AuthenticationProperties CreateSessionProperties(
+        ClaimsPrincipal principal,
+        TimeSpan? absoluteLifetime = null)
     {
         DateTimeOffset? sessionCreatedAt = null;
         var rawSessionCreatedAt = principal.FindFirst(AuthConstants.SessionCreatedAtClaim)?.Value;
@@ -241,7 +243,7 @@ public sealed class MfaReVerificationService
             sessionCreatedAt = parsedSessionCreatedAt;
         }
 
-        return InteractiveLoginService.CreateSessionProperties(sessionCreatedAt);
+        return InteractiveLoginService.CreateSessionProperties(sessionCreatedAt, absoluteLifetime);
     }
 
     private Task RecordAuditAsync(

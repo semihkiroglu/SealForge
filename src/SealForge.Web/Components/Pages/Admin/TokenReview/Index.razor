@@ -11,6 +11,7 @@
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject IAdminActionAuthorizationService AdminAuth
+@inject IRuntimeConfigurationService RuntimeConfiguration
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Token / Key Access Review</MudText>
 
@@ -83,7 +84,7 @@ else
                     <MudAlert Severity="Severity.Warning" Class="mb-4">
                         <strong>MFA session is stale.</strong>
                         Token re-enable requires fresh MFA verification (within
-                        @AuthConstants.HighRiskActionMfaFreshnessWindow.TotalMinutes minutes).
+                        @RuntimeConfiguration.Current.MfaFreshnessWindow.TotalMinutes minutes).
                         Click "Re-enable Token" to verify your TOTP code before continuing.
                     </MudAlert>
                 }
@@ -146,6 +147,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await RuntimeConfiguration.RefreshAsync();
         adminAuthResult = await AdminAuth.GetCurrentAsync();
         _isMfaFresh = adminAuthResult.IsMfaFresh;
 
