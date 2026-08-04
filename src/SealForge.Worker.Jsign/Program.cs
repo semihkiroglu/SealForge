@@ -78,6 +78,7 @@ var jsignOptions = new JsignOptions
     TimestampUrl = builder.Configuration["Worker:TimestampUrl"]
 };
 builder.Services.AddSingleton(jsignOptions);
+builder.Services.AddSingleton<WorkerTokenConfigurationResolver>();
 builder.Services.AddSingleton<JsignCommandBuilder>();
 
 // ── Encrypted PIN store ──────────────────────────────────────
