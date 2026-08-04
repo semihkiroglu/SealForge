@@ -105,6 +105,8 @@ public sealed record HardwareTokenStatusResponse(
     HardwareTokenDetails? Token = null,
     bool CertificateThumbprintConfigured = false,
     SigningReadinessStatus? SigningReadiness = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool SwapActive = false,
     [property: JsonIgnore] bool IsTransportFailure = false)
 {
     public static HardwareTokenStatusResponse Unavailable(string message)

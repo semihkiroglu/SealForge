@@ -22,13 +22,15 @@ public sealed class HardwareTokenStatusProbe
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
+    private readonly ISwapDetector _swapDetector;
 
     public HardwareTokenStatusProbe(
         JsignOptions options,
         AuthenticodeVerificationOptions verificationOptions,
         IHttpClientFactory httpClientFactory,
         IServiceScopeFactory scopeFactory,
-        ISecretFileLeaseProvider? secretFileLeaseProvider = null)
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null,
+        ISwapDetector? swapDetector = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _verificationOptions = verificationOptions ?? throw new ArgumentNullException(nameof(verificationOptions));
@@ -38,6 +40,7 @@ public sealed class HardwareTokenStatusProbe
             ?? new LegacyFileSecretLeaseProvider(
                 options.PinSecretFilePath,
                 Path.Combine(Path.GetTempPath(), "sealforge-secret-leases"));
+        _swapDetector = swapDetector ?? new ProcSwapsDetector();
     }
 
     public async Task<HardwareTokenStatusResponse> GetStatusAsync(
@@ -63,6 +66,9 @@ public sealed class HardwareTokenStatusProbe
         var timestampReachable = !string.IsNullOrWhiteSpace(timestampUrl) &&
             await ProbeTimestampAuthorityAsync(timestampUrl!, cancellationToken);
 
+        // Host swap detection (cheap — reads /proc/swaps once per status poll)
+        var swapActive = _swapDetector.HasActiveSwap();
+
         // Locked instances (from DB)
         var lockedInstances = await GetLockedInstancesAsync(cancellationToken);
 
@@ -87,7 +93,8 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances);
+                lockedInstances,
+                swapActive);
         }
 
         if (!TryInspectPkcs11ModuleFile(
@@ -115,7 +122,8 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances);
+                lockedInstances,
+                swapActive);
         }
 
         try
@@ -150,7 +158,8 @@ public sealed class HardwareTokenStatusProbe
                         timestampReachable,
                         timestampUrl,
                         signingCertificate: null,
-                        lockedInstances);
+                        lockedInstances,
+                        swapActive);
                 }
 
                 ISlot? initializedSlot = null;
@@ -208,7 +217,8 @@ public sealed class HardwareTokenStatusProbe
                         timestampReachable,
                         timestampUrl,
                         signingCertificate: null,
-                        lockedInstances);
+                        lockedInstances,
+                        swapActive);
                 }
 
                 List<string> certificateThumbprints;
@@ -258,6 +268,7 @@ public sealed class HardwareTokenStatusProbe
                     timestampUrl,
                     signingCertificate,
                     lockedInstances,
+                    swapActive,
                     certificateThumbprints,
                     selectedCertificateThumbprint,
                     matches);
@@ -287,7 +298,8 @@ public sealed class HardwareTokenStatusProbe
                     timestampReachable,
                     timestampUrl,
                     signingCertificate: null,
-                    lockedInstances);
+                    lockedInstances,
+                    swapActive);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -316,7 +328,8 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances);
+                lockedInstances,
+                swapActive);
         }
     }
 
@@ -395,6 +408,7 @@ public sealed class HardwareTokenStatusProbe
         string? timestampUrl,
         SigningCertificateStatus? signingCertificate,
         IReadOnlyList<LockedInstanceEntry> lockedInstances,
+        bool swapActive,
         IReadOnlyList<string>? certificateThumbprints = null,
         string? selectedCertificateThumbprint = null,
         bool? matches = null)
@@ -450,7 +464,8 @@ public sealed class HardwareTokenStatusProbe
             Pkcs11Module: pkcs11Module,
             Token: token,
             CertificateThumbprintConfigured: certificateThumbprintConfigured,
-            SigningReadiness: signingReadiness);
+            SigningReadiness: signingReadiness,
+            SwapActive: swapActive);
     }
 
     private static HardwareTokenStatus DeriveLegacyStatus(

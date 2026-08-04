@@ -27,4 +27,5 @@ public sealed record TokenHealthSnapshot(
     SigningReadinessStatus? SigningReadiness = null,
     string? PinStorageMode = null,
     bool EncryptedPinBlobPresent = false,
-    bool PinZeroized = false);
+    bool PinZeroized = false,
+    bool SwapActive = false);

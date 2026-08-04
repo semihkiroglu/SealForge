@@ -625,6 +625,33 @@ public sealed class HealthWarningServiceTokenTests
         Assert.Empty(tokenCodes);
     }
 
+    // ── Swap detection warning ──────────────────────────────────
+
+    [Fact]
+    public async Task GetWarningsAsync_SwapActive_EmitsSwapDetectedWarning()
+    {
+        var snapshot = HealthySnapshot with { SwapActive = true };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        var swapWarning = Assert.Single(warnings,
+            w => w.Code == "SWAP_DETECTED");
+        Assert.Equal(HealthWarningSeverity.Warning, swapWarning.Severity);
+        Assert.Contains("swap", swapWarning.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_SwapInactive_NoSwapWarning()
+    {
+        var snapshot = HealthySnapshot with { SwapActive = false };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "SWAP_DETECTED");
+    }
+
     // ── Stub implementations ───────────────────────────────────
 
     private sealed class StubTokenHealthProvider : ITokenHealthProvider

@@ -118,6 +118,7 @@ var verificationOptions = new AuthenticodeVerificationOptions
 builder.Services.AddSingleton(verificationOptions);
 
 // ── Key Access ───────────────────────────────────────────────
+builder.Services.AddSingleton<ISwapDetector, ProcSwapsDetector>();
 builder.Services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
 // Register the key selector from the configured thumbprint. An empty value is
 // intentionally allowed so the status API can report an unconfigured worker;

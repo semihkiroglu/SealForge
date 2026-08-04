@@ -286,6 +286,20 @@ public class HealthWarningService : IHealthWarningService
                 Severity = HealthWarningSeverity.Critical
             });
         }
+
+        // ── Host swap detection ─────────────────────────────
+        // Advisory only — does not block signing. Container swap is
+        // prevented via compose memswap_limit; this warns when the
+        // deployment host itself has active swap.
+        if (snapshot.SwapActive)
+        {
+            warnings.Add(new HealthWarning
+            {
+                Code = "SWAP_DETECTED",
+                Message = "Active swap detected on the deployment host. Container swap is restricted via cgroup memory limits, but host swap may still page out process memory (including PIN plaintext) to disk under memory pressure.",
+                Severity = HealthWarningSeverity.Warning
+            });
+        }
     }
 
     private static void AddStructuredTokenStatusWarnings(
