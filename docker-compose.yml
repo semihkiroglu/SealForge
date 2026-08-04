@@ -55,6 +55,8 @@ services:
       - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - HealthChecks__PgDataPath=/var/lib/sealforge/pgdata
       - Worker__StatusApiUrl=http://172.30.0.4:8081/
+      # Shared internal API secret — must match the worker's value.
+      - Worker__InternalApiSecret=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET is required}
       - ForwardedHeaders__KnownProxies__0=172.30.0.2
     volumes:
       - artifacts:/var/lib/sealforge/artifacts
@@ -94,6 +96,10 @@ services:
       # the first token-present slot and maps the configured thumbprint to the
       # token certificate's CKA_LABEL for Jsign --alias.
       - Worker__Pkcs11Slot=${PKCS11_SLOT:-}
+      # Shared secret for internal Web↔worker API calls. Both containers
+      # must receive the same value; the worker middleware fails closed
+      # (401) when the secret is missing or mismatched.
+      - Worker__InternalApiSecret=${INTERNAL_API_SECRET:?INTERNAL_API_SECRET is required}
       # Optional deployer-provided SunPKCS11 config. When unset, the worker
       # creates a short-lived config file from the module and slot settings.
       - Worker__Pkcs11ConfigPath=${PKCS11_CONFIG:-}
