@@ -109,6 +109,19 @@ else
             </MudGrid>
         </MudTabPanel>
 
+        <MudTabPanel Text="Token PIN" Icon="@Icons.Material.Filled.Key">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                PIN zarfı her zaman şifreli saklanır. Bu seçenek yalnızca worker RSA private key dosyasının yeniden başlatmalar arasında tutulup tutulmayacağını belirler.
+            </MudText>
+            <MudPaper Class="pa-4" Outlined="true">
+                <MudSwitch T="bool" @bind-Value="_pinPersist" Color="Color.Warning" Label="Persist encrypted PIN/key across worker restart" data-testid="setting-pin-persist" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                    Kapalıyken worker her yeniden başlatmada yeni anahtar üretir ve admin PIN yeniden girişi gerekir. Varsayılan: Kapalı.
+                </MudText>
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPinPersist">Reset to recommended</MudButton>
+            </MudPaper>
+        </MudTabPanel>
+
         <MudTabPanel Text="Authentication &amp; MFA" Icon="@Icons.Material.Filled.Security">
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 These values affect newly issued sessions and the next server-side validation or high-risk action.
@@ -186,9 +199,11 @@ else
     private int _sessionIdleTimeout;
     private int _sessionAbsoluteLifetime;
     private int _mfaFreshnessWindow;
+    private bool _pinPersist;
 
     private bool _isDirty =>
         _debugRetention != _loadedSnapshot.DebugRetention
+        || _pinPersist != _loadedSnapshot.PinPersist
         || _neverDownloadedTtl != (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes
         || _postDownloadTtl != (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes
         || _failedInputTtl != (int)_loadedSnapshot.FailedInputTtl.TotalMinutes
@@ -234,6 +249,7 @@ else
     {
         _loadedSnapshot = await RuntimeConfiguration.RefreshAsync();
         _debugRetention = _loadedSnapshot.DebugRetention;
+        _pinPersist = _loadedSnapshot.PinPersist;
         _neverDownloadedTtl = (int)_loadedSnapshot.NeverDownloadedTtl.TotalMinutes;
         _postDownloadTtl = (int)_loadedSnapshot.PostDownloadTtl.TotalMinutes;
         _failedInputTtl = (int)_loadedSnapshot.FailedInputTtl.TotalMinutes;
@@ -268,6 +284,7 @@ else
             var changes = new List<(string Key, string Value)>
             {
                 (RuntimeConfigurationDefaults.DebugRetentionKey, _debugRetention ? "true" : "false"),
+                (RuntimeConfigurationDefaults.PinPersistKey, _pinPersist ? "true" : "false"),
                 (RuntimeConfigurationDefaults.NeverDownloadedTtlKey, _neverDownloadedTtl.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.PostDownloadTtlKey, _postDownloadTtl.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.FailedInputTtlKey, _failedInputTtl.ToString(CultureInfo.InvariantCulture)),
@@ -374,6 +391,7 @@ else
     private void ResetAllToDefaults()
     {
         ResetDebugRetention();
+        ResetPinPersist();
         ResetNeverDownloadedTtl();
         ResetPostDownloadTtl();
         ResetFailedInputTtl();
@@ -385,6 +403,7 @@ else
     }
 
     private void ResetDebugRetention() => _debugRetention = false;
+    private void ResetPinPersist() => _pinPersist = false;
     private void ResetNeverDownloadedTtl() => _neverDownloadedTtl = RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes;
     private void ResetPostDownloadTtl() => _postDownloadTtl = RuntimeConfigurationDefaults.PostDownloadTtlDefaultMinutes;
     private void ResetFailedInputTtl() => _failedInputTtl = RuntimeConfigurationDefaults.FailedInputTtlDefaultMinutes;
