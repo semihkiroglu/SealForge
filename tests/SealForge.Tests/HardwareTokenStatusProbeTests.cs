@@ -1,14 +1,19 @@
 using Microsoft.Extensions.DependencyInjection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
 using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
 public sealed class HardwareTokenStatusProbeTests
 {
-    private static HardwareTokenStatusProbe CreateProbe(JsignOptions options)
+    private static HardwareTokenStatusProbe CreateProbe(
+        JsignOptions options,
+        ISecretFileLeaseProvider? leaseProvider = null)
     {
         var verificationOptions = new AuthenticodeVerificationOptions();
         var services = new ServiceCollection();
@@ -16,7 +21,22 @@ public sealed class HardwareTokenStatusProbeTests
         var sp = services.BuildServiceProvider();
         var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-        return new HardwareTokenStatusProbe(options, verificationOptions, httpFactory, scopeFactory);
+        return new HardwareTokenStatusProbe(
+            options, verificationOptions, httpFactory, scopeFactory,
+            leaseProvider ?? CreateEmptyPinStore());
+    }
+
+    /// <summary>Creates an EncryptedPinStore with no blob — the encrypted
+    /// store is the ONLY secret-file lease provider (legacy token_pin file
+    /// flow removed).</summary>
+    private static ISecretFileLeaseProvider CreateEmptyPinStore()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-probe-pin-");
+        return new EncryptedPinStore(new EncryptedPinStoreOptions
+        {
+            BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
+            LeaseDirectory = Path.Combine(root.FullName, "leases")
+        });
     }
 
     [Fact]
@@ -25,8 +45,7 @@ public sealed class HardwareTokenStatusProbeTests
         var probe = CreateProbe(new JsignOptions
         {
             Pkcs11ModulePath = null,
-            CertificateThumbprint = null,
-            PinSecretFilePath = null
+            CertificateThumbprint = null
         });
 
         var status = await probe.GetStatusAsync();
@@ -36,7 +55,11 @@ public sealed class HardwareTokenStatusProbeTests
         Assert.False(status.ConfigurationComplete);
         Assert.False(status.TokenDetected);
         Assert.Empty(status.TokenCertificateThumbprints);
-        Assert.False(status.PinSecretFileConfigured);
+        // The encrypted PIN store is always "configured" (fixed blob path);
+        // an absent blob reports Exists=false / HasContent=false / not ready.
+        Assert.True(status.PinSecretFileConfigured);
+        Assert.False(status.PinSecretFileExists);
+        Assert.False(status.PinConfigured);
 
         // New fields — all should default to false/empty when unconfigured
         Assert.False(status.PinConfigured);
@@ -55,27 +78,28 @@ public sealed class HardwareTokenStatusProbeTests
     }
 
     [Fact]
-    public async Task ConfiguredButMissingModule_ReturnsUnavailableAndReportsPinFileState()
+    public async Task ConfiguredButMissingModule_ReturnsUnavailableAndReportsPinStoreState()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-status-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
-        var pinPath = Path.Combine(root, "token_pin");
 
         try
         {
-            await File.WriteAllTextAsync(pinPath, "test-pin");
-            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            {
-                File.SetUnixFileMode(pinPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
             var modulePath = Path.Combine(root, "missing-pkcs11.so");
+            // Encrypted store WITH a provisioned blob → PIN configured=true,
+            // independent of the (missing) module.
+            var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = Path.Combine(root, "pin", "encrypted-pin.blob"),
+                LeaseDirectory = Path.Combine(root, "leases")
+            });
+            await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, "test-pin"));
+
             var probe = CreateProbe(new JsignOptions
             {
                 Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AA:BB",
-                PinSecretFilePath = pinPath
-            });
+                CertificateThumbprint = "AA:BB"
+            }, store);
 
             var status = await probe.GetStatusAsync();
 
@@ -103,15 +127,12 @@ public sealed class HardwareTokenStatusProbeTests
 
             Assert.DoesNotContain("test-pin", status.Message, StringComparison.OrdinalIgnoreCase);
             // The PKCS#11 module path is intentionally surfaced for the
-            // read-only health display (deploy-time setting); the PIN file
+            // read-only health display (deploy-time setting); the PIN blob
             // path and PIN value must never leak.
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            // Module path is a deploy-time setting surfaced for the read-only
-            // health display — it is not a secret. PIN path and value must
-            // never leak (E-CLEANUP contract).
             Assert.Contains(modulePath, json, StringComparison.Ordinal);
-            Assert.DoesNotContain(pinPath, json, StringComparison.Ordinal);
             Assert.DoesNotContain("test-pin", json, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("encrypted-pin.blob", json, StringComparison.Ordinal);
         }
         finally
         {
@@ -183,5 +204,40 @@ public sealed class HardwareTokenStatusProbeTests
             AppContext.BaseDirectory,
             "..", "..", "..", "..", ".."));
         return Path.Combine(new[] { root }.Concat(parts).ToArray());
+    }
+
+    private static EncryptedPinBlob Encrypt(PinPublicKeyResponse publicKey, string pin)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportSubjectPublicKeyInfo(
+            Convert.FromBase64String(publicKey.PublicKeySpkiBase64),
+            out _);
+
+        var aesKey = RandomNumberGenerator.GetBytes(32);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var plaintext = Encoding.UTF8.GetBytes(pin);
+        var ciphertext = new byte[plaintext.Length];
+        var tag = new byte[16];
+        try
+        {
+            using var aes = new AesGcm(aesKey, 16);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag);
+            var authenticatedCiphertext = new byte[ciphertext.Length + tag.Length];
+            Buffer.BlockCopy(ciphertext, 0, authenticatedCiphertext, 0, ciphertext.Length);
+            Buffer.BlockCopy(tag, 0, authenticatedCiphertext, ciphertext.Length, tag.Length);
+            return new EncryptedPinBlob(
+                publicKey.KeyId,
+                Convert.ToBase64String(rsa.Encrypt(aesKey, RSAEncryptionPadding.OaepSHA256)),
+                Convert.ToBase64String(nonce),
+                Convert.ToBase64String(authenticatedCiphertext));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(aesKey);
+            CryptographicOperations.ZeroMemory(nonce);
+            CryptographicOperations.ZeroMemory(plaintext);
+            CryptographicOperations.ZeroMemory(ciphertext);
+            CryptographicOperations.ZeroMemory(tag);
+        }
     }
 }

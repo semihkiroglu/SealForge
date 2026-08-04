@@ -11,175 +11,6 @@ using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
-public class PlainFileSecretProviderPermissionTests : IDisposable
-{
-    private readonly string _tempDir;
-
-    public PlainFileSecretProviderPermissionTests()
-    {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"sealforge-secret-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(_tempDir);
-    }
-
-    public void Dispose()
-    {
-        if (Directory.Exists(_tempDir))
-            Directory.Delete(_tempDir, recursive: true);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_OwnerReadableFile_ReturnsSuccess()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "12345678");
-        File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.True(result.Success);
-        Assert.Equal("12345678", result.Secret);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_GroupReadableFile_ReturnsFailure()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "12345678");
-        File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.False(result.Success);
-        Assert.Contains("group read", result.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_OtherReadableFile_ReturnsFailure()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "12345678");
-        File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.False(result.Success);
-        Assert.Contains("other read", result.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_WorldReadableFile_ReturnsFailure()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "12345678");
-        File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.False(result.Success);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_StrictOwnerOnly0600_ReturnsSuccess()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "correct-pin-value");
-        File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.True(result.Success);
-        Assert.Equal("correct-pin-value", result.Secret);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_ReadOnlyOwner0400_ReturnsSuccess()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "readonly-pin");
-        File.SetUnixFileMode(filePath, UnixFileMode.UserRead);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.True(result.Success);
-        Assert.Equal("readonly-pin", result.Secret);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_NonexistentFile_ReturnsFailure()
-    {
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("nonexistent_token_pin");
-        Assert.False(result.Success);
-        Assert.Contains("not found", result.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_TrimsTrailingNewline()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "my-pin-value\n");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.True(result.Success);
-        Assert.Equal("my-pin-value", result.Secret);
-        Assert.DoesNotContain("\n", result.Secret);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_TrimsTrailingCrLf()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "my-pin-value\r\n");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.True(result.Success);
-        Assert.Equal("my-pin-value", result.Secret);
-    }
-
-    [Fact]
-    public void Constructor_NullDirectory_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() => new PlainFileSecretProvider(null!));
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_EmptyFile_ReturnsEmptyString()
-    {
-        var filePath = Path.Combine(_tempDir, "empty_pin");
-        await File.WriteAllTextAsync(filePath, "");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("empty_pin");
-        Assert.True(result.Success);
-        Assert.Equal("", result.Secret);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_CancellationPropagates()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "1234");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => provider.GetSecretAsync("token_pin", cts.Token));
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_WhitespaceNotTrimmed()
-    {
-        var filePath = Path.Combine(_tempDir, "token_pin");
-        await File.WriteAllTextAsync(filePath, "  my-pin  \n");
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        var provider = new PlainFileSecretProvider(_tempDir);
-        var result = await provider.GetSecretAsync("token_pin");
-        Assert.True(result.Success);
-        Assert.Equal("  my-pin  ", result.Secret);
-    }
-}
-
 public class SensitiveDataSanitizerRedactionTests
 {
     [Theory]
@@ -710,7 +541,11 @@ public class WorkerPinAndSecretIsolationTests
         var content = File.ReadAllText(programCs);
         Assert.Contains("EncryptedPinStore", content);
         Assert.Contains("ISecretFileLeaseProvider", content);
-        Assert.Contains("AllowLegacyPinSecretFallback", content);
+        // The legacy plaintext fallback was removed — the encrypted store is
+        // the ONLY registered lease provider.
+        Assert.DoesNotContain("AllowLegacyPinSecretFallback", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("LegacyFileSecretLeaseProvider", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("FallbackSecretFileLeaseProvider", content, StringComparison.Ordinal);
         Assert.DoesNotContain("AddSingleton<ISecretProvider>", content, StringComparison.Ordinal);
     }
 
@@ -728,13 +563,14 @@ public class WorkerPinAndSecretIsolationTests
     }
 
     [Fact]
-    public void WorkerProgram_PinSecretFilePathFromConfig()
+    public void WorkerProgram_DoesNotReadPinSecretFilePathFromConfig()
     {
         var srcDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "SealForge.Worker.Jsign");
         var programCs = Path.Combine(srcDir, "Program.cs");
         if (!File.Exists(programCs)) return;
         var content = File.ReadAllText(programCs);
-        Assert.Contains("PinSecretFilePath", content);
+        // The plaintext token_pin file path must never come from configuration.
+        Assert.DoesNotContain("Worker:PinSecretFilePath", content, StringComparison.Ordinal);
     }
 
     [Fact]

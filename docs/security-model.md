@@ -177,10 +177,10 @@ split so the long-running worker never needs root or direct device access:
 worker; it does not change bind-mount targets. The Web↔worker internal API
 secret and the SecretProtector key are provisioned automatically by the
 one-shot `sealforge-secret-init` service into the `app-secrets` named volume
-(`/run/sealforge-secrets`), mounted read-only into Web and worker. Legacy
-`PIN_FILE` paths are
-supported only when `ALLOW_LEGACY_PIN_FALLBACK=true` (development opt-in);
-production deployments use the browser-encrypted blob in the `pin-store` volume.
+(`/run/sealforge-secrets`), mounted read-only into Web and worker. The PIN is
+never a plaintext file: production deployments use the browser-encrypted
+blob in the `pin-store` volume (PIN-001); the legacy `PIN_FILE` path and its
+fallback were removed.
 The trust input accepts only
 reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the
 one-shot `.crt` import contract, and

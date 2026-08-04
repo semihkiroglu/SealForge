@@ -33,9 +33,8 @@ cp .env.example .env
 #    a) Install on the host: sudo apt-get install softhsm2 opensc
 #    b) Create a persistent test token (idempotent):
 #       eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
-#       mkdir -p ./secrets && echo -n "$TOKEN_PIN" > ./secrets/token_pin && chmod 600 ./secrets/token_pin
-#    c) Start with the local-dev override (legacy PIN-file fallback for SoftHSM):
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#       # PIN is NOT stored in a file — enter it in Admin → Token Review once
+docker compose -f docker-compose.yml up -d --build
 
 # 4. Verify
 docker compose ps
@@ -45,13 +44,11 @@ curl -k https://localhost/health
 docker logs sealforge-web 2>&1 | grep "setup code"
 ```
 
-> **Note:** The production path (`docker-compose.yml` without `dev.yml`) stores
-> only the browser-encrypted PIN envelope. An administrator enters the PIN on
-> the Admin → Token Review page; WebCrypto encrypts it with the worker's public
-> RSA key before any server request. The worker materializes a short-lived
-> owner-only lease under `/dev/shm` for Jsign/PKCS#11 and deletes it after use.
-> The legacy PIN-file fallback (`docker-compose.dev.yml`) is for local
-> development with software tokens only — never use it in production.
+> **Note:** The PIN is never stored as a plaintext file. An administrator
+> enters the PIN on the Admin → Token Review page; WebCrypto encrypts it with
+> the worker's public RSA key before any server request. The worker
+> materializes a short-lived owner-only lease under `/dev/shm` for
+> Jsign/PKCS#11 and deletes it after use.
 
 ---
 

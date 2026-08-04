@@ -29,7 +29,7 @@ public sealed class HardwareTokenStatusProbe
         AuthenticodeVerificationOptions verificationOptions,
         IHttpClientFactory httpClientFactory,
         IServiceScopeFactory scopeFactory,
-        ISecretFileLeaseProvider? secretFileLeaseProvider = null,
+        ISecretFileLeaseProvider secretFileLeaseProvider,
         ISwapDetector? swapDetector = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -37,9 +37,7 @@ public sealed class HardwareTokenStatusProbe
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _secretFileLeaseProvider = secretFileLeaseProvider
-            ?? new LegacyFileSecretLeaseProvider(
-                options.PinSecretFilePath,
-                Path.Combine(Path.GetTempPath(), "sealforge-secret-leases"));
+            ?? throw new ArgumentNullException(nameof(secretFileLeaseProvider));
         _swapDetector = swapDetector ?? new ProcSwapsDetector();
     }
 

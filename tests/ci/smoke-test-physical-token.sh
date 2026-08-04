@@ -23,8 +23,11 @@ set -euo pipefail
 #   6. verifies the signature with osslsigncode,
 #   7. prints a PASS/FAIL table and tears the stack down cleanly.
 #
-# The script never asks for, echoes, or prints the token PIN. The PIN is
-# referenced through Jsign's file: syntax at the worker's configured path.
+# The script never asks for, echoes, or prints the token PIN. It reads the PIN
+# once from the SMOKE_PIN environment variable and writes it into a transient
+# 0600 file under the worker's tmpfs (/dev/shm) for Jsign's --storepass
+# file: syntax. The file is deleted immediately after signing — nothing is
+# persisted to disk (the legacy plaintext token_pin bind mount was removed).
 
 usage() {
     cat <<'EOF'
@@ -42,7 +45,10 @@ Environment (from .env or the shell):
   PKCS11_MODULE      Container path of the user-provided PKCS#11 module
                      (e.g. /usr/lib/pkcs11/your-module.so). REQUIRED.
   PKCS11_DIR         Host directory mounted to /usr/lib/pkcs11 (default ./pkcs11).
-  SECRETS_DIR        Host directory holding token_pin (default ./secrets).
+  SMOKE_PIN          The token PIN value, supplied via the environment only.
+                     Written to a transient 0600 tmpfs file inside the worker
+                     for Jsign's --storepass file: syntax and deleted right
+                     after signing (never persisted to disk).
   TOKEN_USB_MATCH    Optional regex to auto-verify the token in lsusb output
                      (e.g. 'eToken|SafeNet'). Not required; the smoke test is
                      vendor-neutral by default.
@@ -211,10 +217,10 @@ if [ ! -f "$host_module" ]; then
 fi
 pass "user-provided PKCS#11 module present at $host_module"
 
-if [ ! -f "${SECRETS_DIR:-./secrets}/token_pin" ]; then
-    die "PIN file not found at ${SECRETS_DIR:-./secrets}/token_pin. Create it with: echo -n '<pin>' > secrets/token_pin; chown 1654:1654 secrets/token_pin; chmod 0400 secrets/token_pin"
+if [ -z "${SMOKE_PIN:-}" ]; then
+    die "SMOKE_PIN is not set. The physical-token smoke test never persists a PIN file; provide the token PIN via the environment only: SMOKE_PIN=... tests/ci/smoke-test-physical-token.sh"
 fi
-pass "PIN file present at ${SECRETS_DIR:-./secrets}/token_pin"
+pass "token PIN supplied via SMOKE_PIN environment (never written to host disk)"
 
 [ -f "$test_file" ] || die "sample file not found: $test_file (pass --test-file)"
 pass "sample file present: $test_file"
@@ -312,8 +318,18 @@ printf '%s\n' "== Step 6: Signing sample file with the user-provided module =="
 
 module_in_worker="$(worker_exec printenv PKCS11_MODULE 2>/dev/null || true)"
 [ -n "$module_in_worker" ] || die "PKCS11_MODULE is not set inside the worker container"
-pin_file_in_worker="$(worker_exec printenv Worker__PinSecretFilePath 2>/dev/null || true)"
-pin_file_in_worker="${pin_file_in_worker:-/run/secrets/token_pin}"
+# The PIN is materialized into a transient 0600 file under the worker's tmpfs
+# (/dev/shm) purely for Jsign's --storepass file: syntax. It is deleted right
+# after signing — never persisted to disk (legacy token_pin bind mount removed).
+pin_file_in_worker="/dev/shm/sealforge-smoke-pin"
+# Pipe the PIN value (host env) over stdin into the worker's tmpfs; the
+# worker shell applies umask 077 so the transient lease is owner-only.
+printf '%s' "$SMOKE_PIN" | worker_exec sh -c "umask 077; cat > $pin_file_in_worker" \
+    || die "could not materialize transient PIN lease in the worker tmpfs"
+cleanup_pin_lease() {
+    worker_exec sh -c "rm -f $pin_file_in_worker" 2>/dev/null || true
+}
+trap cleanup_pin_lease EXIT
 thumbprint="$(worker_exec printenv Worker__CertificateThumbprint 2>/dev/null || true)"
 if [ -z "$thumbprint" ]; then
     # Fall back to the first certificate thumbprint the worker discovered.

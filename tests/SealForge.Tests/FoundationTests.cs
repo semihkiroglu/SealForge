@@ -2,6 +2,9 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Scanners;
@@ -37,9 +40,43 @@ public class JsignSigningToolTests
         ExecutablePath = "/usr/local/bin/jsign",
         Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
         CertificateThumbprint = "ABC123DEF456",
-        PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
     };
+
+    private static EncryptedPinBlob EncryptForStore(PinPublicKeyResponse publicKey, string pin)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportSubjectPublicKeyInfo(
+            Convert.FromBase64String(publicKey.PublicKeySpkiBase64),
+            out _);
+
+        var aesKey = RandomNumberGenerator.GetBytes(32);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var plaintext = Encoding.UTF8.GetBytes(pin);
+        var ciphertext = new byte[plaintext.Length];
+        var tag = new byte[16];
+        try
+        {
+            using var aes = new AesGcm(aesKey, 16);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag);
+            var authenticatedCiphertext = new byte[ciphertext.Length + tag.Length];
+            Buffer.BlockCopy(ciphertext, 0, authenticatedCiphertext, 0, ciphertext.Length);
+            Buffer.BlockCopy(tag, 0, authenticatedCiphertext, ciphertext.Length, tag.Length);
+            return new EncryptedPinBlob(
+                publicKey.KeyId,
+                Convert.ToBase64String(rsa.Encrypt(aesKey, RSAEncryptionPadding.OaepSHA256)),
+                Convert.ToBase64String(nonce),
+                Convert.ToBase64String(authenticatedCiphertext));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(aesKey);
+            CryptographicOperations.ZeroMemory(nonce);
+            CryptographicOperations.ZeroMemory(plaintext);
+            CryptographicOperations.ZeroMemory(ciphertext);
+            CryptographicOperations.ZeroMemory(tag);
+        }
+    }
 
     [Fact]
     public void JsignSigningTool_SupportedArtifacts_IncludesAllV1Capabilities()
@@ -73,10 +110,15 @@ public class JsignSigningToolTests
             ExecutablePath = "/bin/ls",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             CertificateThumbprint = "ABC123DEF456",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
-        var tool = new JsignSigningTool(options, spy);
+        using var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+        {
+            BlobPath = Path.Combine(Path.GetTempPath(), "sealforge-jsign-spy", "pin", "encrypted-pin.blob"),
+            LeaseDirectory = Path.Combine(Path.GetTempPath(), "sealforge-jsign-spy", "leases")
+        });
+        await store.StoreEncryptedBlobAsync(EncryptForStore(store.PublicKey, "spy-test-pin"));
+        var tool = new JsignSigningTool(options, spy, store);
 
         // Act — sign with a non-Exe artifact type
         // The spy returns a no-op process so the tool won't actually run Jsign
@@ -141,139 +183,25 @@ public class AuthenticodeVerificationToolCapabilityTests
     }
 }
 
-public class PlainFileSecretProviderTests
-{
-    [Fact]
-    public async Task GetSecretAsync_FileNotFound_ReturnsFailure()
-    {
-        var provider = new PlainFileSecretProvider("/nonexistent");
-        var result = await provider.GetSecretAsync("missing.txt");
-
-        Assert.False(result.Success);
-        Assert.Contains("not found", result.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_GroupReadableFile_ReturnsFailure()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            var filePath = Path.Combine(tempDir, "secret.txt");
-            await File.WriteAllTextAsync(filePath, "my-secret-pin");
-
-            // Set group-readable permissions (0640-like: owner rw, group r)
-            File.SetUnixFileMode(filePath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
-
-            var provider = new PlainFileSecretProvider(tempDir);
-            var result = await provider.GetSecretAsync("secret.txt");
-
-            Assert.False(result.Success);
-            Assert.Contains("permission", result.Message, StringComparison.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_OtherReadableFile_ReturnsFailure()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            var filePath = Path.Combine(tempDir, "secret.txt");
-            await File.WriteAllTextAsync(filePath, "my-secret-pin");
-
-            // Set other-readable permissions (0644-like)
-            File.SetUnixFileMode(filePath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-
-            var provider = new PlainFileSecretProvider(tempDir);
-            var result = await provider.GetSecretAsync("secret.txt");
-
-            Assert.False(result.Success);
-            Assert.Contains("permission", result.Message, StringComparison.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
-    }
-
-    [UnixFact]
-    public async Task GetSecretAsync_StrictOwnerOnlyFile_ReturnsSecret()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            var filePath = Path.Combine(tempDir, "secret.txt");
-            await File.WriteAllTextAsync(filePath, "my-secret-pin");
-
-            // Strict owner-only permissions (0600)
-            File.SetUnixFileMode(filePath,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite);
-
-            var provider = new PlainFileSecretProvider(tempDir);
-            var result = await provider.GetSecretAsync("secret.txt");
-
-            Assert.True(result.Success);
-            Assert.Equal("my-secret-pin", result.Secret);
-        }
-        finally
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_TrimsTrailingNewline()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            var filePath = Path.Combine(tempDir, "secret.txt");
-            await File.WriteAllTextAsync(filePath, "my-secret-pin\n");
-
-            // Non-Unix: just read; Unix: set strict perms
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
-                RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                File.SetUnixFileMode(filePath,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
-            var provider = new PlainFileSecretProvider(tempDir);
-            var result = await provider.GetSecretAsync("secret.txt");
-
-            Assert.True(result.Success);
-            Assert.Equal("my-secret-pin", result.Secret);
-            Assert.DoesNotContain("\n", result.Secret);
-        }
-        finally
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
-    }
-}
-
 public class Pkcs11KeyAccessProviderTests
 {
     private static Pkcs11KeyAccessProvider CreateProvider(
-        string? modulePath = "/missing/pkcs11-module.so",
-        string? pinSecretFilePath = "/missing/token-pin") =>
+        string? modulePath = "/missing/pkcs11-module.so") =>
         new(new JsignOptions
         {
             Pkcs11ModulePath = modulePath,
-            PinSecretFilePath = pinSecretFilePath
+            CertificateThumbprint = "ABC123DEF456"
+        }, CreateEmptyPinStore());
+
+    private static ISecretFileLeaseProvider CreateEmptyPinStore()
+    {
+        var root = Directory.CreateTempSubdirectory("sealforge-pkcs11-key-test-");
+        return new EncryptedPinStore(new EncryptedPinStoreOptions
+        {
+            BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
+            LeaseDirectory = Path.Combine(root.FullName, "leases")
         });
+    }
 
     [Fact]
     public async Task SelectKeyAsync_SubjectContainsSelector_ReturnsFailure()
@@ -311,11 +239,12 @@ public class Pkcs11KeyAccessProviderTests
     }
 
     [Fact]
-    public async Task SelectKeyAsync_ThumbprintSelector_WhenPinFileIsUnavailable_ReturnsFailure()
+    public async Task SelectKeyAsync_ThumbprintSelector_WhenPinStoreIsUnavailable_ReturnsFailure()
     {
+        // A loadable module (this assembly) with an empty encrypted PIN store
+        // must fail closed with a PIN-related message (no plaintext fallback).
         var provider = CreateProvider(
-            modulePath: typeof(Pkcs11KeyAccessProvider).Assembly.Location,
-            pinSecretFilePath: "/missing/token-pin");
+            modulePath: typeof(Pkcs11KeyAccessProvider).Assembly.Location);
         var selector = new KeySelector.ThumbprintSelector("thumbprint-value-42");
 
         var result = await provider.SelectKeyAsync(selector);

@@ -83,7 +83,6 @@ var jsignOptions = new JsignOptions
     Pkcs11ConfigPath = builder.Configuration["Worker:Pkcs11ConfigPath"],
     CertificateLabel = builder.Configuration["Worker:CertificateLabel"],
     CertificateThumbprint = builder.Configuration["Worker:CertificateThumbprint"],
-    PinSecretFilePath = builder.Configuration["Worker:PinSecretFilePath"],
     TimestampUrl = builder.Configuration["Worker:TimestampUrl"]
 };
 builder.Services.AddSingleton(jsignOptions);
@@ -94,7 +93,9 @@ builder.Services.AddSingleton<JsignCommandBuilder>();
 // The private RSA-2048 key is generated inside EncryptedPinStore and remains
 // process-local unless token.pin_persist is enabled. Only encrypted AES-GCM
 // blobs and, when explicitly enabled, the owner-read-only PKCS#8 key are written
-// to the mounted store.
+// to the mounted store. The store is the ONLY secret-file lease provider:
+// the legacy plaintext token_pin file flow was removed — the browser-encrypted
+// blob (Token Review UI) is the single PIN provisioning path.
 var encryptedPinStoreOptions = new EncryptedPinStoreOptions
 {
     BlobPath = builder.Configuration["Worker:EncryptedPinStorePath"]
@@ -106,21 +107,8 @@ builder.Services.AddSingleton(encryptedPinStoreOptions);
 builder.Services.AddSingleton<EncryptedPinStore>();
 builder.Services.AddSingleton<IEncryptedPinStore>(sp =>
     sp.GetRequiredService<EncryptedPinStore>());
-
-var allowLegacyPinFallback = builder.Configuration.GetValue(
-    "Worker:AllowLegacyPinSecretFallback",
-    false);
 builder.Services.AddSingleton<ISecretFileLeaseProvider>(sp =>
-{
-    var encrypted = sp.GetRequiredService<EncryptedPinStore>();
-    if (!allowLegacyPinFallback)
-        return encrypted;
-
-    var legacy = new LegacyFileSecretLeaseProvider(
-        jsignOptions.PinSecretFilePath,
-        encryptedPinStoreOptions.LeaseDirectory);
-    return new FallbackSecretFileLeaseProvider(encrypted, legacy);
-});
+    sp.GetRequiredService<EncryptedPinStore>());
 
 // HttpClient for TSA reachability probe (short timeout, internal only)
 builder.Services.AddHttpClient("TimestampProbe", client =>

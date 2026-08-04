@@ -57,9 +57,9 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 > **PIN handling:** production does **not** require a PIN file. The PIN is
 > entered once in the Admin → Token Review UI and stored as a browser-encrypted
-> blob on the worker's `pin-store` volume (PIN-001/002). The legacy
-> `secrets/token_pin` plaintext file is only for local development with
-> `docker-compose.dev.yml` (see [PIN File Guide](pin-file-guide.md)).
+> blob on the worker's `pin-store` volume (PIN-001/002). The plaintext
+> `token_pin` file flow was **removed** — there is no PIN file, no `secrets/`
+> mount, and no development fallback (see [PIN File Guide](pin-file-guide.md)).
 
 ### Windows (Docker Desktop)
 
@@ -153,7 +153,6 @@ PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # path to your PKCS#11 module
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
 # Worker: directory mount overrides (paths on Docker host)
-# SECRETS_DIR=./secrets
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust
 
@@ -164,9 +163,8 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 > **PIN in production:** since PIN-001, the production path stores only a
 > browser-encrypted PIN envelope. The operator enters the PIN once in the
 > Admin → Token Review page (WebCrypto → worker's RSA public key → encrypted
-> blob on the `pin-store` volume). The legacy plaintext `secrets/token_pin`
-> file is **not** used unless `docker-compose.dev.yml` is explicitly included
-> (local development only, `Worker__AllowLegacyPinSecretFallback=true`).
+> blob on the `pin-store` volume). The plaintext `token_pin` file flow was
+> **removed** — no PIN file, no `secrets/` mount, no development fallback.
 
 ## Production Deployment Checklist
 
@@ -258,9 +256,8 @@ nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector 
 
 # 3. No secret files to create — the one-shot sealforge-secret-init service
 #    provisions INTERNAL_API_SECRET and sealforge_protector_key into the
-#    app-secrets volume on first start. (Local dev with SoftHSM additionally
-#    needs the legacy token_pin file and the docker-compose.dev.yml override;
-#    production uses the encrypted PIN blob instead.)
+#    app-secrets volume on first start. (The PIN is never a file: enter it in
+#    Admin → Token Review; the worker stores the browser-encrypted blob.)
 
 > **Windows (Docker Desktop):** Run these deployment commands from the WSL
 > ext4 checkout, not PowerShell or `/mnt/c`. No secret files need to be
@@ -280,9 +277,6 @@ chmod 0755 trust && chmod 0644 trust/*.crt
 #    See TLS/HTTPS Configuration section for details.
 
 # 7. Start (builds images locally)
-#    Local dev with a software token (SoftHSM) and the legacy PIN-file
-#    fallback: include docker-compose.dev.yml. Production: omit it — the PIN
-#    is entered in the Admin UI (encrypted blob).
 docker compose up -d --build
 
 # 8. Verify
@@ -290,10 +284,10 @@ docker compose ps
 curl -k https://localhost/health
 ```
 
-> Local SoftHSM development uses the same stack plus the dev override:
-> `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
-> See [Local Development & Debugging](development.md) for the SoftHSM token
-> setup steps.
+> Local SoftHSM development uses the same stack with no override file:
+> `docker compose up -d --build`, then enter the SoftHSM token PIN once in
+> Admin → Token Review. See [Local Development & Debugging](development.md)
+> for the SoftHSM token setup steps.
 
 ### Production with a Physical USB Token (Docker Hub images)
 
@@ -345,7 +339,7 @@ importer, the long-running non-root worker, and the dedicated pcscd sidecar:
 | Resource | Service | Container path | Mode |
 |----------|---------|----------------|------|
 | `app-secrets` (provisioned by `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
-| `${SECRETS_DIR:-./secrets}/token_pin` | `sealforge-worker-jsign` only | `/run/secrets/token_pin` | `ro` (local dev only — legacy PIN fallback) |
+| `pin-store` (encrypted PIN blob) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
 | `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
 | `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
 | `ca-store` | CA init / worker | `/etc/ssl/certs` | init `rw`; worker `ro` |

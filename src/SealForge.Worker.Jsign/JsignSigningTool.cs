@@ -105,7 +105,7 @@ public class JsignSigningTool : ISigningTool
                 "Jsign signing requires certificate thumbprint (CertificateThumbprint) to be configured.");
         }
 
-        if (_secretFileLeaseProvider is null && string.IsNullOrEmpty(_options.PinSecretFilePath))
+        if (_secretFileLeaseProvider is null)
         {
             return new SigningResult(
                 filePath,
