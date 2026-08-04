@@ -69,9 +69,10 @@ public sealed class HardwareTokenStatusProbeTests
                 File.SetUnixFileMode(pinPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
 
+            var modulePath = Path.Combine(root, "missing-pkcs11.so");
             var probe = CreateProbe(new JsignOptions
             {
-                Pkcs11ModulePath = Path.Combine(root, "missing-pkcs11.so"),
+                Pkcs11ModulePath = modulePath,
                 CertificateThumbprint = "AA:BB",
                 PinSecretFilePath = pinPath
             });
@@ -101,8 +102,11 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.False(status.TimestampReachable);
 
             Assert.DoesNotContain("test-pin", status.Message, StringComparison.OrdinalIgnoreCase);
+            // The PKCS#11 module path is intentionally surfaced for the
+            // read-only health display (deploy-time setting); the PIN file
+            // path and PIN value must never leak.
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            Assert.DoesNotContain(root, json, StringComparison.Ordinal);
+            Assert.Contains(modulePath, json, StringComparison.Ordinal);
             Assert.DoesNotContain(pinPath, json, StringComparison.Ordinal);
             Assert.DoesNotContain("test-pin", json, StringComparison.OrdinalIgnoreCase);
         }
@@ -137,9 +141,12 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.Equal(HardwareTokenState.NotQueried, status.Token?.State);
             Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
 
+            // The module path is intentionally surfaced for the read-only
+            // health display (deploy-time setting) — the sanitization
+            // contract covers secrets (PIN), not the module library path.
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            Assert.DoesNotContain(root, json, StringComparison.Ordinal);
-            Assert.DoesNotContain(modulePath, json, StringComparison.Ordinal);
+            Assert.Contains(modulePath, json, StringComparison.Ordinal);
+            Assert.DoesNotContain("test-pin", json, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

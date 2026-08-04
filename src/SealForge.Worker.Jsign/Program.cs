@@ -52,9 +52,12 @@ builder.Services.AddSingleton<IArtifactStorage>(
     _ => new LocalArtifactStorage(artifactStoragePath));
 
 // ── Jsign Configuration ─────────────────────────────────────
+// Jsign is bundled in the worker image at a pinned path
+// (see deploy/docker/worker/Dockerfile, JSIGN_VERSION + JSIGN_SHA256).
+// The executable path is intentionally NOT a configuration source.
 var jsignOptions = new JsignOptions
 {
-    ExecutablePath = builder.Configuration["Worker:JsignExecutablePath"] ?? "/usr/local/bin/jsign",
+    ExecutablePath = "/usr/local/bin/jsign",
     Pkcs11ModulePath = builder.Configuration["Worker:Pkcs11ModulePath"],
     Pkcs11Slot = builder.Configuration["Worker:Pkcs11Slot"],
     Pkcs11ConfigPath = builder.Configuration["Worker:Pkcs11ConfigPath"],

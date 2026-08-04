@@ -138,7 +138,7 @@ This document distinguishes security invariants from known implementation gaps. 
 - Mandatory MFA for all interactive users: password plus TOTP, with a one-time recovery-code fallback for eligible local users. LDAP recovery-code login is rejected in V1.
 - **MFA freshness enforcement** for high-risk operations (token/key re-enable): the admin must have completed MFA verification within the last 5 minutes (`AuthConstants.HighRiskActionMfaFreshnessWindow`). Stale MFA sessions are rejected.
 - Admin UI does **not** collect or handle the token PIN.
-- Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration.
+- Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration for editing — configuration is deploy-time only. The Admin health modal shows the PKCS#11 module path and timestamp URL read-only for operational visibility.
 - Token re-enable requires MFA-authenticated admin with correct confirmation phrase.
 - **Audit sanitization**: All `AuditEvent` records pass through `SensitiveDataSanitizer` at construction, stripping patterns matching API keys, passwords, token PINs, TOTP secrets, LDAP bind secrets, recovery/setup/reset codes, private keys, file contents, request bodies, and command-line secrets (`--storepass`). Sensitive field keys in audit dictionaries are also removed by `AuditEvent.SanitizeFields()`.
 
