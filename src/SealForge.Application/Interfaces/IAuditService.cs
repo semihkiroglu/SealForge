@@ -99,6 +99,7 @@ public static class AuditEventTypes
     public const string ApiClientKeyRotated = "ApiClientKeyRotated";
     public const string SessionTimeout = "SessionTimeout";
     public const string IdleExpiry = "IdleExpiry";
+    public const string RuntimeConfigurationChanged = "RuntimeConfigurationChanged";
 }
 
 public static class AuditOutcomes

@@ -14,6 +14,13 @@
     --sf-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
 }
 
+.sf-setting-hint {
+    font-size: 0.78rem;
+    line-height: 1.35;
+    margin-top: 0.35rem;
+    min-height: 1.25rem;
+}
+
 /* ── Global ─────────────────────────────────────────────── */
 html, body {
     font-family: var(--sf-font);

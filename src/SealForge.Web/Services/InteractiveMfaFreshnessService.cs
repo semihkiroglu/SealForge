@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using SealForge.Application;
+using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
 
 namespace SealForge.Web.Services;
@@ -14,11 +16,18 @@ public record MfaFreshnessResult(bool IsFresh, DateTimeOffset? LastVerifiedAt, T
 /// </summary>
 public class InteractiveMfaFreshnessService
 {
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
+
+    public InteractiveMfaFreshnessService(IRuntimeConfigurationService? runtimeConfiguration = null)
+    {
+        _runtimeConfiguration = runtimeConfiguration;
+    }
+
     /// <summary>
     /// Returns <see cref="MfaFreshnessResult"/> indicating whether MFA verification
     /// on the given principal is within the
-    /// <see cref="AuthConstants.HighRiskActionMfaFreshnessWindow"/> (5 minutes).
-    /// A principal without the MFA verification claim is considered stale.
+    /// RuntimeConfigurationService supplies the live window to callers; this
+    /// constant remains the safe fallback used by standalone helpers.
     /// </summary>
     public MfaFreshnessResult CheckFreshness(ClaimsPrincipal principal)
     {
@@ -34,9 +43,11 @@ public class InteractiveMfaFreshnessService
 
         var now = DateTimeOffset.UtcNow;
         var elapsed = now - mfaVerifiedAt;
+        var freshnessWindow = _runtimeConfiguration?.Current.MfaFreshnessWindow
+            ?? RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow;
 
         return new MfaFreshnessResult(
-            elapsed <= AuthConstants.HighRiskActionMfaFreshnessWindow,
+            elapsed <= freshnessWindow,
             mfaVerifiedAt,
             elapsed);
     }

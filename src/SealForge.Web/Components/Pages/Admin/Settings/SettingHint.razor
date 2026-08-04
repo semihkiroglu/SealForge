@@ -1,0 +1,11 @@
+@using MudBlazor
+
+<div class="mud-text-secondary sf-setting-hint">
+    Recommended: @Recommended · Allowed: @Min–@Max minutes
+</div>
+
+@code {
+    [Parameter] public string Recommended { get; set; } = string.Empty;
+    [Parameter] public int Min { get; set; }
+    [Parameter] public int Max { get; set; }
+}
