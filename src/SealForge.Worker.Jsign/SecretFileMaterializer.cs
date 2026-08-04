@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
 using SealForge.Application.Interfaces;
 
 namespace SealForge.Worker.Jsign;
@@ -11,13 +12,15 @@ namespace SealForge.Worker.Jsign;
 public sealed class SecretFileMaterializer : ISecretFileMaterializer
 {
     private readonly string _directory;
+    private readonly ILogger<SecretFileMaterializer>? _logger;
 
-    public SecretFileMaterializer(string directory)
+    public SecretFileMaterializer(string directory, ILogger<SecretFileMaterializer>? logger = null)
     {
         if (string.IsNullOrWhiteSpace(directory))
             throw new ArgumentException("A secret lease directory is required.", nameof(directory));
 
         _directory = Path.GetFullPath(directory);
+        _logger = logger;
         Directory.CreateDirectory(_directory);
         EnsureUnixMode(_directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
@@ -64,7 +67,7 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
         }
     }
 
-    private static async ValueTask CleanupAsync(string filePath, CancellationToken cancellationToken)
+    private async ValueTask CleanupAsync(string filePath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -116,12 +119,14 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
         {
             // Cleanup is best effort. Still attempt unlink below.
         }
-        catch (IOException)
+        catch (IOException ex)
         {
+            LogCleanupFailure(filePath, ex);
             // Still attempt unlink below.
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
+            LogCleanupFailure(filePath, ex);
             // Still attempt unlink below.
         }
         finally
@@ -184,20 +189,20 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
         }
     }
 
-    private static void TryDelete(string path)
+    private void TryDelete(string path)
     {
         try
         {
             if (File.Exists(path))
                 File.Delete(path);
         }
-        catch (IOException)
+        catch (IOException ex)
         {
-            // Best-effort cleanup only.
+            LogCleanupFailure(path, ex);
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException ex)
         {
-            // Best-effort cleanup only.
+            LogCleanupFailure(path, ex);
         }
     }
 
@@ -215,5 +220,112 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
         {
             return true;
         }
+    }
+
+    // ── Startup sweep ─────────────────────────────────────────────
+
+    /// <summary>
+    /// Scans the lease directory for remaining .lease files and securely
+    /// removes them (zero-fill, fsync, unlink). Called once at worker
+    /// startup to clean up stale leases from a previous crash or restart.
+    /// </summary>
+    public async Task SweepAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(_directory))
+            return;
+
+        _logger?.LogInformation(
+            "Starting lease directory sweep: {Directory}",
+            SanitizeDirectoryPath(_directory));
+
+        string[] staleFiles;
+        try
+        {
+            staleFiles = Directory.GetFiles(_directory, "*.lease");
+        }
+        catch (IOException ex)
+        {
+            _logger?.LogWarning(ex,
+                "Unable to enumerate lease directory during sweep: {Directory}",
+                SanitizeDirectoryPath(_directory));
+            return;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger?.LogWarning(ex,
+                "Unable to enumerate lease directory during sweep: {Directory}",
+                SanitizeDirectoryPath(_directory));
+            return;
+        }
+
+        if (staleFiles.Length == 0)
+        {
+            _logger?.LogInformation(
+                "Lease directory sweep complete: no stale leases found in {Directory}",
+                SanitizeDirectoryPath(_directory));
+            return;
+        }
+
+        _logger?.LogWarning(
+            "Found {Count} stale lease(s) in {Directory} — cleaning up",
+            staleFiles.Length,
+            SanitizeDirectoryPath(_directory));
+
+        foreach (var filePath in staleFiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var fileName = Path.GetFileName(filePath);
+
+            try
+            {
+                await CleanupAsync(filePath, cancellationToken);
+                _logger?.LogInformation(
+                    "Swept stale lease: {FileName}",
+                    fileName);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex,
+                    "Failed to sweep stale lease: {FileName}",
+                    fileName);
+            }
+        }
+
+        _logger?.LogInformation(
+            "Lease directory sweep complete: {Directory}",
+            SanitizeDirectoryPath(_directory));
+    }
+
+    // ── Sanitized logging helpers ─────────────────────────────────
+
+    /// <summary>
+    /// Logs a cleanup failure using only the file name (not the full path
+    /// or any file content). PIN values are never logged.
+    /// </summary>
+    private void LogCleanupFailure(string filePath, Exception ex)
+    {
+        if (_logger is null)
+            return;
+
+        var fileName = Path.GetFileName(filePath);
+        _logger.LogWarning(ex,
+            "Secret lease cleanup failure (type: {ExceptionType}, file: {FileName})",
+            ex.GetType().Name,
+            fileName);
+    }
+
+    /// <summary>
+    /// Returns a redacted directory path for log messages. Shows only the
+    /// directory name, not the full path, to avoid disclosing deployment
+    /// layout details.
+    /// </summary>
+    private static string SanitizeDirectoryPath(string fullPath)
+    {
+        var name = Path.GetFileName(fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return string.IsNullOrEmpty(name) ? "<root>" : name;
     }
 }
