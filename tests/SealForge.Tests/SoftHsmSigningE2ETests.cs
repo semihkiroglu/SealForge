@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using SealForge.Domain.Enums;
+using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
@@ -36,10 +38,11 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
     private string _tempDir = null!;
     private string _tokenDir = null!;
     private string _pinFile = null!;
-    private string _pkcs11Cfg = null!;
+    private string _pkcs11Config = null!;
     private string _artifactDir = null!;
     private string _softhsmConf = null!;
     private string _jsignJarPath = null!;
+    private string _pkcs11Slot = null!;
 
     private static bool _prerequisitesChecked;
     private static bool _prerequisitesAvailable;
@@ -50,7 +53,7 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
         _tokenDir = Path.Combine(_tempDir, "tokens");
         _artifactDir = Path.Combine(_tempDir, "artifacts");
         _pinFile = Path.Combine(_tempDir, "pin.txt");
-        _pkcs11Cfg = Path.Combine(_tempDir, "pkcs11.cfg");
+        _pkcs11Config = Path.Combine(_tempDir, "pkcs11.cfg");
         _softhsmConf = Path.Combine(_tokenDir, "softhsm2.conf");
 
         Directory.CreateDirectory(_tokenDir);
@@ -80,16 +83,17 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
             return;
         }
 
-        var slot = await DetectSoftHsmSlot();
-        if (string.IsNullOrEmpty(slot))
+        _pkcs11Slot = await DetectSoftHsmSlot();
+        if (string.IsNullOrEmpty(_pkcs11Slot))
         {
             _prerequisitesAvailable = false;
             _prerequisitesChecked = true;
             return;
         }
 
-        var pkcs11CfgContent = $"name = SoftHSM\nlibrary = /usr/lib/softhsm/libsofthsm2.so\nslot = {slot}\n";
-        await File.WriteAllTextAsync(_pkcs11Cfg, pkcs11CfgContent);
+        await File.WriteAllTextAsync(
+            _pkcs11Config,
+            $"name = SealForge\nlibrary = /usr/lib/softhsm/libsofthsm2.so\nslot = {_pkcs11Slot}\n");
 
         // Do NOT set SOFTHSM2_CONF process-wide — it races with other
         // SoftHSM fixtures in parallel xUnit collections.
@@ -122,6 +126,7 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
         {
             "/tmp/jsign.jar",
             "/opt/jsign.jar",
+            "/tmp/jsign-7.5.jar",
             "/tmp/jsign-7.4.jar"
         };
         foreach (var c in candidates)
@@ -210,12 +215,22 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     private async Task<(string stdout, string stderr, int exitCode)> RunJsignAsync(string filePath)
     {
-        var args = $"-jar \"{_jsignJarPath}\" " +
-                   $"--keystore \"{_pkcs11Cfg}\" " +
-                   $"--storetype PKCS11 " +
-                   $"--alias \"sealforge-test-cert\" " +
-                   $"--storepass \"file:{_pinFile}\" " +
-                   $"\"{filePath}\"";
+        // Use the worker's command builder so this E2E path exercises the same
+        // SunPKCS11 configuration-file and certificate-label alias handling
+        // as production signing.
+        var options = new JsignOptions
+        {
+            ExecutablePath = "java",
+            Pkcs11ModulePath = "/usr/lib/softhsm/libsofthsm2.so",
+            Pkcs11Slot = _pkcs11Slot,
+            Pkcs11ConfigPath = _pkcs11Config,
+            CertificateLabel = "sealforge-test-cert",
+            CertificateThumbprint = "soft-hsm-test-thumbprint",
+            PinSecretFilePath = _pinFile
+        };
+        var process = new JsignCommandBuilder()
+            .BuildSignProcess(filePath, ArtifactType.Exe, options);
+        var args = $"-jar \"{_jsignJarPath}\" {process.Arguments}";
 
         // Pass SOFTHSM2_CONF explicitly so Jsign/PKCS#11 picks up the
         // correct token configuration even when other fixtures run in parallel.

@@ -64,15 +64,18 @@ Place the module at `./pkcs11/<name>.so` and set:
 ```env
 # .env
 PKCS11_MODULE=/usr/lib/pkcs11/<name>.so
-# WORKER_CERT_THUMBPRINT=<thumbprint>   # recommended; see JSIGN_ALIAS below
+# WORKER_CERT_THUMBPRINT=<thumbprint>   # worker maps it to the token CKA_LABEL
+# WORKER_CERT_LABEL=<label>               # optional explicit certificate label
+# PKCS11_CONFIG=/usr/lib/pkcs11/pkcs11.cfg # optional SunPKCS11 config file
 # WORKER_TIMESTAMP_URL=                 # empty for the smoke test is fine
 ```
 
-If `WORKER_CERT_THUMBPRINT` is set it is used as the Jsign alias (matching
-the worker's production behaviour). If it is not set, the script uses the
-first certificate label discovered on the token. You can force a specific
-certificate with `JSIGN_ALIAS=<label>` (the certificate's label on the
-token, e.g. what `pkcs11-tool --list-objects --type cert` shows).
+The worker always passes the certificate's PKCS#11 `CKA_LABEL` as Jsign's
+`--alias`. If `WORKER_CERT_THUMBPRINT` is set, the worker reads certificate
+objects and maps the matching SHA-1 thumbprint to that label. Set
+`WORKER_CERT_LABEL` when the token does not allow certificate-value reads.
+The smoke script accepts `JSIGN_ALIAS=<label>` as an explicit one-run override;
+otherwise it discovers the first certificate label with `pkcs11-tool`.
 
 ## Linux (Docker Engine)
 
@@ -170,7 +173,8 @@ not load the module or no token is present:
 - Alias: if the certificate is not selected, set `JSIGN_ALIAS` to the
   certificate label on the token
   (`pkcs11-tool --module <module> --list-objects --type cert`), or set
-  `WORKER_CERT_THUMBPRINT`.
+  `WORKER_CERT_LABEL` when the token hides certificate values. A configured
+  `WORKER_CERT_THUMBPRINT` is resolved to the label by the worker.
 - `slotListIndex is 0 but token only has 0 slots`: the module loaded but no
   reader/token is visible to pcscd — see the first bullet.
 - Timestamp: the smoke test runs without a timestamp URL unless

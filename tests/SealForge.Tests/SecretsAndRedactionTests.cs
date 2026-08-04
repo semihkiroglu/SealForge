@@ -584,6 +584,8 @@ public class JsignCommandBuilderPinSecurityTests
     {
         ExecutablePath = "/usr/local/bin/jsign",
         Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        Pkcs11Slot = "0",
+        CertificateLabel = "sealforge-test-cert",
         CertificateThumbprint = "ABC123DEF456",
         PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
@@ -621,6 +623,8 @@ public class JsignCommandBuilderPinSecurityTests
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = null,
             TimestampUrl = "http://timestamp.digicert.com"
@@ -638,6 +642,8 @@ public class JsignCommandBuilderPinSecurityTests
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -682,6 +688,8 @@ public class JsignCommandBuilderPinSecurityTests
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = null
