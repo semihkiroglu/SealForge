@@ -57,6 +57,10 @@ public static class AuditEventTypes
     public const string SigningPipelineCompleted = "SigningPipelineCompleted";
     public const string TokenSoftLock = "TokenSoftLock";
     public const string JobBlockedByTokenState = "JobBlockedByTokenState";
+    public const string JobAwaitingAdminApproval = "JobAwaitingAdminApproval";
+    public const string PinProvisioned = "PinProvisioned";
+    public const string PinProvisioningFailed = "PinProvisioningFailed";
+    public const string PinZeroized = "PinZeroized";
     public const string PasswordResetCodeGenerated = "PasswordResetCodeGenerated";
     public const string PasswordResetCodeGeneratedDenied = "PasswordResetCodeGeneratedDenied";
     public const string PasswordChanged = "PasswordChanged";

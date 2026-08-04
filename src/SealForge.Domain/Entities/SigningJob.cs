@@ -186,6 +186,34 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "BlockedByTokenState"));
     }
 
+    /// <summary>
+    /// Holds a job until an administrator provisions a usable PIN. The worker
+    /// must not retry the signing pipeline while the PIN is unavailable.
+    /// </summary>
+    public void AwaitAdminApproval(string reason)
+    {
+        if (Status != SigningJobStatus.Queued && Status != SigningJobStatus.Processing)
+            throw new InvalidOperationException($"Cannot await admin approval in status {Status}.");
+
+        Status = SigningJobStatus.AwaitingAdminApproval;
+        FailureReason = SensitiveDataSanitizer.Sanitize(reason);
+        ReleaseLease();
+        _events.Add(new ValueObjects.JobEvent(Id, "AwaitingAdminApproval", FailureReason));
+    }
+
+    /// <summary>
+    /// Re-queues a job after a usable PIN becomes available.
+    /// </summary>
+    public void RequeueAfterAdminApproval()
+    {
+        if (Status != SigningJobStatus.AwaitingAdminApproval)
+            throw new InvalidOperationException($"Cannot requeue job in status {Status}.");
+
+        Status = SigningJobStatus.Queued;
+        FailureReason = null;
+        _events.Add(new ValueObjects.JobEvent(Id, "RequeuedAfterAdminApproval"));
+    }
+
     public void Cancel()
     {
         if (Status == SigningJobStatus.ReadyForDownload ||

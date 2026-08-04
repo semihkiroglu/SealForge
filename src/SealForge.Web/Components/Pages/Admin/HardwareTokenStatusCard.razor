@@ -1,10 +1,13 @@
 @using Microsoft.AspNetCore.Authorization
 @using SealForge.Application.Dtos
+@using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject WorkerTokenStatusService WorkerTokenStatusService
 @inject WorkerPinSecretService WorkerPinSecretService
+@inject IAdminActionAuthorizationService AdminAuth
+@inject IAuditService AuditService
 @inject IJSRuntime JS
 
 <MudPaper Class="pa-6 mt-6" Elevation="1" data-testid="hardware-token-status">
@@ -71,6 +74,12 @@
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
                 PIN, WebCrypto ile tarayıcıda şifrelenir; sunucuya yalnızca RSA-OAEP/AES-GCM zarfı gönderilir.
             </MudText>
+            @if (!string.IsNullOrWhiteSpace(tokenStatus.PinLifecycleReason))
+            {
+                <MudAlert Severity="@(tokenStatus.PinZeroized || !tokenStatus.PinConfigured ? Severity.Warning : Severity.Info)" Dense="true" Class="mt-3">
+                    @tokenStatus.PinLifecycleReason
+                </MudAlert>
+            }
             <div class="d-flex align-center gap-3 mt-3">
                 <input id="sealforge-token-pin"
                        type="password"
@@ -109,11 +118,20 @@
     </MudButton>
 </MudPaper>
 
+<MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private HardwareTokenStatusResponse? tokenStatus;
     private bool isTokenStatusLoading;
     private bool isPinSaving;
     private string? pinMessage;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "provisioning the token PIN";
+    private Func<Task>? _pendingMfaAction;
 
     private string TokenStatusLabel => tokenStatus?.Status switch
     {
@@ -141,11 +159,17 @@
     private string PinStatusLabel => tokenStatus is null
         ? "Loading..."
         : tokenStatus.PinZeroized
-            ? "PIN required — re-enter"
+            ? "PIN zeroized — re-enter"
             : string.Equals(tokenStatus.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase)
                 ? tokenStatus.EncryptedPinBlobPresent && tokenStatus.PinConfigured
-                    ? "Encrypted PIN ready"
-                    : "PIN required — re-enter"
+                    ? tokenStatus.PinPersistenceEnabled
+                        ? "PIN stored (persist)"
+                        : "PIN stored (session only)"
+                    : !tokenStatus.PinConfigured
+                        ? tokenStatus.PinLifecycleReason?.Contains("re-entry", StringComparison.OrdinalIgnoreCase) == true
+                            ? "PIN required — re-enter"
+                            : "PIN required"
+                        : "PIN required"
                 : tokenStatus.Status == HardwareTokenStatus.Unavailable
                     ? "Unavailable"
                     : !tokenStatus.PinSecretFileConfigured
@@ -198,14 +222,56 @@
 
     private async Task StoreEncryptedPin()
     {
+        if (isPinSaving)
+            return;
+
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            pinMessage = "Current administrator authentication is required to provision the token PIN.";
+            return;
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            _pendingMfaAction = StoreEncryptedPinCore;
+            _mfaActionDescription = "provisioning the token PIN";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        await StoreEncryptedPinCore();
+    }
+
+    private async Task StoreEncryptedPinCore()
+    {
         isPinSaving = true;
         pinMessage = null;
+        PinPublicKeyResponse? publicKey = null;
+        AdminActionAuthorization? authorization = null;
         try
         {
-            var publicKey = await WorkerPinSecretService.GetPublicKeyAsync();
+            // Re-check the step-up immediately before the external side effect.
+            authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin ||
+                !authorization.IsMfaAuthenticated ||
+                !authorization.IsMfaFresh ||
+                string.IsNullOrWhiteSpace(authorization.AdminUserId))
+            {
+                pinMessage = "Fresh MFA verification is required to provision the token PIN.";
+                return;
+            }
+
+            publicKey = await WorkerPinSecretService.GetPublicKeyAsync();
             if (publicKey is null)
             {
                 pinMessage = "Worker public key is unavailable.";
+                await RecordPinAuditAsync(
+                    authorization,
+                    AuditEventTypes.PinProvisioningFailed,
+                    AuditOutcomes.Failure,
+                    keyId: null,
+                    keyVersion: null);
                 return;
             }
 
@@ -221,11 +287,22 @@
                 ? "Encrypted PIN stored successfully."
                 : result.Message ?? "Encrypted PIN could not be stored.";
 
+            await RecordPinAuditAsync(
+                authorization,
+                result.Success ? AuditEventTypes.PinProvisioned : AuditEventTypes.PinProvisioningFailed,
+                result.Success ? AuditOutcomes.Success : AuditOutcomes.Failure,
+                publicKey.KeyId,
+                $"{publicKey.Algorithm}/{publicKey.KeySizeBits}");
+
             if (result.Success)
                 await RefreshTokenStatus();
         }
         catch (JSException exception)
         {
+            await TryRecordPinAuditAsync(
+                authorization,
+                AuditEventTypes.PinProvisioningFailed,
+                publicKey);
             // The JS helper emits only sanitized validation/availability errors;
             // do not copy any input value into the UI message.
             pinMessage = exception.Message.Contains("required", StringComparison.OrdinalIgnoreCase)
@@ -234,13 +311,94 @@
         }
         catch (HttpRequestException)
         {
+            await TryRecordPinAuditAsync(
+                authorization,
+                AuditEventTypes.PinProvisioningFailed,
+                publicKey);
             pinMessage = "Worker encrypted PIN store is unavailable.";
+        }
+        catch
+        {
+            await TryRecordPinAuditAsync(
+                authorization,
+                AuditEventTypes.PinProvisioningFailed,
+                publicKey);
+            pinMessage = "PIN provisioning or its audit record could not be completed.";
         }
         finally
         {
             isPinSaving = false;
             await ClearPinInput();
         }
+    }
+
+    private async Task TryRecordPinAuditAsync(
+        AdminActionAuthorization? authorization,
+        string eventType,
+        PinPublicKeyResponse? publicKey)
+    {
+        if (authorization is null)
+            return;
+
+        try
+        {
+            await RecordPinAuditAsync(
+                authorization,
+                eventType,
+                AuditOutcomes.Failure,
+                publicKey?.KeyId,
+                publicKey is null ? null : $"{publicKey.Algorithm}/{publicKey.KeySizeBits}");
+        }
+        catch
+        {
+            // The provisioning error is already surfaced; never leak audit internals.
+        }
+    }
+
+    private async Task RecordPinAuditAsync(
+        AdminActionAuthorization authorization,
+        string eventType,
+        string outcome,
+        string? keyId,
+        string? keyVersion)
+    {
+        Guid? actorUserId = Guid.TryParse(authorization.AdminUserId, out var parsedUserId)
+            ? parsedUserId
+            : null;
+        await AuditService.RecordAuditAsync(new AuditRecord(
+            Category: "TokenPin",
+            EventType: eventType,
+            Outcome: outcome,
+            ActorType: AuditActorTypes.AdminUser,
+            ActorUserId: actorUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["keyId"] = keyId ?? "unavailable",
+                ["keyVersion"] = keyVersion ?? "unavailable",
+                ["envelopeVersion"] = 1
+            }));
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        _showMfaReVerification = false;
+        if (pendingAction is not null)
+            await pendingAction();
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        _mfaActionDescription = "provisioning the token PIN";
+        return Task.CompletedTask;
     }
 
     private async Task ClearPinInput()

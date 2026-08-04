@@ -258,14 +258,19 @@ public class HealthWarningService : IHealthWarningService
             }
 
             // ── PIN secret provider checks ──────────────────────
-            if (snapshot.PinZeroized ||
+            var pinRequiresReentry = snapshot.PinZeroized ||
+                string.Equals(snapshot.SigningReadiness?.ReasonCode, "PIN_REQUIRED_REENTRY", StringComparison.Ordinal) ||
+                !string.IsNullOrWhiteSpace(snapshot.PinLifecycleReason) &&
+                snapshot.PinLifecycleReason.Contains("re-entry", StringComparison.OrdinalIgnoreCase);
+            if (pinRequiresReentry ||
                 (string.Equals(snapshot.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase) &&
                  !snapshot.EncryptedPinBlobPresent))
             {
                 warnings.Add(new HealthWarning
                 {
                     Code = "PIN_REQUIRED_REENTRY",
-                    Message = "PIN required — re-enter it in the token review panel. The worker has no usable encrypted PIN material.",
+                    Message = snapshot.PinLifecycleReason ??
+                        "PIN required — re-enter it in the token review panel. The worker has no usable encrypted PIN material.",
                     Severity = HealthWarningSeverity.Critical
                 });
             }

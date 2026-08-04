@@ -317,6 +317,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
 
             return new RuntimeConfigurationSnapshot(
                 ParseBoolean(Read(RuntimeConfigurationDefaults.DebugRetentionKey), defaults.DebugRetention),
+                ParseBoolean(Read(RuntimeConfigurationDefaults.PinPersistKey), defaults.PinPersist),
                 ParseMinutes(Read(RuntimeConfigurationDefaults.NeverDownloadedTtlKey),
                     RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes,
                     RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes,

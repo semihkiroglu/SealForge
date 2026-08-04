@@ -8,14 +8,18 @@ namespace SealForge.Worker.Jsign;
 
 /// <summary>
 /// Configuration for the worker-owned encrypted PIN blob and RAM-backed lease
-/// directory. The private RSA key is intentionally not part of this options
-/// object and is never serialized or persisted by this implementation.
+/// directory. Persisting the RSA key is opt-in and is controlled at runtime by
+/// the token.pin_persist runtime configuration value.
 /// </summary>
 public sealed class EncryptedPinStoreOptions
 {
     public string BlobPath { get; init; } = "/var/lib/sealforge/pin/encrypted-pin.blob";
 
+    public string? KeyPath { get; init; }
+
     public string LeaseDirectory { get; init; } = "/dev/shm/sealforge-leases";
+
+    public bool PersistKey { get; init; }
 }
 
 /// <summary>
@@ -24,8 +28,10 @@ public sealed class EncryptedPinStoreOptions
 /// The browser generates a random AES-256 key, encrypts the PIN with AES-GCM,
 /// and wraps that AES key with this worker's RSA-2048 public key. AES-GCM's
 /// authentication tag detects tampering; RSA-OAEP protects the wrapped key.
-/// Only the public SPKI key crosses the worker boundary. The private key stays
-/// in this process memory for the lifetime of the worker.
+/// Only the public SPKI key crosses the worker boundary. By default the private
+/// key stays in this process memory for the lifetime of the worker. When the
+/// token.pin_persist runtime setting is enabled, the PKCS#8 private key is kept
+/// in the worker-owned secret volume with owner-read-only permissions.
 /// </summary>
 public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 {
@@ -34,6 +40,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     private const int GcmNonceSizeBytes = 12;
     private const int GcmTagSizeBytes = 16;
     private const int MaxBlobBytes = 128 * 1024;
+    private const int MaxPrivateKeyBytes = 64 * 1024;
     private const string SecretName = "token_pin";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -42,15 +49,25 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         WriteIndented = false
     };
 
-    private readonly RSA _privateKey;
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
     private readonly string _blobPath;
     private readonly string _blobDirectory;
+    private readonly string _keyPath;
+    private readonly string _keyDirectory;
+    private readonly bool _defaultPersistKey;
     private readonly SecretFileMaterializer _materializer;
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _stateGate = new(1, 1);
+    private RSA? _privateKey;
+    private PinPublicKeyResponse? _publicKey;
+    private bool _persistKeyEnabled;
+    private bool _initialized;
     private bool _zeroized;
     private bool _disposed;
 
-    public EncryptedPinStore(EncryptedPinStoreOptions options)
+    public EncryptedPinStore(
+        EncryptedPinStoreOptions options,
+        IRuntimeConfigurationService? runtimeConfiguration = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (string.IsNullOrWhiteSpace(options.BlobPath))
@@ -61,24 +78,34 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         _blobPath = Path.GetFullPath(options.BlobPath);
         _blobDirectory = Path.GetDirectoryName(_blobPath)
             ?? throw new ArgumentException("The encrypted PIN blob path must include a directory.", nameof(options));
+        _keyPath = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(options.KeyPath)
+                ? Path.Combine(_blobDirectory, "private-key.der")
+                : options.KeyPath);
+        _keyDirectory = Path.GetDirectoryName(_keyPath)
+            ?? throw new ArgumentException("The private key path must include a directory.", nameof(options));
+        _defaultPersistKey = options.PersistKey;
+        _runtimeConfiguration = runtimeConfiguration;
         Directory.CreateDirectory(_blobDirectory);
         EnsureUnixMode(
             _blobDirectory,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Directory.CreateDirectory(_keyDirectory);
+        EnsureUnixMode(
+            _keyDirectory,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         _materializer = new SecretFileMaterializer(options.LeaseDirectory);
-        _privateKey = RSA.Create(2048);
-        var publicKey = _privateKey.ExportSubjectPublicKeyInfo();
-        var keyId = Convert.ToHexString(SHA256.HashData(publicKey))[..16];
-        PublicKey = new PinPublicKeyResponse(
-            KeyId: keyId,
-            Algorithm: "RSA-OAEP-SHA256",
-            KeySizeBits: _privateKey.KeySize,
-            PublicKeySpkiBase64: Convert.ToBase64String(publicKey));
-        CryptographicOperations.ZeroMemory(publicKey);
     }
 
-    public PinPublicKeyResponse PublicKey { get; }
+    public PinPublicKeyResponse PublicKey
+    {
+        get
+        {
+            EnsureReadySynchronously();
+            return _publicKey!;
+        }
+    }
 
     public async Task StoreEncryptedBlobAsync(
         EncryptedPinBlob blob,
@@ -87,6 +114,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(blob);
         cancellationToken.ThrowIfCancellationRequested();
+        await EnsureReadyAsync(cancellationToken);
 
         ValidateEnvelope(blob);
         var plaintext = DecryptEnvelope(blob);
@@ -119,6 +147,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     {
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
+        await EnsureReadyAsync(cancellationToken);
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
             return null;
 
@@ -142,11 +171,12 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
     {
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
+        await EnsureReadyAsync(cancellationToken);
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
         {
             return new SecretFileLeaseStatus(
                 false, false, false, false, false, false, true, false,
-                "encrypted-blob", "UNKNOWN_SECRET");
+                "encrypted-blob", "UNKNOWN_SECRET", _persistKeyEnabled);
         }
 
         var zeroized = false;
@@ -159,7 +189,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         {
             return new SecretFileLeaseStatus(
                 true, false, false, false, false, false, true, zeroized,
-                "encrypted-blob", zeroized ? "PIN_ZEROIZED" : "BLOB_MISSING");
+                "encrypted-blob", zeroized ? "PIN_ZEROIZED" : "BLOB_MISSING", _persistKeyEnabled);
         }
 
         try
@@ -168,7 +198,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             {
                 return new SecretFileLeaseStatus(
                     true, true, false, false, false, false, true, zeroized,
-                    "encrypted-blob", "SYMLINK_NOT_ALLOWED");
+                    "encrypted-blob", "SYMLINK_NOT_ALLOWED", _persistKeyEnabled);
             }
 
             var info = new FileInfo(_blobPath);
@@ -228,36 +258,38 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                     ? null
                     : zeroized
                         ? "PIN_ZEROIZED"
-                        : "BLOB_INVALID_OR_TAMPERED");
+                        : "BLOB_INVALID_OR_TAMPERED",
+                IsPersistent: _persistKeyEnabled);
         }
         catch (JsonException)
         {
             return new SecretFileLeaseStatus(
                 true, true, true, IsOwnerOnly(new FileInfo(_blobPath)), true, false,
-                true, zeroized, "encrypted-blob", "BLOB_INVALID_OR_TAMPERED");
+                true, zeroized, "encrypted-blob", "BLOB_INVALID_OR_TAMPERED", _persistKeyEnabled);
         }
         catch (UnauthorizedAccessException)
         {
             return new SecretFileLeaseStatus(
                 true, true, false, false, false, false, true, zeroized,
-                "encrypted-blob", "BLOB_NOT_READABLE");
+                "encrypted-blob", "BLOB_NOT_READABLE", _persistKeyEnabled);
         }
         catch (IOException)
         {
             return new SecretFileLeaseStatus(
                 true, true, false, false, false, false, true, zeroized,
-                "encrypted-blob", "BLOB_NOT_READABLE");
+                "encrypted-blob", "BLOB_NOT_READABLE", _persistKeyEnabled);
         }
     }
 
-    public Task ZeroizeAsync(
+    public async Task ZeroizeAsync(
         string secretName,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
+        await EnsureReadyAsync(cancellationToken);
         if (!string.Equals(secretName, SecretName, StringComparison.Ordinal))
-            return Task.CompletedTask;
+            return;
 
         try
         {
@@ -278,7 +310,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             _zeroized = true;
         }
 
-        return Task.CompletedTask;
+        return;
     }
 
     public Task<SecretFileLease> MaterializeAsync(
@@ -293,7 +325,177 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             return;
 
         _disposed = true;
-        _privateKey.Dispose();
+        _privateKey?.Dispose();
+        _stateGate.Dispose();
+    }
+
+    private void EnsureReadySynchronously()
+    {
+        ThrowIfDisposed();
+        EnsureReadyAsync(CancellationToken.None).GetAwaiter().GetResult();
+    }
+
+    private async Task EnsureReadyAsync(CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+
+        var persistKey = _defaultPersistKey;
+        if (_runtimeConfiguration is not null)
+        {
+            try
+            {
+                persistKey = (await _runtimeConfiguration.RefreshAsync(cancellationToken)).PinPersist;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                persistKey = _runtimeConfiguration.Current.PinPersist;
+            }
+        }
+
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_initialized)
+            {
+                await InitializeKeyAsync(persistKey, cancellationToken);
+            }
+            else if (_persistKeyEnabled != persistKey)
+            {
+                await SetPersistenceModeAsync(persistKey, cancellationToken);
+            }
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    private async Task InitializeKeyAsync(
+        bool persistKey,
+        CancellationToken cancellationToken)
+    {
+        var persistedKey = persistKey ? TryLoadPersistedKey() : null;
+        var loadedPersistedKey = persistedKey is not null;
+
+        if (!loadedPersistedKey)
+        {
+            // A stale key file must never survive an opt-out or a failed load.
+            DeletePersistedKey();
+            persistedKey = RSA.Create(2048);
+        }
+
+        _privateKey = persistedKey;
+        _persistKeyEnabled = persistKey;
+        _initialized = true;
+        UpdatePublicKey();
+
+        if (persistKey && !loadedPersistedKey)
+            await PersistPrivateKeyAsync(cancellationToken);
+    }
+
+    private async Task SetPersistenceModeAsync(
+        bool persistKey,
+        CancellationToken cancellationToken)
+    {
+        if (persistKey)
+        {
+            await PersistPrivateKeyAsync(cancellationToken);
+        }
+        else
+        {
+            DeletePersistedKey();
+        }
+
+        _persistKeyEnabled = persistKey;
+    }
+
+    private void DeletePersistedKey()
+    {
+        if (Directory.Exists(_keyPath))
+            throw new InvalidOperationException("Persisted PIN private key path is a directory.");
+
+        if (!File.Exists(_keyPath))
+            return;
+
+        File.Delete(_keyPath);
+        if (File.Exists(_keyPath))
+            throw new IOException("Persisted PIN private key could not be removed.");
+    }
+
+    private void UpdatePublicKey()
+    {
+        var publicKey = _privateKey!.ExportSubjectPublicKeyInfo();
+        try
+        {
+            var keyId = Convert.ToHexString(SHA256.HashData(publicKey))[..16];
+            _publicKey = new PinPublicKeyResponse(
+                KeyId: keyId,
+                Algorithm: "RSA-OAEP-SHA256",
+                KeySizeBits: _privateKey.KeySize,
+                PublicKeySpkiBase64: Convert.ToBase64String(publicKey));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(publicKey);
+        }
+    }
+
+    private RSA? TryLoadPersistedKey()
+    {
+        RSA? key = null;
+        try
+        {
+            if (!File.Exists(_keyPath) || IsSymlink(_keyPath))
+                return null;
+
+            var info = new FileInfo(_keyPath);
+            if (info.Length <= 0 || info.Length > MaxPrivateKeyBytes || !IsOwnerReadOnly(info))
+                return null;
+
+            var bytes = File.ReadAllBytes(_keyPath);
+            try
+            {
+                key = RSA.Create();
+                key.ImportPkcs8PrivateKey(bytes, out _);
+                return key;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+            }
+        }
+        catch (CryptographicException)
+        {
+            key?.Dispose();
+            return null;
+        }
+        catch (IOException)
+        {
+            key?.Dispose();
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            key?.Dispose();
+            return null;
+        }
+    }
+
+    private async Task PersistPrivateKeyAsync(CancellationToken cancellationToken)
+    {
+        var bytes = _privateKey!.ExportPkcs8PrivateKey();
+        try
+        {
+            await WritePrivateKeyAtomicallyAsync(bytes, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
     }
 
     private async Task WriteAtomicallyAsync(
@@ -332,6 +534,48 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
                 throw new InvalidOperationException("Encrypted PIN blob symlinks are not allowed.");
             File.Move(temporaryPath, _blobPath, overwrite: true);
             EnsureUnixMode(_blobPath, UnixFileMode.UserRead);
+        }
+        finally
+        {
+            TryDelete(temporaryPath);
+        }
+    }
+
+    private async Task WritePrivateKeyAtomicallyAsync(
+        byte[] serialized,
+        CancellationToken cancellationToken)
+    {
+        if (serialized.Length <= 0 || serialized.Length > MaxPrivateKeyBytes)
+            throw new InvalidOperationException("Persisted PIN private key is invalid.");
+
+        var temporaryPath = Path.Combine(
+            _keyDirectory,
+            $".private-key-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            var streamOptions = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = FileOptions.SequentialScan | FileOptions.Asynchronous
+            };
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                streamOptions.UnixCreateMode = UnixFileMode.UserRead;
+
+            await using (var stream = new FileStream(temporaryPath, streamOptions))
+            {
+                await stream.WriteAsync(serialized, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+                stream.Flush(flushToDisk: true);
+            }
+
+            EnsureUnixMode(temporaryPath, UnixFileMode.UserRead);
+            if (File.Exists(_keyPath) && IsSymlink(_keyPath))
+                throw new InvalidOperationException("Persisted PIN private key symlinks are not allowed.");
+            File.Move(temporaryPath, _keyPath, overwrite: true);
+            EnsureUnixMode(_keyPath, UnixFileMode.UserRead);
         }
         finally
         {
@@ -427,7 +671,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
         var ciphertext = Convert.FromBase64String(blob.Ciphertext);
         try
         {
-            if (wrappedKey.Length != _privateKey.KeySize / 8 ||
+            if (wrappedKey.Length != _privateKey!.KeySize / 8 ||
                 nonce.Length != GcmNonceSizeBytes ||
                 ciphertext.Length <= GcmTagSizeBytes)
             {
@@ -453,7 +697,7 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
 
         try
         {
-            aesKey = _privateKey.Decrypt(wrappedKey, RSAEncryptionPadding.OaepSHA256);
+            aesKey = _privateKey!.Decrypt(wrappedKey, RSAEncryptionPadding.OaepSHA256);
             if (aesKey.Length != AesKeySizeBytes)
                 throw new CryptographicException("Encrypted PIN blob key length is invalid.");
 
@@ -501,6 +745,23 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             UnixFileMode.OtherRead |
             UnixFileMode.OtherWrite |
             UnixFileMode.OtherExecute)) == 0;
+    }
+
+    private static bool IsOwnerReadOnly(FileInfo info)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return true;
+
+        var mode = info.UnixFileMode;
+        return (mode & UnixFileMode.UserRead) != 0
+            && (mode & (UnixFileMode.UserWrite |
+                UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead |
+                UnixFileMode.GroupWrite |
+                UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead |
+                UnixFileMode.OtherWrite |
+                UnixFileMode.OtherExecute)) == 0;
     }
 
     private static bool IsSymlink(string path)

@@ -70,6 +70,29 @@ public class SigningJobQueueService
     }
 
     /// <summary>
+    /// Re-queues jobs held for admin approval after the worker confirms that a
+    /// usable PIN is available. No job is re-queued while the caller's PIN
+    /// preflight is unavailable, preventing a hot retry loop.
+    /// </summary>
+    public async Task<int> RequeueAwaitingAdminApprovalJobsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var jobs = await _context.SigningJobs
+            .Where(j => j.Status == SigningJobStatus.AwaitingAdminApproval)
+            .OrderBy(j => j.CreatedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+
+        foreach (var job in jobs)
+            job.RequeueAfterAdminApproval();
+
+        if (jobs.Count > 0)
+            await _context.SaveChangesAsync(cancellationToken);
+
+        return jobs.Count;
+    }
+
+    /// <summary>
     /// Renew/extend a lease. Only the worker that holds the lease can renew.
     /// </summary>
     public async Task<bool> TryRenewLeaseAsync(

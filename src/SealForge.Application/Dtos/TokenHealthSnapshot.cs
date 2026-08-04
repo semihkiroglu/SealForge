@@ -29,4 +29,6 @@ public sealed record TokenHealthSnapshot(
     string? PinStorageMode = null,
     bool EncryptedPinBlobPresent = false,
     bool PinZeroized = false,
-    bool SwapActive = false);
+    bool SwapActive = false,
+    bool PinPersistenceEnabled = false,
+    string? PinLifecycleReason = null);

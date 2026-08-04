@@ -473,7 +473,9 @@ public sealed class HardwareTokenStatusProbe
             CertificateThumbprintConfigured: certificateThumbprintConfigured,
             SigningReadiness: signingReadiness,
             Pkcs11ModulePath: pkcs11ModulePath,
-            SwapActive: swapActive);
+            SwapActive: swapActive,
+            PinPersistenceEnabled: pinStatus.IsPersistent,
+            PinLifecycleReason: GetPinLifecycleReason(pinStatus));
     }
 
     private static HardwareTokenStatus DeriveLegacyStatus(
@@ -575,11 +577,17 @@ public sealed class HardwareTokenStatusProbe
         if (!pinStatus.Configured || !pinStatus.Exists || !pinStatus.Readable ||
             !pinStatus.HasContent || !pinStatus.Available)
         {
-            var reasonCode = pinStatus.IsZeroized
+            var encryptedBlobNeedsReentry = pinStatus.IsEncryptedStore &&
+                pinStatus.Exists && pinStatus.HasContent && !pinStatus.Available;
+            var reasonCode = pinStatus.IsZeroized || encryptedBlobNeedsReentry
                 ? "PIN_REQUIRED_REENTRY"
                 : "PIN_SECRET_MISSING";
             var reason = pinStatus.IsZeroized
-                ? "PIN required — re-enter it in the token review panel."
+                ? "PIN zeroized — re-enter it in the token review panel."
+                : encryptedBlobNeedsReentry && !pinStatus.IsPersistent
+                    ? "PIN required — worker restarted with an ephemeral RSA key; re-enter it in the token review panel."
+                    : encryptedBlobNeedsReentry
+                        ? "PIN required — persisted PIN key/blob could not be opened; re-enter it in the token review panel."
                 : "PIN secret provider is not configured or the secret file is inaccessible.";
             return Blocked(reasonCode, reason);
         }
@@ -627,6 +635,28 @@ public sealed class HardwareTokenStatusProbe
 
     private static SigningReadinessStatus Blocked(string reasonCode, string reason)
         => new(SigningReadinessState.Blocked, reasonCode, reason);
+
+    private static string? GetPinLifecycleReason(SecretFileLeaseStatus pinStatus)
+    {
+        if (!pinStatus.IsEncryptedStore)
+            return null;
+
+        if (pinStatus.IsZeroized)
+            return "PIN zeroized — re-enter required.";
+
+        if (pinStatus.Exists && pinStatus.HasContent && !pinStatus.Available)
+        {
+            return pinStatus.IsPersistent
+                ? "PIN re-entry required — persisted key/blob is unavailable."
+                : "PIN re-entry required after worker restart — key persistence is disabled.";
+        }
+
+        return pinStatus.Available
+            ? pinStatus.IsPersistent
+                ? "PIN stored (persist)."
+                : "PIN stored for this worker session."
+            : "PIN required — re-enter.";
+    }
 
     private static (List<string> Thumbprints, SigningCertificateStatus? CertStatus) ReadCertificateMetadata(
         ISlot slot,

@@ -83,7 +83,9 @@ builder.Services.AddSingleton<JsignCommandBuilder>();
 
 // ── Encrypted PIN store ──────────────────────────────────────
 // The private RSA-2048 key is generated inside EncryptedPinStore and remains
-// process-local. Only encrypted AES-GCM blobs are written to the mounted store.
+// process-local unless token.pin_persist is enabled. Only encrypted AES-GCM
+// blobs and, when explicitly enabled, the owner-read-only PKCS#8 key are written
+// to the mounted store.
 var encryptedPinStoreOptions = new EncryptedPinStoreOptions
 {
     BlobPath = builder.Configuration["Worker:EncryptedPinStorePath"]
