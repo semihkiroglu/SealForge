@@ -13,16 +13,19 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 {
     private readonly JsignOptions _options;
     private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
+    private readonly WorkerTokenConfigurationResolver? _configurationResolver;
 
     public Pkcs11KeyAccessProvider(
         JsignOptions options,
-        ISecretFileLeaseProvider? secretFileLeaseProvider = null)
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null,
+        WorkerTokenConfigurationResolver? configurationResolver = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _secretFileLeaseProvider = secretFileLeaseProvider
             ?? new LegacyFileSecretLeaseProvider(
                 options.PinSecretFilePath,
                 Path.Combine(Path.GetTempPath(), "sealforge-secret-leases"));
+        _configurationResolver = configurationResolver;
     }
 
     public async Task<KeyAccessResult> SelectKeyAsync(
@@ -30,6 +33,9 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (_configurationResolver is not null)
+            await _configurationResolver.RefreshAsync(cancellationToken);
 
         if (selector is not KeySelector.ThumbprintSelector thumbprintSelector ||
             string.IsNullOrWhiteSpace(thumbprintSelector.Thumbprint))
