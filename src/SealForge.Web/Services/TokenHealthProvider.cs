@@ -23,7 +23,7 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
         _db = db ?? throw new ArgumentNullException(nameof(db));
     }
 
-    public async Task<TokenHealthSnapshot> GetTokenHealthAsync()
+    public async Task<IReadOnlyList<TokenHealthSnapshot>> GetTokenHealthAsync()
     {
         HardwareTokenStatusResponse tokenResponse;
         bool endpointReachable;
@@ -57,7 +57,8 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             // itself will come from other checks.
         }
 
-        return new TokenHealthSnapshot(
+        // V1: single-token list — V2 will expand to multiple tokens.
+        var snapshot = new TokenHealthSnapshot(
             Status: tokenResponse.Status,
             PinSecretFileConfigured: tokenResponse.PinSecretFileConfigured,
             PinSecretFileExists: tokenResponse.PinSecretFileExists,
@@ -77,5 +78,7 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
                 ? null
                 : tokenResponse.CertificateThumbprintConfigured,
             SigningReadiness: tokenResponse.SigningReadiness);
+
+        return new[] { snapshot };
     }
 }

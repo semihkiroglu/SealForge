@@ -99,6 +99,7 @@ public sealed record HardwareTokenStatusResponse(
     HardwareTokenDetails? Token = null,
     bool CertificateThumbprintConfigured = false,
     SigningReadinessStatus? SigningReadiness = null,
+    string? Pkcs11ModulePath = null,
     [property: JsonIgnore] bool IsTransportFailure = false)
 {
     public static HardwareTokenStatusResponse Unavailable(string message)

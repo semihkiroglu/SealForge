@@ -69,9 +69,10 @@ public sealed class HardwareTokenStatusProbeTests
                 File.SetUnixFileMode(pinPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
 
+            var modulePath = Path.Combine(root, "missing-pkcs11.so");
             var probe = CreateProbe(new JsignOptions
             {
-                Pkcs11ModulePath = Path.Combine(root, "missing-pkcs11.so"),
+                Pkcs11ModulePath = modulePath,
                 CertificateThumbprint = "AA:BB",
                 PinSecretFilePath = pinPath
             });
@@ -102,7 +103,10 @@ public sealed class HardwareTokenStatusProbeTests
 
             Assert.DoesNotContain("test-pin", status.Message, StringComparison.OrdinalIgnoreCase);
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            Assert.DoesNotContain(root, json, StringComparison.Ordinal);
+            // Module path is a deploy-time setting surfaced for the read-only
+            // health display — it is not a secret. PIN path and value must
+            // never leak (E-CLEANUP contract).
+            Assert.Contains(modulePath, json, StringComparison.Ordinal);
             Assert.DoesNotContain(pinPath, json, StringComparison.Ordinal);
             Assert.DoesNotContain("test-pin", json, StringComparison.OrdinalIgnoreCase);
         }
@@ -138,8 +142,9 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
 
             var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            Assert.DoesNotContain(root, json, StringComparison.Ordinal);
-            Assert.DoesNotContain(modulePath, json, StringComparison.Ordinal);
+            // Same contract as the missing-module test: module path is
+            // surfaced for the read-only health display, secrets never leak.
+            Assert.Contains(modulePath, json, StringComparison.Ordinal);
         }
         finally
         {

@@ -40,26 +40,60 @@ public class HealthWarningService : IHealthWarningService
         // ── Dynamic: Token-health warnings (real data) ─────────
         if (_tokenHealth is not null)
         {
+            IReadOnlyList<Dtos.TokenHealthSnapshot> snapshots;
             try
             {
-                var snapshot = await _tokenHealth.GetTokenHealthAsync();
-                AddTokenHealthWarnings(warnings, snapshot);
+                snapshots = await _tokenHealth.GetTokenHealthAsync();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Provider threw — emit an unreachable-style warning
                 // and continue without crashing the health page.
-                AddTokenHealthWarnings(warnings, new Dtos.TokenHealthSnapshot(
-                    Status: Dtos.HardwareTokenStatus.Unavailable,
-                    PinSecretFileConfigured: false,
-                    PinSecretFileExists: false,
-                    PinSecretFileReadable: false,
-                    PinSecretFileOwnerOnly: false,
-                    PinSecretFileHasContent: false,
-                    CertificateThumbprintMatches: null,
-                    SoftLockedKeyCount: 0,
-                    EndpointReachable: false,
-                    UnreachableMessage: "Unable to reach token status endpoint."));
+                snapshots = new[]
+                {
+                    new Dtos.TokenHealthSnapshot(
+                        Status: Dtos.HardwareTokenStatus.Unavailable,
+                        PinSecretFileConfigured: false,
+                        PinSecretFileExists: false,
+                        PinSecretFileReadable: false,
+                        PinSecretFileOwnerOnly: false,
+                        PinSecretFileHasContent: false,
+                        CertificateThumbprintMatches: null,
+                        SoftLockedKeyCount: 0,
+                        EndpointReachable: false,
+                        UnreachableMessage: "Unable to reach token status endpoint.")
+                };
+            }
+
+            var snapshotList = snapshots as IReadOnlyList<Dtos.TokenHealthSnapshot> ?? snapshots.ToList();
+            for (int i = 0; i < snapshotList.Count; i++)
+            {
+                var snapshot = snapshotList[i];
+                AddTokenHealthWarnings(warnings, snapshot, tokenIndex: i, tokenCount: snapshotList.Count);
+            }
+
+            // ── Aggregated cross-token: soft-locked key count ──
+            // Soft-locked count is per-DB query and identical across snapshots;
+            // take the max to avoid double-counting in multi-token scenarios.
+            int softLockedCount = 0;
+            foreach (var s in snapshotList)
+            {
+                if (s.SoftLockedKeyCount > softLockedCount)
+                    softLockedCount = s.SoftLockedKeyCount;
+            }
+
+            if (softLockedCount > 0)
+            {
+                var message = softLockedCount == 1
+                    ? "1 signing token key access instance is soft-locked and requires admin review for re-enablement."
+                    : $"{softLockedCount} signing token key access instances are soft-locked and require admin review for re-enablement.";
+
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TOKEN_SOFT_LOCK_ADMIN_REVIEW",
+                    Message = message,
+                    Severity = HealthWarningSeverity.Critical
+                });
             }
         }
         else
@@ -164,140 +198,178 @@ public class HealthWarningService : IHealthWarningService
 
     private static void AddTokenHealthWarnings(
         List<HealthWarning> warnings,
-        Dtos.TokenHealthSnapshot snapshot)
+        Dtos.TokenHealthSnapshot snapshot,
+        int tokenIndex,
+        int tokenCount)
     {
+        // Token identification for multi-token messages (V1: tokenCount is always 1, prefix is empty).
+        var tokenId = tokenCount > 1
+            ? FormatTokenId(snapshot, tokenIndex)
+            : string.Empty;
+
         // ── Endpoint unreachable ───────────────────────────────
         if (!snapshot.EndpointReachable)
         {
+            var message = snapshot.UnreachableMessage
+                ?? "Unable to reach token status endpoint — hardware token health cannot be assessed.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
+
             warnings.Add(new HealthWarning
             {
                 Code = "TOKEN_STATUS_UNAVAILABLE",
-                Message = snapshot.UnreachableMessage
-                    ?? "Unable to reach token status endpoint — hardware token health cannot be assessed.",
+                Message = message,
                 Severity = HealthWarningSeverity.Warning
             });
             // When unreachable, we cannot evaluate PIN / token / thumbprint
-            // or signing-tool readiness; still check soft-locked keys.
-        }
-        else
-        {
-            // ── Signing-tool readiness ─────────────────────────
-            if (!snapshot.JsignAvailable)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "JSIGN_UNAVAILABLE",
-                    Message = "Jsign signing tool (jsign) is not found or not executable on the worker. Artifact signing is unavailable.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
-
-            if (!snapshot.VerificationAvailable)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "VERIFICATION_UNAVAILABLE",
-                    Message = "Verification tool is unavailable on the worker (neither osslsigncode nor dotnet verification is usable). Post-sign verification cannot be performed.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
-
-            if (!snapshot.TimestampReachable)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "TIMESTAMP_UNAVAILABLE",
-                    Message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
-
-            // ── PIN secret file checks ─────────────────────────
-            if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
-                || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "PIN_SECRET_MISSING",
-                    Message = "PIN secret provider is not configured or the secret file is inaccessible. Signing operations that require PIN will fail.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
-            else if (snapshot.PinSecretFileExists && snapshot.PinSecretFileReadable
-                     && !snapshot.PinSecretFileOwnerOnly)
-            {
-                // PIN file exists and is readable, but permissions are too broad
-                warnings.Add(new HealthWarning
-                {
-                    Code = "PIN_PERMISSIONS_TOO_BROAD",
-                    Message = "PIN secret file permissions are too broad — tighten them to owner-only. The file must be readable only by the worker process owner.",
-                    Severity = HealthWarningSeverity.Warning
-                });
-            }
-
-            // ── Token-status checks ────────────────────────────
-            // New Workers expose structured component states. Older Workers do
-            // not, so retain the legacy aggregate-status fallback for one
-            // compatibility window.
-            if (snapshot.Pkcs11Module is not null)
-            {
-                AddStructuredTokenStatusWarnings(warnings, snapshot);
-            }
-            else
-            {
-                AddLegacyTokenStatusWarnings(warnings, snapshot.Status);
-            }
-
-            // ── Certificate thumbprint mismatch ────────────────
-            if (snapshot.CertificateThumbprintMatches == false)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "CERT_THUMBPRINT_MISMATCH",
-                    Message = "The token certificate thumbprint does not match the configured signing certificate. Signing operations may fail or produce unexpected results.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
+            // or signing-tool readiness.
+            return;
         }
 
-        // ── Soft-locked key access instances ──────────────────
-        // Evaluate from DB regardless of endpoint reachability.
-        if (snapshot.SoftLockedKeyCount > 0)
+        // ── Signing-tool readiness ─────────────────────────
+        if (!snapshot.JsignAvailable)
         {
-            var message = snapshot.SoftLockedKeyCount == 1
-                ? "1 signing token key access instance is soft-locked and requires admin review for re-enablement."
-                : $"{snapshot.SoftLockedKeyCount} signing token key access instances are soft-locked and require admin review for re-enablement.";
+            var message = "Jsign signing tool (jsign) is not found or not executable on the worker. Artifact signing is unavailable.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
 
             warnings.Add(new HealthWarning
             {
-                Code = "TOKEN_SOFT_LOCK_ADMIN_REVIEW",
+                Code = "JSIGN_UNAVAILABLE",
+                Message = message,
+                Severity = HealthWarningSeverity.Critical
+            });
+        }
+
+        if (!snapshot.VerificationAvailable)
+        {
+            var message = "Verification tool is unavailable on the worker (neither osslsigncode nor dotnet verification is usable). Post-sign verification cannot be performed.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
+
+            warnings.Add(new HealthWarning
+            {
+                Code = "VERIFICATION_UNAVAILABLE",
+                Message = message,
+                Severity = HealthWarningSeverity.Critical
+            });
+        }
+
+        if (!snapshot.TimestampReachable)
+        {
+            var message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
+
+            warnings.Add(new HealthWarning
+            {
+                Code = "TIMESTAMP_UNAVAILABLE",
+                Message = message,
+                Severity = HealthWarningSeverity.Critical
+            });
+        }
+
+        // ── PIN secret file checks ─────────────────────────
+        if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
+            || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
+        {
+            var message = "PIN secret provider is not configured or the secret file is inaccessible. Signing operations that require PIN will fail.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
+
+            warnings.Add(new HealthWarning
+            {
+                Code = "PIN_SECRET_MISSING",
+                Message = message,
+                Severity = HealthWarningSeverity.Critical
+            });
+        }
+        else if (snapshot.PinSecretFileExists && snapshot.PinSecretFileReadable
+                 && !snapshot.PinSecretFileOwnerOnly)
+        {
+            // PIN file exists and is readable, but permissions are too broad
+            var message = "PIN secret file permissions are too broad — tighten them to owner-only. The file must be readable only by the worker process owner.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
+
+            warnings.Add(new HealthWarning
+            {
+                Code = "PIN_PERMISSIONS_TOO_BROAD",
+                Message = message,
+                Severity = HealthWarningSeverity.Warning
+            });
+        }
+
+        // ── Token-status checks ────────────────────────────
+        // New Workers expose structured component states. Older Workers do
+        // not, so retain the legacy aggregate-status fallback for one
+        // compatibility window.
+        if (snapshot.Pkcs11Module is not null)
+        {
+            AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
+        }
+        else
+        {
+            AddLegacyTokenStatusWarnings(warnings, snapshot.Status, tokenId);
+        }
+
+        // ── Certificate thumbprint mismatch ────────────────
+        if (snapshot.CertificateThumbprintMatches == false)
+        {
+            var message = "The token certificate thumbprint does not match the configured signing certificate. Signing operations may fail or produce unexpected results.";
+            if (tokenId.Length > 0)
+                message = $"{tokenId}: {message}";
+
+            warnings.Add(new HealthWarning
+            {
+                Code = "CERT_THUMBPRINT_MISMATCH",
                 Message = message,
                 Severity = HealthWarningSeverity.Critical
             });
         }
     }
 
+    /// <summary>
+    /// Formats a human-readable token identifier for multi-token warning messages.
+    /// Uses token label, serial number, or a fallback index-based name.
+    /// </summary>
+    private static string FormatTokenId(Dtos.TokenHealthSnapshot snapshot, int index)
+    {
+        if (snapshot.Token?.Label is { Length: > 0 } label)
+            return $"[{label}]";
+        if (snapshot.Token?.SerialNumber is { Length: > 0 } serial)
+            return $"[{serial}]";
+        return $"[Token {index + 1}]";
+    }
+
     private static void AddStructuredTokenStatusWarnings(
         List<HealthWarning> warnings,
-        Dtos.TokenHealthSnapshot snapshot)
+        Dtos.TokenHealthSnapshot snapshot,
+        string tokenId)
     {
         var module = snapshot.Pkcs11Module!;
         switch (module.State)
         {
             case Dtos.Pkcs11ModuleState.NotConfigured:
-                AddTokenNotConfiguredWarning(warnings, module.Reason);
+                AddTokenNotConfiguredWarning(warnings, module.Reason, tokenId);
                 break;
 
             case Dtos.Pkcs11ModuleState.Missing:
             case Dtos.Pkcs11ModuleState.PresentButNotLoadable:
+            {
+                var message = module.Reason
+                    ?? "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.";
+                if (tokenId.Length > 0)
+                    message = $"{tokenId}: {message}";
+
                 warnings.Add(new HealthWarning
                 {
                     Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
-                    Message = module.Reason
-                        ?? "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.",
+                    Message = message,
                     Severity = HealthWarningSeverity.Critical
                 });
                 break;
+            }
         }
 
         if (module.State == Dtos.Pkcs11ModuleState.Loaded)
@@ -306,75 +378,107 @@ public class HealthWarningService : IHealthWarningService
             {
                 case Dtos.HardwareTokenState.NoTokenPresent:
                 case Dtos.HardwareTokenState.TokenUninitialized:
+                {
+                    var message = snapshot.Token.Reason
+                        ?? "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.";
+                    if (tokenId.Length > 0)
+                        message = $"{tokenId}: {message}";
+
                     warnings.Add(new HealthWarning
                     {
                         Code = "TOKEN_NOT_DETECTED",
-                        Message = snapshot.Token.Reason
-                            ?? "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.",
+                        Message = message,
                         Severity = HealthWarningSeverity.Warning
                     });
                     break;
+                }
 
                 case Dtos.HardwareTokenState.TokenQueryFailed:
                 case Dtos.HardwareTokenState.NotQueried:
                 case null:
+                {
+                    var message = snapshot.Token?.Reason
+                        ?? "PKCS#11 token status could not be queried.";
+                    if (tokenId.Length > 0)
+                        message = $"{tokenId}: {message}";
+
                     warnings.Add(new HealthWarning
                     {
                         Code = "TOKEN_STATUS_UNAVAILABLE",
-                        Message = snapshot.Token?.Reason
-                            ?? "PKCS#11 token status could not be queried.",
+                        Message = message,
                         Severity = HealthWarningSeverity.Warning
                     });
                     break;
+                }
             }
         }
 
         if (snapshot.CertificateThumbprintConfigured == false &&
             module.State != Dtos.Pkcs11ModuleState.NotConfigured)
         {
-            AddTokenNotConfiguredWarning(warnings, "Certificate thumbprint is not configured.");
+            AddTokenNotConfiguredWarning(warnings, "Certificate thumbprint is not configured.", tokenId);
         }
     }
 
     private static void AddLegacyTokenStatusWarnings(
         List<HealthWarning> warnings,
-        Dtos.HardwareTokenStatus status)
+        Dtos.HardwareTokenStatus status,
+        string tokenId)
     {
         switch (status)
         {
             case Dtos.HardwareTokenStatus.NotDetected:
+            {
+                var message = "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.";
+                if (tokenId.Length > 0)
+                    message = $"{tokenId}: {message}";
+
                 warnings.Add(new HealthWarning
                 {
                     Code = "TOKEN_NOT_DETECTED",
-                    Message = "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.",
+                    Message = message,
                     Severity = HealthWarningSeverity.Warning
                 });
                 break;
+            }
 
             case Dtos.HardwareTokenStatus.NotConfigured:
-                AddTokenNotConfiguredWarning(warnings, reason: null);
+                AddTokenNotConfiguredWarning(warnings, reason: null, tokenId: tokenId);
                 break;
 
             case Dtos.HardwareTokenStatus.Unavailable:
+            {
+                var message = "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.";
+                if (tokenId.Length > 0)
+                    message = $"{tokenId}: {message}";
+
                 warnings.Add(new HealthWarning
                 {
                     Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
-                    Message = "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.",
+                    Message = message,
                     Severity = HealthWarningSeverity.Critical
                 });
                 break;
+            }
 
             // Detected — no warning needed, token is healthy
         }
     }
 
-    private static void AddTokenNotConfiguredWarning(List<HealthWarning> warnings, string? reason)
+    private static void AddTokenNotConfiguredWarning(
+        List<HealthWarning> warnings,
+        string? reason,
+        string tokenId = "")
     {
+        var message = reason
+            ?? "Hardware token configuration is incomplete. The PKCS#11 module path or certificate thumbprint is not set.";
+        if (tokenId.Length > 0)
+            message = $"{tokenId}: {message}";
+
         warnings.Add(new HealthWarning
         {
             Code = "TOKEN_NOT_CONFIGURED",
-            Message = reason
-                ?? "Hardware token configuration is incomplete. The PKCS#11 module path or certificate thumbprint is not set.",
+            Message = message,
             Severity = HealthWarningSeverity.Critical
         });
     }
