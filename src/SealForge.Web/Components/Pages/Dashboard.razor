@@ -286,7 +286,8 @@ else
         var inProgressJobs = await jobs.CountAsync(job =>
             job.Status == SigningJobStatus.Created ||
             job.Status == SigningJobStatus.Queued ||
-            job.Status == SigningJobStatus.Processing);
+            job.Status == SigningJobStatus.Processing ||
+            job.Status == SigningJobStatus.AwaitingAdminApproval);
         var failedJobs = await jobs.CountAsync(job =>
             job.Status == SigningJobStatus.Failed ||
             job.Status == SigningJobStatus.BlockedByTokenState);

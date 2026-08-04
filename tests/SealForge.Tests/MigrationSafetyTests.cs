@@ -52,7 +52,7 @@ public sealed class MigrationSafetyTests
         ("TOTPSecret",  @"\bTOTPSecret\b"),
     ];
 
-    // V1.0.0 status set: exactly these statuses must be defined in the domain enum
+    // V1.0.0 status set plus the administrator-approval hold status.
     private static readonly string[] V1JobStatusValues =
     [
         "Created",
@@ -63,6 +63,7 @@ public sealed class MigrationSafetyTests
         "Cancelled",
         "Expired",
         "BlockedByTokenState",
+        "AwaitingAdminApproval",
     ];
 
     // All entity and value-object types that must be tracked in the model snapshot

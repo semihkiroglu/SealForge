@@ -170,7 +170,7 @@ public class SigningJobStatusEnumTests
     public void SigningJobStatus_EnumValuesMatchV1Contract()
     {
         var names = Enum.GetNames<SigningJobStatus>();
-        Assert.Equal(8, names.Length);
+        Assert.Equal(9, names.Length);
         Assert.Contains("Created", names);
         Assert.Contains("Queued", names);
         Assert.Contains("Processing", names);
@@ -179,6 +179,7 @@ public class SigningJobStatusEnumTests
         Assert.Contains("Cancelled", names);
         Assert.Contains("Expired", names);
         Assert.Contains("BlockedByTokenState", names);
+        Assert.Contains("AwaitingAdminApproval", names);
     }
 
     [Fact]

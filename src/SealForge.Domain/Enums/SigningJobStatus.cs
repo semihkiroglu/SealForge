@@ -7,6 +7,7 @@ public enum SigningJobStatus
 {
     Created,
     Queued,
+    AwaitingAdminApproval,
     Processing,
     ReadyForDownload,
     Failed,

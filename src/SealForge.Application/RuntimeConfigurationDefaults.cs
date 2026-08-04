@@ -9,6 +9,7 @@ namespace SealForge.Application;
 public static class RuntimeConfigurationDefaults
 {
     public const string DebugRetentionKey = "artifacts.debug_retention";
+    public const string PinPersistKey = "token.pin_persist";
     public const string NeverDownloadedTtlKey = "artifacts.retention.never_downloaded_ttl";
     public const string PostDownloadTtlKey = "artifacts.retention.post_download_ttl";
     public const string FailedInputTtlKey = "artifacts.retention.failed_input_ttl";
@@ -61,6 +62,7 @@ public static class RuntimeConfigurationDefaults
 
     public static readonly RuntimeConfigurationSnapshot DefaultSnapshot = new(
         DebugRetention: false,
+        PinPersist: false,
         NeverDownloadedTtl: TimeSpan.FromMinutes(NeverDownloadedTtlDefaultMinutes),
         PostDownloadTtl: TimeSpan.FromMinutes(PostDownloadTtlDefaultMinutes),
         FailedInputTtl: TimeSpan.FromMinutes(FailedInputTtlDefaultMinutes),
@@ -76,6 +78,15 @@ public static class RuntimeConfigurationDefaults
             DebugRetentionKey,
             "Debug retention mode",
             "Keep artifacts for debugging; disables automatic artifact deletion.",
+            "Boolean",
+            "false",
+            null,
+            null,
+            IsBoolean: true),
+        new(
+            PinPersistKey,
+            "Persist encrypted token PIN",
+            "Keep the worker RSA private key and encrypted PIN blob across worker restarts.",
             "Boolean",
             "false",
             null,
@@ -172,6 +183,7 @@ public sealed record RuntimeConfigurationDefinition(
 
 public sealed record RuntimeConfigurationSnapshot(
     bool DebugRetention,
+    bool PinPersist,
     TimeSpan NeverDownloadedTtl,
     TimeSpan PostDownloadTtl,
     TimeSpan FailedInputTtl,

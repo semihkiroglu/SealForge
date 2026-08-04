@@ -41,7 +41,7 @@ else
                     <MudTd DataLabel="File Name">@job.FileName</MudTd>
                     <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
                     <MudTd DataLabel="Status">
-                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
+                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
                     </MudTd>
                     <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>

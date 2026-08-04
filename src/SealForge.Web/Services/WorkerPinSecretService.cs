@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
 
 namespace SealForge.Web.Services;
 
@@ -15,10 +16,14 @@ public sealed class WorkerPinSecretService
     private const string PublicKeyPath = "api/v1/pin/public-key";
     private const string BlobPath = "api/v1/pin/blob";
     private readonly HttpClient _httpClient;
+    private readonly IAdminActionAuthorizationService _adminAuthorization;
 
-    public WorkerPinSecretService(HttpClient httpClient)
+    public WorkerPinSecretService(
+        HttpClient httpClient,
+        IAdminActionAuthorizationService adminAuthorization)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        _adminAuthorization = adminAuthorization ?? throw new ArgumentNullException(nameof(adminAuthorization));
     }
 
     public async Task<PinPublicKeyResponse?> GetPublicKeyAsync(
@@ -52,6 +57,21 @@ public sealed class WorkerPinSecretService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(blob);
+
+        var authorization = await _adminAuthorization.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            return new PinStoreOperationResponse(
+                false,
+                "Current administrator authentication is required to provision the token PIN.");
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            return new PinStoreOperationResponse(
+                false,
+                "Fresh MFA verification is required to provision the token PIN.");
+        }
 
         try
         {

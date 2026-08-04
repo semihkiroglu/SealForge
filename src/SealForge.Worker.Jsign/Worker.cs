@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
@@ -87,6 +88,27 @@ public class Worker : BackgroundService
         var queueService = services.GetRequiredService<SigningJobQueueService>();
         var dbContext = services.GetRequiredService<SealForgeDbContext>();
         var processor = services.GetRequiredService<SigningJobProcessor>();
+        var pinProvider = services.GetService<ISecretFileLeaseProvider>();
+
+        // A PIN provisioned by the administrator resumes jobs held in
+        // AwaitingAdminApproval. Keep them held while the PIN is unavailable.
+        if (pinProvider is not null)
+        {
+            try
+            {
+                var pinStatus = await pinProvider.GetStatusAsync("token_pin", stoppingToken);
+                if (pinStatus.Available)
+                    await queueService.RequeueAwaitingAdminApprovalJobsAsync(stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "PIN preflight failed; awaiting-admin jobs remain held.");
+            }
+        }
 
         // 1. Try to acquire the next queued job (single lease per call)
         var job = await queueService.TryAcquireNextQueuedJobAsync(
