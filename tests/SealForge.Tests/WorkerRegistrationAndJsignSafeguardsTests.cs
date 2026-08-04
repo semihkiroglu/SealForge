@@ -89,6 +89,25 @@ public class WorkerServiceRegistrationTests
     }
 
     [Fact]
+    public void WorkerProgram_RegistersPkcs11TokenSlotChildProcess()
+    {
+        var services = BuildWorkerServiceCollection();
+        var descriptor = services.FirstOrDefault(d =>
+            d.ServiceType == typeof(IPkcs11TokenSlotChildProcess));
+        Assert.NotNull(descriptor);
+        Assert.Equal(typeof(IsolatedPkcs11TokenSlotChildProcess), descriptor!.ImplementationType);
+    }
+
+    [Fact]
+    public void WorkerProgram_RegistersPkcs11TokenSlotScanner()
+    {
+        var services = BuildWorkerServiceCollection();
+        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(Pkcs11TokenSlotScanner));
+        Assert.NotNull(descriptor);
+        Assert.Equal(typeof(Pkcs11TokenSlotScanner), descriptor!.ImplementationType);
+    }
+
+    [Fact]
     public void WorkerProgram_RegistersJsignSigningToolAsISigningTool()
     {
         var services = BuildWorkerServiceCollection();
@@ -177,6 +196,8 @@ public class WorkerServiceRegistrationTests
             TrustedCertificateBundlePath = "/etc/ssl/certs/ca-certificates.crt"
         });
         services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
+        services.AddSingleton<IPkcs11TokenSlotChildProcess, IsolatedPkcs11TokenSlotChildProcess>();
+        services.AddSingleton<Pkcs11TokenSlotScanner>();
         services.AddSingleton<KeySelector>(
             new KeySelector.ThumbprintSelector(jsignOptions.CertificateThumbprint!));
         services.AddSingleton<ISigningTool, JsignSigningTool>();
@@ -212,6 +233,7 @@ public class WorkerStatusApiTests
         Assert.Contains("ConfigureKestrel", content);
         Assert.Contains("ListenAnyIP", content);
         Assert.Contains("/api/v1/token-status", content);
+        Assert.Contains("/api/v1/token-slots", content);
     }
 
     [Fact]
