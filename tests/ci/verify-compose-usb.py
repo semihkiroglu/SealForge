@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -28,12 +29,21 @@ def compose_config(*files: str, profiles: tuple[str, ...] = ()) -> dict[str, Any
     for file in files:
         command.extend(("-f", file))
     command.extend(("config", "--format", "json"))
+    env = os.environ.copy()
+    # Production compose is fail-closed on secrets (SEC-W12): ${VAR:?}
+    # interpolation aborts when the required variables are unset. Supply
+    # CI-only placeholders so the structural contract checks can run.
+    if PROD in files:
+        env.setdefault("POSTGRES_USER", "ci_probe_user")
+        env.setdefault("POSTGRES_PASSWORD", "ci_probe_password")
+        env.setdefault("WORKER_DB_PASSWORD", "ci_probe_worker_password")
     result = subprocess.run(
         command,
         cwd=ROOT,
         check=False,
         capture_output=True,
         text=True,
+        env=env,
     )
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr)

@@ -169,6 +169,10 @@ public sealed class HardwareTokenStatusProbeTests
 
         actual.Remove("checkedAtUtc");
         expected.Remove("checkedAtUtc");
+        // Swap activity is host-environment dependent (CI runners often have
+        // swap enabled); it is not part of the contract fixture.
+        actual.Remove("swapActive");
+        expected.Remove("swapActive");
 
         Assert.Equal(expected.ToJsonString(), actual.ToJsonString());
     }
