@@ -147,6 +147,37 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 # SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
 ```
 
+## Production Deployment Checklist
+
+The production override (`docker-compose.prod.yml`) is **fail-closed on
+secrets**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `WORKER_DB_PASSWORD`
+use the Compose `${VAR:?error}` syntax, so `docker compose config` aborts
+with a clear error if any of them is unset or empty. The stack can never
+start with the known development defaults (`postgres` / `sealforge_worker_pw`)
+from `docker-compose.yml`.
+
+Checklist before every production deploy:
+
+1. **Set real DB credentials in `.env`** — never the dev defaults. Generate
+   strong random passwords:
+   ```bash
+   openssl rand -base64 24   # use for POSTGRES_PASSWORD and WORKER_DB_PASSWORD
+   ```
+   Both web and worker must agree on `WORKER_DB_PASSWORD` (the web creates
+   the least-privilege `sealforge_worker` role on startup).
+2. **Verify the merged production model** (aborts if any secret is missing):
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+   ```
+   Expected: exit code 0 with secrets set; non-zero with a
+   `required in production` interpolation error when unset/empty.
+3. **Place and protect the secret files** (see [SecretProtector Key](#secretprotector-key)):
+   `secrets/token_pin` and `secrets/sealforge_protector_key` — `chmod 0400`,
+   owned by UID 1654.
+4. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
+   per [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
+5. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+
 ## SecretProtector Key
 
 The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets, LDAP bind credentials, etc.). Generate it before first deployment.
