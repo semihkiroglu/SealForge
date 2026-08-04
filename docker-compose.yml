@@ -84,6 +84,14 @@ services:
       # at it. Empty by design: an unset path is reported as "module not
       # configured" until the user supplies one.
       - Worker__Pkcs11ModulePath=${PKCS11_MODULE:-}
+      # Optional explicit slot/label overrides. Without them the worker detects
+      # the first token-present slot and maps the configured thumbprint to the
+      # token certificate's CKA_LABEL for Jsign --alias.
+      - Worker__Pkcs11Slot=${PKCS11_SLOT:-}
+      # Optional deployer-provided SunPKCS11 config. When unset, the worker
+      # creates a short-lived config file from the module and slot settings.
+      - Worker__Pkcs11ConfigPath=${PKCS11_CONFIG:-}
+      - Worker__CertificateLabel=${WORKER_CERT_LABEL:-}
       - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
       - Worker__PinSecretFilePath=${PIN_FILE:-/run/secrets/token_pin}
       - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}

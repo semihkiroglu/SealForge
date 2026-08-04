@@ -58,8 +58,8 @@ This document distinguishes security invariants from known implementation gaps. 
 ## Token / Key Protection
 
 - Signing private keys remain in the PKCS#11 token; Jsign requests signing operations through deployer-supplied middleware.
-- Base Compose maps `PKCS11_MODULE` and `WORKER_CERT_THUMBPRINT` to `Worker:Pkcs11ModulePath` and `Worker:CertificateThumbprint`; `PKCS11_DIR` selects the host directory mounted read-only at `/usr/lib/pkcs11/`.
-- The current Jsign command passes `Worker:CertificateThumbprint` as its `--alias` argument.
+- Base Compose maps `PKCS11_MODULE`, optional `PKCS11_SLOT`, `WORKER_CERT_LABEL`, `WORKER_CERT_THUMBPRINT`, and `PKCS11_CONFIG` to the worker's PKCS#11 options; `PKCS11_DIR` selects the host directory mounted read-only at `/usr/lib/pkcs11/`.
+- Jsign receives a SunPKCS11 configuration file as `--keystore` (the worker creates a short-lived file from the module/slot settings unless `PKCS11_CONFIG` is supplied), and receives the certificate's PKCS#11 `CKA_LABEL` as `--alias`. A configured thumbprint is used only to resolve that label; the thumbprint itself is never passed as Jsign's alias.
 - Before signing, `Pkcs11KeyAccessProvider` loads the configured module, opens an authenticated PKCS#11 session, and then disposes it. The worker uses single-threaded initialization because it processes one job at a time and some modules reject OS-locking initialization.
 - `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase. An already locked state blocks the next job before artifact preparation or another token session.
 - A failed preflight session soft-locks the key. After preflight, a Jsign failure classified by an explicit PKCS#11/session code, PIN or password authentication term, or provider identifier soft-locks immediately without reopening the token; an otherwise unclassified signing failure performs one session re-check and soft-locks only if that re-check fails. There is no automatic retry; an MFA-fresh admin re-enable is required.

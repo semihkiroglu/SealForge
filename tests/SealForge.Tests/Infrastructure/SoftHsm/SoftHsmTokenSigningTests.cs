@@ -100,18 +100,29 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
             return; // skip — Jsign is optional in local dev
 
         var testFile = Path.GetTempFileName();
+        var configFile = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-test-{Guid.NewGuid():N}.cfg");
+        var pinFile = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-pin-{Guid.NewGuid():N}.txt");
         try
         {
             File.WriteAllText(testFile, "sealforge-jsign-test-data");
+            File.WriteAllText(
+                configFile,
+                $"name = SealForge\nlibrary = {_hsm.Pkcs11ModulePath}\nslotListIndex = 0\n");
+            File.WriteAllText(pinFile, _hsm.TokenPin);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(configFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.SetUnixFileMode(pinFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
 
-            // Jsign command using PKCS#11 — pass SOFTHSM2_CONF explicitly
-            // so jsign finds the correct token configuration.
+            // Jsign command using a SunPKCS11 configuration file and file-backed PIN.
+            // Pass SOFTHSM2_CONF explicitly so jsign finds the correct token.
             var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _hsm.Softhsm2Conf };
             var exitCode = RunProcess("jsign", env,
                 "--storetype", "PKCS11",
-                "--keystore", _hsm.Pkcs11ModulePath,
-                "--alias", "sealforge-test-key",
-                "--storepass", _hsm.TokenPin,
+                "--keystore", configFile,
+                "--alias", "sealforge-test-cert",
+                "--storepass", $"file:{pinFile}",
                 testFile);
 
             Assert.Equal(0, exitCode);
@@ -119,6 +130,8 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         finally
         {
             try { File.Delete(testFile); } catch { }
+            try { File.Delete(configFile); } catch { }
+            try { File.Delete(pinFile); } catch { }
         }
     }
 

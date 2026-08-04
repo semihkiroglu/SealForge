@@ -72,12 +72,23 @@ public class JsignSigningTool : ISigningTool
                 $"Jsign executable not found at configured path: {_options.ExecutablePath}.");
         }
 
-        if (string.IsNullOrEmpty(_options.Pkcs11ModulePath))
+        if (string.IsNullOrEmpty(_options.Pkcs11ModulePath) &&
+            string.IsNullOrEmpty(_options.Pkcs11ConfigPath))
         {
             return new SigningResult(
                 filePath,
                 false,
-                "Jsign signing requires PKCS#11 module path (Pkcs11ModulePath) to be configured.");
+                "Jsign signing requires a PKCS#11 module path (Pkcs11ModulePath) or " +
+                "SunPKCS11 configuration path (Pkcs11ConfigPath) to be configured.");
+        }
+
+        if (!string.IsNullOrEmpty(_options.Pkcs11ConfigPath) &&
+            !File.Exists(_options.Pkcs11ConfigPath))
+        {
+            return new SigningResult(
+                filePath,
+                false,
+                $"SunPKCS11 configuration file not found at configured path: {_options.Pkcs11ConfigPath}.");
         }
 
         if (string.IsNullOrEmpty(_options.CertificateThumbprint))
@@ -104,9 +115,18 @@ public class JsignSigningTool : ISigningTool
                 "Jsign signing requires timestamp URL (TimestampUrl) to be configured. Timestamping is mandatory.");
         }
 
+        string? temporaryConfigPath = null;
         try
         {
-            var processInfo = _commandBuilder.BuildSignProcess(filePath, artifactType, _options);
+            var commandOptions = _options;
+            if (string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath))
+            {
+                temporaryConfigPath = Pkcs11JsignConfigurationResolver
+                    .CreateTemporaryConfigurationFile(_options);
+                commandOptions = _options.WithPkcs11ConfigPath(temporaryConfigPath);
+            }
+
+            var processInfo = _commandBuilder.BuildSignProcess(filePath, artifactType, commandOptions);
             var result = await RunProcessAsync(processInfo, cancellationToken);
 
             if (!result.Success)
@@ -139,6 +159,24 @@ public class JsignSigningTool : ISigningTool
                 filePath,
                 false,
                 $"Jsign signing failed: {SanitizeProcessOutput(ex.Message)}");
+        }
+        finally
+        {
+            if (temporaryConfigPath is not null)
+            {
+                try
+                {
+                    File.Delete(temporaryConfigPath);
+                }
+                catch (IOException)
+                {
+                    // Best-effort cleanup; the file contains no secret material.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup; do not replace the signing result.
+                }
+            }
         }
     }
 
