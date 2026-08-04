@@ -2,7 +2,7 @@
 
 ## System Overview
 
-SealForge uses a layered .NET codebase deployed as four Docker Compose services. `nginx` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
+SealForge uses a layered .NET codebase deployed as six Docker Compose services. `nginx` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
 
 ```
                               Public HTTPS
@@ -29,9 +29,14 @@ SealForge uses a layered .NET codebase deployed as four Docker Compose services.
                           │sealforge-worker-jsign│
                           │  Jsign / PKCS#11     │
                           └──────────────────────┘
+        sealforge-worker-ca-init (one-shot trust import, no network)
+        sealforge-pcscd        (USB/CCID sidecar, usb profile only)
 ```
 
-The artifact connection above is required by the application design. The current Compose files mount the named `artifacts` volume only into the worker, while Web defaults to `/app/artifacts`; this deployment wiring gap is tracked in the [security model](security-model.md#known-current-implementation-gaps).
+The artifact connection above is required by the application design. The
+Compose files mount the named `artifacts` volume into **both** Web
+(`/var/lib/sealforge/artifacts`) and worker — the upload → sign → download
+path is fully wired.
 
 ## Components
 
@@ -46,16 +51,27 @@ The artifact connection above is required by the application design. The current
 
 - **Role**: Provides the asynchronous REST API, Blazor Admin UI, authentication, artifact upload/type detection, job creation/status, gated download, and retention processing.
 - **Technology**: ASP.NET Core 10 / Blazor Interactive Server.
-- **Access**: PostgreSQL, Web-only SecretProtector/DataProtection keys, public TLS metadata, and configured local artifact storage.
+- **Access**: PostgreSQL, Web-only SecretProtector/DataProtection keys, public TLS metadata, shared artifact storage, and the worker's internal status/PIN API over the bridge network (shared-secret authenticated).
 - **Security**: Must not contain or access token, PIN, PKCS#11 module, Jsign, or private keys.
 
 ### sealforge-worker-jsign
 
-- **Role**: Polls the PostgreSQL queue, leases one job at a time, scans the input, performs key selection, signing, timestamping, verification, and artifact retention.
-- **Technology**: .NET 10 Worker Service + Java 17 + bundled Jsign 6.0.
-- **Access**: Jsign executable, PKCS#11 middleware (mounted), PIN file (mounted), trust certificates (mounted), artifact storage volume.
-- **Startup**: Opt-in through the `worker` profile in `docker-compose.yml`; started without a profile guard in `docker-compose.prod.yml`.
+- **Role**: Polls the PostgreSQL queue, leases one job at a time, scans the input, performs key selection, signing, timestamping, verification, and artifact retention. Exposes the internal status API (`/api/v1/token-status`, `/api/v1/token-slots`, `/api/v1/pin/*`) to Web only, on the bridge network, authenticated with `INTERNAL_API_SECRET`.
+- **Technology**: .NET 10 Worker Service + Java 17 + bundled Jsign 7.5.
+- **Access**: Jsign executable, PKCS#11 middleware (mounted), encrypted PIN store + RAM lease (or legacy PIN file with the dev override), trust certificates (mounted), artifact storage volume.
+- **Startup**: Runs by default in the base compose stack; only the USB sidecar (`sealforge-pcscd`) is gated behind the `usb` profile.
 - **Security**: No public ports exposed. All sensitive resources are worker-only mounts.
+
+### sealforge-worker-ca-init
+
+- **Role**: One-shot, root-only trust-CA import. Validates `.crt` input from `${TRUST_DIR:-./trust}`, rebuilds the shared `ca-store` volume, exits. The worker starts only after `service_completed_successfully`.
+- **Security**: `network_mode: none`, `cap_drop: ALL`, `no-new-privileges: true`, no secrets.
+
+### sealforge-pcscd
+
+- **Role**: Dedicated PC/SC resource manager for physical USB-token deployments. Receives `/dev/bus/usb` (major 189 only); the worker never gets a device mapping.
+- **Activation**: `docker-compose.usb.yml` override (activates the `usb` profile).
+- **Security**: `network_mode: none`, `cap_drop: ALL`, read-only rootfs, no PIN/module/artifacts.
 
 ### postgres
 
@@ -66,7 +82,7 @@ The artifact connection above is required by the application design. The current
 
 - **Role**: Local filesystem backing for uploaded inputs and signed outputs through `IArtifactStorage`/`LocalArtifactStorage`.
 - **Required access**: Web writes uploads and serves gated downloads; worker reads inputs and writes outputs.
-- **Current deployment state**: The code requires one shared backing path, but neither Compose file currently mounts the `artifacts` volume into Web. Until that is corrected, the containerized upload-to-worker-to-download path is not end-to-end functional.
+- **Deployment**: The `artifacts` named volume is mounted into both Web and worker at `/var/lib/sealforge/artifacts`.
 
 ## Data Flow
 
@@ -85,7 +101,7 @@ The artifact connection above is required by the application design. The current
 | Decision | Choice | Rationale |
 |----------|--------|-----------|
 | Deployment | Docker Compose | Simple, reproducible, single-host |
-| Signing tool | Bundled Jsign 6.0 | Cross-platform Java-based signing with a pinned artifact |
+| Signing tool | Bundled Jsign 7.5 | Cross-platform Java-based signing with a pinned artifact |
 | Key access | PKCS#11 | Hardware token support |
 | Queue | PostgreSQL lease-based polling | No extra infrastructure; one job at a time in V1 |
 | Storage | Local filesystem through `IArtifactStorage` | Simple; no external S3 dependency; Web and worker require the same backing path |

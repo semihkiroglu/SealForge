@@ -420,6 +420,16 @@ The health endpoint's background snapshot service may briefly return stale data 
 
 Admin endpoints require an interactive session with MFA and the `Admin` role. They are not part of the `/api/v1` group and do not use API key authentication.
 
+The following are **Blazor Server pages** (HTML UI, not JSON APIs):
+
+| Page | Route | Purpose |
+|------|-------|---------|
+| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard (V2-001): Connect → Detect → Select → PIN → Verify & Save; runtime_config token selection and `token.pin_persist` toggle (TOKENCFG-002 / PIN-002) |
+| Token Review | `/admin/token-review` | Encrypted PIN entry (WebCrypto → worker RSA → encrypted blob), key re-enable after soft-lock (PIN-001) |
+| Admin Settings | `/admin/settings` | Runtime configuration: Retention & Session Security thresholds with recommended defaults (SETTINGS-001) |
+| Health | `/admin/health` | Health snapshot + security warnings (30s background refresh) |
+| Users / API Clients / Jobs / Audit / LDAP Realms / Signing Assignments / Backup / Rate Limits | `/admin/*` | Standard administration pages |
+
 ### Audit Log Export
 
 ```http

@@ -17,26 +17,43 @@ software module. With:
 
 ## Quick Start
 
+> **Requirement:** `INTERNAL_API_SECRET` must be set in `.env` before the stack
+> will start. The Web and worker containers fail closed (`${INTERNAL_API_SECRET:?}`)
+> when it is missing — this is the shared secret for the Web→worker internal API
+> (SEC-W1W2). Generate one with `openssl rand -base64 32`.
+
 ```bash
 # 1. Prepare environment
-cp .env.example .env          # edit as needed
-mkdir -p ./pkcs11 ./trust ./artifacts
+cp .env.example .env
+# 2. Edit .env — at minimum set:
+#    INTERNAL_API_SECRET=$(openssl rand -base64 32)
+#    PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so   (SoftHSM dev) — or your vendor module
+#    WORKER_CERT_THUMBPRINT=<thumbprint>             (optional since TOKENCFG-002; UI token selection works without it)
+mkdir -p ./pkcs11 ./trust ./artifacts ./secrets
 
-# 2. Place PKCS#11 middleware and trust certs
-cp /path/to/your-module.so ./pkcs11/   # your PKCS#11 module
-cp /path/to/trust-ca.crt ./trust/
+# 3. SoftHSM local dev (no hardware token):
+#    a) Install: sudo apt-get install softhsm2 opensc
+#    b) Create a persistent test token (idempotent):
+#       eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
+#       echo -n "$TOKEN_PIN" > ./secrets/token_pin && chmod 600 ./secrets/token_pin
+#    c) Start with the local-dev override (legacy PIN-file fallback for SoftHSM):
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
-# 3. Start with the hardware token passthrough profile
-docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
-
-# 4. Verify token detection and deployment hardening (does not request the PIN)
-tests/ci/smoke-test-usb-token.sh
-
-# 5. Check health (nginx is the only published endpoint)
+# 4. Verify
+docker compose ps
 curl -k https://localhost/health
+
+# 5. First-time setup: the initial setup code is printed once to the web logs:
+docker logs sealforge-web 2>&1 | grep "setup code"
 ```
 
-> **Note:** The worker stores only the browser-encrypted PIN envelope in the worker-owned `pin-store` volume. An administrator enters the PIN on the Admin → Token Review page; WebCrypto encrypts it with the worker's public RSA key before any server request. The worker materializes a short-lived owner-only lease under `/dev/shm` for Jsign/PKCS#11 and deletes it after use. The legacy PIN file fallback is disabled by default and is intended only for explicit local development overrides.
+> **Note:** The production path (`docker-compose.yml` without `dev.yml`) stores
+> only the browser-encrypted PIN envelope. An administrator enters the PIN on
+> the Admin → Token Review page; WebCrypto encrypts it with the worker's public
+> RSA key before any server request. The worker materializes a short-lived
+> owner-only lease under `/dev/shm` for Jsign/PKCS#11 and deletes it after use.
+> The legacy PIN-file fallback (`docker-compose.dev.yml`) is for local
+> development with software tokens only — never use it in production.
 
 ---
 
@@ -102,6 +119,7 @@ it; an unset path is reported as *"module not configured"*.
 - [Docker Compose Deployment](docs/deployment-docker-compose.md)
 - [API Reference](docs/api.md)
 - [Operations Guide](docs/operations.md)
+- [Local Development & Debugging](docs/development.md)
 - [PIN File Guide](docs/pin-file-guide.md)
 - [Trust Store Guide](docs/trust-store-guide.md)
 - [Physical Token Smoke Test](docs/physical-token-smoke-test.md)
