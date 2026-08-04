@@ -217,12 +217,19 @@ builder.Services.AddScoped<CircuitHandler, SessionCircuitHandler>();
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();
+builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();
 
 var workerStatusApiUrl = builder.Configuration["Worker:StatusApiUrl"]
     ?? "http://sealforge-worker-jsign:8081/";
 var workerStatusApiTimeoutSeconds = builder.Configuration.GetValue(
     "Worker:StatusApiTimeoutSeconds", 5);
 builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+});
+
+builder.Services.AddHttpClient<WorkerTokenSlotsService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
