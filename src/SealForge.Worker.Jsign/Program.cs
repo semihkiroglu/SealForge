@@ -56,6 +56,9 @@ var jsignOptions = new JsignOptions
 {
     ExecutablePath = builder.Configuration["Worker:JsignExecutablePath"] ?? "/usr/local/bin/jsign",
     Pkcs11ModulePath = builder.Configuration["Worker:Pkcs11ModulePath"],
+    Pkcs11Slot = builder.Configuration["Worker:Pkcs11Slot"],
+    Pkcs11ConfigPath = builder.Configuration["Worker:Pkcs11ConfigPath"],
+    CertificateLabel = builder.Configuration["Worker:CertificateLabel"],
     CertificateThumbprint = builder.Configuration["Worker:CertificateThumbprint"],
     PinSecretFilePath = builder.Configuration["Worker:PinSecretFilePath"],
     TimestampUrl = builder.Configuration["Worker:TimestampUrl"]

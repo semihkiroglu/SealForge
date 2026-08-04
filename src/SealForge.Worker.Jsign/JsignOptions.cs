@@ -9,10 +9,14 @@ namespace SealForge.Worker.Jsign;
 /// - The deployer mounts the PIN file as a strict-permission read-only file.
 /// 
 /// Jsign command pattern (signing):
-///   jsign --keystore {Pkcs11ModulePath} --storetype PKCS11
-///         --alias {CertificateThumbprint} --tsaurl {TimestampUrl}
-///         --storepass file:{PinSecretFilePath} {targetFile}
-/// 
+///   jsign --keystore /run/secrets/sealforge-pkcs11.cfg
+///         --storetype PKCS11 --alias {CertificateLabel}
+///         --tsaurl {TimestampUrl} --storepass file:{PinSecretFilePath} {targetFile}
+///
+/// The worker materializes the SunPKCS11 configuration for each invocation
+/// unless Pkcs11ConfigPath is explicitly provided. The generated file contains
+/// no PIN or private-key material and is deleted after Jsign exits.
+///
 /// </summary>
 public class JsignOptions
 {
@@ -26,12 +30,39 @@ public class JsignOptions
     /// <summary>
     /// Path to the PKCS#11 module (.so or .dll) provided by deployer.
     /// Example: /usr/lib/pkcs11/your-module.so
+    /// The Jsign command builder wraps this path in a SunPKCS11 configuration;
+    /// the raw module path is never passed as the PKCS11 keystore.
     /// </summary>
     public string? Pkcs11ModulePath { get; set; }
 
     /// <summary>
-    /// Certificate thumbprint (or alias) used for key selection.
-    /// Explicit thumbprint selection is required for V1.
+    /// Optional PKCS#11 slot ID. When omitted, the first token-present slot
+    /// reported by the module is used when the SunPKCS11 configuration
+    /// is built. Values may be decimal or hexadecimal (for example, 0x0).
+    /// </summary>
+    public string? Pkcs11Slot { get; set; }
+
+    /// <summary>
+    /// Optional path to a deployer-provided SunPKCS11 configuration file.
+    /// When set, it is passed directly as Jsign's --keystore value and must
+    /// contain the module library and slot settings. When omitted, the worker
+    /// creates a short-lived configuration file from Pkcs11ModulePath and
+    /// Pkcs11Slot for each sign invocation.
+    /// </summary>
+    public string? Pkcs11ConfigPath { get; set; }
+
+    /// <summary>
+    /// Optional PKCS#11 certificate label (CKA_LABEL) used as Jsign's alias.
+    /// Set this when the token does not expose readable certificate values.
+    /// When omitted, the label is resolved by matching CertificateThumbprint
+    /// against the certificate bytes on the token.
+    /// </summary>
+    public string? CertificateLabel { get; set; }
+
+    /// <summary>
+    /// Certificate SHA-1 thumbprint used to identify the signing certificate
+    /// on the token. This is not passed to Jsign as --alias: Jsign receives the
+    /// certificate's PKCS#11 label instead.
     /// </summary>
     public string? CertificateThumbprint { get; set; }
 
@@ -50,4 +81,21 @@ public class JsignOptions
     /// Timestamping is mandatory in V1 — no skip flag.
     /// </summary>
     public string? TimestampUrl { get; set; }
+
+    /// <summary>
+    /// Creates an equivalent options instance with an alternate PKCS#11
+    /// configuration-file path for the duration of one Jsign invocation.
+    /// </summary>
+    internal JsignOptions WithPkcs11ConfigPath(string configPath)
+        => new()
+        {
+            ExecutablePath = ExecutablePath,
+            Pkcs11ModulePath = Pkcs11ModulePath,
+            Pkcs11Slot = Pkcs11Slot,
+            Pkcs11ConfigPath = configPath,
+            CertificateLabel = CertificateLabel,
+            CertificateThumbprint = CertificateThumbprint,
+            PinSecretFilePath = PinSecretFilePath,
+            TimestampUrl = TimestampUrl
+        };
 }

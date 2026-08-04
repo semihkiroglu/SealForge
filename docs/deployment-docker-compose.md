@@ -131,7 +131,10 @@ POSTGRES_PASSWORD=change-me
 
 # Worker: PKCS#11 HSM (production)
 PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # path to your PKCS#11 module
-WORKER_CERT_THUMBPRINT=ABC123DEF456
+# PKCS11_SLOT=0                              # optional slot ID; auto-detected when empty
+# PKCS11_CONFIG=/usr/lib/pkcs11/pkcs11.cfg   # optional SunPKCS11 config file
+# WORKER_CERT_LABEL=your-certificate-label   # optional PKCS#11 CKA_LABEL
+WORKER_CERT_THUMBPRINT=ABC123DEF456          # worker maps thumbprint to CKA_LABEL
 PIN_FILE=/run/secrets/token_pin
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
