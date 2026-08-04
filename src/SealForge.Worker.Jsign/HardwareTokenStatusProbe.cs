@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Net.Pkcs11Interop.Common;
 using Net.Pkcs11Interop.HighLevelAPI;
 using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Worker.Jsign;
@@ -20,17 +21,26 @@ public sealed class HardwareTokenStatusProbe
     private readonly AuthenticodeVerificationOptions _verificationOptions;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
+    private readonly ISwapDetector _swapDetector;
 
     public HardwareTokenStatusProbe(
         JsignOptions options,
         AuthenticodeVerificationOptions verificationOptions,
         IHttpClientFactory httpClientFactory,
-        IServiceScopeFactory scopeFactory)
+        IServiceScopeFactory scopeFactory,
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null,
+        ISwapDetector? swapDetector = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _verificationOptions = verificationOptions ?? throw new ArgumentNullException(nameof(verificationOptions));
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _secretFileLeaseProvider = secretFileLeaseProvider
+            ?? new LegacyFileSecretLeaseProvider(
+                options.PinSecretFilePath,
+                Path.Combine(Path.GetTempPath(), "sealforge-secret-leases"));
+        _swapDetector = swapDetector ?? new ProcSwapsDetector();
     }
 
     public async Task<HardwareTokenStatusResponse> GetStatusAsync(
@@ -40,8 +50,10 @@ public sealed class HardwareTokenStatusProbe
 
         var moduleConfigured = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath);
         var configuredThumbprint = NormalizeThumbprint(_options.CertificateThumbprint);
-        var pinStatus = InspectPinSecretFile(_options.PinSecretFilePath);
-        var pinConfigured = pinStatus.Configured && pinStatus.Exists && pinStatus.Readable;
+        var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
+            "token_pin",
+            cancellationToken);
+        var pinConfigured = pinStatus.Available;
 
         // Tools readiness (independent of token)
         var toolsReady = CheckToolsReady();
@@ -53,6 +65,9 @@ public sealed class HardwareTokenStatusProbe
         var timestampUrl = _options.TimestampUrl;
         var timestampReachable = !string.IsNullOrWhiteSpace(timestampUrl) &&
             await ProbeTimestampAuthorityAsync(timestampUrl!, cancellationToken);
+
+        // Host swap detection (cheap — reads /proc/swaps once per status poll)
+        var swapActive = _swapDetector.HasActiveSwap();
 
         // Locked instances (from DB)
         var lockedInstances = await GetLockedInstancesAsync(cancellationToken);
@@ -78,7 +93,9 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
+                lockedInstances,
+                swapActive,
+                pkcs11ModulePath: _options.Pkcs11ModulePath);
         }
 
         if (!TryInspectPkcs11ModuleFile(
@@ -106,7 +123,9 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
+                lockedInstances,
+                swapActive,
+                pkcs11ModulePath: _options.Pkcs11ModulePath);
         }
 
         try
@@ -141,7 +160,9 @@ public sealed class HardwareTokenStatusProbe
                         timestampReachable,
                         timestampUrl,
                         signingCertificate: null,
-                        lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
+                        lockedInstances,
+                        swapActive,
+                        pkcs11ModulePath: _options.Pkcs11ModulePath);
                 }
 
                 ISlot? initializedSlot = null;
@@ -199,7 +220,9 @@ public sealed class HardwareTokenStatusProbe
                         timestampReachable,
                         timestampUrl,
                         signingCertificate: null,
-                        lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
+                        lockedInstances,
+                        swapActive,
+                        pkcs11ModulePath: _options.Pkcs11ModulePath);
                 }
 
                 List<string> certificateThumbprints;
@@ -249,6 +272,7 @@ public sealed class HardwareTokenStatusProbe
                     timestampUrl,
                     signingCertificate,
                     lockedInstances,
+                    swapActive,
                     certificateThumbprints,
                     selectedCertificateThumbprint,
                     matches, pkcs11ModulePath: _options.Pkcs11ModulePath);
@@ -278,7 +302,9 @@ public sealed class HardwareTokenStatusProbe
                     timestampReachable,
                     timestampUrl,
                     signingCertificate: null,
-                    lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
+                    lockedInstances,
+                    swapActive,
+                    pkcs11ModulePath: _options.Pkcs11ModulePath);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -307,7 +333,9 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
+                lockedInstances,
+                swapActive,
+                pkcs11ModulePath: _options.Pkcs11ModulePath);
         }
     }
 
@@ -378,7 +406,7 @@ public sealed class HardwareTokenStatusProbe
         Pkcs11ModuleStatus pkcs11Module,
         HardwareTokenDetails token,
         string? configuredThumbprint,
-        PinSecretStatus pinStatus,
+        SecretFileLeaseStatus pinStatus,
         bool pinConfigured,
         bool toolsReady,
         ToolsStatus tools,
@@ -386,6 +414,7 @@ public sealed class HardwareTokenStatusProbe
         string? timestampUrl,
         SigningCertificateStatus? signingCertificate,
         IReadOnlyList<LockedInstanceEntry> lockedInstances,
+        bool swapActive,
         IReadOnlyList<string>? certificateThumbprints = null,
         string? selectedCertificateThumbprint = null,
         bool? matches = null,
@@ -427,6 +456,9 @@ public sealed class HardwareTokenStatusProbe
             PinSecretFileReadable: pinStatus.Readable,
             PinSecretFileOwnerOnly: pinStatus.OwnerOnly,
             PinSecretFileHasContent: pinStatus.HasContent,
+            PinStorageMode: pinStatus.IsEncryptedStore ? pinStatus.Source : null,
+            EncryptedPinBlobPresent: pinStatus.IsEncryptedStore && pinStatus.Exists && pinStatus.HasContent,
+            PinZeroized: pinStatus.IsZeroized,
             Message: signingReadiness.Reason ?? pkcs11Module.Reason ?? token.Reason,
             CheckedAtUtc: DateTimeOffset.UtcNow,
             PinConfigured: pinConfigured,
@@ -440,7 +472,8 @@ public sealed class HardwareTokenStatusProbe
             Token: token,
             CertificateThumbprintConfigured: certificateThumbprintConfigured,
             SigningReadiness: signingReadiness,
-            Pkcs11ModulePath: pkcs11ModulePath);
+            Pkcs11ModulePath: pkcs11ModulePath,
+            SwapActive: swapActive);
     }
 
     private static HardwareTokenStatus DeriveLegacyStatus(
@@ -471,7 +504,7 @@ public sealed class HardwareTokenStatusProbe
         HardwareTokenDetails token,
         bool certificateThumbprintConfigured,
         bool? certificateThumbprintMatches,
-        PinSecretStatus pinStatus,
+        SecretFileLeaseStatus pinStatus,
         ToolsStatus tools,
         bool timestampReachable,
         SigningCertificateStatus? signingCertificate,
@@ -532,18 +565,23 @@ public sealed class HardwareTokenStatusProbe
                 "Configured certificate thumbprint could not be verified on the PKCS#11 token.");
         }
 
-        if (!pinStatus.Configured || !pinStatus.Exists || !pinStatus.Readable || !pinStatus.HasContent)
-        {
-            return Blocked(
-                "PIN_SECRET_MISSING",
-                "PIN secret provider is not configured or the secret file is inaccessible.");
-        }
-
-        if (!pinStatus.OwnerOnly)
+        if (pinStatus.Exists && !pinStatus.OwnerOnly)
         {
             return Blocked(
                 "PIN_PERMISSIONS_TOO_BROAD",
                 "PIN secret file permissions are too broad.");
+        }
+
+        if (!pinStatus.Configured || !pinStatus.Exists || !pinStatus.Readable ||
+            !pinStatus.HasContent || !pinStatus.Available)
+        {
+            var reasonCode = pinStatus.IsZeroized
+                ? "PIN_REQUIRED_REENTRY"
+                : "PIN_SECRET_MISSING";
+            var reason = pinStatus.IsZeroized
+                ? "PIN required — re-enter it in the token review panel."
+                : "PIN secret provider is not configured or the secret file is inaccessible.";
+            return Blocked(reasonCode, reason);
         }
 
         if (!tools.JsignAvailable)
@@ -709,38 +747,6 @@ public sealed class HardwareTokenStatusProbe
         }
 
         return certificateThumbprints[0];
-    }
-
-    private static PinSecretStatus InspectPinSecretFile(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return new PinSecretStatus(false, false, false, false, false);
-
-        if (!File.Exists(path))
-            return new PinSecretStatus(true, false, false, false, false);
-
-        var ownerOnly = true;
-        try
-        {
-            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            {
-                var mode = new FileInfo(path).UnixFileMode;
-                ownerOnly = (mode & (UnixFileMode.GroupRead |
-                    UnixFileMode.GroupWrite |
-                    UnixFileMode.GroupExecute |
-                    UnixFileMode.OtherRead |
-                    UnixFileMode.OtherWrite |
-                    UnixFileMode.OtherExecute)) == 0;
-            }
-
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var hasContent = stream.Length > 0;
-            return new PinSecretStatus(true, true, true, ownerOnly, hasContent);
-        }
-        catch (Exception)
-        {
-            return new PinSecretStatus(true, true, false, ownerOnly, false);
-        }
     }
 
     private static bool TryInspectPkcs11ModuleFile(
@@ -936,10 +942,4 @@ public sealed class HardwareTokenStatusProbe
         return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
-    private sealed record PinSecretStatus(
-        bool Configured,
-        bool Exists,
-        bool Readable,
-        bool OwnerOnly,
-        bool HasContent);
 }

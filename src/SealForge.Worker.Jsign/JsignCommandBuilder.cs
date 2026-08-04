@@ -111,8 +111,9 @@ public class JsignCommandBuilder
     {
         if (!string.IsNullOrEmpty(options.PinSecretFilePath))
         {
-            // Jsign supports --storepass file:/path/to/pin to read PIN from file.
-            // This avoids exposing the raw PIN in process arguments, logs, or audit.
+            // Jsign supports --storepass file:/path/to/lease to read the PIN from
+            // the short-lived worker lease. This avoids exposing raw PIN data in
+            // process arguments, logs, or audit records.
             AppendQuotedOption(sb, "--storepass", $"file:{options.PinSecretFilePath}");
         }
     }

@@ -89,6 +89,12 @@ public sealed record HardwareTokenStatusResponse(
 
     // ── New fields (GEN-103) ──────────────────────────────────
     bool PinConfigured = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? PinStorageMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool EncryptedPinBlobPresent = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool PinZeroized = false,
     bool ToolsReady = false,
     ToolsStatus? Tools = null,
     bool TimestampReachable = false,
@@ -100,6 +106,8 @@ public sealed record HardwareTokenStatusResponse(
     bool CertificateThumbprintConfigured = false,
     SigningReadinessStatus? SigningReadiness = null,
     string? Pkcs11ModulePath = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool SwapActive = false,
     [property: JsonIgnore] bool IsTransportFailure = false)
 {
     public static HardwareTokenStatusResponse Unavailable(string message)

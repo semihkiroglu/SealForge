@@ -222,110 +222,112 @@ public class HealthWarningService : IHealthWarningService
                 Severity = HealthWarningSeverity.Warning
             });
             // When unreachable, we cannot evaluate PIN / token / thumbprint
-            // or signing-tool readiness.
-            return;
-        }
-
-        // ── Signing-tool readiness ─────────────────────────
-        if (!snapshot.JsignAvailable)
-        {
-            var message = "Jsign signing tool (jsign) is not found or not executable on the worker. Artifact signing is unavailable.";
-            if (tokenId.Length > 0)
-                message = $"{tokenId}: {message}";
-
-            warnings.Add(new HealthWarning
-            {
-                Code = "JSIGN_UNAVAILABLE",
-                Message = message,
-                Severity = HealthWarningSeverity.Critical
-            });
-        }
-
-        if (!snapshot.VerificationAvailable)
-        {
-            var message = "Verification tool is unavailable on the worker (neither osslsigncode nor dotnet verification is usable). Post-sign verification cannot be performed.";
-            if (tokenId.Length > 0)
-                message = $"{tokenId}: {message}";
-
-            warnings.Add(new HealthWarning
-            {
-                Code = "VERIFICATION_UNAVAILABLE",
-                Message = message,
-                Severity = HealthWarningSeverity.Critical
-            });
-        }
-
-        if (!snapshot.TimestampReachable)
-        {
-            var message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.";
-            if (tokenId.Length > 0)
-                message = $"{tokenId}: {message}";
-
-            warnings.Add(new HealthWarning
-            {
-                Code = "TIMESTAMP_UNAVAILABLE",
-                Message = message,
-                Severity = HealthWarningSeverity.Critical
-            });
-        }
-
-        // ── PIN secret file checks ─────────────────────────
-        if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
-            || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
-        {
-            var message = "PIN secret provider is not configured or the secret file is inaccessible. Signing operations that require PIN will fail.";
-            if (tokenId.Length > 0)
-                message = $"{tokenId}: {message}";
-
-            warnings.Add(new HealthWarning
-            {
-                Code = "PIN_SECRET_MISSING",
-                Message = message,
-                Severity = HealthWarningSeverity.Critical
-            });
-        }
-        else if (snapshot.PinSecretFileExists && snapshot.PinSecretFileReadable
-                 && !snapshot.PinSecretFileOwnerOnly)
-        {
-            // PIN file exists and is readable, but permissions are too broad
-            var message = "PIN secret file permissions are too broad — tighten them to owner-only. The file must be readable only by the worker process owner.";
-            if (tokenId.Length > 0)
-                message = $"{tokenId}: {message}";
-
-            warnings.Add(new HealthWarning
-            {
-                Code = "PIN_PERMISSIONS_TOO_BROAD",
-                Message = message,
-                Severity = HealthWarningSeverity.Warning
-            });
-        }
-
-        // ── Token-status checks ────────────────────────────
-        // New Workers expose structured component states. Older Workers do
-        // not, so retain the legacy aggregate-status fallback for one
-        // compatibility window.
-        if (snapshot.Pkcs11Module is not null)
-        {
-            AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
+            // or signing-tool readiness; still check soft-locked keys.
         }
         else
         {
-            AddLegacyTokenStatusWarnings(warnings, snapshot.Status, tokenId);
-        }
-
-        // ── Certificate thumbprint mismatch ────────────────
-        if (snapshot.CertificateThumbprintMatches == false)
-        {
-            var message = "The token certificate thumbprint does not match the configured signing certificate. Signing operations may fail or produce unexpected results.";
-            if (tokenId.Length > 0)
-                message = $"{tokenId}: {message}";
-
-            warnings.Add(new HealthWarning
+            // ── Signing-tool readiness ─────────────────────────
+            if (!snapshot.JsignAvailable)
             {
-                Code = "CERT_THUMBPRINT_MISMATCH",
-                Message = message,
-                Severity = HealthWarningSeverity.Critical
-            });
+                warnings.Add(new HealthWarning
+                {
+                    Code = "JSIGN_UNAVAILABLE",
+                    Message = "Jsign signing tool (jsign) is not found or not executable on the worker. Artifact signing is unavailable.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            if (!snapshot.VerificationAvailable)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "VERIFICATION_UNAVAILABLE",
+                    Message = "Verification tool is unavailable on the worker (neither osslsigncode nor dotnet verification is usable). Post-sign verification cannot be performed.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            if (!snapshot.TimestampReachable)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TIMESTAMP_UNAVAILABLE",
+                    Message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            // ── PIN secret provider checks ──────────────────────
+            if (snapshot.PinZeroized ||
+                (string.Equals(snapshot.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase) &&
+                 !snapshot.EncryptedPinBlobPresent))
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "PIN_REQUIRED_REENTRY",
+                    Message = "PIN required — re-enter it in the token review panel. The worker has no usable encrypted PIN material.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+            else if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
+                || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "PIN_SECRET_MISSING",
+                    Message = "PIN secret provider is not configured or the secret file is inaccessible. Signing operations that require PIN will fail.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+            else if (snapshot.PinSecretFileExists && snapshot.PinSecretFileReadable
+                     && !snapshot.PinSecretFileOwnerOnly)
+            {
+                // PIN file exists and is readable, but permissions are too broad
+                warnings.Add(new HealthWarning
+                {
+                    Code = "PIN_PERMISSIONS_TOO_BROAD",
+                    Message = "PIN secret file permissions are too broad — tighten them to owner-only. The file must be readable only by the worker process owner.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+            }
+
+            // ── Token-status checks ────────────────────────────
+            // New Workers expose structured component states. Older Workers do
+            // not, so retain the legacy aggregate-status fallback for one
+            // compatibility window.
+            if (snapshot.Pkcs11Module is not null)
+            {
+                AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
+            }
+            else
+            {
+                AddLegacyTokenStatusWarnings(warnings, snapshot.Status, tokenId);
+            }
+
+            // ── Certificate thumbprint mismatch ────────────────
+            if (snapshot.CertificateThumbprintMatches == false)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "CERT_THUMBPRINT_MISMATCH",
+                    Message = "The token certificate thumbprint does not match the configured signing certificate. Signing operations may fail or produce unexpected results.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
+            // ── Host swap detection ─────────────────────────────
+            // Advisory only — does not block signing. Container swap is
+            // prevented via compose memswap_limit; this warns when the
+            // deployment host itself has active swap.
+            if (snapshot.SwapActive)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "SWAP_DETECTED",
+                    Message = "Active swap detected on the deployment host. Container swap is restricted via cgroup memory limits, but host swap may still page out process memory (including PIN plaintext) to disk under memory pressure.",
+                    Severity = HealthWarningSeverity.Warning
+                });
+            }
         }
     }
 

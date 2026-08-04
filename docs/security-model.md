@@ -48,12 +48,13 @@ This document distinguishes security invariants from known implementation gaps. 
 ## PIN / Secret Protection
 
 - The **raw token PIN must never** be stored in database, appsettings, environment-variable values, Web/API memory, Admin UI state, logs, audit records, or API responses.
-- The canonical PIN path is a **read-only file mount** at `/run/secrets/token_pin`.
-- In `docker-compose.yml`, `${SECRETS_DIR:-./secrets}/token_pin` is the host source and `PIN_FILE` configures the in-container `Worker:PinSecretFilePath`; `PIN_FILE` is a path, never the PIN value. The mount target remains `/run/secrets/token_pin`, so changing only `PIN_FILE` breaks path alignment. Production Compose uses the canonical paths directly.
-- The recommended production mode is `0400`, owned by the worker runtime UID (currently 1654), with no group/other read permission.
-- The Jsign command receives `--storepass file:<configured-path>` (normally `file:/run/secrets/token_pin`); the raw PIN is not included in process arguments.
-- `Pkcs11KeyAccessProvider` rejects a missing, empty, or group/other-readable PIN file before it opens its preflight token session. Jsign still reads the same file directly for the signing subprocess, so host ownership and mode remain deployment controls as well.
-- See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details.
+- **PIN storage:** The PIN is stored as a browser-encrypted AES-GCM blob (`/var/lib/sealforge/pin/encrypted-pin.blob`). Encryption uses an RSA-2048 key generated inside `EncryptedPinStore`; the private key remains process-local and never leaves the worker.
+- **PIN materialization:** Plaintext PIN is decrypted on demand into a short-lived, owner-only (0400) lease file under `/dev/shm/sealforge-leases`. The lease directory is backed by a tmpfs mount (`size=16m`). `SecretFileMaterializer` overwrites the lease bytes with zeros before unlinking.
+- **At runtime,** plaintext PIN exists only in worker process memory and the temporary `/dev/shm` lease. The application never writes PIN plaintext to a persistent filesystem, snapshot, or database surface.
+- **Host root / same-UID access:** The threat model accepts that host root or a process with the worker UID can read process memory and `/dev/shm` contents — absolute PIN secrecy from these actors is not guaranteed and was never claimed. The security goal is visibility and documented behaviour, not physical impossibility.
+- **Swap risk:** If the deployment host has active swap, kernel memory pressure may page worker process pages (including PIN plaintext) to the swap device. The worker container swap is blocked at the cgroup level (`mem_limit` = `memswap_limit` in `docker-compose.yml`), which prevents the container's own processes from using swap, but host swap remains a deployment concern. The worker reads `/proc/swaps` on each status poll and, when host swap is detected, the health endpoint emits a `SWAP_DETECTED` warning (severity `Warning`, not `Critical` — advisory only, does not block signing).
+- **Jsign integration:** The Jsign command receives `--storepass file:<lease-path>`; the raw PIN is never included in process arguments.
+- See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details (note: the guide primarily documents the legacy plaintext-mount flow; encrypted-blob deployment is the current production path).
 
 ## Token / Key Protection
 
@@ -161,15 +162,19 @@ split so the long-running worker never needs root or direct device access:
 
 | Resource | Host/source | Service | Container path | Access |
 |----------|-------------|---------|----------------|--------|
-| PIN file | `${SECRETS_DIR:-./secrets}/token_pin` | worker only | `/run/secrets/token_pin` | `ro` |
+| Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
+| PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
 | Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
 | Generated trust | `ca-store` | CA init / worker | `/etc/ssl/certs/` | init `rw`; worker `ro` |
 | USB bus | `/dev/bus/usb` | pcscd only | `/dev/bus/usb` | device `rwm`, major 189 |
 | PC/SC socket | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
-`PKCS11_MODULE` and `PIN_FILE` configure in-container file paths consumed by the
-worker; they do not change bind-mount targets. The trust input accepts only
+`PKCS11_MODULE` configures the in-container module path consumed by the
+worker; it does not change bind-mount targets. Legacy `PIN_FILE` paths are
+supported only when `ALLOW_LEGACY_PIN_FALLBACK=true` (development opt-in);
+production deployments use the browser-encrypted blob in the `pin-store` volume.
+The trust input accepts only
 reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the
 one-shot `.crt` import contract, and
 [Deployment Guide](deployment-docker-compose.md#physical-usb-token-passthrough)

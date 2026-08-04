@@ -69,15 +69,19 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             SoftLockedKeyCount: softLockedCount,
             EndpointReachable: endpointReachable,
             UnreachableMessage: unreachableMessage,
-            JsignAvailable: tokenResponse.Tools?.JsignAvailable ?? true,
-            VerificationAvailable: tokenResponse.Tools?.VerificationAvailable ?? true,
+            JsignAvailable: tokenResponse.Tools?.JsignAvailable ?? false,
+            VerificationAvailable: tokenResponse.Tools?.VerificationAvailable ?? false,
             TimestampReachable: tokenResponse.TimestampReachable,
             Pkcs11Module: tokenResponse.Pkcs11Module,
             Token: tokenResponse.Token,
             CertificateThumbprintConfigured: tokenResponse.Pkcs11Module is null
                 ? null
                 : tokenResponse.CertificateThumbprintConfigured,
-            SigningReadiness: tokenResponse.SigningReadiness);
+            SigningReadiness: tokenResponse.SigningReadiness,
+            PinStorageMode: tokenResponse.PinStorageMode,
+            EncryptedPinBlobPresent: tokenResponse.EncryptedPinBlobPresent,
+            PinZeroized: tokenResponse.PinZeroized,
+            SwapActive: tokenResponse.SwapActive);
 
         return new[] { snapshot };
     }

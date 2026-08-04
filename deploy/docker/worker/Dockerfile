@@ -70,8 +70,10 @@ COPY deploy/docker/worker/NOTICE.txt /usr/share/doc/sealforge/NOTICE.txt
 COPY deploy/docker/worker/import-trust.sh /usr/local/bin/sealforge-import-trust.sh
 RUN chmod +x /usr/local/bin/sealforge-import-trust.sh
 
-# Create artifacts directory (writable by the app user, for worker storage)
-RUN mkdir -p /var/lib/sealforge/artifacts && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts
+# Create worker-owned writable directories for artifacts and the encrypted PIN
+# blob. The compose named volume inherits this UID/GID on first mount.
+RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin \
+    && chown $APP_UID:$APP_UID /var/lib/sealforge/artifacts /var/lib/sealforge/pin
 
 WORKDIR /app
 COPY --from=build /app/publish .

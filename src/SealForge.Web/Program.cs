@@ -228,6 +228,12 @@ builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
 });
 
+builder.Services.AddHttpClient<WorkerPinSecretService>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+});
+
 builder.Services.AddHttpClient("WorkerTokenHealth", client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
