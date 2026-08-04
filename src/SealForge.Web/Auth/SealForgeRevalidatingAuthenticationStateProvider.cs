@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 
 namespace SealForge.Web.Auth;
@@ -93,6 +94,10 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
         try
         {
             var now = DateTimeOffset.UtcNow;
+            var runtimeConfiguration = scopedProvider.GetService<IRuntimeConfigurationService>();
+            var runtime = runtimeConfiguration is null
+                ? RuntimeConfigurationDefaults.DefaultSnapshot
+                : await runtimeConfiguration.RefreshAsync(cancellationToken);
 
             // 1. Store validation (fail-closed on entry not found).
             //    TryValidate (NOT TryValidateAndTouch): this is an automatic
@@ -103,8 +108,8 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
             var storeOutcome = store.TryValidate(
                 sid,
                 now,
-                AuthConstants.SessionAbsoluteLifetime,
-                AuthConstants.SessionIdleTimeout,
+                runtime.SessionAbsoluteLifetime,
+                runtime.SessionIdleTimeout,
                 securityStampValid: true); // stamp validated separately below
 
             string? reason = null;

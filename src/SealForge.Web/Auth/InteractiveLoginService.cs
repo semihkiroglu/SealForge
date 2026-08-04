@@ -1037,13 +1037,14 @@ public class InteractiveLoginService
     /// cannot extend that absolute lifetime.
     /// </summary>
     public static AuthenticationProperties CreateSessionProperties(
-        DateTimeOffset? sessionCreatedAt = null)
+        DateTimeOffset? sessionCreatedAt = null,
+        TimeSpan? absoluteLifetime = null)
     {
         var sessionStart = sessionCreatedAt ?? DateTimeOffset.UtcNow;
         return new AuthenticationProperties
         {
             IsPersistent = false,
-            ExpiresUtc = sessionStart.Add(AuthConstants.SessionAbsoluteLifetime),
+            ExpiresUtc = sessionStart.Add(absoluteLifetime ?? AuthConstants.SessionAbsoluteLifetime),
             AllowRefresh = false,
         };
     }

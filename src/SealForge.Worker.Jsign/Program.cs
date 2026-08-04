@@ -34,6 +34,7 @@ if (!string.IsNullOrEmpty(connectionString))
     builder.Services.AddDbContext<SealForgeDbContext>(options =>
         options.UseNpgsql(connectionString));
 }
+builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfigurationService>();
 
 // ── Queue ────────────────────────────────────────────────────
 builder.Services.AddTransient<SigningJobQueueService>();

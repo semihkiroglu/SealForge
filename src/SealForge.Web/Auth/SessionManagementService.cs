@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.Extensions.Logging;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 
 namespace SealForge.Web.Auth;
@@ -40,15 +41,18 @@ public sealed class SessionManagementService
     private readonly IAuditService _auditService;
     private readonly ISessionActivityStore _sessionStore;
     private readonly ILogger<SessionManagementService> _logger;
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
 
     public SessionManagementService(
         IAuditService auditService,
         ISessionActivityStore sessionStore,
-        ILogger<SessionManagementService> logger)
+        ILogger<SessionManagementService> logger,
+        IRuntimeConfigurationService? runtimeConfiguration = null)
     {
         _auditService = auditService;
         _sessionStore = sessionStore;
         _logger = logger;
+        _runtimeConfiguration = runtimeConfiguration;
     }
 
     /// <summary>
@@ -72,6 +76,10 @@ public sealed class SessionManagementService
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
+        var runtime = _runtimeConfiguration is null
+            ? RuntimeConfigurationDefaults.DefaultSnapshot
+            : await _runtimeConfiguration.RefreshAsync(cancellationToken);
+
         if (principal is null)
         {
             await AuditSessionExpiryOnceAsync(
@@ -102,7 +110,7 @@ public sealed class SessionManagementService
             return new SessionValidationResult(false, SessionExpiryReason.SessionTimeout);
         }
 
-        if (now - sessionCreatedAt > AuthConstants.SessionAbsoluteLifetime)
+        if (now - sessionCreatedAt > runtime.SessionAbsoluteLifetime)
         {
             await AuditSessionExpiryOnceAsync(
                 principal,
@@ -121,8 +129,8 @@ public sealed class SessionManagementService
             var storeResult = _sessionStore.TryValidateAndTouch(
                 sidClaim,
                 now,
-                AuthConstants.SessionAbsoluteLifetime,
-                AuthConstants.SessionIdleTimeout,
+                runtime.SessionAbsoluteLifetime,
+                runtime.SessionIdleTimeout,
                 securityStampValid: true); // stamp is validated separately in OnValidatePrincipal
 
             switch (storeResult)
@@ -182,7 +190,7 @@ public sealed class SessionManagementService
                 return new SessionValidationResult(false, SessionExpiryReason.IdleExpiry);
             }
 
-            if (now - lastActivityAt > AuthConstants.SessionIdleTimeout)
+            if (now - lastActivityAt > runtime.SessionIdleTimeout)
             {
                 await AuditSessionExpiryOnceAsync(
                     principal,
@@ -245,11 +253,13 @@ public sealed class SessionManagementService
         var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         if (string.IsNullOrWhiteSpace(sid)) return null;
 
+        var runtime = _runtimeConfiguration?.Current ?? RuntimeConfigurationDefaults.DefaultSnapshot;
+
         return _sessionStore.GetDeadlines(
             sid,
             now,
-            AuthConstants.SessionAbsoluteLifetime,
-            AuthConstants.SessionIdleTimeout);
+            runtime.SessionAbsoluteLifetime,
+            runtime.SessionIdleTimeout);
     }
 
     /// <summary>
@@ -263,11 +273,13 @@ public sealed class SessionManagementService
         var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         if (string.IsNullOrWhiteSpace(sid)) return false;
 
+        var runtime = _runtimeConfiguration?.Current ?? RuntimeConfigurationDefaults.DefaultSnapshot;
+
         return _sessionStore.TryContinue(
             sid,
             now,
-            AuthConstants.SessionAbsoluteLifetime,
-            AuthConstants.SessionIdleTimeout,
+            runtime.SessionAbsoluteLifetime,
+            runtime.SessionIdleTimeout,
             securityStampValid);
     }
 
@@ -280,11 +292,13 @@ public sealed class SessionManagementService
         var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         if (string.IsNullOrWhiteSpace(sid)) return now;
 
+        var runtime = _runtimeConfiguration?.Current ?? RuntimeConfigurationDefaults.DefaultSnapshot;
+
         return _sessionStore.GetEffectiveDeadline(
             sid,
             now,
-            AuthConstants.SessionAbsoluteLifetime,
-            AuthConstants.SessionIdleTimeout);
+            runtime.SessionAbsoluteLifetime,
+            runtime.SessionIdleTimeout);
     }
 
     private async Task AuditSessionExpiryOnceAsync(
