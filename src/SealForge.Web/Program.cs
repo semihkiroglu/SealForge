@@ -39,6 +39,16 @@ using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Provisioned secrets (INTERNAL_API_SECRET, SecretProtector key) are written
+// by the one-shot sealforge-secret-init service into the shared app-secrets
+// volume. AddKeyPerFile maps file names to config keys
+// (Worker__InternalApiSecret -> Worker:InternalApiSecret); env vars still win
+// when both are present, which keeps local dev overrides working.
+builder.Configuration.AddKeyPerFile(
+    directoryPath: "/run/sealforge-secrets",
+    optional: true,
+    reloadOnChange: false);
+
 var artifactStoragePath = builder.Configuration["HealthChecks:ArtifactStoragePath"]
     ?? "/var/lib/sealforge/artifacts";
 var dataProtectionKeysPath = builder.Configuration["HealthChecks:DataProtectionKeysPath"]

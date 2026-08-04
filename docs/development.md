@@ -204,36 +204,43 @@ Copy `.env.example` to `.env`:
 cp .env.example .env
 ```
 
-Edit `.env` with your text editor and set the SoftHSM overrides — including
-the **required** `INTERNAL_API_SECRET` (both Web and worker fail closed
-without it):
+Edit `.env` with your text editor and set the SoftHSM overrides. The
+**`INTERNAL_API_SECRET` is auto-generated** — the one-shot
+`sealforge-secret-init` service provisions it (plus the SecretProtector key)
+into the `app-secrets` volume on first start; no `.env` entry needed.
 
 ```env
-# ── Required (fail-closed since SEC-W1W2) ─────────────
-INTERNAL_API_SECRET=dev-internal-api-secret   # openssl rand -base64 32
-
 # ── PostgreSQL (optional — defaults are fine for local dev) ──
 # POSTGRES_USER=postgres
 # POSTGRES_PASSWORD=postgres
 
 # ── SoftHSM (local dev without hardware HSM) ────────────────
-PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so
+PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so
 WORKER_CERT_THUMBPRINT=85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
-PIN_FILE=./softhsm-pin.txt
 WORKER_TIMESTAMP_URL=
 SOFTHSM2_CONF=/tmp/sealforge-softhsm-tokens/softhsm2.conf
 
 # ── Worker mounts (SoftHSM mode — override defaults) ───────
-SECRETS_DIR=.
 PKCS11_DIR=/usr/lib/softhsm
 TRUST_DIR=./trust
 ```
 
+> **Legacy PIN file:** the dev override (`docker-compose.dev.yml`) mounts
+> `${SECRETS_DIR:-./secrets}/token_pin` at `/run/secrets/token_pin` and sets
+> `Worker__AllowLegacyPinSecretFallback=true` — create that file with
+> `mkdir -p ./secrets && echo -n "$TOKEN_PIN" > ./secrets/token_pin && chmod 600 ./secrets/token_pin`.
+> Without the override the worker uses the encrypted PIN store and the PIN is
+> entered in the Admin → Token Review UI instead.
+
 Key overrides explained:
 
-- `INTERNAL_API_SECRET` — **required.** Shared secret between Web and worker
-  for the internal status/PIN API. Both containers refuse to start when unset.
-- `PKCS11_MODULE` — points to `libsofthsm2.so` instead of the production module
+- `INTERNAL_API_SECRET` — **auto-generated** by `sealforge-secret-init` on
+  first start. To pin a known value (rotation/automation), see
+  [deployment guide](deployment-docker-compose.md#secretprotector-key).
+- `PKCS11_MODULE` — points to the SoftHSM module **as mounted inside the
+  worker container** (`/usr/lib/pkcs11/` is the fixed mount target of
+  `PKCS11_DIR`; `PKCS11_DIR=/usr/lib/softhsm` mounts the host's SoftHSM dir
+  there)
 - `WORKER_CERT_THUMBPRINT` — SHA-1 fingerprint from the SoftHSM certificate (no colons).
   Optional since TOKENCFG-002: token selection happens in the Admin UI
   (Admin → Tokens); the thumbprint only pins the certificate when set.
@@ -241,8 +248,7 @@ Key overrides explained:
   Requires the `docker-compose.dev.yml` override (`Worker__AllowLegacyPinSecretFallback=true`);
   see the note below.
 - `WORKER_TIMESTAMP_URL` — set empty to skip timestamping during local dev (saves time)
-- `SECRETS_DIR` — set to `.` so `token_pin` is found at `./softhsm-pin.txt` (see mount mapping)
-- `PKCS11_DIR` — set to `/usr/lib/softhsm` (the directory containing the `.so`)
+- `PKCS11_DIR` — set to `/usr/lib/softhsm` (the host directory containing the `.so`; mounted to `/usr/lib/pkcs11` in the container)
 - `TRUST_DIR` — set to `./trust` (local cert trust store, can be empty for SoftHSM)
 
 > **Start command for local dev:** the plaintext PIN file is the **legacy**
@@ -724,7 +730,7 @@ keys (see §B).
 
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
-| `INTERNAL_API_SECRET` | **Yes** | *(none — fail-closed)* | Shared secret authenticating Web→worker internal API calls. Both containers abort on startup when unset (`${INTERNAL_API_SECRET:?}`). Generate with `openssl rand -base64 32`. |
+| `INTERNAL_API_SECRET` | No (auto-generated) | *(provisioned by `sealforge-secret-init`)* | Shared secret authenticating Web→worker internal API calls. Generated automatically into the `app-secrets` volume on first start; read via `AddKeyPerFile`. Pin a known value only for rotation/automation (see deployment guide) |
 
 #### Worker — PKCS#11 / Signing
 
@@ -790,7 +796,7 @@ injects most of them automatically from the `A` shorthand above.
 | `PostgreSqlBackupRestore:CommandTimeoutSeconds` / `PostgreSqlBackupRestore__CommandTimeoutSeconds` | — | `1800` | No | Command timeout for backup/restore operations (seconds) |
 | `PostgreSqlBackupRestore:TemporaryDirectory` / `PostgreSqlBackupRestore__TemporaryDirectory` | — | `<temp>/sealforge-backups` | No | Temporary directory for backup artifacts |
 | `PostgreSqlBackupRestore:MaxRestoreBytes` / `PostgreSqlBackupRestore__MaxRestoreBytes` | — | `4294967296` (4 GiB) | No | Maximum bytes accepted for a restore |
-| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/secrets/sealforge_protector_key` | No | Path to the exactly 32-byte SecretProtector key file |
+| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/sealforge-secrets/sealforge_protector_key` | No | Path to the exactly 32-byte SecretProtector key file (auto-provisioned by `sealforge-secret-init`) |
 | `SecretProtector:FailOnMissingKey` / `SecretProtector__FailOnMissingKey` | — | `true` outside Development/Testing | No | Fail startup when the key file is missing |
 | `SecretProtector:AllowDevelopmentFallback` / `SecretProtector__AllowDevelopmentFallback` | — | `true` only in Development/Testing/IntegrationTest | No | Explicitly permits the deterministic fallback only in approved non-production environments |
 
@@ -806,7 +812,7 @@ injects most of them automatically from the `A` shorthand above.
 | `Worker:Pkcs11ConfigPath` / `Worker__Pkcs11ConfigPath` | `PKCS11_CONFIG` | — | No | Optional SunPKCS11 config; generated when unset |
 | `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | `PIN_FILE` | `/run/secrets/token_pin` | No | **Legacy dev only** — plaintext PIN file path (needs `docker-compose.dev.yml`) |
 | `Worker:AllowLegacyPinSecretFallback` / `Worker__AllowLegacyPinSecretFallback` | — (dev.yml) | `false` | No | Enables the legacy plaintext PIN-file fallback; production keeps the encrypted PIN store |
-| `Worker:InternalApiSecret` / `Worker__InternalApiSecret` | `INTERNAL_API_SECRET` | — (fail-closed) | **Yes** | Shared secret for the internal status/PIN API; worker middleware returns 401 on mismatch |
+| `Worker:InternalApiSecret` / `Worker__InternalApiSecret` | — (auto-provisioned) | *(generated by `sealforge-secret-init` into `app-secrets`)* | No | Shared secret for the internal status/PIN API; auto-generated into the shared `app-secrets` volume (`/run/sealforge-secrets`), read via `AddKeyPerFile`. Worker middleware returns 401 on mismatch |
 | `Worker:TimestampUrl` / `Worker__TimestampUrl` | `WORKER_TIMESTAMP_URL` | `http://timestamp.digicert.com` | No | RFC 3161 timestamp authority URL |
 | `Worker:VerificationTrustStorePath` / `Worker__VerificationTrustStorePath` | — | `/etc/ssl/certs/ca-certificates.crt` | No | Rebuilt OS CA bundle used by Authenticode and NuGet verification |
 | `Worker:ArtifactStoragePath` / `Worker__ArtifactStoragePath` | — | `/var/lib/sealforge/artifacts` | No | Signed artifact storage path |

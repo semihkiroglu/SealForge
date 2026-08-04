@@ -2013,14 +2013,30 @@ public class SharedArtifactDeploymentConsistencyTests
     [Fact]
     public void ProductionSecretProtectorKey_IsWebOnlyAndFailClosed()
     {
-        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.prod.yml"));
-        var web = GetServiceSection(content, "sealforge-web");
+        var prod = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.prod.yml"));
+        var baseCompose = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.yml"));
+        var web = GetServiceSection(prod, "sealforge-web");
+        var baseWorker = GetServiceSection(baseCompose, "sealforge-worker-jsign");
 
-        Assert.Contains("SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key", web);
+        // Secrets are provisioned by sealforge-secret-init into the app-secrets
+        // volume (no host secrets/ directory); web reads the protector key.
+        Assert.Contains("SecretProtector__KeyFilePath=/run/sealforge-secrets/sealforge_protector_key", web);
         Assert.Contains("SecretProtector__FailOnMissingKey=true", web);
-        Assert.Contains("./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro", web);
-        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
-        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
+        Assert.Contains("app-secrets:/run/sealforge-secrets:ro", web);
+        Assert.DoesNotContain("./secrets/", web, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(prod, "nginx"), StringComparison.Ordinal);
+        // The worker mounts the shared volume in the base compose (needs
+        // Worker__InternalApiSecret) but never references the protector key path.
+        Assert.DoesNotContain("sealforge_protector_key", baseWorker, StringComparison.Ordinal);
+        Assert.Contains("app-secrets:/run/sealforge-secrets:ro", baseWorker);
+        // The one-shot secret init service must exist (base compose defines the
+        // entrypoint; prod override pins the published image).
+        var baseSecretInit = GetServiceSection(baseCompose, "sealforge-secret-init");
+        Assert.Contains("sealforge-bootstrap-secrets.sh", baseSecretInit);
+        Assert.Contains("app-secrets:/run/sealforge-secrets", baseSecretInit);
+        var prodSecretInit = GetServiceSection(prod, "sealforge-secret-init");
+        Assert.Contains("image:", prodSecretInit);
+        Assert.Contains("build: !reset null", prodSecretInit);
         // postgres not defined in prod override — no need to check
     }
 
