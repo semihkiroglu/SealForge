@@ -164,6 +164,7 @@ split so the long-running worker never needs root or direct device access:
 
 | Resource | Host/source | Service | Container path | Access |
 |----------|-------------|---------|----------------|--------|
+| App secrets (auto-provisioned) | `app-secrets` (named volume, written by one-shot `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets/` | init `rw`; web/worker `ro` |
 | Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
 | PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
@@ -173,7 +174,11 @@ split so the long-running worker never needs root or direct device access:
 | PC/SC socket | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
 `PKCS11_MODULE` configures the in-container module path consumed by the
-worker; it does not change bind-mount targets. Legacy `PIN_FILE` paths are
+worker; it does not change bind-mount targets. The Web↔worker internal API
+secret and the SecretProtector key are provisioned automatically by the
+one-shot `sealforge-secret-init` service into the `app-secrets` named volume
+(`/run/sealforge-secrets`), mounted read-only into Web and worker. Legacy
+`PIN_FILE` paths are
 supported only when `ALLOW_LEGACY_PIN_FALLBACK=true` (development opt-in);
 production deployments use the browser-encrypted blob in the `pin-store` volume.
 The trust input accepts only
@@ -227,10 +232,14 @@ The production deployment keeps the following material on the Web side only:
 
 | Mount | Path (web) | Purpose |
 |-------|-----------|---------|
-| SecretProtector key | `/run/secrets/sealforge_protector_key` | AES-256-GCM protection for DB-stored MFA/LDAP secret material |
+| SecretProtector key | `/run/sealforge-secrets/sealforge_protector_key` (provisioned by `sealforge-secret-init` into `app-secrets`) | AES-256-GCM protection for DB-stored MFA/LDAP secret material |
 | DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` | ASP.NET Core cookie/DataProtection continuity across restarts |
 
-Neither path is mounted into the worker. Losing or rotating these keys without a migration/recovery plan can invalidate cookies or make protected database values unreadable.
+The worker mounts the same `app-secrets` volume read-only (it needs
+`Worker__InternalApiSecret`), but never reads the protector key. Losing the
+`app-secrets` volume or rotating these keys without a migration/recovery plan
+can invalidate cookies or make protected database values unreadable. Back up
+the volume (see [Deployment Guide](deployment-docker-compose.md#secretprotector-key)).
 
 ## Known Current Implementation Gaps
 

@@ -2,7 +2,7 @@
 
 ## System Overview
 
-SealForge uses a layered .NET codebase deployed as six Docker Compose services. `nginx` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
+SealForge uses a layered .NET codebase deployed as seven Docker Compose services. `nginx` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
 
 ```
                               Public HTTPS
@@ -30,6 +30,7 @@ SealForge uses a layered .NET codebase deployed as six Docker Compose services. 
                           │  Jsign / PKCS#11     │
                           └──────────────────────┘
         sealforge-worker-ca-init (one-shot trust import, no network)
+        sealforge-secret-init   (one-shot secret provisioning, no network)
         sealforge-pcscd        (USB/CCID sidecar, usb profile only)
 ```
 
@@ -58,7 +59,7 @@ path is fully wired.
 
 - **Role**: Polls the PostgreSQL queue, leases one job at a time, scans the input, performs key selection, signing, timestamping, verification, and artifact retention. Exposes the internal status API (`/api/v1/token-status`, `/api/v1/token-slots`, `/api/v1/pin/*`) to Web only, on the bridge network, authenticated with `INTERNAL_API_SECRET`.
 - **Technology**: .NET 10 Worker Service + Java 17 + bundled Jsign 7.5.
-- **Access**: Jsign executable, PKCS#11 middleware (mounted), encrypted PIN store + RAM lease (or legacy PIN file with the dev override), trust certificates (mounted), artifact storage volume.
+- **Access**: Jsign executable, PKCS#11 middleware (mounted), encrypted PIN store + RAM lease (or legacy PIN file with the dev override), shared `app-secrets` volume (internal API secret, read-only), trust certificates (mounted), artifact storage volume.
 - **Startup**: Runs by default in the base compose stack; only the USB sidecar (`sealforge-pcscd`) is gated behind the `usb` profile.
 - **Security**: No public ports exposed. All sensitive resources are worker-only mounts.
 
@@ -66,6 +67,11 @@ path is fully wired.
 
 - **Role**: One-shot, root-only trust-CA import. Validates `.crt` input from `${TRUST_DIR:-./trust}`, rebuilds the shared `ca-store` volume, exits. The worker starts only after `service_completed_successfully`.
 - **Security**: `network_mode: none`, `cap_drop: ALL`, `no-new-privileges: true`, no secrets.
+
+### sealforge-secret-init
+
+- **Role**: One-shot, root-only secret provisioning. Generates `Worker__InternalApiSecret` (Web↔worker shared secret) and `sealforge_protector_key` (32 raw bytes) into the shared `app-secrets` volume on first start; idempotent (existing secrets never replaced). Web and worker start only after `service_completed_successfully`.
+- **Security**: `network_mode: none`, `cap_drop: ALL`, `no-new-privileges: true`; runs root ONLY here — the Web and worker images have no root path.
 
 ### sealforge-pcscd
 

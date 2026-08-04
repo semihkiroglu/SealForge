@@ -70,6 +70,12 @@ COPY deploy/docker/worker/NOTICE.txt /usr/share/doc/sealforge/NOTICE.txt
 COPY deploy/docker/worker/import-trust.sh /usr/local/bin/sealforge-import-trust.sh
 RUN chmod +x /usr/local/bin/sealforge-import-trust.sh
 
+# One-shot secret bootstrap script — runs as root ONLY in the dedicated
+# sealforge-secret-init container; provisions the shared app-secrets volume
+# (internal API secret + SecretProtector key) before Web/worker start.
+COPY deploy/docker/worker/sealforge-bootstrap-secrets.sh /usr/local/bin/sealforge-bootstrap-secrets.sh
+RUN chmod +x /usr/local/bin/sealforge-bootstrap-secrets.sh
+
 # Create worker-owned writable directories for artifacts and the encrypted PIN
 # blob. The compose named volume inherits this UID/GID on first mount.
 RUN mkdir -p /var/lib/sealforge/artifacts /var/lib/sealforge/pin \

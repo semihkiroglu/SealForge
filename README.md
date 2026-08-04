@@ -17,25 +17,23 @@ software module. With:
 
 ## Quick Start
 
-> **Requirement:** `INTERNAL_API_SECRET` must be set in `.env` before the stack
-> will start. The Web and worker containers fail closed (`${INTERNAL_API_SECRET:?}`)
-> when it is missing — this is the shared secret for the Web→worker internal API
-> (SEC-W1W2). Generate one with `openssl rand -base64 32`.
+> **Zero manual secrets:** `INTERNAL_API_SECRET` (Web→worker internal API,
+> SEC-W1W2) and the SecretProtector key are **provisioned automatically** by
+> the one-shot `sealforge-secret-init` service on first start. No `openssl`,
+> no `mkdir`, no `chmod` — just `cp .env.example .env` and `up`.
 
 ```bash
 # 1. Prepare environment
 cp .env.example .env
-# 2. Edit .env — at minimum set:
-#    INTERNAL_API_SECRET=$(openssl rand -base64 32)
-#    PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so   (SoftHSM dev) — or your vendor module
+# 2. Edit .env — only what actually differs for your machine:
+#    PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so   (SoftHSM dev) — or your vendor module
 #    WORKER_CERT_THUMBPRINT=<thumbprint>             (optional since TOKENCFG-002; UI token selection works without it)
-mkdir -p ./pkcs11 ./trust ./artifacts ./secrets
 
 # 3. SoftHSM local dev (no hardware token):
-#    a) Install: sudo apt-get install softhsm2 opensc
+#    a) Install on the host: sudo apt-get install softhsm2 opensc
 #    b) Create a persistent test token (idempotent):
 #       eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
-#       echo -n "$TOKEN_PIN" > ./secrets/token_pin && chmod 600 ./secrets/token_pin
+#       mkdir -p ./secrets && echo -n "$TOKEN_PIN" > ./secrets/token_pin && chmod 600 ./secrets/token_pin
 #    c) Start with the local-dev override (legacy PIN-file fallback for SoftHSM):
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 

@@ -29,6 +29,15 @@ internal static class WorkerProgram
 
         var builder = WebApplication.CreateBuilder(args);
 
+// Provisioned secrets (INTERNAL_API_SECRET) are written by the one-shot
+// sealforge-secret-init service into the shared app-secrets volume.
+// AddKeyPerFile maps Worker__InternalApiSecret -> Worker:InternalApiSecret;
+// env vars still win when both are present (local dev overrides).
+builder.Configuration.AddKeyPerFile(
+    directoryPath: "/run/sealforge-secrets",
+    optional: true,
+    reloadOnChange: false);
+
 var statusApiPort = builder.Configuration.GetValue("Worker:StatusApiPort", 8081);
 builder.WebHost.ConfigureKestrel(options => options.ListenAnyIP(statusApiPort));
 

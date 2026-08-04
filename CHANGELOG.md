@@ -12,6 +12,7 @@
 - **Internal API shared-secret auth (SEC-W1W2)**: Web→worker status/PIN API authenticated with `INTERNAL_API_SECRET` (fail-closed `${VAR:?}` in compose; worker middleware returns 401 on mismatch). Bridge-only deployment invariant.
 - **Compose fail-closed secrets (SEC-W12)**: production compose aborts on missing `POSTGRES_USER`/`POSTGRES_PASSWORD`/`WORKER_DB_PASSWORD`.
 - **Lease startup sweep + cleanup telemetry (SEC-W4)**: stale lease sweep at worker startup; no silent failures.
+- **Automatic secret provisioning**: one-shot `sealforge-secret-init` service generates `INTERNAL_API_SECRET` and the SecretProtector key into the `app-secrets` named volume on first start — no host `secrets/` directory, no `openssl`/`chmod` steps (idempotent; existing secrets never replaced). Web and worker read them via `AddKeyPerFile` (`/run/sealforge-secrets`).
 
 ### Changed
 - **Config surface cleanup (E-CLEANUP)**: `JSIGN_PATH` config removed — jsign path hardcoded in the worker image (`/usr/local/bin/jsign`); `pkcs11ModulePath` and timestamp URL shown read-only in health.

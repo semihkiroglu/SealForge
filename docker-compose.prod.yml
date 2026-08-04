@@ -16,6 +16,10 @@
 #   POSTGRES_PASSWORD          — PostgreSQL superuser password (no dev default)
 #   WORKER_DB_PASSWORD         — least-privilege worker role password (no dev default)
 #
+# INTERNAL_API_SECRET and the SecretProtector key are provisioned
+# automatically by the one-shot sealforge-secret-init service into the
+# app-secrets named volume — no operator input required.
+#
 # The `${VAR:?error}` syntax below makes `docker compose config` fail when any
 # of these is unset or empty, so production can never start with the known
 # development defaults (postgres / sealforge_worker_pw) from docker-compose.yml.
@@ -41,10 +45,10 @@ services:
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:?POSTGRES_USER is required in production};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
       - WorkerDbPassword=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
-      - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
+      - SecretProtector__KeyFilePath=/run/sealforge-secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
     volumes:
-      - ./secrets/sealforge_protector_key:/run/secrets/sealforge_protector_key:ro
+      - app-secrets:/run/sealforge-secrets:ro
 
   sealforge-worker-jsign:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
@@ -52,10 +56,14 @@ services:
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
 
-  # The one-shot CA importer and physical-token pcscd sidecar intentionally
-  # reuse the exact published worker image so production never falls back to a
-  # local source build.
+  # The one-shot CA importer, secret bootstrap, and physical-token pcscd
+  # sidecar intentionally reuse the exact published worker image so production
+  # never falls back to a local source build.
   sealforge-worker-ca-init:
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    build: !reset null
+
+  sealforge-secret-init:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null
 
