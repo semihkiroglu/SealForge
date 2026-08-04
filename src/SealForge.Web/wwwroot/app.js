@@ -223,6 +223,13 @@ window.SealForge = {
         }
     },
 
+    // Returns whether the PIN input currently holds a value (used by the admin
+    // token screen to decide whether provisioning a PIN was requested).
+    tokenPinHasInput: function (inputId) {
+        const input = document.getElementById(String(inputId ?? ''));
+        return Boolean(input && input.tagName === 'INPUT' && input.value.length > 0);
+    },
+
     // Reads the password input only in the browser and returns an encrypted
     // envelope. The plaintext value is never passed to Blazor/.NET.
     encryptPinFromInput: async function (publicKeySpkiBase64, keyId, inputId) {

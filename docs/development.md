@@ -238,6 +238,48 @@ Key overrides explained:
 > `SOFTHSM2_CONF` to their WSL paths (e.g. `/usr/lib/softhsm/libsofthsm2.so`).
 > Docker Desktop with WSL2 backend can access WSL filesystem paths.
 
+#### Fixed `pkcs11/` convention
+
+Keep vendor PKCS#11 modules in the repository's `./pkcs11/` directory. The
+Compose worker mount is fixed: `./pkcs11/` on the host becomes
+`/usr/lib/pkcs11/` in the worker container. Add this line to `.env`:
+
+```env
+PKCS11_DIR=./pkcs11
+```
+
+Then copy the `.so` file(s) into that directory and configure the module path
+inside the container:
+
+```bash
+mkdir -p ./pkcs11
+cp /path/to/vendor-module.so ./pkcs11/
+
+# .env
+PKCS11_MODULE=/usr/lib/pkcs11/vendor-module.so
+# Optional additional modules; comma, semicolon, or newline separated.
+PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/another-module.so
+```
+
+OpenSC is the default module candidate. The scanner also loads the modules
+listed by `PKCS11_EXTRA_LIBS`, deduplicates tokens by serial/label, and keeps
+the source library in the Admin → Tokens inventory. A selected token's
+`sourceLib` is persisted as `token.source_lib`; deployment environment values
+continue to override runtime database selection.
+
+Before starting Docker, verify that every library matches the Docker Engine
+architecture and that its native dependencies resolve:
+
+```bash
+file ./pkcs11/*.so
+ldd ./pkcs11/vendor-module.so
+```
+
+For x86_64 Docker use an x86_64 `.so`; for ARM64 Docker use an aarch64/arm64
+`.so`. A `.dll` from a Windows host is not usable by the Linux worker image.
+`file` identifies architecture mismatches and `ldd` identifies missing vendor
+runtime libraries before the worker scan is attempted.
+
 ### 3. Start Docker services
 
 ```bash
@@ -655,6 +697,7 @@ keys (see §B).
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
 | `PKCS11_MODULE` | No | _(none — user supplies)_ | Path to your PKCS#11 shared library (SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`; any vendor module you supply) |
+| `PKCS11_EXTRA_LIBS` | No | _(empty)_ | Additional container-side PKCS#11 libraries, separated by comma, semicolon, or newline; scanned with the OpenSC default |
 | `WORKER_CERT_THUMBPRINT` | **Yes** | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Worker fails startup if unset |
 | `PIN_FILE` | No | `/run/secrets/token_pin` | Path to file containing the token PIN (inside container) |
 | `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
