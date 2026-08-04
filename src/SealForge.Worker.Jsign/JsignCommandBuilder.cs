@@ -10,6 +10,9 @@ namespace SealForge.Worker.Jsign;
 /// Security guarantees:
 /// - Commands NEVER contain a raw PIN value.
 /// - The PIN is referenced via Jsign's file: syntax for --storepass.
+/// - PKCS#11 module paths are wrapped in a SunPKCS11 configuration.
+/// - Certificate thumbprints are resolved to PKCS#11 certificate labels before
+///   they are passed to Jsign as --alias.
 /// 
 /// Supported artifact types: .exe, .dll, .msi, .nupkg.
 /// </summary>
@@ -35,21 +38,27 @@ public class JsignCommandBuilder
     /// <summary>
     /// Build the argument string for a Jsign signing command.
     /// 
-    /// Jsign command pattern:
-    ///   jsign --keystore {pkcs11Module} --storetype PKCS11
-    ///         --alias {thumbprint} --tsaurl {tsaUrl}
-    ///         --storepass file:{pinFilePath} {targetFile}
-    /// 
+    /// Jsign 7.x PKCS#11 command pattern:
+    ///   jsign --keystore /tmp/sealforge-pkcs11-{id}.cfg
+    ///         --storetype PKCS11 --alias {certificateLabel}
+    ///         --tsaurl {tsaUrl} --storepass file:{pinFilePath} {targetFile}
+    ///
+    /// JsignSigningTool supplies a short-lived configuration-file path. For
+    /// callers that use this builder directly, the documented inline
+    /// SunPKCS11 form is retained when Pkcs11ConfigPath is not set.
+    ///
     /// The --storepass argument uses Jsign's file: prefix to read the PIN
     /// from a file, preventing raw PIN exposure in process arguments,
     /// logs, or audit.
     /// </summary>
     public string BuildSignArgs(string filePath, ArtifactType artifactType, JsignOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         var sb = new StringBuilder();
 
         // Executable path is the first token (used as FileName in ProcessStartInfo)
-        // Append arguments only
+        // Append arguments only.
         AppendKeystoreArg(sb, options);
         AppendStoreTypeArg(sb);
         AppendAliasArg(sb, options);
@@ -60,15 +69,18 @@ public class JsignCommandBuilder
         return sb.ToString().Trim();
     }
 
-
     private static void AppendKeystoreArg(StringBuilder sb, JsignOptions options)
     {
-        if (!string.IsNullOrEmpty(options.Pkcs11ModulePath))
+        if (!string.IsNullOrWhiteSpace(options.Pkcs11ConfigPath))
         {
-            sb.Append("--keystore \"");
-            sb.Append(options.Pkcs11ModulePath);
-            sb.Append("\" ");
+            AppendQuotedOption(sb, "--keystore", options.Pkcs11ConfigPath.Trim());
+            return;
         }
+
+        var inlineConfiguration = Pkcs11JsignConfigurationResolver.BuildInlineConfiguration(options);
+        sb.Append("--keystore=");
+        AppendQuotedValue(sb, inlineConfiguration);
+        sb.Append(' ');
     }
 
     private static void AppendStoreTypeArg(StringBuilder sb)
@@ -78,22 +90,15 @@ public class JsignCommandBuilder
 
     private static void AppendAliasArg(StringBuilder sb, JsignOptions options)
     {
-        if (!string.IsNullOrEmpty(options.CertificateThumbprint))
-        {
-            sb.Append("--alias \"");
-            sb.Append(options.CertificateThumbprint);
-            sb.Append("\" ");
-        }
+        var certificateLabel = Pkcs11JsignConfigurationResolver.ResolveCertificateLabel(options);
+        if (!string.IsNullOrEmpty(certificateLabel))
+            AppendQuotedOption(sb, "--alias", certificateLabel);
     }
 
     private static void AppendTimestampUrlArg(StringBuilder sb, JsignOptions options)
     {
         if (!string.IsNullOrEmpty(options.TimestampUrl))
-        {
-            sb.Append("--tsaurl \"");
-            sb.Append(options.TimestampUrl);
-            sb.Append("\" ");
-        }
+            AppendQuotedOption(sb, "--tsaurl", options.TimestampUrl);
     }
 
     /// <summary>
@@ -108,16 +113,26 @@ public class JsignCommandBuilder
         {
             // Jsign supports --storepass file:/path/to/pin to read PIN from file.
             // This avoids exposing the raw PIN in process arguments, logs, or audit.
-            sb.Append("--storepass \"file:");
-            sb.Append(options.PinSecretFilePath);
-            sb.Append("\" ");
+            AppendQuotedOption(sb, "--storepass", $"file:{options.PinSecretFilePath}");
         }
     }
 
     private static void AppendTargetFileArg(StringBuilder sb, string filePath)
     {
-        sb.Append("\"");
-        sb.Append(filePath);
-        sb.Append("\"");
+        AppendQuotedValue(sb, filePath);
+    }
+
+    private static void AppendQuotedOption(StringBuilder sb, string option, string value)
+    {
+        sb.Append(option).Append(' ');
+        AppendQuotedValue(sb, value);
+        sb.Append(' ');
+    }
+
+    private static void AppendQuotedValue(StringBuilder sb, string value)
+    {
+        sb.Append('"');
+        sb.Append(value.Replace("\"", "\\\"", StringComparison.Ordinal));
+        sb.Append('"');
     }
 }

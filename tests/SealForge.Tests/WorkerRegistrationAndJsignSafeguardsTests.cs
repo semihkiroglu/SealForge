@@ -162,6 +162,8 @@ public class WorkerServiceRegistrationTests
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "test-thumbprint",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -293,6 +295,8 @@ public class JsignCommandBuilderTests
     {
         ExecutablePath = "/usr/local/bin/jsign",
         Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+        Pkcs11Slot = "0",
+        CertificateLabel = "sealforge-test-cert",
         CertificateThumbprint = "ABC123DEF456",
         PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
@@ -314,7 +318,32 @@ public class JsignCommandBuilderTests
         var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
 
         Assert.Contains("--keystore", args);
-        Assert.Contains(DefaultOptions.Pkcs11ModulePath!, args);
+        Assert.Contains("--name=SealForge", args);
+        Assert.Contains($"library={DefaultOptions.Pkcs11ModulePath}", args);
+        Assert.Contains("slot=0", args);
+        Assert.DoesNotContain("--keystore \"/usr/lib/pkcs11/libpkcs11.so\"", args);
+    }
+
+    [Fact]
+    public void BuildSignCommand_UsesProvidedSunPkcs11ConfigPath()
+    {
+        var options = new JsignOptions
+        {
+            ExecutablePath = "/usr/local/bin/jsign",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11ConfigPath = "/run/secrets/pkcs11.cfg",
+            CertificateLabel = "sealforge-test-cert",
+            CertificateThumbprint = "ABC123DEF456",
+            PinSecretFilePath = "/run/secrets/token_pin",
+            TimestampUrl = "http://timestamp.digicert.com"
+        };
+
+        var args = new JsignCommandBuilder()
+            .BuildSignArgs("file.exe", ArtifactType.Exe, options);
+
+        Assert.Contains("--keystore \"/run/secrets/pkcs11.cfg\"", args);
+        Assert.DoesNotContain("--name=SealForge", args);
+        Assert.DoesNotContain(options.Pkcs11ModulePath!, args);
     }
 
     [Fact]
@@ -334,7 +363,8 @@ public class JsignCommandBuilderTests
         var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
 
         Assert.Contains("--alias", args);
-        Assert.Contains(DefaultOptions.CertificateThumbprint!, args);
+        Assert.Contains(DefaultOptions.CertificateLabel!, args);
+        Assert.DoesNotContain(DefaultOptions.CertificateThumbprint!, args);
     }
 
     [Fact]
@@ -442,6 +472,8 @@ public class JsignSigningToolExecutionTests
         {
             ExecutablePath = "/nonexistent/path/to/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -461,6 +493,8 @@ public class JsignSigningToolExecutionTests
         {
             ExecutablePath = null,
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -471,6 +505,59 @@ public class JsignSigningToolExecutionTests
 
         Assert.False(result.Success);
         Assert.Contains("configured", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [UnixFact]
+    public async Task SignAsync_MaterializesSunPkcs11ConfigForJsign_AndCleansItUp()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"sealforge-jsign-config-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var executablePath = Path.Combine(directory, "jsign-success.sh");
+        var capturePath = Path.Combine(directory, "config-path.txt");
+
+        try
+        {
+            var escapedCapturePath = capturePath.Replace("'", "'\\\"'\\\"'", StringComparison.Ordinal);
+            await File.WriteAllTextAsync(
+                executablePath,
+                $"#!/bin/sh\n"
+                + "previous=''\n"
+                + "for arg in \"$@\"; do\n"
+                + "  if [ \"$previous\" = \"--keystore\" ]; then\n"
+                + $"    if [ ! -f \"$arg\" ]; then exit 31; fi\n"
+                + $"    printf '%s' \"$arg\" > '{escapedCapturePath}'\n"
+                + "  fi\n"
+                + "  previous=\"$arg\"\n"
+                + "done\n"
+                + "exit 0\n");
+            File.SetUnixFileMode(
+                executablePath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+            var options = new JsignOptions
+            {
+                ExecutablePath = executablePath,
+                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11Slot = "0",
+                CertificateLabel = "sealforge-test-cert",
+                CertificateThumbprint = "ABC123",
+                PinSecretFilePath = "/run/secrets/token_pin",
+                TimestampUrl = "http://timestamp.example.test"
+            };
+
+            var tool = new JsignSigningTool(options, new JsignCommandBuilder());
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+
+            Assert.True(result.Success, result.Message);
+            var generatedConfigPath = await File.ReadAllTextAsync(capturePath);
+            Assert.StartsWith("/tmp/sealforge-pkcs11-", generatedConfigPath);
+            Assert.False(File.Exists(generatedConfigPath));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
     }
 
     [UnixFact]
@@ -492,6 +579,8 @@ public class JsignSigningToolExecutionTests
             {
                 ExecutablePath = executablePath,
                 Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11Slot = "0",
+                CertificateLabel = "sealforge-test-cert",
                 CertificateThumbprint = "ABC123",
                 PinSecretFilePath = "/run/secrets/token_pin",
                 TimestampUrl = "http://timestamp.example.test"
@@ -518,6 +607,8 @@ public class JsignSigningToolExecutionTests
         {
             ExecutablePath = "/nonexistent/path",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
@@ -541,6 +632,8 @@ public class JsignSigningToolExecutionTests
         {
             ExecutablePath = "/nonexistent/path", // will cause SignAsync to fail
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"

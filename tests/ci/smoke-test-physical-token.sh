@@ -355,17 +355,21 @@ printf 'name = SealForge-Physical-Token\nlibrary = %s\n%s\n' \
     || die "could not write the SunPKCS11 config into the worker"
 
 # Certificate alias: explicit JSIGN_ALIAS wins, then the configured
-# thumbprint (the worker's production choice), then the first certificate
-# label discovered on the token.
+# PKCS#11 certificate label, then the first certificate label discovered on
+# the token. A thumbprint is intentionally not passed as --alias: Jsign's
+# PKCS#11 alias is the certificate CKA_LABEL, and the worker maps the
+# configured thumbprint to that label internally.
 jsign_alias=""
+configured_label="$(worker_exec printenv Worker__CertificateLabel 2>/dev/null || true)"
 if [ -n "${JSIGN_ALIAS:-}" ]; then
     jsign_alias="$JSIGN_ALIAS"
-elif [ -n "$thumbprint" ]; then
-    jsign_alias="$thumbprint"
+elif [ -n "$configured_label" ]; then
+    jsign_alias="$configured_label"
 else
     jsign_alias="$(worker_exec pkcs11-tool --module "$module_in_worker" --list-objects --type cert 2>/dev/null \
         | sed -n 's/.*label:[[:space:]]*\(.*\)/\1/p' | head -n 1)"
 fi
+[ -n "$jsign_alias" ] || die "could not resolve a PKCS#11 certificate label; set WORKER_CERT_LABEL or JSIGN_ALIAS"
 
 # Build the Jsign invocation (jsign-poc proven pattern):
 #   jsign --keystore <sunpkcs11.cfg> --storetype PKCS11
