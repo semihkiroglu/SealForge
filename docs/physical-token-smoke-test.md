@@ -105,6 +105,32 @@ Run everything inside the Docker-integrated WSL 2 distribution (ext4
 checkout — NTFS bind mounts do not preserve the UID/mode contract). Use the
 same Linux commands for `secrets/token_pin`, `pkcs11/`, and `.env`.
 
+### One command (recommended)
+
+`tests/ci/smoke-test-physical-token.ps1` is a PowerShell wrapper that finds
+the token, attaches it to WSL 2, runs the bash script, and (optionally)
+returns the token to Windows:
+
+```powershell
+# One-time setup (elevated PowerShell):
+winget install --interactive --exact dorssel.usbipd-win
+usbipd list
+usbipd bind --busid <BUSID>          # one-time per device
+
+# Every run (no elevation needed):
+powershell -ExecutionPolicy Bypass -File tests\ci\smoke-test-physical-token.ps1 -DetachAfter
+
+# With explicit bus id and extra script arguments:
+powershell -ExecutionPolicy Bypass -File tests\ci\smoke-test-physical-token.ps1 -BusId 2-1 -ScriptArgs "--keep-running"
+```
+
+The wrapper auto-selects the single "Not attached" USB device; pass `-BusId`
+when several devices are present. `-SkipAttach` skips the attach step when
+the token is already attached to WSL; `-WslDistro` and `-RepoPath` override
+the defaults (`Ubuntu`, `~/Projects/SealForge`).
+
+### Manual flow (what the wrapper does step by step)
+
 ```powershell
 # Elevated PowerShell — one-time install + bind:
 winget install --interactive --exact dorssel.usbipd-win

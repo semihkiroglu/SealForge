@@ -63,7 +63,10 @@ tests/ci/smoke-test-usb-token.sh
 For a full owner-machine smoke test that starts the stack, performs a real
 signing operation with your PKCS#11 module, verifies the signature, and
 tears down, run `tests/ci/smoke-test-physical-token.sh` — see
-[Physical Token Smoke Test](docs/physical-token-smoke-test.md).
+[Physical Token Smoke Test](docs/physical-token-smoke-test.md). On Windows
+(Docker Desktop + WSL 2), the one-command PowerShell wrapper
+`tests/ci/smoke-test-physical-token.ps1` performs the usbipd attach, runs
+the script in WSL, and optionally detaches the token afterwards.
 
 For Linux host preparation, Windows Docker Desktop + `usbipd-win` commands,
 production override order, hot-plug behavior, and troubleshooting, see
