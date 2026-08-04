@@ -43,5 +43,6 @@
     "state": "Blocked",
     "reasonCode": "TOKEN_NOT_CONFIGURED",
     "reason": "PKCS#11 module path is not configured."
-  }
+  },
+  "pkcs11ModulePath": null
 }

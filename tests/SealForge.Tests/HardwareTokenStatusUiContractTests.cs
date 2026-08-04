@@ -58,11 +58,13 @@ public sealed class HardwareTokenStatusUiContractTests
                  {
                      "Signing readiness",
                      "PKCS#11 module",
+                     "PKCS#11 module path",
                      "Token",
                      "Token label",
                      "Token serial",
                      "Certificate thumbprint configuration",
                      "PIN secret",
+                     "Timestamp URL",
                      "Locked key access",
                      "Last checked"
                  })
@@ -71,7 +73,9 @@ public sealed class HardwareTokenStatusUiContractTests
         }
 
         Assert.Contains("GetLockedInstances()", modal);
-        Assert.DoesNotContain("Timestamp URL", modal);
+        // Module path and timestamp URL are deploy-time settings — the modal
+        // shows them read-only, never as editable configuration.
+        Assert.Contains("Read-only — set at deploy time", modal);
         Assert.DoesNotContain("Jsign", modal);
         Assert.DoesNotContain("Signing certificate", modal);
     }

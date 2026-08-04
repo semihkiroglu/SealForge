@@ -1244,6 +1244,8 @@
         {
             new("Signing readiness", GetSigningReadinessValue()),
             new("PKCS#11 module", GetPkcs11ModuleValue()),
+            new("PKCS#11 module path", GetDataString(TokenEntry, "pkcs11ModulePath"),
+                "Read-only — set at deploy time"),
             new("Token", GetTokenValue())
         };
 
@@ -1264,6 +1266,8 @@
 
         details.Add(new("Certificate thumbprint configuration", GetCertificateThumbprintConfigurationValue()));
         details.Add(new("PIN secret", GetPinSecretValue()));
+        details.Add(new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl"),
+            "Read-only — set at deploy time"));
         details.Add(new("Locked key access", GetLockedKeyAccessValue(lockedInstances)));
         details.Add(new("Last checked", GetTokenLastCheckedLabel()));
 

@@ -631,12 +631,17 @@ public class DockerComposeProdTests
     }
 
     [Fact]
-    public void ProdCompose_DoesNotContainWorkerJsignExecutablePath()
+    public void ComposeFiles_DoNotContainWorkerJsignExecutablePath()
     {
-        var content = ReadProdCompose();
-        // Jsign is bundled in the worker image; production default is internal.
-        // Worker__JsignExecutablePath must NOT appear as a required production env var.
-        Assert.DoesNotContain("Worker__JsignExecutablePath", content);
+        // Jsign is bundled in the worker image at a pinned path; the
+        // executable path is no longer a configuration surface. Neither the
+        // development nor the production compose file may reference it.
+        var devContent = File.ReadAllText(Path.Combine(RepoRoot, "docker-compose.yml"));
+        var prodContent = ReadProdCompose();
+        Assert.DoesNotContain("Worker__JsignExecutablePath", devContent);
+        Assert.DoesNotContain("JSIGN_PATH", devContent);
+        Assert.DoesNotContain("Worker__JsignExecutablePath", prodContent);
+        Assert.DoesNotContain("JSIGN_PATH", prodContent);
     }
 
     [Fact]
