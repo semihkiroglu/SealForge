@@ -26,7 +26,7 @@ public sealed class Pkcs11KeyAccessProviderSessionTests
         };
         startInfo.ArgumentList.Add(typeof(Pkcs11ProbeMarker).Assembly.Location);
         startInfo.ArgumentList.Add(token.ModulePath);
-        startInfo.ArgumentList.Add(token.PinFilePath);
+        startInfo.ArgumentList.Add(token.PinValue);
         startInfo.ArgumentList.Add("test-token-key");
         startInfo.Environment["SOFTHSM2_CONF"] = token.ConfigurationPath;
 
@@ -49,13 +49,14 @@ public sealed class Pkcs11KeyAccessProviderSessionTests
         private const string SoftHsmModulePath = "/usr/lib/softhsm/libsofthsm2.so";
 
         private readonly string _directory;
+        private string? _pin;
         private SoftHsmSession(string directory)
         {
             _directory = directory;
         }
 
         public string ModulePath => SoftHsmModulePath;
-        public string PinFilePath => Path.Combine(_directory, "token-pin");
+        public string PinValue => _pin ?? throw new InvalidOperationException("PIN not initialized");
         public string ConfigurationPath => Path.Combine(_directory, "softhsm2.conf");
 
         public static bool IsAvailable() =>
@@ -76,10 +77,7 @@ public sealed class Pkcs11KeyAccessProviderSessionTests
                     $"directories.tokendir = {tokenDirectory}{Environment.NewLine}objectstore.backend = file{Environment.NewLine}log.level = ERROR{Environment.NewLine}");
 
                 var pin = $"p{Guid.NewGuid():N}";
-                await File.WriteAllTextAsync(session.PinFilePath, pin);
-                File.SetUnixFileMode(
-                    session.PinFilePath,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                session._pin = pin;
 
                 var startInfo = new ProcessStartInfo
                 {

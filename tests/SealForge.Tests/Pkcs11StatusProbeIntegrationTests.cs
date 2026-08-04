@@ -165,7 +165,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         startInfo.ArgumentList.Add(typeof(Pkcs11ProbeMarker).Assembly.Location);
         startInfo.ArgumentList.Add("--status");
         startInfo.ArgumentList.Add(modulePath);
-        startInfo.ArgumentList.Add(workspace.PinFilePath ?? string.Empty);
+        startInfo.ArgumentList.Add(workspace.PinValue ?? string.Empty);
         startInfo.ArgumentList.Add(certificateThumbprint ?? string.Empty);
         startInfo.Environment["SOFTHSM2_CONF"] = workspace.ConfigurationPath;
 
@@ -338,7 +338,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         public string Root { get; }
         public string TokenDirectory { get; }
         public string ConfigurationPath { get; private set; }
-        public string? PinFilePath { get; private set; }
+        public string? PinValue { get; private set; }
         public string? CertificateThumbprint { get; private set; }
         public string TokenLabel { get; private set; } = string.Empty;
         public string SoftHsmModulePath => ResolveSoftHsmModulePath();
@@ -372,12 +372,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
             var tokenPin = values["TOKEN_PIN"];
             var certificateId = values["CERT_ID"];
 
-            PinFilePath = Path.Combine(Root, "token-pin");
-            await File.WriteAllTextAsync(PinFilePath, tokenPin);
-            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            {
-                File.SetUnixFileMode(PinFilePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
+            PinValue = tokenPin;
 
             var certificatePath = Path.Combine(Root, "certificate.der");
             var certificateResult = await RunProcessAsync(

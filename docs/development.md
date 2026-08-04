@@ -225,12 +225,9 @@ PKCS11_DIR=/usr/lib/softhsm
 TRUST_DIR=./trust
 ```
 
-> **Legacy PIN file:** the dev override (`docker-compose.dev.yml`) mounts
-> `${SECRETS_DIR:-./secrets}/token_pin` at `/run/secrets/token_pin` and sets
-> `Worker__AllowLegacyPinSecretFallback=true` — create that file with
-> `mkdir -p ./secrets && echo -n "$TOKEN_PIN" > ./secrets/token_pin && chmod 600 ./secrets/token_pin`.
-> Without the override the worker uses the encrypted PIN store and the PIN is
-> entered in the Admin → Token Review UI instead.
+> **PIN entry:** the dev override is gone — the browser-encrypted blob
+> (Admin → Token Review) is the single PIN path in dev too. Enter the SoftHSM
+> token PIN there once; it is never written to a file.
 
 Key overrides explained:
 
@@ -244,24 +241,15 @@ Key overrides explained:
 - `WORKER_CERT_THUMBPRINT` — SHA-1 fingerprint from the SoftHSM certificate (no colons).
   Optional since TOKENCFG-002: token selection happens in the Admin UI
   (Admin → Tokens); the thumbprint only pins the certificate when set.
-- `PIN_FILE` — local path to the PIN text file (worker reads it at startup).
-  Requires the `docker-compose.dev.yml` override (`Worker__AllowLegacyPinSecretFallback=true`);
-  see the note below.
+- `PIN_FILE` — removed. The plaintext PIN-file flow (and its `secrets/token_pin`
+  bind mount) was deleted; the browser-encrypted blob is the only PIN path.
 - `WORKER_TIMESTAMP_URL` — set empty to skip timestamping during local dev (saves time)
 - `PKCS11_DIR` — set to `/usr/lib/softhsm` (the host directory containing the `.so`; mounted to `/usr/lib/pkcs11` in the container)
 - `TRUST_DIR` — set to `./trust` (local cert trust store, can be empty for SoftHSM)
 
-> **Start command for local dev:** the plaintext PIN file is the **legacy**
-> development fallback (PIN-001 replaced it with the browser-encrypted blob in
-> production). To use it locally, start with the dev override:
->
-> ```bash
-> docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
-> ```
->
-> `docker-compose.dev.yml` sets `Worker__AllowLegacyPinSecretFallback=true`
-> and mounts `./secrets/token_pin`. Without it, the worker uses the encrypted
-> PIN store and the PIN is entered in the Admin → Token Review UI instead.
+> **Start command for local dev:** no override file needed — `docker compose
+> up -d` runs the encrypted PIN store in dev too. Enter the SoftHSM token PIN
+> once in Admin → Token Review; the worker never reads a plaintext PIN file.
 
 > **Windows note:** If using WSL2 SoftHSM, set `PKCS11_MODULE`, `PKCS11_DIR`, and
 > `SOFTHSM2_CONF` to their WSL paths (e.g. `/usr/lib/softhsm/libsofthsm2.so`).
@@ -435,25 +423,19 @@ refer to the WSL2 filesystem — Docker Desktop's WSL2 backend can reach them.
 # POSTGRES_PASSWORD=postgres
 
 # ── SoftHSM (local dev without hardware HSM) ────────
-PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so
+PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so
 WORKER_CERT_THUMBPRINT=85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
-PIN_FILE=/home/<your-username>/sealforge-tokens/softhsm-pin.txt
 WORKER_TIMESTAMP_URL=
 SOFTHSM2_CONF=/home/<your-username>/sealforge-tokens/softhsm2.conf
 
-# ── Required — Web↔worker internal API secret ───────
-INTERNAL_API_SECRET=dev-internal-api-secret
-
 # ── Worker mounts (SoftHSM mode) ────────────────────
-SECRETS_DIR=.                          # token_pin mounted from ./secrets, but PIN_FILE points to WSL path
 PKCS11_DIR=/usr/lib/softhsm
 TRUST_DIR=./trust
 ```
 
 > Replace `<your-username>` with your WSL2 username (run `whoami` in WSL2).
-> The `SECRETS_DIR=./secrets` default will be overridden for the PIN file by
-> the explicit `PIN_FILE` path above — Docker Compose maps the env-var paths,
-> not the compose-file defaults.
+> The PIN is never a file — enter the SoftHSM token PIN once in Admin →
+> Token Review (browser-encrypted blob).
 
 ---
 
@@ -608,22 +590,19 @@ Use `--follow` to watch signing jobs being processed in real time.
            "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
            "Worker__Pkcs11ModulePath": "/usr/lib/softhsm/libsofthsm2.so",
            "Worker__CertificateThumbprint": "85AADC6657F7BE59F4462174EF50AAB4A4AE3F54",
-           "Worker__PinSecretFilePath": "C:\\Users\\<you>\\sealforge-tokens\\softhsm-pin.txt",
-           "Worker__AllowLegacyPinSecretFallback": "true",
            "Worker__InternalApiSecret": "dev-internal-api-secret",
            "Worker__TimestampUrl": "",
            "Worker__ArtifactStoragePath": "C:\\tmp\\sealforge-artifacts"
-         }
-       }
-     }
-   }
-   ```
+        }
+      }
+    }
+  }
+  ```
 
-   > **⚠️ Path note:** When running the worker natively on Windows (not in Docker),
-   > the SoftHSM module path and PIN file must be Windows-accessible.
-   > Copy the WSL2 `softhsm-pin.txt` to a Windows path or use a network share
-   > (`\\wsl.localhost\Ubuntu\home\<user>\sealforge-tokens\softhsm-pin.txt`).
-   > The PKCS#11 module path must point to a Windows SoftHSM DLL (vcpkg install).
+> **⚠️ Path note:** When running the worker natively on Windows (not in Docker),
+> the SoftHSM module path must be Windows-accessible. The PIN is never a
+> plaintext file — enter it in Admin → Token Review (browser-encrypted blob).
+> The PKCS#11 module path must point to a Windows SoftHSM DLL (vcpkg install).
 
 4. Press **F5** — the worker starts and connects to Docker-hosted PostgreSQL
 
@@ -742,14 +721,14 @@ keys (see §B).
 | `WORKER_CERT_LABEL` | No | *(empty)* | Optional PKCS#11 `CKA_LABEL` passed to Jsign as `--alias` |
 | `PKCS11_SLOT` | No | *(empty)* | Optional slot ID; worker auto-detects the first token-present slot when empty |
 | `PKCS11_CONFIG` | No | *(empty)* | Optional deployer-provided SunPKCS11 config file; worker generates one from module/slot when unset |
-| `PIN_FILE` | No | `/run/secrets/token_pin` | **Legacy dev only** — path to plaintext PIN file (requires `docker-compose.dev.yml` / `Worker__AllowLegacyPinSecretFallback=true`). Production uses the browser-encrypted blob (PIN-001) |
+| `PIN_FILE` | — (removed) | — | No | **Removed** — the plaintext PIN-file flow was deleted; the browser-encrypted blob (PIN-001) is the only PIN path |
 | `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
 
 #### Worker — Host Mount Directories
 
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
-| `SECRETS_DIR` | No | `./secrets` | Host directory → mounted to `/run/secrets` (must contain `token_pin`) |
+| `SECRETS_DIR` | — (removed) | — | **Removed** — the `token_pin` bind mount was deleted; the PIN is never a plaintext file |
 | `PKCS11_DIR` | No | `./pkcs11` | Host directory with HSM drivers → mounted to `/usr/lib/pkcs11` |
 | `TRUST_DIR` | No | `./trust` | Host directory with CA certs → mounted to `/etc/ssl/certs/sealforge` |
 
@@ -810,13 +789,13 @@ injects most of them automatically from the `A` shorthand above.
 | `Worker:CertificateLabel` / `Worker__CertificateLabel` | `WORKER_CERT_LABEL` | — | No | PKCS#11 `CKA_LABEL` used as Jsign `--alias` |
 | `Worker:Pkcs11Slot` / `Worker__Pkcs11Slot` | `PKCS11_SLOT` | — | No | Slot ID; auto-detected when empty |
 | `Worker:Pkcs11ConfigPath` / `Worker__Pkcs11ConfigPath` | `PKCS11_CONFIG` | — | No | Optional SunPKCS11 config; generated when unset |
-| `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | `PIN_FILE` | `/run/secrets/token_pin` | No | **Legacy dev only** — plaintext PIN file path (needs `docker-compose.dev.yml`) |
-| `Worker:AllowLegacyPinSecretFallback` / `Worker__AllowLegacyPinSecretFallback` | — (dev.yml) | `false` | No | Enables the legacy plaintext PIN-file fallback; production keeps the encrypted PIN store |
+| `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | — (removed) | — | No | **Removed** — runtime-only lease path set by `JsignSigningTool` from the encrypted PIN store; never read from configuration |
+| `Worker:AllowLegacyPinSecretFallback` / `Worker__AllowLegacyPinSecretFallback` | — (removed) | `false` | No | **Removed** — the plaintext PIN-file fallback was deleted; the encrypted PIN store is the only secret-file lease provider |
 | `Worker:InternalApiSecret` / `Worker__InternalApiSecret` | — (auto-provisioned) | *(generated by `sealforge-secret-init` into `app-secrets`)* | No | Shared secret for the internal status/PIN API; auto-generated into the shared `app-secrets` volume (`/run/sealforge-secrets`), read via `AddKeyPerFile`. Worker middleware returns 401 on mismatch |
 | `Worker:TimestampUrl` / `Worker__TimestampUrl` | `WORKER_TIMESTAMP_URL` | `http://timestamp.digicert.com` | No | RFC 3161 timestamp authority URL |
 | `Worker:VerificationTrustStorePath` / `Worker__VerificationTrustStorePath` | — | `/etc/ssl/certs/ca-certificates.crt` | No | Rebuilt OS CA bundle used by Authenticode and NuGet verification |
 | `Worker:ArtifactStoragePath` / `Worker__ArtifactStoragePath` | — | `/var/lib/sealforge/artifacts` | No | Signed artifact storage path |
-| `Worker:SecretsDirectory` / `Worker__SecretsDirectory` | — | `/run/secrets` | No | Directory where the secret provider looks for PIN files |
+| `Worker:SecretsDirectory` / `Worker__SecretsDirectory` | — | `/run/sealforge-secrets` | No | Shared `app-secrets` volume path (internal API secret, read via `AddKeyPerFile`) |
 
 #### ASP.NET Core built-in
 

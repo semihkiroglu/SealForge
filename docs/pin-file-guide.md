@@ -1,7 +1,9 @@
 # PIN Protection Guide
 
-SealForge production PIN handling uses browser encryption and a worker-owned encrypted
-blob. The legacy plaintext file flow is retained only for explicit local development.
+SealForge PIN handling uses browser encryption and a worker-owned encrypted
+blob. The plaintext PIN-file flow was removed entirely — there is no
+`token_pin` file, no `secrets/` mount, and no development fallback. The
+browser-encrypted blob is the single PIN provisioning path.
 
 ## Production Flow
 
@@ -50,34 +52,6 @@ A failed token-login path enters the existing key soft-lock behavior and calls
 hardware token untouched, and surfaces `PIN_REQUIRED_REENTRY` in the worker
 status/health warnings. The administrator must enter the PIN again in Token
 Review before signing can proceed.
-
-## Local Development Legacy Fallback
-
-The old plaintext `secrets/token_pin` bind mount is disabled in production
-Compose. To use it locally for a module that cannot yet use the encrypted UI
-flow, explicitly include `docker-compose.dev.yml`:
-
-```bash
-mkdir -p ./secrets
-# Create secrets/token_pin using an interactive local secret-management method.
-# Set owner 1654:1654 and mode 0400; never commit this file.
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.dev.yml \
-  up -d
-```
-
-The development override sets:
-
-```yaml
-Worker__AllowLegacyPinSecretFallback=true
-Worker__PinSecretFilePath=/run/secrets/token_pin
-```
-
-This path is a compatibility escape hatch, not the production design. The
-fallback provider is still behind `ISecretFileLeaseProvider`, so PKCS#11 and
-Jsign consume a short-lived lease rather than independently opening the source
-file.
 
 ## Verification Without Printing Secrets
 

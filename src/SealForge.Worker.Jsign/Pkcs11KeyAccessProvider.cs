@@ -17,14 +17,12 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 
     public Pkcs11KeyAccessProvider(
         JsignOptions options,
-        ISecretFileLeaseProvider? secretFileLeaseProvider = null,
+        ISecretFileLeaseProvider secretFileLeaseProvider,
         WorkerTokenConfigurationResolver? configurationResolver = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _secretFileLeaseProvider = secretFileLeaseProvider
-            ?? new LegacyFileSecretLeaseProvider(
-                options.PinSecretFilePath,
-                Path.Combine(Path.GetTempPath(), "sealforge-secret-leases"));
+            ?? throw new ArgumentNullException(nameof(secretFileLeaseProvider));
         _configurationResolver = configurationResolver;
     }
 

@@ -13,6 +13,7 @@
 - **Compose fail-closed secrets (SEC-W12)**: production compose aborts on missing `POSTGRES_USER`/`POSTGRES_PASSWORD`/`WORKER_DB_PASSWORD`.
 - **Lease startup sweep + cleanup telemetry (SEC-W4)**: stale lease sweep at worker startup; no silent failures.
 - **Automatic secret provisioning**: one-shot `sealforge-secret-init` service generates `INTERNAL_API_SECRET` and the SecretProtector key into the `app-secrets` named volume on first start — no host `secrets/` directory, no `openssl`/`chmod` steps (idempotent; existing secrets never replaced). Web and worker read them via `AddKeyPerFile` (`/run/sealforge-secrets`).
+- **Plaintext PIN file flow removed**: the legacy `token_pin` file, its `secrets/` bind mount, `docker-compose.dev.yml`, `Worker__AllowLegacyPinSecretFallback`, `Worker__PinSecretFilePath`, `PIN_FILE`, `SECRETS_DIR`, and the `PlainFileSecretProvider`/`LegacyFileSecretLeaseProvider`/`FallbackSecretFileLeaseProvider` adapters were deleted. The browser-encrypted PIN blob (Token Review UI → `pin-store` volume → short-lived `/dev/shm` lease) is now the single PIN path in dev and production alike. Physical-token smoke test takes the PIN via `SMOKE_PIN` env into a transient tmpfs lease, never a disk file.
 
 ### Changed
 - **Config surface cleanup (E-CLEANUP)**: `JSIGN_PATH` config removed — jsign path hardcoded in the worker image (`/usr/local/bin/jsign`); `pkcs11ModulePath` and timestamp URL shown read-only in health.

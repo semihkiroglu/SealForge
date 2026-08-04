@@ -3,9 +3,12 @@
 #pragma warning disable CA1416 // File.SetUnixFileMode is guarded by UnixFact
 
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
 using SealForge.Domain.Entities;
@@ -126,16 +129,12 @@ public class WorkerServiceRegistrationTests
     }
 
     [Fact]
-    public void WorkerProgram_RegistersPlainFileSecretProviderAsISecretProvider()
+    public void WorkerProgram_RegistersEncryptedPinStoreAsSecretLeaseProvider()
     {
         var services = BuildWorkerServiceCollection();
-        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(ISecretProvider));
+        var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(ISecretFileLeaseProvider));
         Assert.NotNull(descriptor);
-        // Factory registration: ImplementationType is null; accept factory
-        Assert.True(
-            descriptor!.ImplementationType == typeof(PlainFileSecretProvider) ||
-            descriptor.ImplementationFactory != null,
-            "Expected ISecretProvider to be registered (via factory or direct type)");
+        Assert.NotNull(descriptor!.ImplementationFactory);
     }
 
     [Fact]
@@ -184,7 +183,6 @@ public class WorkerServiceRegistrationTests
             Pkcs11Slot = "0",
             CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "test-thumbprint",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         services.AddSingleton(jsignOptions);
@@ -202,8 +200,12 @@ public class WorkerServiceRegistrationTests
             new KeySelector.ThumbprintSelector(jsignOptions.CertificateThumbprint!));
         services.AddSingleton<ISigningTool, JsignSigningTool>();
         services.AddSingleton<IVerificationTool, AuthenticodeVerificationTool>();
-        services.AddSingleton<ISecretProvider>(
-            _ => new PlainFileSecretProvider("/run/secrets"));
+        services.AddSingleton<ISecretFileLeaseProvider>(
+            _ => new EncryptedPinStore(new EncryptedPinStoreOptions
+            {
+                BlobPath = "/tmp/sealforge_test_pin/encrypted-pin.blob",
+                LeaseDirectory = "/tmp/sealforge_test_pin/leases"
+            }));
 
         // Register Worker as hosted service (mirrors Program.cs)
         services.AddHostedService<SealForge.Worker.Jsign.Worker>();
@@ -320,7 +322,7 @@ public class JsignCommandBuilderTests
         Pkcs11Slot = "0",
         CertificateLabel = "sealforge-test-cert",
         CertificateThumbprint = "ABC123DEF456",
-        PinSecretFilePath = "/run/secrets/token_pin",
+        PinSecretFilePath = "/dev/shm/sealforge-leases/pin-test.lease",
         TimestampUrl = "http://timestamp.digicert.com"
     };
 
@@ -356,7 +358,6 @@ public class JsignCommandBuilderTests
             Pkcs11ConfigPath = "/run/secrets/pkcs11.cfg",
             CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123DEF456",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
 
@@ -487,6 +488,56 @@ public class JsignCommandBuilderTests
 
 public class JsignSigningToolExecutionTests
 {
+    private static async Task<JsignSigningTool> CreateToolAsync(JsignOptions options)
+    {
+        // The encrypted PIN store is the only lease provider (legacy
+        // token_pin file flow removed). Seed it with a blob so signing
+        // can materialize a lease.
+        var root = Directory.CreateTempSubdirectory("sealforge-jsign-exec-");
+        var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+        {
+            BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
+            LeaseDirectory = Path.Combine(root.FullName, "leases")
+        });
+        await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, "jsign-tool-test-pin"));
+        return new JsignSigningTool(options, new JsignCommandBuilder(), store);
+    }
+
+    private static EncryptedPinBlob Encrypt(PinPublicKeyResponse publicKey, string pin)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportSubjectPublicKeyInfo(
+            Convert.FromBase64String(publicKey.PublicKeySpkiBase64),
+            out _);
+
+        var aesKey = RandomNumberGenerator.GetBytes(32);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var plaintext = Encoding.UTF8.GetBytes(pin);
+        var ciphertext = new byte[plaintext.Length];
+        var tag = new byte[16];
+        try
+        {
+            using var aes = new AesGcm(aesKey, 16);
+            aes.Encrypt(nonce, plaintext, ciphertext, tag);
+            var authenticatedCiphertext = new byte[ciphertext.Length + tag.Length];
+            Buffer.BlockCopy(ciphertext, 0, authenticatedCiphertext, 0, ciphertext.Length);
+            Buffer.BlockCopy(tag, 0, authenticatedCiphertext, ciphertext.Length, tag.Length);
+            return new EncryptedPinBlob(
+                publicKey.KeyId,
+                Convert.ToBase64String(rsa.Encrypt(aesKey, RSAEncryptionPadding.OaepSHA256)),
+                Convert.ToBase64String(nonce),
+                Convert.ToBase64String(authenticatedCiphertext));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(aesKey);
+            CryptographicOperations.ZeroMemory(nonce);
+            CryptographicOperations.ZeroMemory(plaintext);
+            CryptographicOperations.ZeroMemory(ciphertext);
+            CryptographicOperations.ZeroMemory(tag);
+        }
+    }
+
     [Fact]
     public async Task SignAsync_WhenExecutableMissing_ReturnsFailure()
     {
@@ -497,10 +548,9 @@ public class JsignSigningToolExecutionTests
             Pkcs11Slot = "0",
             CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
-        var tool = new JsignSigningTool(options, new JsignCommandBuilder());
+        var tool = await CreateToolAsync(options);
 
         var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
@@ -518,10 +568,9 @@ public class JsignSigningToolExecutionTests
             Pkcs11Slot = "0",
             CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
-        var tool = new JsignSigningTool(options, new JsignCommandBuilder());
+        var tool = await CreateToolAsync(options);
 
         var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
@@ -563,11 +612,10 @@ public class JsignSigningToolExecutionTests
                 Pkcs11Slot = "0",
                 CertificateLabel = "sealforge-test-cert",
                 CertificateThumbprint = "ABC123",
-                PinSecretFilePath = "/run/secrets/token_pin",
-                TimestampUrl = "http://timestamp.example.test"
+                    TimestampUrl = "http://timestamp.example.test"
             };
 
-            var tool = new JsignSigningTool(options, new JsignCommandBuilder());
+            var tool = await CreateToolAsync(options);
             var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
             Assert.True(result.Success, result.Message);
@@ -597,16 +645,15 @@ public class JsignSigningToolExecutionTests
             File.SetUnixFileMode(
                 executablePath,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var tool = new JsignSigningTool(new JsignOptions
+            var tool = await CreateToolAsync(new JsignOptions
             {
                 ExecutablePath = executablePath,
                 Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
                 Pkcs11Slot = "0",
                 CertificateLabel = "sealforge-test-cert",
                 CertificateThumbprint = "ABC123",
-                PinSecretFilePath = "/run/secrets/token_pin",
                 TimestampUrl = "http://timestamp.example.test"
-            }, new JsignCommandBuilder());
+            });
 
             var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
@@ -632,7 +679,6 @@ public class JsignSigningToolExecutionTests
             Pkcs11Slot = "0",
             CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         var tool = new JsignSigningTool(options, new JsignCommandBuilder());
@@ -657,7 +703,6 @@ public class JsignSigningToolExecutionTests
             Pkcs11Slot = "0",
             CertificateLabel = "sealforge-test-cert",
             CertificateThumbprint = "ABC123",
-            PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         var tool = new JsignSigningTool(options, new JsignCommandBuilder());

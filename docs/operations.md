@@ -194,7 +194,7 @@ docker compose up -d sealforge-worker-jsign
 | Job stays `Queued` | Worker not running | `docker compose ps` |
 | Job fails immediately | PIN/PKCS#11 module missing | Worker logs |
 | `403` on download | Job not yet `ReadyForDownload` | Check job status |
-| Worker logs "permission denied" | PIN file owner/permissions wrong (legacy dev fallback only) | `sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin` |
+| Worker logs "permission denied" | PIN lease tmpfs permission issue (rare) | Check `/dev/shm/sealforge-leases` inside the worker |
 | Health page shows critical token warning | Token soft-locked | Admin UI → Token Review |
 
 ## Monitoring

@@ -107,16 +107,16 @@ services:
       - Worker__Pkcs11ConfigPath=${PKCS11_CONFIG:-}
       - Worker__CertificateLabel=${WORKER_CERT_LABEL:-}
       - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
-      - Worker__PinSecretFilePath=${PIN_FILE:-/run/secrets/token_pin}
       - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}
       - Worker__VerificationTrustStorePath=/etc/ssl/certs/ca-certificates.crt
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
-      - Worker__SecretsDirectory=/run/secrets
+      - Worker__SecretsDirectory=/run/sealforge-secrets
       - Worker__StatusApiPort=8081
     volumes:
-      # Worker-only mounts — PIN, PKCS#11, shared CA store (imported by the
-      # init container), artifact storage
-      - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro
+      # Worker-only mounts — PKCS#11, shared CA store (imported by the init
+      # container), artifact storage. The PIN is never a mounted plaintext
+      # file: it lives only in the encrypted blob (pin-store volume) and the
+      # short-lived RAM lease under /dev/shm.
       - ${PKCS11_DIR:-./pkcs11}:/usr/lib/pkcs11:ro
       # Shared internal API secret + SecretProtector key, provisioned by
       # sealforge-secret-init (read via AddKeyPerFile).

@@ -44,17 +44,14 @@ token; this script is the physical acceptance gate.
   (Windows, usbipd-win).
 - The user's PKCS#11 module — a Linux `.so` matching the **worker container
   architecture** (see below).
-- `secrets/token_pin` — the token PIN, owner-only readable:
-  `echo -n '<pin>' > secrets/token_pin && chown 1654:1654 secrets/token_pin && chmod 0400 secrets/token_pin`.
-  The PIN file is mounted read-only into the worker; the script and Jsign
-  only reference it through `file:` syntax.
+- `SMOKE_PIN` — the token PIN, supplied via the environment only. The script
+  writes it into a transient 0600 tmpfs file inside the worker for Jsign's
+  `file:` syntax and deletes it right after signing — never persisted to disk.
 
-> **Dev override required:** the worker reads the plaintext PIN file only when
-> the legacy fallback is enabled (`Worker__AllowLegacyPinSecretFallback=true`,
-> set by `docker-compose.dev.yml`). Without the override the worker uses the
-> browser-encrypted PIN store (PIN-001) and the file is ignored. The smoke
-> test therefore must run with the dev override:
-> `docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.usb.yml up -d --build`.
+> **No PIN file:** the plaintext `token_pin` file flow was removed. The script
+> never creates, mounts, or reads a PIN file on the host; it runs against the
+> standard stack (`docker compose -f docker-compose.yml -f docker-compose.usb.yml
+> up -d --build`) with the PIN injected via `SMOKE_PIN`.
 
 ### Module architecture
 
@@ -110,7 +107,8 @@ images.
 
 Run everything inside the Docker-integrated WSL 2 distribution (ext4
 checkout — NTFS bind mounts do not preserve the UID/mode contract). Use the
-same Linux commands for `secrets/token_pin`, `pkcs11/`, and `.env`.
+same Linux commands for `pkcs11/` and `.env`. The PIN is passed via the
+`SMOKE_PIN` environment variable (no PIN file).
 
 ### One command (recommended)
 
@@ -200,9 +198,9 @@ not load the module or no token is present:
 
 **Jsign signing fails ("Couldn't sign ...")**:
 
-- PIN file permissions: `ls -la secrets/token_pin` must be `-r--------` owned
-  by UID 1654. The worker rejects PIN files with group/other read bits.
-  Recreate with `echo -n` (no trailing newline).
+- PIN: the script requires `SMOKE_PIN` in the environment. The transient
+  tmpfs lease is created with `umask 077`; if Jsign reports a PIN error,
+  re-check that `SMOKE_PIN` was set for the script run.
 - Alias: if the certificate is not selected, set `JSIGN_ALIAS` to the
   certificate label on the token
   (`pkcs11-tool --module <module> --list-objects --type cert`), or set
@@ -220,8 +218,10 @@ and inspect the signed artifact manually:
 
 ## Security notes
 
-- The script never asks for, echoes, or prints the PIN. Jsign reads it from
-  the mounted file via `--storepass file:/run/secrets/token_pin`.
+- The script never asks for, echoes, or prints the PIN. It reads `SMOKE_PIN`
+  once from the environment and materializes a transient 0600 lease under the
+  worker's tmpfs (`/dev/shm`) for Jsign's `--storepass file:` syntax, deleting
+  it immediately after signing. No PIN file is ever persisted to disk.
 - `privileged: true` is used by no service and is not a supported fallback.
 - The signing worker runs as UID 1654, read-only rootfs, no device mapping;
   only the network-isolated `sealforge-pcscd` sidecar sees `/dev/bus/usb`.
