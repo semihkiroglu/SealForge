@@ -658,7 +658,6 @@ keys (see §B).
 | `WORKER_CERT_THUMBPRINT` | **Yes** | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Worker fails startup if unset |
 | `PIN_FILE` | No | `/run/secrets/token_pin` | Path to file containing the token PIN (inside container) |
 | `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
-| `JSIGN_PATH` | No | `/usr/local/bin/jsign` | Path to the Jsign wrapper script inside the container |
 
 #### Worker — Host Mount Directories
 
@@ -720,7 +719,6 @@ injects most of them automatically from the `A` shorthand above.
 | Configuration key | .env / env var | Default | Required | Description |
 |---|---|---|---|---|
 | `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | — (worker has no fallback — compose sets it) | **Yes** | PostgreSQL connection string |
-| `Worker:JsignExecutablePath` / `Worker__JsignExecutablePath` | `JSIGN_PATH` | `/usr/local/bin/jsign` | No | Jsign executable path |
 | `Worker:Pkcs11ModulePath` / `Worker__Pkcs11ModulePath` | `PKCS11_MODULE` | — (worker fails if unset) | **Yes** | PKCS#11 module path |
 | `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | — (worker fails if unset) | **Yes** | SHA-1 certificate thumbprint |
 | `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | `PIN_FILE` | `/run/secrets/token_pin` | No | Path to token PIN file inside container |
@@ -792,7 +790,6 @@ local test runners to override defaults without modifying source.
 | `WORKER_PKCS11_MODULE_PATH` | `/usr/lib/softhsm/libsofthsm2.so` | PKCS#11 module path for SoftHSM tests |
 | `WORKER_CERT_THUMBPRINT` | `85AADC6657F7BE59F4462174EF50AAB4A4AE3F54` | Certificate thumbprint for SoftHSM test token |
 | `WORKER_TOKEN_PIN` | `1234` | Token PIN for SoftHSM test token |
-| `WORKER_JSIGN_PATH` | `/usr/local/bin/jsign` | Jsign path for SoftHSM tests |
 | `SOFTHSM2_CONF` | *(none)* | SoftHSM2 configuration file path. Required for test infrastructure; checked by `SoftHsmSigningTool.IsAvailable()` |
 
 ---

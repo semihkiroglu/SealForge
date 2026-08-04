@@ -64,9 +64,10 @@ public class SoftHsmSigningTool : ISigningTool
         var pin = Environment.GetEnvironmentVariable("WORKER_TOKEN_PIN")
             ?? "1234";
 
-        var jsignPath = jsignExecutablePath
-            ?? Environment.GetEnvironmentVariable("WORKER_JSIGN_PATH")
-            ?? "/usr/local/bin/jsign";
+        // Jsign is bundled in the worker image at a pinned path
+        // (deploy/docker/worker/Dockerfile); an explicit override is only
+        // used by tests that exercise a local Jsign installation.
+        var jsignPath = jsignExecutablePath ?? "/usr/local/bin/jsign";
 
         // Create PIN file
         var pinFile = Path.Combine(Path.GetTempPath(), $"sealforge-softhsm-pin-{Guid.NewGuid():N}");
