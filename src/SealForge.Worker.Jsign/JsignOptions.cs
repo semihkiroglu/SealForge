@@ -38,6 +38,12 @@ public class JsignOptions
     public string? Pkcs11ModulePath { get; set; }
 
     /// <summary>
+    /// Optional comma-, semicolon-, or newline-separated PKCS#11 modules
+    /// scanned in addition to the default OpenSC module.
+    /// </summary>
+    public string? Pkcs11ExtraLibs { get; set; }
+
+    /// <summary>
     /// Optional PKCS#11 slot ID. When omitted, the first token-present slot
     /// reported by the module is used when the SunPKCS11 configuration
     /// is built. Values may be decimal or hexadecimal (for example, 0x0).
@@ -93,6 +99,7 @@ public class JsignOptions
         {
             ExecutablePath = ExecutablePath,
             Pkcs11ModulePath = Pkcs11ModulePath,
+            Pkcs11ExtraLibs = Pkcs11ExtraLibs,
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = configPath,
             CertificateLabel = CertificateLabel,

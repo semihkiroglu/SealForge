@@ -1,0 +1,200 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application.Dtos;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Worker.Jsign;
+
+namespace SealForge.Tests;
+
+public sealed class TokenSlotScannerTests
+{
+    [Fact]
+    public async Task ExtraLibrariesHavePriorityAndDuplicateTokensAreHidden()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var preferredModule = Path.Combine(root, "preferred.so");
+        var secondaryModule = Path.Combine(root, "secondary.so");
+        await File.WriteAllTextAsync(preferredModule, "fixture");
+        await File.WriteAllTextAsync(secondaryModule, "fixture");
+
+        try
+        {
+            var fakeChild = new FakeChildProcess(new Dictionary<string, Pkcs11ChildScanResponse>(
+                StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.GetFullPath(preferredModule)] = Loaded(
+                    new TokenSlotInfo(
+                        7,
+                        "Shared token",
+                        "SERIAL-1",
+                        "Vendor",
+                        preferredModule,
+                        "AA",
+                        "preferred-cert",
+                        TokenSlotStatus.Operable)),
+                [Path.GetFullPath(secondaryModule)] = Loaded(
+                    new TokenSlotInfo(
+                        3,
+                        "Shared token",
+                        "SERIAL-1",
+                        "Vendor",
+                        secondaryModule,
+                        "BB",
+                        "secondary-cert",
+                        TokenSlotStatus.Operable),
+                    new TokenSlotInfo(
+                        9,
+                        "Second token",
+                        "SERIAL-2",
+                        "Vendor",
+                        secondaryModule,
+                        null,
+                        null,
+                        TokenSlotStatus.Operable))
+            });
+
+            var scanner = CreateScanner(
+                new JsignOptions { Pkcs11ExtraLibs = $"{preferredModule};{secondaryModule}" },
+                fakeChild);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(2, response.Tokens.Count);
+            var sharedToken = Assert.Single(response.Tokens, token => token.Serial == "SERIAL-1");
+            Assert.Equal(Path.GetFullPath(preferredModule), sharedToken.SourceLib);
+            Assert.Equal("preferred-cert", sharedToken.CertificateLabel);
+            Assert.Contains(response.Tokens, token => token.Serial == "SERIAL-2");
+
+            Assert.Equal(3, response.LoadedLibraries.Count);
+            Assert.Equal(
+                Pkcs11LibraryLoadStatus.Loaded,
+                response.LoadedLibraries[0].Status);
+            Assert.Equal(
+                Pkcs11LibraryLoadStatus.Loaded,
+                response.LoadedLibraries[1].Status);
+            Assert.Equal(
+                Pkcs11LibraryLoadStatus.Missing,
+                response.LoadedLibraries[2].Status);
+            Assert.Equal(
+                Pkcs11TokenSlotScanner.DefaultOpenScModulePath,
+                response.LoadedLibraries[2].SourceLib);
+            Assert.Equal(2, fakeChild.Calls.Count);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProcessReturnsStructuredMissingModuleResult()
+    {
+        var modulePath = Path.Combine(
+            Path.GetTempPath(),
+            $"sealforge-missing-pkcs11-{Guid.NewGuid():N}.so");
+
+        var childProcess = new IsolatedPkcs11TokenSlotChildProcess();
+        var response = await childProcess.ScanAsync(modulePath);
+
+        Assert.False(response.Loaded);
+        Assert.Equal(Pkcs11ModuleFailureCode.FileNotFound, response.FailureCode);
+        Assert.Empty(response.Tokens);
+    }
+
+    [Fact]
+    public async Task RuntimeConfigurationIsUsedWhenNoEnvironmentOverrideExists()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-config-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var configuredModule = Path.Combine(root, "configured.so");
+        await File.WriteAllTextAsync(configuredModule, "fixture");
+
+        var previousEnvironment = Environment.GetEnvironmentVariable("PKCS11_EXTRA_LIBS");
+        var previousWorkerEnvironment = Environment.GetEnvironmentVariable("Worker__Pkcs11ExtraLibs");
+        Environment.SetEnvironmentVariable("PKCS11_EXTRA_LIBS", null);
+        Environment.SetEnvironmentVariable("Worker__Pkcs11ExtraLibs", null);
+
+        try
+        {
+            var services = new ServiceCollection();
+            var databaseName = $"token-slots-config-{Guid.NewGuid():N}";
+            services.AddDbContext<SealForgeDbContext>(options =>
+                options.UseInMemoryDatabase(databaseName));
+            await using var serviceProvider = services.BuildServiceProvider();
+            await using (var scope = serviceProvider.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+                db.RuntimeConfigurations.Add(new RuntimeConfiguration(
+                    "PKCS11_EXTRA_LIBS",
+                    configuredModule));
+                await db.SaveChangesAsync();
+            }
+
+            var fakeChild = new FakeChildProcess(new Dictionary<string, Pkcs11ChildScanResponse>(
+                StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.GetFullPath(configuredModule)] = Loaded(new TokenSlotInfo(
+                    11,
+                    "Configured token",
+                    "SERIAL-CONFIG",
+                    "Vendor",
+                    configuredModule,
+                    null,
+                    null,
+                    TokenSlotStatus.Operable))
+            });
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions(),
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                fakeChild);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(Path.GetFullPath(configuredModule), response.LoadedLibraries[0].SourceLib);
+            Assert.Equal(Pkcs11LibraryLoadStatus.Loaded, response.LoadedLibraries[0].Status);
+            Assert.Contains(response.Tokens, token => token.Serial == "SERIAL-CONFIG");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PKCS11_EXTRA_LIBS", previousEnvironment);
+            Environment.SetEnvironmentVariable("Worker__Pkcs11ExtraLibs", previousWorkerEnvironment);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static Pkcs11TokenSlotScanner CreateScanner(
+        JsignOptions options,
+        IPkcs11TokenSlotChildProcess childProcess)
+    {
+        var services = new ServiceCollection().BuildServiceProvider();
+        return new Pkcs11TokenSlotScanner(
+            options,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            childProcess);
+    }
+
+    private static Pkcs11ChildScanResponse Loaded(params TokenSlotInfo[] tokens)
+        => new(true, null, null, tokens);
+
+    private sealed class FakeChildProcess : IPkcs11TokenSlotChildProcess
+    {
+        private readonly IReadOnlyDictionary<string, Pkcs11ChildScanResponse> _responses;
+
+        public FakeChildProcess(IReadOnlyDictionary<string, Pkcs11ChildScanResponse> responses)
+        {
+            _responses = responses;
+        }
+
+        public List<string> Calls { get; } = new();
+
+        public Task<Pkcs11ChildScanResponse> ScanAsync(
+            string modulePath,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add(modulePath);
+            return Task.FromResult(_responses[modulePath]);
+        }
+    }
+}
