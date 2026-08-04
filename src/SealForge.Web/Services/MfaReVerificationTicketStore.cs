@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Microsoft.Extensions.Caching.Memory;
+using SealForge.Application;
+using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
 
 namespace SealForge.Web.Services;
@@ -14,11 +16,16 @@ public sealed class MfaReVerificationTicketStore
 {
     private readonly IMemoryCache _cache;
     private readonly TimeProvider _timeProvider;
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
 
-    public MfaReVerificationTicketStore(IMemoryCache cache, TimeProvider timeProvider)
+    public MfaReVerificationTicketStore(
+        IMemoryCache cache,
+        TimeProvider timeProvider,
+        IRuntimeConfigurationService? runtimeConfiguration = null)
     {
         _cache = cache;
         _timeProvider = timeProvider;
+        _runtimeConfiguration = runtimeConfiguration;
     }
 
     public void MarkVerified(ClaimsPrincipal principal, DateTimeOffset verifiedAt)
@@ -40,7 +47,7 @@ public sealed class MfaReVerificationTicketStore
         }
 
         var elapsed = _timeProvider.GetUtcNow() - verifiedAt;
-        if (elapsed < TimeSpan.Zero || elapsed >= AuthConstants.HighRiskActionMfaFreshnessWindow)
+        if (elapsed < TimeSpan.Zero || elapsed >= GetFreshnessWindow())
         {
             _cache.Remove(key);
             return;
@@ -49,7 +56,7 @@ public sealed class MfaReVerificationTicketStore
         _cache.Set(
             key,
             verifiedAt,
-            AuthConstants.HighRiskActionMfaFreshnessWindow - elapsed);
+            GetFreshnessWindow() - elapsed);
     }
 
     public bool IsFresh(Guid userId, string? sessionId)
@@ -66,7 +73,7 @@ public sealed class MfaReVerificationTicketStore
         }
 
         var elapsed = _timeProvider.GetUtcNow() - verifiedAt;
-        if (elapsed < TimeSpan.Zero || elapsed > AuthConstants.HighRiskActionMfaFreshnessWindow)
+        if (elapsed < TimeSpan.Zero || elapsed > GetFreshnessWindow())
         {
             _cache.Remove(key);
             return false;
@@ -91,7 +98,7 @@ public sealed class MfaReVerificationTicketStore
             return false;
 
         var elapsed = _timeProvider.GetUtcNow() - verifiedAt;
-        if (elapsed < TimeSpan.Zero || elapsed > AuthConstants.HighRiskActionMfaFreshnessWindow)
+        if (elapsed < TimeSpan.Zero || elapsed > GetFreshnessWindow())
         {
             _cache.Remove(key);
             verifiedAt = default;
@@ -108,6 +115,10 @@ public sealed class MfaReVerificationTicketStore
             _cache.Remove(key);
         }
     }
+
+    private TimeSpan GetFreshnessWindow()
+        => _runtimeConfiguration?.Current.MfaFreshnessWindow
+            ?? RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow;
 
     private static bool TryGetTicketKey(ClaimsPrincipal? principal, out TicketKey key)
     {

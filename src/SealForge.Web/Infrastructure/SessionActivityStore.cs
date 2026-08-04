@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Caching.Memory;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
 
@@ -20,6 +21,7 @@ public sealed class SessionActivityStore : ISessionActivityStore
     private readonly IMemoryCache _cache;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SessionActivityStore> _logger;
+    private readonly IRuntimeConfigurationService? _runtimeConfiguration;
 
     /// <summary>Server-side coalesce window for browser activity signals.</summary>
     private static readonly TimeSpan CoalesceWindow = TimeSpan.FromSeconds(20);
@@ -30,11 +32,13 @@ public sealed class SessionActivityStore : ISessionActivityStore
     public SessionActivityStore(
         IMemoryCache cache,
         TimeProvider timeProvider,
-        ILogger<SessionActivityStore> logger)
+        ILogger<SessionActivityStore> logger,
+        IRuntimeConfigurationService? runtimeConfiguration = null)
     {
         _cache = cache;
         _timeProvider = timeProvider;
         _logger = logger;
+        _runtimeConfiguration = runtimeConfiguration;
     }
 
     public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc)
@@ -50,7 +54,7 @@ public sealed class SessionActivityStore : ISessionActivityStore
         // Cache lifetime = absolute deadline so the entry is auto-evicted
         // when the session can never be valid again. Sliding expiration
         // must NOT extend this — we set absolute expiration only.
-        var absoluteDeadline = createdAtUtc.Add(AuthConstants.SessionAbsoluteLifetime);
+        var absoluteDeadline = createdAtUtc.Add(GetAbsoluteLifetime());
         _cache.Set(sid, entry, absoluteDeadline);
 
         // Track in reverse index for bulk revocation
@@ -140,7 +144,7 @@ public sealed class SessionActivityStore : ISessionActivityStore
         entry.LastActivityAtUtc = now;
 
         // Re-set preserving the original absolute deadline
-        var absoluteDeadline = entry.CreatedAtUtc.Add(AuthConstants.SessionAbsoluteLifetime);
+        var absoluteDeadline = entry.CreatedAtUtc.Add(GetAbsoluteLifetime());
         _cache.Set(sid, entry, absoluteDeadline);
 
         return true;
@@ -153,7 +157,7 @@ public sealed class SessionActivityStore : ISessionActivityStore
             entry.RevokedAtUtc = _timeProvider.GetUtcNow();
 
             // Keep the entry in cache so follow-up validation reads the revoked state
-            var absoluteDeadline = entry.CreatedAtUtc.Add(AuthConstants.SessionAbsoluteLifetime);
+            var absoluteDeadline = entry.CreatedAtUtc.Add(GetAbsoluteLifetime());
             _cache.Set(sid, entry, absoluteDeadline);
 
             _logger.LogInformation(
@@ -252,10 +256,14 @@ public sealed class SessionActivityStore : ISessionActivityStore
         }
 
         entry.Audited = true;
-        var absoluteDeadline = entry.CreatedAtUtc.Add(AuthConstants.SessionAbsoluteLifetime);
+        var absoluteDeadline = entry.CreatedAtUtc.Add(GetAbsoluteLifetime());
         _cache.Set(sid, entry, absoluteDeadline);
         return true;
     }
+
+    private TimeSpan GetAbsoluteLifetime()
+        => _runtimeConfiguration?.Current.SessionAbsoluteLifetime
+            ?? RuntimeConfigurationDefaults.DefaultSnapshot.SessionAbsoluteLifetime;
 
     public SessionActivityEntry? GetEntry(string sid)
     {

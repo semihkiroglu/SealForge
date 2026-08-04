@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
@@ -70,6 +71,7 @@ var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealF
 // Simplest approach — avoids EF Core 10's IDbContextFactory singleton→scoped DI conflict.
 builder.Services.AddDbContext<SealForgeDbContext>(options =>
     options.UseNpgsql(sealForgeConnectionString));
+builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfigurationService>();
 
 // PostgreSQL backup/restore runs in the Web container through the native
 // postgresql-client tools. The password is passed to the child process via
@@ -246,7 +248,7 @@ builder.Services
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Strict;
-        options.ExpireTimeSpan = AuthConstants.SessionAbsoluteLifetime;
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes);
         options.SlidingExpiration = false;
         options.LoginPath = "/login";
         options.LogoutPath = "/logout";
@@ -929,6 +931,7 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
     SealForgeDbContext db,
     DownloadGate downloadGate,
     IArtifactStorage storage,
+    IRuntimeConfigurationService runtimeConfiguration,
     CancellationToken ct) =>
 {
     var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
@@ -961,8 +964,9 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 
     var stream = await storage.RetrieveAsync(job.OutputArtifactReference, ct);
 
-    // Track download — sets short post-download TTL for artifact cleanup
-    job.MarkDownloaded(TimeSpan.FromMinutes(30));
+    // Track download with the live per-job post-download retention policy.
+    var runtime = await runtimeConfiguration.RefreshAsync(ct);
+    job.MarkDownloaded(runtime.PerJobPostDownloadExpiry);
     await db.SaveChangesAsync(ct);
 
     await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.Success, 200,
@@ -1245,6 +1249,7 @@ app.MapGet("/auth/signin", async (
     HttpContext httpContext,
     LoginResultCache cache,
     SessionManagementService sessionManagement,
+    IRuntimeConfigurationService runtimeConfiguration,
     string nonce,
     string? destination) =>
 {
@@ -1254,12 +1259,14 @@ app.MapGet("/auth/signin", async (
         return Results.Redirect("/login?error=expired");
     }
 
+    var runtime = await runtimeConfiguration.RefreshAsync(httpContext.RequestAborted);
     sessionManagement.RegisterSession(principal);
 
     await httpContext.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         principal,
-        InteractiveLoginService.CreateSessionProperties());
+        InteractiveLoginService.CreateSessionProperties(
+            absoluteLifetime: runtime.SessionAbsoluteLifetime));
 
     return Results.Redirect(destination ?? "/");
 });
@@ -1269,6 +1276,7 @@ app.MapPost("/auth/mfa-reverify", async (
     MfaReVerificationService mfaReVerificationService,
     MfaReVerificationTicketStore ticketStore,
     SessionManagementService sessionManagement,
+    IRuntimeConfigurationService runtimeConfiguration,
     MfaReVerificationRequest request,
     CancellationToken cancellationToken) =>
 {
@@ -1285,12 +1293,15 @@ app.MapPost("/auth/mfa-reverify", async (
             verifiedAt);
         SessionManagementService.RefreshLastActivityClaim(refreshedPrincipal, verifiedAt);
 
+        var runtime = await runtimeConfiguration.RefreshAsync(cancellationToken);
         sessionManagement.RegisterSession(refreshedPrincipal);
 
         await httpContext.SignInAsync(
             CookieAuthenticationDefaults.AuthenticationScheme,
             refreshedPrincipal,
-            MfaReVerificationService.CreateSessionProperties(refreshedPrincipal));
+            MfaReVerificationService.CreateSessionProperties(
+                refreshedPrincipal,
+                runtime.SessionAbsoluteLifetime));
         ticketStore.MarkVerified(refreshedPrincipal, verifiedAt);
 
         return Results.Ok(new MfaReVerificationClientResult(
@@ -1346,7 +1357,8 @@ app.MapPost("/auth/mfa-reverify", async (
 app.MapGet("/auth/mfa-reenroll-complete", async (
     HttpContext httpContext,
     SealForgeDbContext db,
-    SessionManagementService sessionManagement) =>
+    SessionManagementService sessionManagement,
+    IRuntimeConfigurationService runtimeConfiguration) =>
 {
     var currentPrincipal = httpContext.User;
     if (currentPrincipal.Identity?.IsAuthenticated != true ||
@@ -1395,12 +1407,14 @@ app.MapGet("/auth/mfa-reenroll-complete", async (
         claims,
         CookieAuthenticationDefaults.AuthenticationScheme));
 
+    var runtime = await runtimeConfiguration.RefreshAsync(httpContext.RequestAborted);
     sessionManagement.RegisterSession(upgradedPrincipal);
 
     await httpContext.SignInAsync(
         CookieAuthenticationDefaults.AuthenticationScheme,
         upgradedPrincipal,
-        InteractiveLoginService.CreateSessionProperties());
+        InteractiveLoginService.CreateSessionProperties(
+            absoluteLifetime: runtime.SessionAbsoluteLifetime));
 
     return Results.Redirect("/dashboard");
 });
@@ -1454,9 +1468,11 @@ app.MapPost("/auth/activity", (
 // ── Session deadlines endpoint (header status UI) ──────────────────
 // Returns server-authoritative deadline timestamps. The client computes
 // countdowns locally but deadlines are always from the server.
-app.MapGet("/auth/session-deadlines", (
+app.MapGet("/auth/session-deadlines", async (
     HttpContext httpContext,
-    SessionManagementService sessionManagement) =>
+    SessionManagementService sessionManagement,
+    IRuntimeConfigurationService runtimeConfiguration,
+    CancellationToken cancellationToken) =>
 {
     var user = httpContext.User;
     if (user?.Identity?.IsAuthenticated != true)
@@ -1470,6 +1486,7 @@ app.MapGet("/auth/session-deadlines", (
             statusCode: StatusCodes.Status401Unauthorized);
     }
 
+    var runtime = await runtimeConfiguration.RefreshAsync(cancellationToken);
     var now = DateTimeOffset.UtcNow;
     var deadlines = sessionManagement.GetDeadlines(user, now);
 
@@ -1485,7 +1502,7 @@ app.MapGet("/auth/session-deadlines", (
     }
 
     // Populate MFA deadline from the claim
-    var mfaDeadline = ResolveMfaDeadline(user);
+    var mfaDeadline = ResolveMfaDeadline(user, runtime.MfaFreshnessWindow);
 
     var effective = sessionManagement.GetEffectiveDeadline(user, now);
 
@@ -1502,14 +1519,17 @@ app.MapGet("/auth/session-deadlines", (
 // ── Session continue endpoint (idle warning dialog) ──────────────────
 // Called by the idle warning dialog's Continue button. The server makes
 // the decision; the client makes NO timestamp choices.
-app.MapPost("/auth/session-continue", (
+app.MapPost("/auth/session-continue", async (
     HttpContext httpContext,
-    SessionManagementService sessionManagement) =>
+    SessionManagementService sessionManagement,
+    IRuntimeConfigurationService runtimeConfiguration,
+    CancellationToken cancellationToken) =>
 {
     var user = httpContext.User;
     if (user?.Identity?.IsAuthenticated != true)
         return Results.Json(new { accepted = false }, statusCode: StatusCodes.Status401Unauthorized);
 
+    await runtimeConfiguration.RefreshAsync(cancellationToken);
     var now = DateTimeOffset.UtcNow;
     // Security stamp is validated separately by the revalidating provider;
     // the continue endpoint only checks session lifecycle.
@@ -1563,7 +1583,9 @@ return 0;
 /// Resolves the MFA freshness deadline from the principal's claims.
 /// Returns null when MFA is not authenticated or the claim is missing/invalid.
 /// </summary>
-static DateTimeOffset? ResolveMfaDeadline(ClaimsPrincipal principal)
+static DateTimeOffset? ResolveMfaDeadline(
+    ClaimsPrincipal principal,
+    TimeSpan? freshnessWindow = null)
 {
     var mfaAuthValue = principal.FindFirst(AuthConstants.MfaAuthenticatedClaim)?.Value;
     if (!string.Equals(mfaAuthValue, AuthConstants.MfaAuthenticatedValue, StringComparison.Ordinal))
@@ -1580,7 +1602,7 @@ static DateTimeOffset? ResolveMfaDeadline(ClaimsPrincipal principal)
             out var verifiedAt))
         return null;
 
-    return verifiedAt.Add(AuthConstants.HighRiskActionMfaFreshnessWindow);
+    return verifiedAt.Add(freshnessWindow ?? AuthConstants.HighRiskActionMfaFreshnessWindow);
 }
 
 /// <summary>

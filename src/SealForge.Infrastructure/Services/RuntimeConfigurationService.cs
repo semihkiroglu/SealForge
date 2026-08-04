@@ -1,0 +1,212 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using SealForge.Application;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
+
+namespace SealForge.Infrastructure.Services;
+
+/// <summary>
+/// Database-backed runtime configuration provider with safe in-process fallbacks.
+/// The latest valid snapshot is shared by request, circuit, and worker consumers.
+/// </summary>
+public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
+{
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<RuntimeConfigurationService> _logger;
+    private RuntimeConfigurationSnapshot _current = RuntimeConfigurationDefaults.DefaultSnapshot;
+
+    public RuntimeConfigurationService(
+        IServiceScopeFactory scopeFactory,
+        ILogger<RuntimeConfigurationService> logger)
+    {
+        _scopeFactory = scopeFactory;
+        _logger = logger;
+    }
+
+    public RuntimeConfigurationSnapshot Current => Volatile.Read(ref _current);
+
+    public async Task<RuntimeConfigurationSnapshot> RefreshAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetService<SealForgeDbContext>();
+            if (db is null)
+            {
+                _logger.LogDebug("Runtime configuration database context is not registered; using the current snapshot.");
+                return Current;
+            }
+
+            var rows = await db.RuntimeConfigurations
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            var snapshot = BuildSnapshot(rows);
+            Volatile.Write(ref _current, snapshot);
+            return snapshot;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Runtime configuration refresh failed; retaining the last valid snapshot.");
+            return Current;
+        }
+    }
+
+    public async Task<RuntimeConfigurationChange> SetValueAsync(
+        string key,
+        string value,
+        CancellationToken cancellationToken = default)
+    {
+        var definition = RuntimeConfigurationDefaults.GetDefinition(key);
+        var normalizedValue = NormalizeValue(definition, value);
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var row = await db.RuntimeConfigurations
+            .FirstOrDefaultAsync(configuration => configuration.Key == definition.Key, cancellationToken);
+
+        var oldValue = row?.Value ?? definition.DefaultValue;
+        if (row is null)
+        {
+            row = new RuntimeConfiguration(
+                definition.Key,
+                normalizedValue,
+                definition.Description,
+                isRuntimeModifiable: true);
+            db.RuntimeConfigurations.Add(row);
+        }
+        else
+        {
+            if (!row.IsRuntimeModifiable)
+            {
+                throw new InvalidOperationException($"Runtime configuration '{definition.Key}' is not modifiable.");
+            }
+
+            row.SetValue(normalizedValue);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await RefreshAsync(cancellationToken);
+
+        return new RuntimeConfigurationChange(
+            definition.Key,
+            oldValue,
+            normalizedValue,
+            !string.Equals(oldValue, normalizedValue, StringComparison.Ordinal));
+    }
+
+    private static RuntimeConfigurationSnapshot BuildSnapshot(
+        IReadOnlyCollection<RuntimeConfiguration> rows)
+    {
+        var values = rows
+            .GroupBy(row => row.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
+
+        string? Read(string canonicalKey)
+        {
+            var definition = RuntimeConfigurationDefaults.GetDefinition(canonicalKey);
+            foreach (var key in definition.AllKeys)
+            {
+                if (values.TryGetValue(key, out var value))
+                {
+                    return value;
+                }
+            }
+
+            return null;
+        }
+
+        var defaults = RuntimeConfigurationDefaults.DefaultSnapshot;
+        return new RuntimeConfigurationSnapshot(
+            DebugRetention: ParseBoolean(Read(RuntimeConfigurationDefaults.DebugRetentionKey), defaults.DebugRetention),
+            NeverDownloadedTtl: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.NeverDownloadedTtlKey),
+                defaults.NeverDownloadedTtl,
+                RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes,
+                RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes),
+            PostDownloadTtl: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.PostDownloadTtlKey),
+                defaults.PostDownloadTtl,
+                RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes,
+                RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes),
+            FailedInputTtl: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.FailedInputTtlKey),
+                defaults.FailedInputTtl,
+                RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes,
+                RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes),
+            PerJobPostDownloadExpiry: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.PerJobPostDownloadExpiryKey),
+                defaults.PerJobPostDownloadExpiry,
+                RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes,
+                RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes),
+            SweepInterval: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.SweepIntervalKey),
+                defaults.SweepInterval,
+                RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes,
+                RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes),
+            SessionIdleTimeout: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.SessionIdleTimeoutKey),
+                defaults.SessionIdleTimeout,
+                RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes,
+                RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes),
+            SessionAbsoluteLifetime: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey),
+                defaults.SessionAbsoluteLifetime,
+                RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes,
+                RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes),
+            MfaFreshnessWindow: ParseMinutes(
+                Read(RuntimeConfigurationDefaults.MfaFreshnessWindowKey),
+                defaults.MfaFreshnessWindow,
+                RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
+                RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes));
+    }
+
+    private static string NormalizeValue(RuntimeConfigurationDefinition definition, string value)
+    {
+        if (definition.IsBoolean)
+        {
+            if (!bool.TryParse(value.Trim(), out var booleanValue))
+            {
+                throw new ArgumentException($"'{definition.Key}' must be a boolean.", nameof(value));
+            }
+
+            return booleanValue ? "true" : "false";
+        }
+
+        if (!int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes) ||
+            definition.Minimum is null ||
+            definition.Maximum is null ||
+            minutes < definition.Minimum.Value ||
+            minutes > definition.Maximum.Value)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(value),
+                value,
+                $"'{definition.Key}' must be between {definition.Minimum} and {definition.Maximum} minutes.");
+        }
+
+        return minutes.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool ParseBoolean(string? value, bool fallback)
+        => bool.TryParse(value, out var parsed) ? parsed : fallback;
+
+    private static TimeSpan ParseMinutes(
+        string? value,
+        TimeSpan fallback,
+        int minimumMinutes,
+        int maximumMinutes)
+        => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes) &&
+           minutes >= minimumMinutes &&
+           minutes <= maximumMinutes
+            ? TimeSpan.FromMinutes(minutes)
+            : fallback;
+}

@@ -1,7 +1,9 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
@@ -26,10 +28,6 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<ArtifactRetentionService> _logger;
 
-    private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(15);
-    private static readonly TimeSpan DefaultNeverDownloadedTtl = TimeSpan.FromHours(24);
-    private static readonly TimeSpan DefaultPostDownloadTtl = TimeSpan.FromMinutes(60);
-    private static readonly TimeSpan DefaultFailedInputTtl = TimeSpan.FromHours(24);
 
     public ArtifactRetentionService(
         IServiceProvider serviceProvider,
@@ -77,7 +75,8 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                 }
             }
 
-            await Task.Delay(SweepInterval, stoppingToken);
+            var runtime = await ReadRuntimeConfigurationAsync(stoppingToken);
+            await Task.Delay(runtime.SweepInterval, stoppingToken);
         }
 
         _logger.LogInformation("ArtifactRetentionService stopping.");
@@ -90,9 +89,12 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         var dbContext = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var storage = scope.ServiceProvider.GetRequiredService<IArtifactStorage>();
         var auditService = scope.ServiceProvider.GetRequiredService<IAuditService>();
+        var runtimeConfiguration = scope.ServiceProvider.GetService<IRuntimeConfigurationService>();
+        var runtime = runtimeConfiguration is null
+            ? await ReadRuntimeConfigurationFallbackAsync(dbContext, cancellationToken)
+            : await runtimeConfiguration.RefreshAsync(cancellationToken);
 
-        // Check debug retention flag
-        if (await IsDebugRetentionEnabledAsync(dbContext, cancellationToken))
+        if (runtime.DebugRetention)
         {
             _logger.LogDebug("Debug retention enabled — retention sweep skipped.");
             return;
@@ -156,7 +158,7 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                 .Where(j => j.Status == status
                             && j.InputArtifactReference != null
                             && j.CompletedAt != null
-                            && j.CompletedAt <= now.Add(-DefaultFailedInputTtl))
+                            && j.CompletedAt <= now.Add(-runtime.FailedInputTtl))
                 .ToListAsync(cancellationToken);
 
             foreach (var job in jobsWithInput)
@@ -200,14 +202,38 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         if (dbContext.ChangeTracker.HasChanges())
             await dbContext.SaveChangesAsync(cancellationToken);
 
-        // 3. ReadyForDownload jobs WITHOUT ArtifactExpiresAt that have exceeded
-        //    the default absolute TTL (never-downloaded expiry)
+        // 3. Backfill the post-download policy for legacy rows that were downloaded
+        // before ArtifactExpiresAt was introduced or could not be persisted.
+        var missingPostDownloadExpiryJobs = await dbContext.SigningJobs
+            .Include(e => e.Events)
+            .Where(j => j.Status == SigningJobStatus.ReadyForDownload
+                        && j.ArtifactExpiresAt == null
+                        && j.DownloadedAt != null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var job in missingPostDownloadExpiryJobs)
+        {
+            job.SetArtifactExpiry(job.DownloadedAt!.Value.Add(runtime.PostDownloadTtl));
+            if (job.ArtifactExpiresAt <= now)
+            {
+                job.Expire();
+                dbContext.Add(job.Events.Last());
+                await DeleteOutputAsync(storage, job, cancellationToken);
+                expiredCount++;
+            }
+        }
+
+        if (dbContext.ChangeTracker.HasChanges())
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+        // 4. ReadyForDownload jobs WITHOUT ArtifactExpiresAt that have exceeded
+        //    the never-downloaded TTL.
         var staleDownloadableJobs = await dbContext.SigningJobs
             .Include(e => e.Events)
             .Where(j => j.Status == SigningJobStatus.ReadyForDownload
                         && j.ArtifactExpiresAt == null
                         && j.CompletedAt != null
-                        && j.CompletedAt <= now.Add(-DefaultNeverDownloadedTtl))
+                        && j.CompletedAt <= now.Add(-runtime.NeverDownloadedTtl))
             .ToListAsync(cancellationToken);
 
         foreach (var job in staleDownloadableJobs)
@@ -275,22 +301,98 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
         }
     }
 
-    private static async Task<bool> IsDebugRetentionEnabledAsync(
+    private static async Task<RuntimeConfigurationSnapshot> ReadRuntimeConfigurationFallbackAsync(
         SealForgeDbContext dbContext,
         CancellationToken cancellationToken)
     {
         try
         {
-            var cfg = await dbContext.RuntimeConfigurations
-                .FirstOrDefaultAsync(
-                    c => c.Key == "artifacts.debug_retention",
-                    cancellationToken);
+            var rows = await dbContext.RuntimeConfigurations
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            var defaults = RuntimeConfigurationDefaults.DefaultSnapshot;
 
-            return cfg is { Value: "true" };
+            string? Read(string key) => rows.FirstOrDefault(row =>
+                string.Equals(row.Key, key, StringComparison.Ordinal))?.Value;
+
+            return new RuntimeConfigurationSnapshot(
+                ParseBoolean(Read(RuntimeConfigurationDefaults.DebugRetentionKey), defaults.DebugRetention),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.NeverDownloadedTtlKey),
+                    RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes,
+                    RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes,
+                    defaults.NeverDownloadedTtl),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.PostDownloadTtlKey),
+                    RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes,
+                    RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes,
+                    defaults.PostDownloadTtl),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.FailedInputTtlKey),
+                    RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes,
+                    RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes,
+                    defaults.FailedInputTtl),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.PerJobPostDownloadExpiryKey),
+                    RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes,
+                    RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes,
+                    defaults.PerJobPostDownloadExpiry),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.SweepIntervalKey),
+                    RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes,
+                    RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes,
+                    defaults.SweepInterval),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.SessionIdleTimeoutKey),
+                    RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes,
+                    RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes,
+                    defaults.SessionIdleTimeout),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey),
+                    RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes,
+                    RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes,
+                    defaults.SessionAbsoluteLifetime),
+                ParseMinutes(Read(RuntimeConfigurationDefaults.MfaFreshnessWindowKey),
+                    RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
+                    RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes,
+                    defaults.MfaFreshnessWindow));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch
         {
-            return false;
+            return RuntimeConfigurationDefaults.DefaultSnapshot;
+        }
+    }
+
+    private static bool ParseBoolean(string? value, bool fallback)
+        => bool.TryParse(value, out var parsed) ? parsed : fallback;
+
+    private static TimeSpan ParseMinutes(
+        string? value,
+        int minimum,
+        int maximum,
+        TimeSpan fallback)
+        => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
+            && minutes >= minimum
+            && minutes <= maximum
+            ? TimeSpan.FromMinutes(minutes)
+            : fallback;
+
+    private async Task<RuntimeConfigurationSnapshot> ReadRuntimeConfigurationAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var runtimeConfiguration = scope.ServiceProvider.GetService<IRuntimeConfigurationService>();
+            return runtimeConfiguration is null
+                ? RuntimeConfigurationDefaults.DefaultSnapshot
+                : await runtimeConfiguration.RefreshAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Runtime configuration read failed; using retention defaults.");
+            return RuntimeConfigurationDefaults.DefaultSnapshot;
         }
     }
 }

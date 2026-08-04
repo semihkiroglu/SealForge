@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
@@ -107,13 +108,18 @@ public sealed class SessionAuthorizationGuard : ISessionAuthorizationGuard
 
         try
         {
+            var runtimeConfiguration = scopedProvider.GetService<IRuntimeConfigurationService>();
+            var runtime = runtimeConfiguration is null
+                ? RuntimeConfigurationDefaults.DefaultSnapshot
+                : await runtimeConfiguration.RefreshAsync(cancellationToken);
+
             // 1. Store validation (fail-closed)
             var store = scopedProvider.GetRequiredService<ISessionActivityStore>();
             var storeOutcome = store.TryValidateAndTouch(
                 sid,
                 now,
-                AuthConstants.SessionAbsoluteLifetime,
-                AuthConstants.SessionIdleTimeout,
+                runtime.SessionAbsoluteLifetime,
+                runtime.SessionIdleTimeout,
                 securityStampValid: true); // stamp validated separately below
 
             switch (storeOutcome)
@@ -177,7 +183,7 @@ public sealed class SessionAuthorizationGuard : ISessionAuthorizationGuard
                     {
                         var elapsed = now - mfaVerifiedAt;
                         isMfaFresh = elapsed >= TimeSpan.Zero
-                            && elapsed <= AuthConstants.HighRiskActionMfaFreshnessWindow;
+                            && elapsed <= runtime.MfaFreshnessWindow;
                     }
                 }
 
