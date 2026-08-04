@@ -19,6 +19,13 @@ internal static class WorkerProgram
 {
     public static void Main(string[] args)
     {
+        if (args.Length == 2 &&
+            string.Equals(args[0], IsolatedPkcs11TokenSlotChildProcess.ChildArgument, StringComparison.Ordinal))
+        {
+            Environment.ExitCode = Pkcs11TokenSlotChildProcess.Run(args[1]);
+            return;
+        }
+
         var builder = WebApplication.CreateBuilder(args);
 
 var statusApiPort = builder.Configuration.GetValue("Worker:StatusApiPort", 8081);
@@ -59,6 +66,8 @@ var jsignOptions = new JsignOptions
 {
     ExecutablePath = "/usr/local/bin/jsign",
     Pkcs11ModulePath = builder.Configuration["Worker:Pkcs11ModulePath"],
+    Pkcs11ExtraLibs = builder.Configuration["PKCS11_EXTRA_LIBS"]
+        ?? builder.Configuration["Worker:Pkcs11ExtraLibs"],
     Pkcs11Slot = builder.Configuration["Worker:Pkcs11Slot"],
     Pkcs11ConfigPath = builder.Configuration["Worker:Pkcs11ConfigPath"],
     CertificateLabel = builder.Configuration["Worker:CertificateLabel"],
@@ -77,6 +86,8 @@ builder.Services.AddHttpClient("TimestampProbe", client =>
 });
 
 builder.Services.AddSingleton<HardwareTokenStatusProbe>();
+builder.Services.AddSingleton<IPkcs11TokenSlotChildProcess, IsolatedPkcs11TokenSlotChildProcess>();
+builder.Services.AddSingleton<Pkcs11TokenSlotScanner>();
 
 var verificationOptions = new AuthenticodeVerificationOptions
 {
@@ -126,6 +137,12 @@ app.MapGet(
     (HardwareTokenStatusProbe probe, CancellationToken cancellationToken) =>
         probe.GetStatusAsync(cancellationToken))
     .WithName("WorkerTokenStatus");
+
+app.MapGet(
+    "/api/v1/token-slots",
+    (Pkcs11TokenSlotScanner scanner, CancellationToken cancellationToken) =>
+        scanner.ScanAsync(cancellationToken))
+    .WithName("WorkerTokenSlots");
 
         app.Run();
     }
