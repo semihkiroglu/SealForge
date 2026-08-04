@@ -18,7 +18,7 @@ using SealForge.Worker.Jsign;
 
 internal static class WorkerProgram
 {
-    public static void Main(string[] args)
+    public static async Task Main(string[] args)
     {
         if (args.Length == 2 &&
             string.Equals(args[0], IsolatedPkcs11TokenSlotChildProcess.ChildArgument, StringComparison.Ordinal))
@@ -154,6 +154,18 @@ builder.Services.AddHostedService(sp => (ArtifactRetentionService)sp.GetRequired
 
 var app = builder.Build();
 
+// ── Startup lease sweep ─────────────────────────────────────
+// Clean up any stale plaintext lease files left by a previous
+// crash or restart before the worker begins processing jobs.
+{
+var leaseDirectory = builder.Configuration["Worker:SecretLeaseDirectory"]
+    ?? "/dev/shm/sealforge-leases";
+var materializer = new SecretFileMaterializer(
+    leaseDirectory,
+    app.Services.GetRequiredService<ILogger<SecretFileMaterializer>>());
+await materializer.SweepAsync();
+}
+
 app.MapGet("/health", () => Results.Ok(new
 {
     status = "Healthy",
@@ -235,6 +247,6 @@ app.MapDelete(
     })
     .WithName("WorkerPinBlobZeroize");
 
-        app.Run();
+        await app.RunAsync();
     }
 }
