@@ -78,7 +78,7 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances);
+                lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
         }
 
         if (!TryInspectPkcs11ModuleFile(
@@ -106,7 +106,7 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances);
+                lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
         }
 
         try
@@ -141,7 +141,7 @@ public sealed class HardwareTokenStatusProbe
                         timestampReachable,
                         timestampUrl,
                         signingCertificate: null,
-                        lockedInstances);
+                        lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
                 }
 
                 ISlot? initializedSlot = null;
@@ -199,7 +199,7 @@ public sealed class HardwareTokenStatusProbe
                         timestampReachable,
                         timestampUrl,
                         signingCertificate: null,
-                        lockedInstances);
+                        lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
                 }
 
                 List<string> certificateThumbprints;
@@ -251,7 +251,7 @@ public sealed class HardwareTokenStatusProbe
                     lockedInstances,
                     certificateThumbprints,
                     selectedCertificateThumbprint,
-                    matches);
+                    matches, pkcs11ModulePath: _options.Pkcs11ModulePath);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -278,7 +278,7 @@ public sealed class HardwareTokenStatusProbe
                     timestampReachable,
                     timestampUrl,
                     signingCertificate: null,
-                    lockedInstances);
+                    lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -307,7 +307,7 @@ public sealed class HardwareTokenStatusProbe
                 timestampReachable,
                 timestampUrl,
                 signingCertificate: null,
-                lockedInstances);
+                lockedInstances, pkcs11ModulePath: _options.Pkcs11ModulePath);
         }
     }
 
@@ -388,7 +388,8 @@ public sealed class HardwareTokenStatusProbe
         IReadOnlyList<LockedInstanceEntry> lockedInstances,
         IReadOnlyList<string>? certificateThumbprints = null,
         string? selectedCertificateThumbprint = null,
-        bool? matches = null)
+        bool? matches = null,
+        string? pkcs11ModulePath = null)
     {
         var normalizedCertificates = certificateThumbprints ?? Array.Empty<string>();
         var certificateThumbprintConfigured = configuredThumbprint is not null;
@@ -438,7 +439,8 @@ public sealed class HardwareTokenStatusProbe
             Pkcs11Module: pkcs11Module,
             Token: token,
             CertificateThumbprintConfigured: certificateThumbprintConfigured,
-            SigningReadiness: signingReadiness);
+            SigningReadiness: signingReadiness,
+            Pkcs11ModulePath: pkcs11ModulePath);
     }
 
     private static HardwareTokenStatus DeriveLegacyStatus(
