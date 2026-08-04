@@ -37,7 +37,12 @@ public sealed class HealthWarningServiceTokenTests
         CertificateThumbprintMatches: true,
         SoftLockedKeyCount: 0,
         EndpointReachable: true,
-        UnreachableMessage: null);
+        UnreachableMessage: null,
+        // Explicit healthy-tool defaults — the record defaults to false
+        // (fail-closed) so a missing field is never silently treated as ok.
+        JsignAvailable: true,
+        VerificationAvailable: true,
+        TimestampReachable: true);
 
     [Fact]
     public void TokenHealthSnapshot_ExposesStructuredPkcs11Contract()

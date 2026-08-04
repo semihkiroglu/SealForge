@@ -308,19 +308,25 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             $".encrypted-pin-{Guid.NewGuid():N}.tmp");
         try
         {
-            await using (var stream = new FileStream(
-                temporaryPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 4096,
-                options: FileOptions.SequentialScan | FileOptions.Asynchronous))
+            var streamOptions = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = FileOptions.SequentialScan | FileOptions.Asynchronous
+            };
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                streamOptions.UnixCreateMode = UnixFileMode.UserRead;
+
+            await using (var stream = new FileStream(temporaryPath, streamOptions))
             {
                 await stream.WriteAsync(serialized, cancellationToken);
                 await stream.FlushAsync(cancellationToken);
                 stream.Flush(flushToDisk: true);
             }
 
+            // Re-verify after write; belt-and-suspenders.
             EnsureUnixMode(temporaryPath, UnixFileMode.UserRead);
             if (File.Exists(_blobPath) && IsSymlink(_blobPath))
                 throw new InvalidOperationException("Encrypted PIN blob symlinks are not allowed.");
@@ -405,6 +411,16 @@ public sealed class EncryptedPinStore : IEncryptedPinStore, IDisposable
             throw new InvalidOperationException("Unsupported encrypted PIN blob version.");
         if (!string.Equals(blob.KeyId, PublicKey.KeyId, StringComparison.Ordinal))
             throw new CryptographicException("Encrypted PIN blob belongs to another worker key.");
+
+        // Reject null/empty fields before Convert.FromBase64String so the
+        // caller sees a safe ArgumentException instead of an ArgumentNullException
+        // or a DecoderFallbackException that could leak through to HTTP 500.
+        if (string.IsNullOrEmpty(blob.WrappedKey))
+            throw new ArgumentException("Encrypted PIN blob wrapped key is required.");
+        if (string.IsNullOrEmpty(blob.Nonce))
+            throw new ArgumentException("Encrypted PIN blob nonce is required.");
+        if (string.IsNullOrEmpty(blob.Ciphertext))
+            throw new ArgumentException("Encrypted PIN blob ciphertext is required.");
 
         var wrappedKey = Convert.FromBase64String(blob.WrappedKey);
         var nonce = Convert.FromBase64String(blob.Nonce);
