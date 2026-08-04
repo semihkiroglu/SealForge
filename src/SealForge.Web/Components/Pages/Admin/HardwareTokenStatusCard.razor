@@ -239,6 +239,19 @@
         finally
         {
             isPinSaving = false;
+            await ClearPinInput();
+        }
+    }
+
+    private async Task ClearPinInput()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("SealForge.clearPinInput", "sealforge-token-pin");
+        }
+        catch (JSException)
+        {
+            // Best-effort only; the user can manually clear the field.
         }
     }
 

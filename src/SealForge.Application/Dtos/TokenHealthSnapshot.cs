@@ -16,10 +16,11 @@ public sealed record TokenHealthSnapshot(
     int SoftLockedKeyCount,
     bool EndpointReachable,
     string? UnreachableMessage,
-    // Signing-tool readiness (defaults to healthy when unknown)
-    bool JsignAvailable = true,
-    bool VerificationAvailable = true,
-    bool TimestampReachable = true,
+    // Signing-tool readiness. Defaulting to false so an unknown or missing
+    // field is treated as blocked rather than silently assumed healthy.
+    bool JsignAvailable = false,
+    bool VerificationAvailable = false,
+    bool TimestampReachable = false,
     // Structured contract is nullable so a new Web can safely read an old Worker.
     Pkcs11ModuleStatus? Pkcs11Module = null,
     HardwareTokenDetails? Token = null,

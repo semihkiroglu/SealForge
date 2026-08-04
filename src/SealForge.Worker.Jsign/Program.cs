@@ -183,6 +183,12 @@ app.MapPut(
                 false,
                 "Encrypted PIN blob could not be authenticated."));
         }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob format is invalid."));
+        }
         catch (FormatException)
         {
             return Results.BadRequest(new PinStoreOperationResponse(

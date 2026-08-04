@@ -1,16 +1,19 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using SealForge.Application.Interfaces;
 
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
-/// Reads a plain-text secret (e.g. PKCS#11 PIN) from a file on disk.
+/// LEGACY — reads a plain-text secret (e.g. PKCS#11 PIN) from a file on disk.
 ///
-/// Security constraints:
-/// - The file MUST be owner-only readable on Unix (mode 0600 or stricter).
-/// - Files with group or other read permissions are rejected.
-/// - Non-existent files are rejected.
+/// SECURITY: This class returns the raw PIN in a <see cref="SecretResult"/> DTO,
+/// violating the "raw PIN never enters any DTO" invariant. It is retained only
+/// for backward compatibility with existing tests. Production deployments use
+/// <see cref="EncryptedPinStore"/> via <see cref="ISecretFileLeaseProvider"/>
+/// where the PIN never crosses the worker boundary as plaintext.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public class PlainFileSecretProvider : ISecretProvider
 {
     private readonly string _secretsDirectory;

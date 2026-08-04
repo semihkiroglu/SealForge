@@ -35,19 +35,25 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
 
         try
         {
-            await using (var stream = new FileStream(
-                filePath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 4096,
-                options: FileOptions.SequentialScan | FileOptions.Asynchronous))
+            var streamOptions = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = FileOptions.SequentialScan | FileOptions.Asynchronous
+            };
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                streamOptions.UnixCreateMode = UnixFileMode.UserRead;
+
+            await using (var stream = new FileStream(filePath, streamOptions))
             {
                 await stream.WriteAsync(secret, cancellationToken);
                 await stream.FlushAsync(cancellationToken);
                 stream.Flush(flushToDisk: true);
             }
 
+            // Re-verify; belt-and-suspenders against umask or filesystem races.
             EnsureUnixMode(filePath, UnixFileMode.UserRead);
             return new SecretFileLease(filePath, CleanupAsync);
         }
@@ -66,6 +72,15 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
         {
             if (!File.Exists(filePath))
                 return;
+
+            // Never follow a symlink during cleanup — the lease is always a
+            // regular file created by MaterializeAsync. A symlink at this path
+            // means the filesystem has been tampered with.
+            if (IsSymlink(filePath))
+            {
+                TryDelete(filePath);
+                return;
+            }
 
             // The lease is owner-readable only. Temporarily add owner-write so
             // the bytes can be overwritten before unlinking the file.
@@ -183,6 +198,22 @@ public sealed class SecretFileMaterializer : ISecretFileMaterializer
         catch (UnauthorizedAccessException)
         {
             // Best-effort cleanup only.
+        }
+    }
+
+    private static bool IsSymlink(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget is not null;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 }

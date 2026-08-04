@@ -25,7 +25,20 @@ public sealed class FallbackSecretFileLeaseProvider : ISecretFileLeaseProvider
         CancellationToken cancellationToken = default)
     {
         var lease = await _encrypted.AcquireLeaseAsync(secretName, cancellationToken);
-        return lease ?? await _legacy.AcquireLeaseAsync(secretName, cancellationToken);
+        if (lease is not null)
+            return lease;
+
+        // Only fall back to the legacy provider when the encrypted blob is
+        // genuinely absent (never written) — not when the store has been
+        // zeroized or the existing blob is tampered. Zeroized/tampered
+        // means the operator intentionally removed the secret or the blob
+        // is corrupt; silently falling back to a legacy file that may
+        // contain a different PIN would create a security inconsistency.
+        var status = await _encrypted.GetStatusAsync(secretName, cancellationToken);
+        if (!status.IsZeroized && status.FailureCode == "BLOB_MISSING")
+            return await _legacy.AcquireLeaseAsync(secretName, cancellationToken);
+
+        return null;
     }
 
     public async Task<SecretFileLeaseStatus> GetStatusAsync(

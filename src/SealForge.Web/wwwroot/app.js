@@ -240,6 +240,16 @@ window.SealForge = {
         } finally {
             input.value = '';
         }
+    },
+
+    // Clears the PIN input value without performing encryption. Called from the
+    // Blazor finally path so the plaintext PIN does not persist in the DOM when
+    // an earlier step fails (e.g. the worker public key is unavailable).
+    clearPinInput: function (inputId) {
+        const input = document.getElementById(String(inputId ?? ''));
+        if (input && input.tagName === 'INPUT') {
+            input.value = '';
+        }
     }
 };
 
