@@ -79,6 +79,7 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             SigningReadiness: tokenResponse.SigningReadiness,
             PinStorageMode: tokenResponse.PinStorageMode,
             EncryptedPinBlobPresent: tokenResponse.EncryptedPinBlobPresent,
-            PinZeroized: tokenResponse.PinZeroized);
+            PinZeroized: tokenResponse.PinZeroized,
+            SwapActive: tokenResponse.SwapActive);
     }
 }

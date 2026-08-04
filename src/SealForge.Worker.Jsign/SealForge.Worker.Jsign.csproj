@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SealForge.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Pkcs11Interop" Version="5.3.0" />
   </ItemGroup>
 
