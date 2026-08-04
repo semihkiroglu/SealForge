@@ -1,0 +1,9 @@
+# SealForge local-development-only override.
+# Production must use docker-compose.yml without this file.
+services:
+  sealforge-worker-jsign:
+    environment:
+      - Worker__AllowLegacyPinSecretFallback=true
+      - Worker__PinSecretFilePath=/run/secrets/token_pin
+    volumes:
+      - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro

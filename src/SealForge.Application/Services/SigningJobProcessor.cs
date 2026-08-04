@@ -25,6 +25,7 @@ public class SigningJobProcessor
     private readonly IArtifactStorage _storage;
     private readonly KeySelector _keySelector;
     private readonly IAuditService _auditService;
+    private readonly ISecretFileLeaseProvider? _secretFileLeaseProvider;
 
     /// <summary>
     /// Creates a processor with the given key selector and a no-op audit writer.
@@ -37,7 +38,15 @@ public class SigningJobProcessor
         IVerificationTool verificationTool,
         IArtifactStorage storage,
         KeySelector keySelector)
-        : this(scanner, keyAccessProvider, signingTool, verificationTool, storage, keySelector, NullAuditService.Instance)
+        : this(
+            scanner,
+            keyAccessProvider,
+            signingTool,
+            verificationTool,
+            storage,
+            keySelector,
+            NullAuditService.Instance,
+            null)
     {
     }
 
@@ -51,7 +60,8 @@ public class SigningJobProcessor
         IVerificationTool verificationTool,
         IArtifactStorage storage,
         KeySelector keySelector,
-        IAuditService auditService)
+        IAuditService auditService,
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _keyAccessProvider = keyAccessProvider ?? throw new ArgumentNullException(nameof(keyAccessProvider));
@@ -60,6 +70,7 @@ public class SigningJobProcessor
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _keySelector = keySelector ?? throw new ArgumentNullException(nameof(keySelector));
         _auditService = auditService ?? throw new ArgumentNullException(nameof(auditService));
+        _secretFileLeaseProvider = secretFileLeaseProvider;
     }
 
     /// <summary>
@@ -146,6 +157,7 @@ public class SigningJobProcessor
                 // Soft-lock the key access state — no automatic retry
                 var message = keyResult.Message ?? "Key access error";
                 keyAccessState.SoftLock(message);
+                await ZeroizePinAfterTokenFailureAsync(cancellationToken);
                 job.BlockByTokenState();
                 await RecordTokenAuditAsync(
                     job,
@@ -178,6 +190,7 @@ public class SigningJobProcessor
                 {
                     var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
                     keyAccessState.SoftLock(tokenMessage);
+                    await ZeroizePinAfterTokenFailureAsync(cancellationToken);
                     job.BlockByTokenState();
                     await RecordTokenAuditAsync(
                         job,
@@ -211,6 +224,7 @@ public class SigningJobProcessor
                 {
                     var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
                     keyAccessState.SoftLock(tokenMessage);
+                    await ZeroizePinAfterTokenFailureAsync(cancellationToken);
                     job.BlockByTokenState();
                     await RecordTokenAuditAsync(
                         job,
@@ -383,6 +397,24 @@ public class SigningJobProcessor
                 return true;
 
             startIndex = nextIndex;
+        }
+    }
+
+    private async Task ZeroizePinAfterTokenFailureAsync(CancellationToken cancellationToken)
+    {
+        if (_secretFileLeaseProvider is null)
+            return;
+
+        try
+        {
+            // Zeroization is a safety action and must still run when the job's
+            // cancellation token was signaled.
+            await _secretFileLeaseProvider.ZeroizeAsync("token_pin", CancellationToken.None);
+        }
+        catch
+        {
+            // The provider reports the unavailable state on the next health
+            // check; never surface provider/file details in an audit message.
         }
     }
 

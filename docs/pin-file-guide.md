@@ -1,124 +1,95 @@
-# PIN File Guide
+# PIN Protection Guide
 
-This document describes how to create, secure, mount, and rotate the PKCS#11 token PIN file used by the SealForge worker.
+SealForge production PIN handling uses browser encryption and a worker-owned encrypted
+blob. The legacy plaintext file flow is retained only for explicit local development.
 
-## Security Boundary
+## Production Flow
 
-The token PIN is a **worker-only secret** supplied through a read-only file mount. It must never be stored in PostgreSQL, appsettings, an environment-variable value, Web/API memory, Admin UI state, logs, audit/access records, backups, or API responses.
+1. Open Admin → Token Review over HTTPS.
+2. Enter the token PIN in the password-only input. The input is not bound to a
+   Blazor/.NET model.
+3. Browser WebCrypto imports the worker's RSA-2048 public SPKI key, encrypts the
+   PIN using AES-256-GCM, and wraps the random AES key with RSA-OAEP-SHA256.
+4. The Web service relays only the encrypted envelope to the worker's internal
+   `/api/v1/pin/blob` endpoint.
+5. The worker validates the GCM authentication tag, stores the envelope in the
+   `pin-store` named volume, and never stores the PIN plaintext.
 
-The signing command contains only a file reference:
+The worker keeps the RSA private key in process memory. A restart creates a new
+keypair, so a blob encrypted for a previous worker process is rejected and the
+PIN must be entered again. The public key contains no secret material.
 
-```text
---storepass file:/run/secrets/token_pin
-```
+## At-Rest and Lease Controls
 
-Jsign reads the PIN from that file. The raw PIN is not placed in the process arguments. `PlainFileSecretProvider` is registered for worker secret-provider consumers, but the current Jsign signing path reads the file directly through Jsign's `file:` mechanism.
+The worker creates `/var/lib/sealforge/pin` with mode `0700` and writes the blob
+as an owner-only file (`0400`) under UID/GID `1654:1654`. The blob contains only
+`keyId`, `version`, `wrappedKey`, `nonce`, and authenticated `ciphertext` fields.
+It is not a DTO containing a PIN value.
 
-## Create the PIN File
+For PKCS#11 preflight and Jsign signing, the worker decrypts the blob transiently
+in memory and materializes a short-lived owner-only lease under the configured
+RAM-backed directory (production default: `/dev/shm/sealforge-leases`). The three
+consumers use the same `ISecretFileLeaseProvider` contract:
 
-Do not put the PIN literal in a shell command because it may be retained in shell history or process inspection output. Create it interactively with Bash:
+- `Pkcs11KeyAccessProvider` reads the lease only while logging in to PKCS#11.
+- `JsignSigningTool` passes only `file:<lease-path>` as `--storepass`.
+- `HardwareTokenStatusProbe` reads only sanitized lease metadata/status.
+
+The lease is deleted and its file bytes are overwritten during disposal. The
+worker does not put a PIN into a DTO, log, audit record, command argument, DB,
+environment value, or API response.
+
+## Zeroize and Tamper Behavior
+
+AES-GCM authentication detects ciphertext tampering. RSA-OAEP protects the
+wrapped AES key and a worker key identifier prevents cross-restart blobs from
+being accepted. Invalid or tampered blobs fail closed without returning plaintext.
+
+A failed token-login path enters the existing key soft-lock behavior and calls
+`ZeroizeAsync("token_pin")`. This deletes the stored encrypted blob, leaves the
+hardware token untouched, and surfaces `PIN_REQUIRED_REENTRY` in the worker
+status/health warnings. The administrator must enter the PIN again in Token
+Review before signing can proceed.
+
+## Local Development Legacy Fallback
+
+The old plaintext `secrets/token_pin` bind mount is disabled in production
+Compose. To use it locally for a module that cannot yet use the encrypted UI
+flow, explicitly include `docker-compose.dev.yml`:
 
 ```bash
-install -d -m 0700 secrets
-umask 077
-IFS= read -rsp 'Token PIN: ' TOKEN_PIN
-printf '\n'
-printf '%s' "$TOKEN_PIN" > secrets/token_pin
-unset TOKEN_PIN
-sudo chown 1654:1654 secrets/token_pin
-sudo chmod 0400 secrets/token_pin
+mkdir -p ./secrets
+# Create secrets/token_pin using an interactive local secret-management method.
+# Set owner 1654:1654 and mode 0400; never commit this file.
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.dev.yml \
+  up -d
 ```
 
-Write the file without a trailing newline. `PlainFileSecretProvider` removes only trailing CR/LF characters when it is used; it does not trim spaces. The signing path must not rely on that behavior because Jsign reads the file directly.
-
-## Ownership and Permissions
-
-The long-running worker starts directly as UID/GID `1654:1654`; trust import is
-performed separately by the root-only, one-shot CA init container, which never
-mounts the PIN. The bind-mounted PIN file must therefore be readable by UID
-1654 and must not be group- or other-readable.
-
-The recommended production settings are:
-
-- owner: `1654:1654`
-- mode: `0400`
-- parent directory mode: `0700`
-
-`PlainFileSecretProvider` accepts owner-only `0400` or `0600` files and rejects group/other read bits on Unix. It does not validate the numeric owner; actual readability by the worker UID is enforced by the operating system.
-
-Verify the host file and access from the worker UID:
-
-```bash
-stat -c '%a %u:%g %n' secrets/token_pin
-# Expected: 400 1654:1654 secrets/token_pin
-
-docker compose exec -u 1654 sealforge-worker-jsign \
-  test -r /run/secrets/token_pin
-```
-
-Do not print the file content during verification.
-
-## Docker Compose Mount
-
-The development compose file mounts the PIN only into `sealforge-worker-jsign`:
+The development override sets:
 
 ```yaml
-sealforge-worker-jsign:
-  volumes:
-    - ${SECRETS_DIR:-./secrets}/token_pin:/run/secrets/token_pin:ro
+Worker__AllowLegacyPinSecretFallback=true
+Worker__PinSecretFilePath=/run/secrets/token_pin
 ```
 
-`docker-compose.prod.yml` uses the fixed host path `./secrets/token_pin` with the same container path. The Web and nginx services must never mount this file.
+This path is a compatibility escape hatch, not the production design. The
+fallback provider is still behind `ISecretFileLeaseProvider`, so PKCS#11 and
+Jsign consume a short-lived lease rather than independently opening the source
+file.
 
-## Configuration Paths
-
-For `docker-compose.yml`, the short `.env` overrides have different roles:
-
-```env
-# Host directory used as the bind-mount source
-SECRETS_DIR=./secrets
-
-# Path inside the worker container passed to Jsign
-PIN_FILE=/run/secrets/token_pin
-```
-
-`PIN_FILE` is **not** a host path. Changing it without also changing the compose mount target makes Jsign look in the wrong place. The compose value maps to the .NET configuration key `Worker:PinSecretFilePath` (`Worker__PinSecretFilePath` when set directly as an environment variable).
-
-`Worker:SecretsDirectory` defaults to `/run/secrets` and configures `PlainFileSecretProvider`; it does not replace `Worker:PinSecretFilePath` for the Jsign command.
-
-## Rotate the PIN File
-
-Coordinate rotation with the token administrator so the token PIN and mounted file change together. Stop the worker before replacing the file:
+## Verification Without Printing Secrets
 
 ```bash
-docker compose stop sealforge-worker-jsign
-
-umask 077
-IFS= read -rsp 'New token PIN: ' TOKEN_PIN
-printf '\n'
-printf '%s' "$TOKEN_PIN" > secrets/token_pin.new
-unset TOKEN_PIN
-sudo chown 1654:1654 secrets/token_pin.new
-sudo chmod 0400 secrets/token_pin.new
-sudo mv secrets/token_pin.new secrets/token_pin
-
-docker compose up -d --force-recreate sealforge-worker-jsign
+docker compose exec -u 1654 sealforge-worker-jsign \
+  stat -c '%a %u:%g %n' /var/lib/sealforge/pin/encrypted-pin.blob
 ```
 
-Recreating the container guarantees that the bind mount points to the replacement file. Verify one controlled signing job after rotation.
+Expected production blob mode is `400`, with owner UID/GID `1654:1654`. Do not
+use `cat`, `strings`, debug logging, or process inspection to print the blob or
+lease contents.
 
-## Security Rules
-
-- Never pass a raw PIN with Jsign's `--storepass` option.
-- Never export the PIN as an environment variable.
-- Never commit the PIN file or include it in container images, archives, or database backups.
-- Never expose the PIN file to the Web/API or nginx containers.
-- Never collect or display the PIN in the Admin UI.
-- Restrict write access to the host `secrets/` directory to deployment administrators.
-
-## Troubleshooting
-
-- **`permission denied` from Jsign**: verify `400 1654:1654`, then run the worker-UID readability check above.
-- **PIN file not found**: inspect `docker compose config`; the mount target and `PIN_FILE`/`Worker__PinSecretFilePath` must all resolve to `/run/secrets/token_pin` unless intentionally customized together.
-- **Token login or PIN error**: confirm that the file matches the token's current user PIN. Do not print either value while comparing.
-- **Signing job fails during the sign stage**: inspect sanitized worker logs. An inaccessible or incorrect PIN does not normally prevent worker startup, so the job fails rather than remaining `Queued`.
+For a missing, tampered, cross-restart, or zeroized blob, status must report the
+PIN as unavailable and the UI must require re-entry. A healthy encrypted blob
+must show as ready without displaying its contents.

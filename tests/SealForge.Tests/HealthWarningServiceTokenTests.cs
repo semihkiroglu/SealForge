@@ -37,7 +37,12 @@ public sealed class HealthWarningServiceTokenTests
         CertificateThumbprintMatches: true,
         SoftLockedKeyCount: 0,
         EndpointReachable: true,
-        UnreachableMessage: null);
+        UnreachableMessage: null,
+        // Explicit healthy-tool defaults — the record defaults to false
+        // (fail-closed) so a missing field is never silently treated as ok.
+        JsignAvailable: true,
+        VerificationAvailable: true,
+        TimestampReachable: true);
 
     [Fact]
     public void TokenHealthSnapshot_ExposesStructuredPkcs11Contract()
@@ -709,6 +714,33 @@ public sealed class HealthWarningServiceTokenTests
         Assert.Contains(warnings, w => w.Code == "PIN_SECRET_MISSING");
         Assert.DoesNotContain(warnings, w => w.Code == "CERT_THUMBPRINT_MISMATCH");
         Assert.DoesNotContain(warnings, w => w.Code == "TOKEN_SOFT_LOCK_ADMIN_REVIEW");
+    }
+
+    // ── Swap detection warning ──────────────────────────────────
+
+    [Fact]
+    public async Task GetWarningsAsync_SwapActive_EmitsSwapDetectedWarning()
+    {
+        var snapshot = HealthySnapshot with { SwapActive = true };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        var swapWarning = Assert.Single(warnings,
+            w => w.Code == "SWAP_DETECTED");
+        Assert.Equal(HealthWarningSeverity.Warning, swapWarning.Severity);
+        Assert.Contains("swap", swapWarning.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_SwapInactive_NoSwapWarning()
+    {
+        var snapshot = HealthySnapshot with { SwapActive = false };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "SWAP_DETECTED");
     }
 
     // ── Stub implementations ───────────────────────────────────
