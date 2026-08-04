@@ -1,4 +1,5 @@
 @page "/admin/tokens"
+@using SealForge.Application
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
@@ -8,8 +9,12 @@
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject WorkerTokenSlotsService WorkerTokenSlotsService
+@inject WorkerTokenStatusService WorkerTokenStatusService
 @inject WorkerPinSecretService WorkerPinSecretService
 @inject ITokenConfigurationService TokenConfigurationService
+@inject IRuntimeConfigurationService RuntimeConfiguration
+@inject IAdminActionAuthorizationService AdminAuth
+@inject IAuditService AuditService
 @inject IJSRuntime JSRuntime
 
 <PageTitle>Tokens — SealForge</PageTitle>
@@ -23,17 +28,17 @@
             </MudText>
         </div>
         <div class="d-flex align-center gap-2">
-            @if (CanRenderAddTokenButton)
-            {
-                @* V2: allow multi-token — remove this UI visibility guard when token creation is enabled. *@
+            <MudTooltip Text="V1 supports a single token; remove the current selection to add another"
+                        Disabled="@(!HasConfiguredToken)">
                 <MudButton Variant="Variant.Outlined"
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
                            OnClick="AddTokenAsync"
+                           Disabled="@HasConfiguredToken"
                            data-testid="tokens-add">
                     Add Token
                 </MudButton>
-            }
+            </MudTooltip>
             <MudButton Variant="Variant.Outlined"
                        Color="Color.Primary"
                        StartIcon="@Icons.Material.Filled.Refresh"
@@ -64,6 +69,12 @@
                   Class="mb-4"
                   data-testid="tokens-message">
             @_message
+            @if (_messageHasHardwareTokenLink)
+            {
+                <MudLink Href="/admin/token-review#hardware-token-status" Class="d-block mt-2">
+                    View Hardware Token Status
+                </MudLink>
+            }
         </MudAlert>
     }
 
@@ -148,6 +159,372 @@
         }
     }
 
+    @if (_showAddTokenWizard)
+    {
+        <MudPaper Class="pa-4 mb-4 sf-token-wizard" Elevation="1" data-testid="tokens-add-wizard">
+            @if (_wizardMessage is not null)
+            {
+                <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Info)"
+                          Dense="true"
+                          Class="mb-4"
+                          data-testid="tokens-wizard-message">
+                    @_wizardMessage
+                </MudAlert>
+            }
+
+            <MudStepper @ref="_tokenWizard"
+                        ActiveIndex="@_wizardStep"
+                        NonLinear="false"
+                        ScrollableNavigation="false"
+                        CenterLabels="true"
+                        NavClass="setup-stepper-nav"
+                        Class="setup-stepper"
+                        ShowResetButton="false"
+                        ShowSkip="false">
+                <ActionContent />
+                <ChildContent>
+                    <MudStep Title="Connect">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Connect the hardware token</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            Connect the token before scanning. SealForge needs the host driver and a loadable PKCS#11 module.
+                        </MudText>
+
+                        <MudPaper Class="pa-4 mb-4" Outlined="true" data-testid="tokens-wizard-connect-guide">
+                            <MudText Typo="Typo.subtitle2">Physical connection checklist</MudText>
+                            <ul class="mt-2 mb-0">
+                                <li>Plug the token into the USB host that runs the signing worker.</li>
+                                <li>On Windows or a remote VM host, check the device is attached with <code>usbipd-win</code>.</li>
+                                <li>On Linux, verify <code>pcscd</code> and <code>libpcsclite</code> are installed and running.</li>
+                            </ul>
+                        </MudPaper>
+
+                        @if (_wizardHealth is null)
+                        {
+                            <MudProgressLinear Indeterminate="true" Class="mb-3" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Reading token health...</MudText>
+                        }
+                        else if (!IsModuleConfigured(_wizardHealth))
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-module-warning">
+                                PKCS#11 module is not configured. Set <code>PKCS11_MODULE</code> in <code>.env</code> to the module path.
+                                Use the mounted <code>./pkcs11/</code> volume convention and set <code>PKCS11_EXTRA_LIBS</code> for additional modules.
+                                <a href="/admin/health" class="d-block mt-2">Open Health to review the module path</a>
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudAlert Severity="@(_wizardHealth.ModuleAvailable ? Severity.Success : Severity.Warning)"
+                                      Dense="true"
+                                      data-testid="tokens-wizard-module-status">
+                                <MudText Typo="Typo.subtitle2">PKCS#11 module: @GetModuleStatusLabel(_wizardHealth)</MudText>
+                                <MudText Typo="Typo.body2">
+                                    Path: <code>@DisplayValue(_wizardHealth.Pkcs11ModulePath)</code>
+                                </MudText>
+                                @if (!string.IsNullOrWhiteSpace(_wizardHealth.Pkcs11Module?.Reason))
+                                {
+                                    <MudText Typo="Typo.caption">@_wizardHealth.Pkcs11Module.Reason</MudText>
+                                }
+                                <a href="/admin/health" class="d-block mt-2">Open Health for module details</a>
+                            </MudAlert>
+                        }
+
+                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Default"
+                                       OnClick="CloseAddTokenWizardAsync">
+                                Cancel
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="DetectTokensAsync"
+                                       Disabled="@_wizardDetecting"
+                                       data-testid="tokens-wizard-detect">
+                                @(_wizardDetecting ? "Scanning..." : "Detect tokens")
+                            </MudButton>
+                        </div>
+                    </MudStep>
+
+                    <MudStep Title="Detect">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Detect tokens</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            SealForge scans the worker's loaded PKCS#11 libraries and reports each token with its label, serial, and source library.
+                        </MudText>
+
+                        @if (_wizardDetecting)
+                        {
+                            <MudProgressLinear Indeterminate="true" Class="mb-4" />
+                        }
+                        else if (_response is null)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true">
+                                Start detection to read the worker token inventory.
+                            </MudAlert>
+                        }
+                        else if (_response.Tokens.Count == 0)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-no-token">
+                                @GetNoTokenGuidance()
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudTable Items="@_response.Tokens" Hover="true" Striped="true" Dense="true" data-testid="tokens-wizard-detected-list">
+                                <HeaderContent>
+                                    <MudTh>Token label</MudTh>
+                                    <MudTh>Serial</MudTh>
+                                    <MudTh>Source library</MudTh>
+                                    <MudTh>Status</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
+                                    <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
+                                    <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
+                                    <MudTd DataLabel="Status">
+                                        <MudChip T="string" Color="@GetStatusColor(context.Status)" Size="Size.Small">
+                                            @GetStatusLabel(context)
+                                        </MudChip>
+                                    </MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        }
+
+                        @if (_response?.LoadedLibraries.Count > 0)
+                        {
+                            <MudPaper Class="pa-3 mt-4" Outlined="true" data-testid="tokens-wizard-loaded-libraries">
+                                <MudText Typo="Typo.subtitle2">Loaded library inventory</MudText>
+                                <ul class="mt-2 mb-0">
+                                    @foreach (var library in _response.LoadedLibraries)
+                                    {
+                                        <li><code>@library.SourceLib</code> — @GetLibraryStatusLabel(library)</li>
+                                    }
+                                </ul>
+                            </MudPaper>
+                        }
+
+                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
+                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(0))">
+                                Back to Connect
+                            </MudButton>
+                            <div class="d-flex flex-wrap gap-2">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           OnClick="DetectTokensAsync"
+                                           Disabled="@_wizardDetecting">
+                                    Rescan
+                                </MudButton>
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Primary"
+                                           OnClick="@(() => GoToWizardStep(2))"
+                                           Disabled="@(!HasOperableTokens)"
+                                           data-testid="tokens-wizard-detect-next">
+                                    Continue to Select
+                                </MudButton>
+                            </div>
+                        </div>
+                    </MudStep>
+
+                    <MudStep Title="Select">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Select a token</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            Choose an operable token. Its label and certificate thumbprint will be carried into the configuration summary.
+                        </MudText>
+
+                        @if (!HasOperableTokens)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-no-operable-token">
+                                No operable token is available. Return to Connect and check the module, driver, USB connection, and token PIN state.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudTable Items="@_operableTokens" Hover="true" Striped="true" Dense="true" data-testid="tokens-wizard-select-list">
+                                <HeaderContent>
+                                    <MudTh>Token label</MudTh>
+                                    <MudTh>Serial</MudTh>
+                                    <MudTh>Certificate thumbprint</MudTh>
+                                    <MudTh>Source library</MudTh>
+                                    <MudTh>Action</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
+                                    <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
+                                    <MudTd DataLabel="Certificate thumbprint"><code>@GetThumbprintSummary(context)</code></MudTd>
+                                    <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
+                                    <MudTd DataLabel="Action">
+                                        <MudButton Size="Size.Small"
+                                                   Variant="Variant.Outlined"
+                                                   Color="Color.Primary"
+                                                   OnClick="@(() => SelectWizardToken(context))"
+                                                   data-testid="tokens-wizard-select">
+                                            @(IsWizardSelected(context) ? "Selected" : "Select")
+                                        </MudButton>
+                                    </MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        }
+
+                        @if (_wizardSelectedToken is not null)
+                        {
+                            <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="tokens-wizard-selection">
+                                <MudText Typo="Typo.subtitle2">Selected token</MudText>
+                                <MudGrid Class="mt-2">
+                                    <MudItem xs="12" sm="6">
+                                        <MudTextField T="string" Value="@DisplayValue(_wizardSelectedToken.Label)" Label="Token label" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                                    </MudItem>
+                                    <MudItem xs="12" sm="6">
+                                        <MudTextField T="string" Value="@DisplayValue(_wizardSelectedToken.Serial)" Label="Serial" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                                    </MudItem>
+                                    <MudItem xs="12">
+                                        <MudTextField T="string" Value="@GetThumbprintSummary(_wizardSelectedToken)" Label="Certificate thumbprint" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                                    </MudItem>
+                                </MudGrid>
+                            </MudPaper>
+                        }
+
+                        @if (WizardThumbprintMismatch)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4" data-testid="tokens-wizard-thumbprint-warning">
+                                The selected token certificate does not match the configured certificate thumbprint.
+                                Configured: <code>@DisplayValue(WizardConfiguredThumbprint)</code>.
+                                Available on token: <code>@GetThumbprintSummary(_wizardSelectedToken!)</code>.
+                                You can continue, but verify the certificate selection before saving.
+                            </MudAlert>
+                        }
+
+                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
+                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(1))">
+                                Back to Detect
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="@(() => GoToWizardStep(3))"
+                                       Disabled="@(_wizardSelectedToken is null)"
+                                       data-testid="tokens-wizard-select-next">
+                                Continue to PIN
+                            </MudButton>
+                        </div>
+                    </MudStep>
+
+                    <MudStep Title="PIN">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Provision the token PIN</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            The PIN is encrypted in the browser with WebCrypto before the encrypted envelope is sent to the worker.
+                            The plaintext PIN never crosses the Blazor interop boundary.
+                        </MudText>
+
+                        <label for="token-wizard-pin-input" class="mud-input-label mud-input-label-inputcontrol">
+                            Token PIN (optional)
+                        </label>
+                        <input id="token-wizard-pin-input"
+                               name="token-wizard-pin"
+                               type="password"
+                               autocomplete="new-password"
+                               class="mud-input-root mud-input mud-input-outlined w-100"
+                               aria-describedby="token-wizard-pin-help"
+                               data-testid="tokens-wizard-pin" />
+                        <MudText id="token-wizard-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
+                            Leave empty to keep the current PIN provisioning state unchanged.
+                        </MudText>
+
+                        <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="tokens-wizard-persist">
+                            <MudSwitch T="bool"
+                                       @bind-Value="_wizardPinPersist"
+                                       Color="Color.Warning"
+                                       Label="Persist encrypted PIN/key across worker restart"
+                                       data-testid="tokens-wizard-pin-persist" />
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                Off: the worker creates a new key after every restart and the PIN must be entered again.
+                                On: the encrypted PIN and RSA key remain in the owner-only secret volume.
+                            </MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                Runtime setting: <code>token.pin_persist</code>
+                            </MudText>
+                        </MudPaper>
+
+                        @if (PersistedKeyNeedsRecreation)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4" data-testid="tokens-wizard-persisted-key-warning">
+                                The persisted key is invalid or unavailable. A new key will be created when the PIN is provisioned.
+                            </MudAlert>
+                        }
+
+                        @if (_wizardHealth?.SwapActive == true)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3" data-testid="tokens-wizard-swap-warning">
+                                Host swap is active — the PIN lease is kept in RAM, but host swap can page process memory to disk. Review the deployment documentation before continuing.
+                            </MudAlert>
+                        }
+
+                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
+                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(2))">
+                                Back to Select
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="@(() => GoToWizardStep(4))"
+                                       Disabled="@(_wizardSelectedToken is null)"
+                                       data-testid="tokens-wizard-pin-next">
+                                Continue to Verify
+                            </MudButton>
+                        </div>
+                    </MudStep>
+
+                    <MudStep Title="Verify &amp; Save">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Verify and save</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                            Confirm the token metadata and PIN persistence choice before writing the runtime configuration.
+                        </MudText>
+
+                        @if (_wizardSelectedToken is null)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true">Select a token before saving.</MudAlert>
+                        }
+                        else
+                        {
+                            <MudPaper Class="pa-4" Outlined="true" data-testid="tokens-wizard-summary">
+                                <MudGrid>
+                                    <MudItem xs="12" sm="6">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Token label</MudText>
+                                        <MudText Typo="Typo.body2">@DisplayValue(_wizardSelectedToken.Label)</MudText>
+                                    </MudItem>
+                                    <MudItem xs="12" sm="6">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial</MudText>
+                                        <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
+                                    </MudItem>
+                                    <MudItem xs="12">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificate thumbprint</MudText>
+                                        <MudText Typo="Typo.body2"><code>@GetThumbprintSummary(_wizardSelectedToken)</code></MudText>
+                                    </MudItem>
+                                    <MudItem xs="12">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Source library</MudText>
+                                        <MudText Typo="Typo.body2"><code>@_wizardSelectedToken.SourceLib</code></MudText>
+                                    </MudItem>
+                                    <MudItem xs="12">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
+                                        <MudText Typo="Typo.body2">@(_wizardPinPersist ? "Enabled — secret volume" : "Disabled — re-enter after restart")</MudText>
+                                    </MudItem>
+                                </MudGrid>
+                            </MudPaper>
+                        }
+
+                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
+                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(3))">
+                                Back to PIN
+                            </MudButton>
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       OnClick="SaveWizardAsync"
+                                       Disabled="@(_wizardSelectedToken is null || _wizardSaving)"
+                                       data-testid="tokens-wizard-save">
+                                @(_wizardSaving ? "Saving..." : "Save token")
+                            </MudButton>
+                        </div>
+                    </MudStep>
+                </ChildContent>
+            </MudStepper>
+        </MudPaper>
+    }
+
     @if (_selectedToken is not null)
     {
         <MudPaper Class="pa-4 mt-4" Elevation="1" data-testid="tokens-selection-form">
@@ -210,15 +587,35 @@
     }
 </div>
 
+<MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
+    private MudStepper? _tokenWizard;
     private TokenSlotsResponse? _response;
     private TokenSlotInfo? _selectedToken;
+    private TokenSlotInfo? _wizardSelectedToken;
     private TokenSelection? _persistedSelection;
+    private HardwareTokenStatusResponse? _wizardHealth;
     private string? _error;
     private string? _message;
+    private string? _wizardMessage;
     private bool _messageIsError;
+    private bool _wizardMessageIsError;
+    private bool _messageHasHardwareTokenLink;
     private bool _loading;
     private bool _saving;
+    private bool _showAddTokenWizard;
+    private bool _wizardDetecting;
+    private bool _wizardSaving;
+    private bool _wizardPinPersist;
+    private int _wizardStep;
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "saving the token configuration";
+    private Func<Task>? _pendingMfaAction;
 
     private IReadOnlyList<TokenSlotInfo> _operableTokens =>
         (IReadOnlyList<TokenSlotInfo>?)_response?.Tokens
@@ -226,10 +623,24 @@
             .ToList()
         ?? Array.Empty<TokenSlotInfo>();
 
-    // V2: allow multi-token. Remove this visibility guard when multi-token
-    // creation and selection are enabled.
-    private bool CanRenderAddTokenButton =>
-        _response is null || _operableTokens.Count != 1 || _selectedToken is null;
+    private bool HasConfiguredToken => _selectedToken is not null || _persistedSelection is not null;
+
+    private bool HasOperableTokens => _operableTokens.Count > 0;
+
+    private string? WizardConfiguredThumbprint =>
+        _wizardHealth?.ConfiguredCertificateThumbprint ?? _persistedSelection?.CertificateThumbprint;
+
+    private bool WizardThumbprintMismatch =>
+        _wizardSelectedToken is not null &&
+        !string.IsNullOrWhiteSpace(WizardConfiguredThumbprint) &&
+        !GetCertificateThumbprints(_wizardSelectedToken)
+            .Contains(WizardConfiguredThumbprint, StringComparer.OrdinalIgnoreCase);
+
+    private bool PersistedKeyNeedsRecreation =>
+        _wizardHealth?.PinPersistenceEnabled == true &&
+        _wizardHealth.PinLifecycleReason?.Contains(
+            "persisted key/blob is unavailable",
+            StringComparison.OrdinalIgnoreCase) == true;
 
     protected override async Task OnInitializedAsync()
     {
@@ -242,6 +653,7 @@
         _loading = true;
         _error = null;
         _message = null;
+        _messageHasHardwareTokenLink = false;
         try
         {
             var result = await WorkerTokenSlotsService.GetSlotsAsync();
@@ -262,12 +674,448 @@
 
     private async Task AddTokenAsync()
     {
-        // V1 token discovery is worker-owned. Re-scan is the safe equivalent of
-        // starting an add flow while the backend remains single-token guarded.
-        _selectedToken = null;
-        _message = "Token inventory refreshed. Select an operable token to configure it.";
-        _messageIsError = false;
-        await RefreshAsync();
+        if (HasConfiguredToken || _showAddTokenWizard)
+            return;
+
+        _showAddTokenWizard = true;
+        _wizardStep = 0;
+        _wizardSelectedToken = null;
+        _wizardMessage = null;
+        _wizardMessageIsError = false;
+        _wizardHealth = null;
+        _message = null;
+        _messageHasHardwareTokenLink = false;
+        await LoadWizardHealthAsync();
+    }
+
+    private async Task LoadWizardHealthAsync()
+    {
+        try
+        {
+            var healthTask = WorkerTokenStatusService.GetStatusAsync();
+            var configurationTask = RuntimeConfiguration.RefreshAsync();
+            await Task.WhenAll(healthTask, configurationTask);
+
+            _wizardHealth = await healthTask;
+            _wizardPinPersist = (await configurationTask).PinPersist;
+            if (_wizardHealth.IsTransportFailure)
+            {
+                _wizardMessage = "Worker health could not be read. You can still run detection, but module guidance may be incomplete.";
+                _wizardMessageIsError = false;
+            }
+        }
+        catch
+        {
+            _wizardMessage = "Worker health could not be read. You can still run detection, but module guidance may be incomplete.";
+            _wizardMessageIsError = false;
+        }
+    }
+
+    private async Task DetectTokensAsync()
+    {
+        if (_wizardDetecting)
+            return;
+
+        _wizardDetecting = true;
+        _wizardMessage = null;
+        _wizardMessageIsError = false;
+        try
+        {
+            var inventoryTask = WorkerTokenSlotsService.GetSlotsAsync();
+            var healthTask = WorkerTokenStatusService.GetStatusAsync();
+            await Task.WhenAll(inventoryTask, healthTask);
+
+            var inventory = await inventoryTask;
+            _wizardHealth = await healthTask;
+            if (!inventory.Succeeded || inventory.Response is null)
+            {
+                _wizardMessage = inventory.Error ?? "Token inventory could not be loaded.";
+                _wizardMessageIsError = true;
+                _wizardStep = 0;
+                return;
+            }
+
+            _response = inventory.Response;
+            _wizardSelectedToken = null;
+            if (_response.Tokens.Count == 0)
+            {
+                _wizardMessage = GetNoTokenGuidance();
+                _wizardMessageIsError = false;
+                _wizardStep = 0;
+                return;
+            }
+
+            if (!HasOperableTokens)
+            {
+                _wizardMessage = "A token was detected, but no operable token is available. Review the token status before continuing.";
+            }
+
+            _wizardStep = 1;
+        }
+        catch
+        {
+            _wizardMessage = "Token detection failed. Return to Connect and verify the USB connection, driver, and PKCS#11 module.";
+            _wizardMessageIsError = true;
+            _wizardStep = 0;
+        }
+        finally
+        {
+            _wizardDetecting = false;
+        }
+    }
+
+    private async Task CloseAddTokenWizardAsync()
+    {
+        await ClearWizardPinInputAsync();
+        _showAddTokenWizard = false;
+        _wizardStep = 0;
+        _wizardSelectedToken = null;
+        _wizardHealth = null;
+        _wizardMessage = null;
+        _pendingMfaAction = null;
+        _showMfaReVerification = false;
+    }
+
+    private void GoToWizardStep(int step)
+    {
+        _wizardStep = Math.Clamp(step, 0, 4);
+        _wizardMessage = null;
+        _wizardMessageIsError = false;
+    }
+
+    private void SelectWizardToken(TokenSlotInfo token)
+    {
+        if (token.Status != TokenSlotStatus.Operable)
+            return;
+
+        _wizardSelectedToken = token;
+        _wizardMessage = null;
+    }
+
+    private bool IsWizardSelected(TokenSlotInfo token)
+        => _wizardSelectedToken is not null
+            && _wizardSelectedToken.SlotId == token.SlotId
+            && string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
+
+    private async Task SaveWizardAsync()
+    {
+        if (_wizardSelectedToken is null || _wizardSaving)
+            return;
+
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            _wizardMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+            _wizardMessageIsError = true;
+            return;
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            RequestWizardMfa("saving the token configuration", SaveWizardCoreAsync);
+            return;
+        }
+
+        await SaveWizardCoreAsync();
+    }
+
+    private async Task SaveWizardCoreAsync()
+    {
+        if (_wizardSelectedToken is null || _wizardSaving)
+            return;
+
+        _wizardSaving = true;
+        _wizardMessage = null;
+        _wizardMessageIsError = false;
+        try
+        {
+            var token = _wizardSelectedToken;
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                _wizardMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
+                _wizardMessageIsError = true;
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                RequestWizardMfa("saving the token configuration", SaveWizardCoreAsync);
+                return;
+            }
+
+            var selectionResult = await TokenConfigurationService.SaveSelectionAsync(token);
+            if (!selectionResult.Succeeded)
+            {
+                if (IsMfaFailure(selectionResult.Error))
+                {
+                    RequestWizardMfa("saving the token configuration", SaveWizardCoreAsync);
+                    return;
+                }
+
+                _wizardMessage = selectionResult.Error ?? "Token selection could not be saved.";
+                _wizardMessageIsError = true;
+                return;
+            }
+
+            RuntimeConfigurationChange persistChange;
+            try
+            {
+                persistChange = await RuntimeConfiguration.SetValueAsync(
+                    RuntimeConfigurationDefaults.PinPersistKey,
+                    _wizardPinPersist ? "true" : "false");
+            }
+            catch
+            {
+                _wizardMessage = "Token selection was saved, but the PIN persistence setting could not be applied.";
+                _wizardMessageIsError = true;
+                return;
+            }
+
+            if (persistChange.Changed && Guid.TryParse(authorization.AdminUserId, out var actorUserId))
+            {
+                await AuditService.RecordAuditAsync(new AuditRecord(
+                    Category: "RuntimeConfiguration",
+                    EventType: AuditEventTypes.RuntimeConfigurationChanged,
+                    Outcome: AuditOutcomes.Success,
+                    ActorType: AuditActorTypes.AdminUser,
+                    ActorUserId: actorUserId,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["key"] = persistChange.Key,
+                        ["oldValue"] = persistChange.OldValue,
+                        ["newValue"] = persistChange.NewValue
+                    }));
+            }
+
+            bool pinRequested;
+            try
+            {
+                pinRequested = await JSRuntime.InvokeAsync<bool>(
+                    "SealForge.tokenPinHasInput",
+                    "token-wizard-pin-input");
+            }
+            catch (JSException)
+            {
+                _wizardMessage = "Token selection was saved, but the browser PIN input is unavailable.";
+                _wizardMessageIsError = true;
+                return;
+            }
+
+            var pinProvisioned = false;
+            if (pinRequested)
+            {
+                var encryptionKey = await WorkerPinSecretService.GetPublicKeyAsync();
+                if (encryptionKey is null)
+                {
+                    _wizardMessage = "Token selection was saved, but the worker PIN encryption key is unavailable.";
+                    _wizardMessageIsError = true;
+                    return;
+                }
+
+                EncryptedPinBlob encryptedPin;
+                try
+                {
+                    encryptedPin = await JSRuntime.InvokeAsync<EncryptedPinBlob>(
+                        "SealForge.encryptPinFromInput",
+                        encryptionKey.PublicKeySpkiBase64,
+                        encryptionKey.KeyId,
+                        "token-wizard-pin-input");
+                }
+                catch (JSException)
+                {
+                    _wizardMessage = "Token selection was saved, but WebCrypto could not encrypt the PIN.";
+                    _wizardMessageIsError = true;
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(encryptedPin.Ciphertext))
+                {
+                    _wizardMessage = "Token selection was saved, but the PIN input was empty.";
+                    _wizardMessageIsError = true;
+                    return;
+                }
+
+                var pinResult = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedPin);
+                if (!pinResult.Success)
+                {
+                    if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
+                    {
+                        _wizardStep = 3;
+                        RequestWizardMfa("provisioning the token PIN", ResumeWizardAfterMfaAsync);
+                        return;
+                    }
+
+                    _wizardMessage = pinResult.Message
+                        ?? "Token selection was saved, but the encrypted PIN could not be delivered to the worker.";
+                    _wizardMessageIsError = true;
+                    return;
+                }
+
+                pinProvisioned = true;
+            }
+
+            _persistedSelection = new TokenSelection(
+                token.SlotId,
+                token.Label,
+                token.CertificateLabel ?? token.Label,
+                token.CertificateThumbprint,
+                token.SourceLib);
+            _selectedToken = token;
+            _message = pinProvisioned
+                ? "Token saved and PIN provisioned through the encrypted worker flow."
+                : "Token saved to runtime_config.";
+            _messageIsError = false;
+            _messageHasHardwareTokenLink = true;
+            _showAddTokenWizard = false;
+            _wizardSelectedToken = null;
+        }
+        catch (JSException)
+        {
+            _wizardMessage = "The browser PIN operation could not be completed.";
+            _wizardMessageIsError = true;
+        }
+        catch
+        {
+            _wizardMessage = "The token configuration could not be saved.";
+            _wizardMessageIsError = true;
+        }
+        finally
+        {
+            _wizardSaving = false;
+            await ClearWizardPinInputAsync();
+        }
+    }
+
+    private void RequestWizardMfa(string actionDescription, Func<Task> pendingAction)
+    {
+        _mfaActionDescription = actionDescription;
+        _pendingMfaAction = pendingAction;
+        _showMfaReVerification = true;
+    }
+
+    private async Task<bool> IsMfaFailureAfterPinRequestAsync(string? message)
+    {
+        if (IsMfaFailure(message))
+            return true;
+
+        var authorization = await AdminAuth.GetCurrentAsync();
+        return authorization.IsAdmin &&
+               authorization.IsMfaAuthenticated &&
+               !authorization.IsMfaFresh;
+    }
+
+    private Task ResumeWizardAfterMfaAsync()
+    {
+        _wizardStep = 3;
+        _wizardMessage = "MFA verification succeeded. Re-enter the PIN if needed, then continue to Verify & Save.";
+        _wizardMessageIsError = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pendingAction = _pendingMfaAction;
+        _pendingMfaAction = null;
+        _showMfaReVerification = false;
+        if (pendingAction is not null)
+            await pendingAction();
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingMfaAction = null;
+        _wizardMessage = "Fresh MFA verification is required before saving the token configuration.";
+        _wizardMessageIsError = true;
+        return Task.CompletedTask;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
+    }
+
+    private async Task ClearWizardPinInputAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("SealForge.clearPinInput", "token-wizard-pin-input");
+        }
+        catch (JSException)
+        {
+            // Best-effort only; the wizard never receives the plaintext PIN.
+        }
+    }
+
+    private static bool IsMfaFailure(string? message)
+        => !string.IsNullOrWhiteSpace(message) &&
+           (message.Contains("MFA", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("administrator authentication", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("rejected the request", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsModuleConfigured(HardwareTokenStatusResponse status)
+        => status.ModuleConfigured &&
+           status.Pkcs11Module?.State != Pkcs11ModuleState.NotConfigured;
+
+    private static string GetModuleStatusLabel(HardwareTokenStatusResponse status)
+        => status.Pkcs11Module?.State switch
+        {
+            Pkcs11ModuleState.Loaded => "Loaded",
+            Pkcs11ModuleState.Missing => "Missing",
+            Pkcs11ModuleState.PresentButNotLoadable => "Present but not loadable",
+            Pkcs11ModuleState.NotConfigured => "Not configured",
+            _ when status.ModuleAvailable => "Available",
+            _ => "Unavailable"
+        };
+
+    private string GetNoTokenGuidance()
+    {
+        if (_wizardHealth is null || !IsModuleConfigured(_wizardHealth))
+        {
+            return "No token was detected because the PKCS#11 module is not configured. Return to Connect and set PKCS11_MODULE (or PKCS11_DIR) in .env, then review Health.";
+        }
+
+        if (_wizardHealth?.ModuleAvailable == true ||
+            _response?.LoadedLibraries.Any(library => library.Status == Pkcs11LibraryLoadStatus.Loaded) == true)
+        {
+            return "The PKCS#11 module loaded but no token was detected — check the USB connection, pcscd, and the host driver.";
+        }
+
+        return "No token was detected. Check the PKCS#11 module path, USB connection, pcscd, and the host driver.";
+    }
+
+    private static string GetLibraryStatusLabel(Pkcs11LibraryInventory library)
+        => library.Status switch
+        {
+            Pkcs11LibraryLoadStatus.Loaded => "Loaded",
+            Pkcs11LibraryLoadStatus.LoadFailed => "Load failed",
+            Pkcs11LibraryLoadStatus.ArchitectureMismatch => "Architecture mismatch",
+            Pkcs11LibraryLoadStatus.Missing => "Missing",
+            _ => "Unknown"
+        };
+
+    private static string GetThumbprintSummary(TokenSlotInfo token)
+    {
+        var thumbprints = GetCertificateThumbprints(token);
+        return thumbprints.Count == 0 ? "Not reported" : string.Join(", ", thumbprints);
+    }
+
+    private static IReadOnlyList<string> GetCertificateThumbprints(TokenSlotInfo token)
+    {
+        var thumbprints = (token.Certificates ?? Array.Empty<TokenCertificateInfo>())
+            .Select(certificate => certificate.Thumbprint)
+            .Where(thumbprint => !string.IsNullOrWhiteSpace(thumbprint))
+            .Cast<string>()
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(token.CertificateThumbprint))
+            thumbprints.Add(token.CertificateThumbprint);
+
+        return thumbprints
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private void SelectToken(TokenSlotInfo token)
@@ -277,6 +1125,7 @@
 
         _selectedToken = token;
         _message = null;
+        _messageHasHardwareTokenLink = false;
     }
 
     private async Task SaveSelectionAsync()

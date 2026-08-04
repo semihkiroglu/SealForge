@@ -92,6 +92,51 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("health-token-locked-instances", dialog);
     }
 
+    [Fact]
+    public void TokensPage_AlwaysRendersSingleTokenAddButtonAndFiveStepWizard()
+    {
+        var page = File.ReadAllText(FindRepoFile(
+            "src", "SealForge.Web", "Components", "Pages", "Admin", "Tokens", "Index.razor"));
+
+        Assert.Contains("data-testid=\"tokens-add\"", page);
+        Assert.Contains("Disabled=\"@HasConfiguredToken\"", page);
+        Assert.Contains("V1 supports a single token; remove the current selection to add another", page);
+        Assert.DoesNotContain("CanRenderAddTokenButton", page);
+
+        foreach (var step in new[] { "Connect", "Detect", "Select", "PIN", "Verify &amp; Save" })
+        {
+            Assert.Contains($"Title=\"{step}\"", page);
+        }
+
+        Assert.Contains("tokens-wizard-detected-list", page);
+        Assert.Contains("tokens-wizard-no-token", page);
+        Assert.Contains("tokens-wizard-select-list", page);
+        Assert.Contains("tokens-wizard-thumbprint-warning", page);
+        Assert.Contains("tokens-wizard-summary", page);
+    }
+
+    [Fact]
+    public void TokensPage_PreservesPinPersistenceMfaAndHealthContracts()
+    {
+        var page = File.ReadAllText(FindRepoFile(
+            "src", "SealForge.Web", "Components", "Pages", "Admin", "Tokens", "Index.razor"));
+
+        Assert.Contains("PKCS11_MODULE", page);
+        Assert.Contains("PKCS11_DIR", page);
+        Assert.Contains("./pkcs11/", page);
+        Assert.Contains("pcscd", page);
+        Assert.Contains("RuntimeConfigurationDefaults.PinPersistKey", page);
+        Assert.Contains("token.pin_persist", page);
+        Assert.Contains("PersistedKeyNeedsRecreation", page);
+        Assert.Contains("SwapActive", page);
+        Assert.Contains("MfaReVerificationModal", page);
+        Assert.Contains("tokenPinHasInput", page);
+        Assert.Contains("encryptPinFromInput", page);
+        Assert.Contains("clearPinInput", page);
+        Assert.Contains("hardware-token-status", page);
+        Assert.Contains("AuditService.RecordAuditAsync", page);
+    }
+
     private static string FindRepoFile(params string[] parts)
     {
         var root = Path.GetFullPath(Path.Combine(
