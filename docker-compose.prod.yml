@@ -11,6 +11,15 @@
 # Environment variables (set in .env or shell):
 #   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.3)
 #
+# REQUIRED secrets (fail-closed, SEC-W12):
+#   POSTGRES_USER              — PostgreSQL superuser name (no dev default)
+#   POSTGRES_PASSWORD          — PostgreSQL superuser password (no dev default)
+#   WORKER_DB_PASSWORD         — least-privilege worker role password (no dev default)
+#
+# The `${VAR:?error}` syntax below makes `docker compose config` fail when any
+# of these is unset or empty, so production can never start with the known
+# development defaults (postgres / sealforge_worker_pw) from docker-compose.yml.
+#
 # Image naming:
 #   docker.io/semihkiroglu/sealforge:web-${TAG}
 #   docker.io/semihkiroglu/sealforge:worker-jsign-${TAG}
@@ -30,6 +39,8 @@ services:
     image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null
     environment:
+      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:?POSTGRES_USER is required in production};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
+      - WorkerDbPassword=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
       - SecretProtector__KeyFilePath=/run/secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
     volumes:
@@ -38,6 +49,8 @@ services:
   sealforge-worker-jsign:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null
+    environment:
+      - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
 
   # The one-shot CA importer and physical-token pcscd sidecar intentionally
   # reuse the exact published worker image so production never falls back to a
@@ -49,3 +62,12 @@ services:
   sealforge-pcscd:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null
+
+  # Fail-closed secrets (SEC-W12): production refuses to start unless the
+  # operator supplies real credentials — the dev defaults in docker-compose.yml
+  # are never acceptable here.
+  postgres:
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required in production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
+      POSTGRES_DB: sealforge
