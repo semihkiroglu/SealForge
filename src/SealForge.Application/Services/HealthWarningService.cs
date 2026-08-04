@@ -212,8 +212,19 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
-            // ── PIN secret file checks ─────────────────────────
-            if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
+            // ── PIN secret provider checks ──────────────────────
+            if (snapshot.PinZeroized ||
+                (string.Equals(snapshot.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase) &&
+                 !snapshot.EncryptedPinBlobPresent))
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "PIN_REQUIRED_REENTRY",
+                    Message = "PIN required — re-enter it in the token review panel. The worker has no usable encrypted PIN material.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+            else if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
                 || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
             {
                 warnings.Add(new HealthWarning

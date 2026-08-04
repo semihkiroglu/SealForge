@@ -21,7 +21,7 @@ This document distinguishes security invariants from known implementation gaps. 
 - Unauthenticated network clients targeting the reverse proxy, login/setup flows, and REST API
 - Authenticated API clients that are allowed to submit files but may submit malformed or malicious artifacts
 - Compromised Web or worker processes attempting to cross component boundaries
-- Operators or attackers with write access to mounted PIN, middleware, trust, TLS, or artifact paths
+- Operators or attackers with write access to mounted encrypted PIN, middleware, trust, TLS, or artifact paths
 - Credential-stuffing, API-key abuse, replay, resource-exhaustion, and artifact-tampering attempts
 
 ### Trust Assumptions and Limits
@@ -38,29 +38,29 @@ This document distinguishes security invariants from known implementation gaps. 
 
 | Component | Can access | Must NOT access |
 |-----------|-----------|----------------|
-| `nginx` | Public HTTPS traffic and uploads in transit; TLS certificate/private key; public TLS metadata sent to Web | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
-| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; public TLS metadata; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, signing private keys |
-| `sealforge-worker-ca-init` | Reviewed public CA input; generated CA store | PIN file, PKCS#11 module, token, artifacts, network |
-| `sealforge-pcscd` (USB only) | USB/CCID device; trusted PC/SC APDU path; socket volume | PIN file mount, vendor PKCS#11 module, artifacts, network |
-| `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; PIN file; worker trust store; shared artifact storage; signing key operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
+| `nginx` | Public HTTPS traffic and uploads in transit; TLS certificate/private key; public TLS metadata sent to Web | Token PIN plaintext, encrypted PIN blob, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
+| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; public TLS metadata; encrypted PIN envelope relay; shared artifact storage for upload, type detection, retention, and gated download | Token PIN plaintext, PKCS#11 module, Jsign, TLS private key, signing private keys |
+| `sealforge-worker-ca-init` | Reviewed public CA input; generated CA store | PIN blob, PKCS#11 module, token, artifacts, network |
+| `sealforge-pcscd` (USB only) | USB/CCID device; trusted PC/SC APDU path; socket volume | PIN blob mount, vendor PKCS#11 module, artifacts, network |
+| `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; worker-owned encrypted PIN blob; RAM-backed secret leases; worker trust store; shared artifact storage; signing key operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
 | `postgres` | Jobs, leases, audit/access events, users, API clients, protected MFA/LDAP data, signing assignments, and runtime config | Raw PIN, TLS/signing private keys, SecretProtector/DataProtection keys, artifact bytes, plaintext passwords/API keys/MFA or LDAP secrets |
 
 ## PIN / Secret Protection
 
-- The **raw token PIN must never** be stored in database, appsettings, environment-variable values, Web/API memory, Admin UI state, logs, audit records, or API responses.
-- The canonical PIN path is a **read-only file mount** at `/run/secrets/token_pin`.
-- In `docker-compose.yml`, `${SECRETS_DIR:-./secrets}/token_pin` is the host source and `PIN_FILE` configures the in-container `Worker:PinSecretFilePath`; `PIN_FILE` is a path, never the PIN value. The mount target remains `/run/secrets/token_pin`, so changing only `PIN_FILE` breaks path alignment. Production Compose uses the canonical paths directly.
-- The recommended production mode is `0400`, owned by the worker runtime UID (currently 1654), with no group/other read permission.
-- The Jsign command receives `--storepass file:<configured-path>` (normally `file:/run/secrets/token_pin`); the raw PIN is not included in process arguments.
-- `Pkcs11KeyAccessProvider` rejects a missing, empty, or group/other-readable PIN file before it opens its preflight token session. Jsign still reads the same file directly for the signing subprocess, so host ownership and mode remain deployment controls as well.
-- See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details.
+- The **raw token PIN must never** be stored in database, appsettings, environment-variable values, Web/worker persistent storage, Admin UI state, logs, audit records, or API responses.
+- The canonical production path is: Admin → Token Review renders a password input; browser WebCrypto encrypts the PIN with the worker's RSA-2048 public key; the Web service relays only the encrypted envelope to the worker's internal API.
+- The worker keeps the RSA private key in process memory and stores only the authenticated encrypted envelope in the worker-owned `pin-store` volume at mode `0400`, owned by UID 1654.
+- At use time the worker decrypts the envelope transiently, materializes an owner-only lease under `/dev/shm`, passes only `file:<lease-path>` to Jsign, and deletes/zeroizes the lease after the consumer exits.
+- The encrypted envelope uses RSA-OAEP-SHA256 for the wrapped AES-256 key and AES-256-GCM for PIN confidentiality/integrity. Wrong-key or tampered blobs are rejected without returning plaintext.
+- On a token-login failure that enters the existing soft-lock path, the worker deletes the encrypted blob (never the hardware token) and reports `PIN_REQUIRED_REENTRY` so the administrator must enter it again.
+- A legacy `/run/secrets/token_pin` bind mount remains only as an explicit local-development fallback via `docker-compose.dev.yml`; it is disabled in the production Compose file.
 
 ## Token / Key Protection
 
 - Signing private keys remain in the PKCS#11 token; Jsign requests signing operations through deployer-supplied middleware.
 - Base Compose maps `PKCS11_MODULE`, optional `PKCS11_SLOT`, `WORKER_CERT_LABEL`, `WORKER_CERT_THUMBPRINT`, and `PKCS11_CONFIG` to the worker's PKCS#11 options; `PKCS11_DIR` selects the host directory mounted read-only at `/usr/lib/pkcs11/`.
 - Jsign receives a SunPKCS11 configuration file as `--keystore` (the worker creates a short-lived file from the module/slot settings unless `PKCS11_CONFIG` is supplied), and receives the certificate's PKCS#11 `CKA_LABEL` as `--alias`. A configured thumbprint is used only to resolve that label; the thumbprint itself is never passed as Jsign's alias.
-- Before signing, `Pkcs11KeyAccessProvider` loads the configured module, opens an authenticated PKCS#11 session, and then disposes it. The worker uses single-threaded initialization because it processes one job at a time and some modules reject OS-locking initialization.
+- Before signing, `Pkcs11KeyAccessProvider`, `JsignSigningTool`, and `HardwareTokenStatusProbe` all bind to the same `ISecretFileLeaseProvider`; none of those paths reads the configured plaintext PIN source directly in production. The external Jsign process receives only the short-lived `file:<lease-path>` reference. PKCS#11 sessions are still single-threaded and disposed after each preflight operation.
 - `KeyAccessState` records a sanitized admin-review soft-lock and provides MFA-fresh re-enable UI with an exact confirmation phrase. An already locked state blocks the next job before artifact preparation or another token session.
 - A failed preflight session soft-locks the key. After preflight, a Jsign failure classified by an explicit PKCS#11/session code, PIN or password authentication term, or provider identifier soft-locks immediately without reopening the token; an otherwise unclassified signing failure performs one session re-check and soft-locks only if that re-check fails. There is no automatic retry; an MFA-fresh admin re-enable is required.
 
@@ -137,8 +137,8 @@ This document distinguishes security invariants from known implementation gaps. 
 
 - Mandatory MFA for all interactive users: password plus TOTP, with a one-time recovery-code fallback for eligible local users. LDAP recovery-code login is rejected in V1.
 - **MFA freshness enforcement** for high-risk operations (token/key re-enable): the admin must have completed MFA verification within the last 5 minutes (`AuthConstants.HighRiskActionMfaFreshnessWindow`). Stale MFA sessions are rejected.
-- Admin UI does **not** collect or handle the token PIN.
-- Admin UI does **not** expose Jsign, PKCS#11 module path, or token configuration.
+- Admin UI renders a password-only PIN input on Token Review; the input is read and encrypted by browser WebCrypto and is never bound to a Blazor/.NET model.
+- Admin UI never displays the PIN, encrypted blob contents, RSA private key, Jsign, PKCS#11 module path, or token configuration.
 - Token re-enable requires MFA-authenticated admin with correct confirmation phrase.
 - **Audit sanitization**: All `AuditEvent` records pass through `SensitiveDataSanitizer` at construction, stripping patterns matching API keys, passwords, token PINs, TOTP secrets, LDAP bind secrets, recovery/setup/reset codes, private keys, file contents, request bodies, and command-line secrets (`--storepass`). Sensitive field keys in audit dictionaries are also removed by `AuditEvent.SanitizeFields()`.
 
@@ -146,7 +146,8 @@ This document distinguishes security invariants from known implementation gaps. 
 
 - `nginx` is the only service with a published host port.
 - Worker exposes **no public ports** and starts directly as UID/GID `1654:1654`.
-- Web container **must not mount** the PIN file, PKCS#11 module, token device, or Jsign.
+- Web container **must not mount** the encrypted PIN store, plaintext PIN fallback file, PKCS#11 module, token device, or Jsign.
+- Worker encrypted PIN store volume is writable only by worker UID/GID `1654:1654`; blob files are created as `0400` and lease files are created/deleted under RAM-backed `/dev/shm`.
 - No service uses `privileged: true`; it is not an accepted token-access fallback.
 - Physical USB access is isolated to the dedicated `sealforge-pcscd` sidecar. It receives `/dev/bus/usb` plus only character-device major 189, has no network, no secrets, no artifacts, a read-only root filesystem, `cap_drop: ALL`, and `no-new-privileges:true`.
 - The worker receives no USB device. It uses a read-only `pcscd-socket` volume and waits for the sidecar health check only when `docker-compose.usb.yml` is selected.
@@ -161,18 +162,20 @@ split so the long-running worker never needs root or direct device access:
 
 | Resource | Host/source | Service | Container path | Access |
 |----------|-------------|---------|----------------|--------|
-| PIN file | `${SECRETS_DIR:-./secrets}/token_pin` | worker only | `/run/secrets/token_pin` | `ro` |
+| Encrypted PIN blob | `pin-store` named volume | worker only | `/var/lib/sealforge/pin/encrypted-pin.blob` | `rw` (worker UID 1654, file `0400`) |
+| Legacy PIN fallback (dev only) | `${SECRETS_DIR:-./secrets}/token_pin` | worker only via `docker-compose.dev.yml` | `/run/secrets/token_pin` | `ro` |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
 | Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
 | Generated trust | `ca-store` | CA init / worker | `/etc/ssl/certs/` | init `rw`; worker `ro` |
 | USB bus | `/dev/bus/usb` | pcscd only | `/dev/bus/usb` | device `rwm`, major 189 |
 | PC/SC socket | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
-`PKCS11_MODULE` and `PIN_FILE` configure in-container file paths consumed by the
-worker; they do not change bind-mount targets. The trust input accepts only
-reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the
-one-shot `.crt` import contract, and
-[Deployment Guide](deployment-docker-compose.md#physical-usb-token-passthrough)
+The production worker's encrypted PIN blob path and lease directory are configured by
+`Worker:EncryptedPinStorePath` and `Worker:SecretLeaseDirectory`. `PIN_FILE` and
+`Worker:PinSecretFilePath` are legacy development-only options consumed only when
+`Worker:AllowLegacyPinSecretFallback=true`; they never contain the PIN value itself.
+The trust input accepts only reviewed CA material. See [Trust Store Guide](trust-store-guide.md)
+for the one-shot `.crt` import contract, and [Deployment Guide](deployment-docker-compose.md#physical-usb-token-passthrough)
 for Linux and Windows USB procedures.
 
 ## Shared Artifact Storage

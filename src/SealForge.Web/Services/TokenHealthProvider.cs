@@ -76,6 +76,9 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             CertificateThumbprintConfigured: tokenResponse.Pkcs11Module is null
                 ? null
                 : tokenResponse.CertificateThumbprintConfigured,
-            SigningReadiness: tokenResponse.SigningReadiness);
+            SigningReadiness: tokenResponse.SigningReadiness,
+            PinStorageMode: tokenResponse.PinStorageMode,
+            EncryptedPinBlobPresent: tokenResponse.EncryptedPinBlobPresent,
+            PinZeroized: tokenResponse.PinZeroized);
     }
 }

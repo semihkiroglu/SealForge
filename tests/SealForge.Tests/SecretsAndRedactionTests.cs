@@ -702,25 +702,29 @@ public class JsignCommandBuilderPinSecurityTests
 public class WorkerPinAndSecretIsolationTests
 {
     [Fact]
-    public void WorkerProgram_UsesPlainFileSecretProvider()
+    public void WorkerProgram_UsesEncryptedPinLeaseProvider()
     {
         var srcDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "SealForge.Worker.Jsign");
         var programCs = Path.Combine(srcDir, "Program.cs");
         if (!File.Exists(programCs)) return;
         var content = File.ReadAllText(programCs);
-        Assert.Contains("PlainFileSecretProvider", content);
-        Assert.Contains("ISecretProvider", content);
+        Assert.Contains("EncryptedPinStore", content);
+        Assert.Contains("ISecretFileLeaseProvider", content);
+        Assert.Contains("AllowLegacyPinSecretFallback", content);
+        Assert.DoesNotContain("AddSingleton<ISecretProvider>", content, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void WorkerProgram_SecretsDirectoryFromConfig()
+    public void WorkerProgram_EncryptedPinStorePathsFromConfig()
     {
         var srcDir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "SealForge.Worker.Jsign");
         var programCs = Path.Combine(srcDir, "Program.cs");
         if (!File.Exists(programCs)) return;
         var content = File.ReadAllText(programCs);
-        Assert.Contains("SecretsDirectory", content);
-        Assert.Contains("/run/secrets", content);
+        Assert.Contains("EncryptedPinStorePath", content);
+        Assert.Contains("SecretLeaseDirectory", content);
+        Assert.Contains("/var/lib/sealforge/pin/encrypted-pin.blob", content);
+        Assert.Contains("/dev/shm/sealforge-leases", content);
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Net.Pkcs11Interop.Common;
 using Net.Pkcs11Interop.HighLevelAPI;
 using SealForge.Application.Interfaces;
@@ -7,20 +6,26 @@ namespace SealForge.Worker.Jsign;
 
 /// <summary>
 /// Opens an authenticated PKCS#11 session before allowing a configured key to
-/// be selected. A failed module load, missing token, or failed authentication
-/// returns a fail-closed result; <see cref="SealForge.Application.Services.SigningJobProcessor"/> turns that
-/// result into the persistent administrative soft-lock.
+/// be selected. The PIN is obtained only through the shared secret-file lease
+/// provider and remains in memory for the minimum session scope.
 /// </summary>
 public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 {
     private readonly JsignOptions _options;
+    private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
 
-    public Pkcs11KeyAccessProvider(JsignOptions options)
+    public Pkcs11KeyAccessProvider(
+        JsignOptions options,
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _secretFileLeaseProvider = secretFileLeaseProvider
+            ?? new LegacyFileSecretLeaseProvider(
+                options.PinSecretFilePath,
+                Path.Combine(Path.GetTempPath(), "sealforge-secret-leases"));
     }
 
-    public Task<KeyAccessResult> SelectKeyAsync(
+    public async Task<KeyAccessResult> SelectKeyAsync(
         KeySelector selector,
         CancellationToken cancellationToken = default)
     {
@@ -29,26 +34,45 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         if (selector is not KeySelector.ThumbprintSelector thumbprintSelector ||
             string.IsNullOrWhiteSpace(thumbprintSelector.Thumbprint))
         {
-            return Task.FromResult(new KeyAccessResult(
+            return new KeyAccessResult(
                 false,
                 null,
-                "Subject-based key selection is not allowed. Use an explicit thumbprint selector."));
+                "Subject-based key selection is not allowed. Use an explicit thumbprint selector.");
         }
 
         if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath) ||
             !File.Exists(_options.Pkcs11ModulePath))
         {
-            return Task.FromResult(new KeyAccessResult(
+            return new KeyAccessResult(
                 false,
                 null,
-                "PKCS#11 module is not configured or is unavailable."));
+                "PKCS#11 module is not configured or is unavailable.");
         }
 
-        if (!TryReadPin(out var pin, out var pinError))
-            return Task.FromResult(new KeyAccessResult(false, null, pinError));
+        await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
+            "token_pin",
+            cancellationToken);
+        if (pinLease is null)
+        {
+            return new KeyAccessResult(
+                false,
+                null,
+                "PKCS#11 PIN secret provider is unavailable.");
+        }
 
+        string? pin = null;
         try
         {
+            pin = (await File.ReadAllTextAsync(pinLease.FilePath, cancellationToken))
+                .TrimEnd('\r', '\n');
+            if (string.IsNullOrWhiteSpace(pin))
+            {
+                return new KeyAccessResult(
+                    false,
+                    null,
+                    "PKCS#11 PIN secret provider returned an empty lease.");
+            }
+
             Pkcs11NativeLibraryResolver.EnsureRegistered();
             var factories = new Pkcs11InteropFactories();
             using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
@@ -61,21 +85,21 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
             var slot = library.GetSlotList(SlotsType.WithTokenPresent).FirstOrDefault();
             if (slot is null)
             {
-                return Task.FromResult(new KeyAccessResult(
+                return new KeyAccessResult(
                     false,
                     null,
-                    "PKCS#11 token is unavailable."));
+                    "PKCS#11 token is unavailable.");
             }
 
             using var session = slot.OpenSession(SessionType.ReadOnly);
-            session.Login(CKU.CKU_USER, pin!);
+            session.Login(CKU.CKU_USER, pin);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return Task.FromResult(new KeyAccessResult(
+                return new KeyAccessResult(
                     true,
                     thumbprintSelector.Thumbprint,
-                    "PKCS#11 token session authenticated for explicit key selection."));
+                    "PKCS#11 token session authenticated for explicit key selection.");
             }
             finally
             {
@@ -85,7 +109,8 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
                 }
                 catch (Pkcs11Exception)
                 {
-                    // Session disposal still closes the token session; never surface raw token details.
+                    // Session disposal still closes the token session; never
+                    // surface raw token details.
                 }
             }
         }
@@ -95,65 +120,37 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         }
         catch (Pkcs11Exception)
         {
-            return Task.FromResult(new KeyAccessResult(
+            return new KeyAccessResult(
                 false,
                 null,
-                "PKCS#11 token access or authentication failed."));
+                "PKCS#11 token access or authentication failed.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new KeyAccessResult(
+                false,
+                null,
+                "PKCS#11 PIN secret lease could not be read.");
+        }
+        catch (IOException)
+        {
+            return new KeyAccessResult(
+                false,
+                null,
+                "PKCS#11 PIN secret lease could not be read.");
         }
         catch (Exception)
         {
-            return Task.FromResult(new KeyAccessResult(
+            return new KeyAccessResult(
                 false,
                 null,
-                "PKCS#11 token session could not be established."));
+                "PKCS#11 token session could not be established.");
         }
         finally
         {
+            // The provider owns the lease file cleanup. This reference is
+            // dropped immediately after the PKCS#11 session closes.
             pin = null;
         }
     }
-
-    private bool TryReadPin(out string? pin, out string? error)
-    {
-        pin = null;
-        error = null;
-
-        if (string.IsNullOrWhiteSpace(_options.PinSecretFilePath) ||
-            !File.Exists(_options.PinSecretFilePath))
-        {
-            error = "PKCS#11 PIN secret file is not configured or is unavailable.";
-            return false;
-        }
-
-        try
-        {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
-                RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                var mode = new FileInfo(_options.PinSecretFilePath).UnixFileMode;
-                if ((mode & (UnixFileMode.GroupRead | UnixFileMode.OtherRead)) != 0)
-                {
-                    error = "PKCS#11 PIN secret file permissions are not owner-only.";
-                    return false;
-                }
-            }
-
-            pin = File.ReadAllText(_options.PinSecretFilePath).TrimEnd('\r', '\n');
-            if (string.IsNullOrWhiteSpace(pin))
-            {
-                pin = null;
-                error = "PKCS#11 PIN secret file is empty.";
-                return false;
-            }
-
-            return true;
-        }
-        catch (Exception)
-        {
-            pin = null;
-            error = "PKCS#11 PIN secret file could not be read.";
-            return false;
-        }
-    }
-
 }

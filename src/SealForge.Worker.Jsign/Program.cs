@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
 using SealForge.Infrastructure.Persistence;
@@ -66,6 +67,36 @@ var jsignOptions = new JsignOptions
 builder.Services.AddSingleton(jsignOptions);
 builder.Services.AddSingleton<JsignCommandBuilder>();
 
+// ── Encrypted PIN store ──────────────────────────────────────
+// The private RSA-2048 key is generated inside EncryptedPinStore and remains
+// process-local. Only encrypted AES-GCM blobs are written to the mounted store.
+var encryptedPinStoreOptions = new EncryptedPinStoreOptions
+{
+    BlobPath = builder.Configuration["Worker:EncryptedPinStorePath"]
+        ?? "/var/lib/sealforge/pin/encrypted-pin.blob",
+    LeaseDirectory = builder.Configuration["Worker:SecretLeaseDirectory"]
+        ?? "/dev/shm/sealforge-leases"
+};
+builder.Services.AddSingleton(encryptedPinStoreOptions);
+builder.Services.AddSingleton<EncryptedPinStore>();
+builder.Services.AddSingleton<IEncryptedPinStore>(sp =>
+    sp.GetRequiredService<EncryptedPinStore>());
+
+var allowLegacyPinFallback = builder.Configuration.GetValue(
+    "Worker:AllowLegacyPinSecretFallback",
+    false);
+builder.Services.AddSingleton<ISecretFileLeaseProvider>(sp =>
+{
+    var encrypted = sp.GetRequiredService<EncryptedPinStore>();
+    if (!allowLegacyPinFallback)
+        return encrypted;
+
+    var legacy = new LegacyFileSecretLeaseProvider(
+        jsignOptions.PinSecretFilePath,
+        encryptedPinStoreOptions.LeaseDirectory);
+    return new FallbackSecretFileLeaseProvider(encrypted, legacy);
+});
+
 // HttpClient for TSA reachability probe (short timeout, internal only)
 builder.Services.AddHttpClient("TimestampProbe", client =>
 {
@@ -99,12 +130,6 @@ builder.Services.AddSingleton<KeySelector>(sp =>
 builder.Services.AddSingleton<ISigningTool, JsignSigningTool>();
 builder.Services.AddSingleton<IVerificationTool, AuthenticodeVerificationTool>();
 
-// ── Secrets ──────────────────────────────────────────────────
-var secretsDirectory = builder.Configuration["Worker:SecretsDirectory"]
-    ?? "/run/secrets";
-builder.Services.AddSingleton<ISecretProvider>(
-    _ => new PlainFileSecretProvider(secretsDirectory));
-
 // ── Hosted Services ───────────────────────────
 builder.Services.AddHostedService<Worker>();
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
@@ -123,6 +148,63 @@ app.MapGet(
     (HardwareTokenStatusProbe probe, CancellationToken cancellationToken) =>
         probe.GetStatusAsync(cancellationToken))
     .WithName("WorkerTokenStatus");
+
+// Internal-network PIN envelope API. The worker exposes only its public key and
+// accepts encrypted material; plaintext PIN values never cross this boundary.
+app.MapGet(
+    "/api/v1/pin/public-key",
+    (HttpResponse response, IEncryptedPinStore store) =>
+    {
+        response.Headers.CacheControl = "no-store";
+        return Results.Ok(store.PublicKey);
+    })
+    .WithName("WorkerPinPublicKey");
+
+app.MapPut(
+    "/api/v1/pin/blob",
+    async (EncryptedPinBlob? blob, IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    {
+        if (blob is null)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob is required."));
+        }
+
+        try
+        {
+            await store.StoreEncryptedBlobAsync(blob, cancellationToken);
+            return Results.Ok(new PinStoreOperationResponse(true));
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob could not be authenticated."));
+        }
+        catch (FormatException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob format is invalid."));
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.BadRequest(new PinStoreOperationResponse(
+                false,
+                "Encrypted PIN blob is invalid."));
+        }
+    })
+    .WithName("WorkerPinBlob");
+
+app.MapDelete(
+    "/api/v1/pin/blob",
+    async (IEncryptedPinStore store, CancellationToken cancellationToken) =>
+    {
+        await store.ZeroizeAsync("token_pin", cancellationToken);
+        return Results.Ok(new PinStoreOperationResponse(true));
+    })
+    .WithName("WorkerPinBlobZeroize");
 
         app.Run();
     }
