@@ -30,13 +30,14 @@ def compose_config(*files: str, profiles: tuple[str, ...] = ()) -> dict[str, Any
         command.extend(("-f", file))
     command.extend(("config", "--format", "json"))
     env = os.environ.copy()
-    # Production compose is fail-closed on secrets (SEC-W12): ${VAR:?}
-    # interpolation aborts when the required variables are unset. Supply
-    # CI-only placeholders so the structural contract checks can run.
-    if PROD in files:
-        env.setdefault("POSTGRES_USER", "ci_probe_user")
-        env.setdefault("POSTGRES_PASSWORD", "ci_probe_password")
-        env.setdefault("WORKER_DB_PASSWORD", "ci_probe_worker_password")
+    # Compose is fail-closed on secrets (SEC-W12/W1W2): ${VAR:?} interpolation
+    # aborts when required variables are unset. Supply CI-only placeholders so
+    # the structural contract checks can run. setdefault keeps any real env
+    # values (e.g. local dev) intact.
+    env.setdefault("POSTGRES_USER", "ci_probe_user")
+    env.setdefault("POSTGRES_PASSWORD", "ci_probe_password")
+    env.setdefault("WORKER_DB_PASSWORD", "ci_probe_worker_password")
+    env.setdefault("INTERNAL_API_SECRET", "ci_probe_internal_secret")
     result = subprocess.run(
         command,
         cwd=ROOT,
