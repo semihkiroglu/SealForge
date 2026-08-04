@@ -219,6 +219,12 @@ builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssi
 builder.Services.AddScoped<AdminApiClientService>();
 builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();
 
+// ── Worker internal API auth handler ───────────────────────────
+// Every Web→worker HTTP call must carry the shared secret. The handler
+// is transient so the HttpClientFactory creates a fresh instance per
+// request, and the secret is read once at resolution time.
+builder.Services.AddTransient<WorkerInternalAuthHandler>();
+
 var workerStatusApiUrl = builder.Configuration["Worker:StatusApiUrl"]
     ?? "http://sealforge-worker-jsign:8081/";
 var workerStatusApiTimeoutSeconds = builder.Configuration.GetValue(
@@ -227,25 +233,29 @@ builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
-});
+})
+    .AddHttpMessageHandler<WorkerInternalAuthHandler>();
 
 builder.Services.AddHttpClient<WorkerTokenSlotsService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
-});
+})
+    .AddHttpMessageHandler<WorkerInternalAuthHandler>();
 
 builder.Services.AddHttpClient<WorkerPinSecretService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
-});
+})
+    .AddHttpMessageHandler<WorkerInternalAuthHandler>();
 
 builder.Services.AddHttpClient("WorkerTokenHealth", client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
-});
+})
+    .AddHttpMessageHandler<WorkerInternalAuthHandler>();
 
 // ── Authentication ───────────────────────────────────────────────
 builder.Services
