@@ -57,7 +57,8 @@ public sealed class TokenSlotScannerTests
 
             var scanner = CreateScanner(
                 new JsignOptions { Pkcs11ExtraLibs = $"{preferredModule};{secondaryModule}" },
-                fakeChild);
+                fakeChild,
+                Path.Combine(root, "opensc-default.so"));
 
             var response = await scanner.ScanAsync();
 
@@ -78,7 +79,7 @@ public sealed class TokenSlotScannerTests
                 Pkcs11LibraryLoadStatus.Missing,
                 response.LoadedLibraries[2].Status);
             Assert.Equal(
-                Pkcs11TokenSlotScanner.DefaultOpenScModulePath,
+                Path.Combine(root, "opensc-default.so"),
                 response.LoadedLibraries[2].SourceLib);
             Assert.Equal(2, fakeChild.Calls.Count);
         }
@@ -148,7 +149,8 @@ public sealed class TokenSlotScannerTests
             var scanner = new Pkcs11TokenSlotScanner(
                 new JsignOptions(),
                 serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-                fakeChild);
+                fakeChild,
+                Path.Combine(root, "opensc-default.so"));
 
             var response = await scanner.ScanAsync();
 
@@ -166,13 +168,15 @@ public sealed class TokenSlotScannerTests
 
     private static Pkcs11TokenSlotScanner CreateScanner(
         JsignOptions options,
-        IPkcs11TokenSlotChildProcess childProcess)
+        IPkcs11TokenSlotChildProcess childProcess,
+        string? defaultModulePath = null)
     {
         var services = new ServiceCollection().BuildServiceProvider();
         return new Pkcs11TokenSlotScanner(
             options,
             services.GetRequiredService<IServiceScopeFactory>(),
-            childProcess);
+            childProcess,
+            defaultModulePath);
     }
 
     private static Pkcs11ChildScanResponse Loaded(params TokenSlotInfo[] tokens)
