@@ -48,10 +48,16 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 1. **Docker** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides).
 2. **Physical USB security token** — required for production signing.
 3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
-4. **Token PIN file** — create as owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
+4. **`INTERNAL_API_SECRET`** in `.env` — required by both Web and worker (fail-closed `${VAR:?}`).
 5. **SecretProtector key** — exactly 32 raw random bytes, owner-only readable (`chmod 0400`), owned by the container's non-root user (UID 1654).
 6. **Trust certificates** — CA certificates for certificate chain building.
 7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+
+> **PIN handling:** production does **not** require a PIN file. The PIN is
+> entered once in the Admin → Token Review UI and stored as a browser-encrypted
+> blob on the worker's `pin-store` volume (PIN-001/002). The legacy
+> `secrets/token_pin` plaintext file is only for local development with
+> `docker-compose.dev.yml` (see [PIN File Guide](pin-file-guide.md)).
 
 ### Windows (Docker Desktop)
 
@@ -108,7 +114,7 @@ sealforge-deployment/
 │   └── nginx/
 │       └── default.conf
 ├── secrets/
-│   ├── token_pin            (chmod 0400, UID 1654 — worker only)
+│   ├── token_pin            (chmod 0400, UID 1654 — worker only; LOCAL DEV ONLY since PIN-001)
 │   └── sealforge_protector_key  (chmod 0400, UID 1654 — web only)
 ├── pkcs11/
 │   └── your-module.so       (your PKCS#11 middleware)
@@ -125,6 +131,11 @@ sealforge-deployment/
 Create a `.env` file in the deployment directory:
 
 ```env
+# Required — Web↔worker internal API shared secret (SEC-W1W2). Both containers
+# fail closed (${INTERNAL_API_SECRET:?}) when this is missing.
+# Generate with: openssl rand -base64 32
+INTERNAL_API_SECRET=change-me-to-a-random-32-byte-base64-value
+
 # PostgreSQL
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
@@ -134,8 +145,9 @@ PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # path to your PKCS#11 module
 # PKCS11_SLOT=0                              # optional slot ID; auto-detected when empty
 # PKCS11_CONFIG=/usr/lib/pkcs11/pkcs11.cfg   # optional SunPKCS11 config file
 # WORKER_CERT_LABEL=your-certificate-label   # optional PKCS#11 CKA_LABEL
-WORKER_CERT_THUMBPRINT=ABC123DEF456          # worker maps thumbprint to CKA_LABEL
-PIN_FILE=/run/secrets/token_pin
+# WORKER_CERT_THUMBPRINT=ABC123DEF456        # optional since TOKENCFG-002 — token selection
+                                              # happens in the Admin UI; thumbprint only pins
+                                              # the certificate when set
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
 # Worker: directory mount overrides (paths on Docker host)
@@ -147,10 +159,18 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 # SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
 ```
 
+> **PIN in production:** since PIN-001, the production path stores only a
+> browser-encrypted PIN envelope. The operator enters the PIN once in the
+> Admin → Token Review page (WebCrypto → worker's RSA public key → encrypted
+> blob on the `pin-store` volume). The legacy plaintext `secrets/token_pin`
+> file is **not** used unless `docker-compose.dev.yml` is explicitly included
+> (local development only, `Worker__AllowLegacyPinSecretFallback=true`).
+
 ## Production Deployment Checklist
 
 The production override (`docker-compose.prod.yml`) is **fail-closed on
-secrets**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `WORKER_DB_PASSWORD`
+secrets**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `WORKER_DB_PASSWORD`, and
+`INTERNAL_API_SECRET`
 use the Compose `${VAR:?error}` syntax, so `docker compose config` aborts
 with a clear error if any of them is unset or empty. The stack can never
 start with the known development defaults (`postgres` / `sealforge_worker_pw`)
@@ -158,25 +178,28 @@ from `docker-compose.yml`.
 
 Checklist before every production deploy:
 
-1. **Set real DB credentials in `.env`** — never the dev defaults. Generate
+1. **Set `INTERNAL_API_SECRET`** — shared Web↔worker secret. Generate a random
+   value (`openssl rand -base64 32`); both containers fail closed when it is
+   missing or mismatched.
+2. **Set real DB credentials in `.env`** — never the dev defaults. Generate
    strong random passwords:
    ```bash
    openssl rand -base64 24   # use for POSTGRES_PASSWORD and WORKER_DB_PASSWORD
    ```
    Both web and worker must agree on `WORKER_DB_PASSWORD` (the web creates
    the least-privilege `sealforge_worker` role on startup).
-2. **Verify the merged production model** (aborts if any secret is missing):
+3. **Verify the merged production model** (aborts if any secret is missing):
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
    ```
    Expected: exit code 0 with secrets set; non-zero with a
    `required in production` interpolation error when unset/empty.
-3. **Place and protect the secret files** (see [SecretProtector Key](#secretprotector-key)):
-   `secrets/token_pin` and `secrets/sealforge_protector_key` — `chmod 0400`,
-   owned by UID 1654.
-4. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
+4. **Place and protect the secret file** (see [SecretProtector Key](#secretprotector-key)):
+   `secrets/sealforge_protector_key` — `chmod 0400`, owned by UID 1654.
+   (No `secrets/token_pin` needed — production uses the encrypted PIN blob.)
+5. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
    per [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
-5. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+6. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
 ## SecretProtector Key
 
@@ -226,11 +249,14 @@ cd sealforge
 
 # 2. Prepare environment and secrets
 cp .env.example .env
-nano .env   # configure passwords and settings
+nano .env   # configure passwords and settings — INTERNAL_API_SECRET is required
 
 # 3. Place secrets
-echo -n 'your-pin-here' > secrets/token_pin
-sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin
+#    Production: no token_pin file needed — the PIN is entered in the Admin UI
+#    and stored as an encrypted blob (PIN-001). For local dev with SoftHSM only:
+#    echo -n 'your-pin-here' > secrets/token_pin
+#    sudo chown 1654:1654 secrets/token_pin && sudo chmod 0400 secrets/token_pin
+#    and add the -f docker-compose.dev.yml override when starting.
 openssl rand -out secrets/sealforge_protector_key 32
 sudo chown 1654:1654 secrets/sealforge_protector_key && sudo chmod 0400 secrets/sealforge_protector_key
 
@@ -252,12 +278,20 @@ chmod 0755 trust && chmod 0644 trust/*.crt
 #    See TLS/HTTPS Configuration section for details.
 
 # 7. Start (builds images locally)
+#    Local dev with a software token (SoftHSM) and the legacy PIN-file
+#    fallback: include docker-compose.dev.yml. Production: omit it — the PIN
+#    is entered in the Admin UI (encrypted blob).
 docker compose up -d --build
 
 # 8. Verify
 docker compose ps
 curl -k https://localhost/health
 ```
+
+> Local SoftHSM development uses the same stack plus the dev override:
+> `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
+> See [Local Development & Debugging](development.md) for the SoftHSM token
+> setup steps.
 
 ### Production with a Physical USB Token (Docker Hub images)
 

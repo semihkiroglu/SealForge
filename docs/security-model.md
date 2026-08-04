@@ -54,7 +54,7 @@ This document distinguishes security invariants from known implementation gaps. 
 - **Host root / same-UID access:** The threat model accepts that host root or a process with the worker UID can read process memory and `/dev/shm` contents — absolute PIN secrecy from these actors is not guaranteed and was never claimed. The security goal is visibility and documented behaviour, not physical impossibility.
 - **Swap risk:** If the deployment host has active swap, kernel memory pressure may page worker process pages (including PIN plaintext) to the swap device. The worker container swap is blocked at the cgroup level (`mem_limit` = `memswap_limit` in `docker-compose.yml`), which prevents the container's own processes from using swap, but host swap remains a deployment concern. The worker reads `/proc/swaps` on each status poll and, when host swap is detected, the health endpoint emits a `SWAP_DETECTED` warning (severity `Warning`, not `Critical` — advisory only, does not block signing).
 - **Jsign integration:** The Jsign command receives `--storepass file:<lease-path>`; the raw PIN is never included in process arguments.
-- See [PIN File Guide](pin-file-guide.md) for creation, mount-path, and rotation details (note: the guide primarily documents the legacy plaintext-mount flow; encrypted-blob deployment is the current production path).
+- See [PIN File Guide](pin-file-guide.md) for the encrypted-blob deployment flow and the legacy dev-only plaintext fallback.
 
 ## Token / Key Protection
 

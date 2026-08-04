@@ -49,6 +49,13 @@ token; this script is the physical acceptance gate.
   The PIN file is mounted read-only into the worker; the script and Jsign
   only reference it through `file:` syntax.
 
+> **Dev override required:** the worker reads the plaintext PIN file only when
+> the legacy fallback is enabled (`Worker__AllowLegacyPinSecretFallback=true`,
+> set by `docker-compose.dev.yml`). Without the override the worker uses the
+> browser-encrypted PIN store (PIN-001) and the file is ignored. The smoke
+> test therefore must run with the dev override:
+> `docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.usb.yml up -d --build`.
+
 ### Module architecture
 
 The module runs inside the worker container. Its architecture must match the
