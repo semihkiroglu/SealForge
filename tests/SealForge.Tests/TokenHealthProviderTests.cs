@@ -42,7 +42,8 @@ public sealed class TokenHealthProviderTests
         };
         var provider = new TokenHealthProvider(new WorkerTokenStatusService(client), db);
 
-        var snapshot = await provider.GetTokenHealthAsync();
+        var snapshots = await provider.GetTokenHealthAsync();
+        var snapshot = snapshots[0];
 
         Assert.True(snapshot.EndpointReachable);
         Assert.Null(snapshot.UnreachableMessage);
@@ -95,7 +96,8 @@ public sealed class TokenHealthProviderTests
         };
         var provider = new TokenHealthProvider(new WorkerTokenStatusService(client), db);
 
-        var snapshot = await provider.GetTokenHealthAsync();
+        var snapshots = await provider.GetTokenHealthAsync();
+        var snapshot = snapshots[0];
 
         Assert.True(snapshot.EndpointReachable);
         Assert.Null(snapshot.Pkcs11Module);
