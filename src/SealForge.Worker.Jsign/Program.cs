@@ -131,6 +131,7 @@ var verificationOptions = new AuthenticodeVerificationOptions
         ?? "/etc/ssl/certs/ca-certificates.crt"
 };
 builder.Services.AddSingleton(verificationOptions);
+builder.Services.AddSingleton<TrustBundleStatusProvider>();
 
 // ── Key Access ───────────────────────────────────────────────
 builder.Services.AddSingleton<ISwapDetector, ProcSwapsDetector>();

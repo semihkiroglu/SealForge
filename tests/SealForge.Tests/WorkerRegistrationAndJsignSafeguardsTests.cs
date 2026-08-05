@@ -555,6 +555,7 @@ public class JsignSigningToolExecutionTests
         var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
         Assert.False(result.Success);
+        Assert.Equal("TOOL_UNAVAILABLE", result.ErrorCode?.ToString());
         Assert.Contains("Jsign", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -575,6 +576,7 @@ public class JsignSigningToolExecutionTests
         var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
         Assert.False(result.Success);
+        Assert.Equal("SIGNING_CONFIGURATION_INVALID", result.ErrorCode?.ToString());
         Assert.Contains("configured", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -641,7 +643,7 @@ public class JsignSigningToolExecutionTests
         {
             await File.WriteAllTextAsync(
                 executablePath,
-                "#!/bin/sh\nprintf '%s\\n' 'PKCS#11 ProviderException: tokenPin=jsign-tool-test-pin CKR_PIN_LOCKED'\nexit 1\n");
+                "#!/bin/sh\nprintf '%s\\n' 'PKCS#11 ProviderException: tokenPin=jsign-tool-test-pin CKR_PIN_LOCKED'\nprintf '%s\n' 'artifact=/var/lib/sealforge/artifacts/customer.exe'\nexit 1\n");
             File.SetUnixFileMode(
                 executablePath,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -658,9 +660,12 @@ public class JsignSigningToolExecutionTests
             var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
             Assert.False(result.Success);
-            Assert.Contains("ProviderException", result.Message, StringComparison.Ordinal);
-            Assert.Contains("[REDACTED]", result.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain("jsign-tool-test-pin", result.Message, StringComparison.Ordinal);
+            Assert.Equal("SIGNING_CREDENTIAL_UNAVAILABLE", result.ErrorCode?.ToString());
+            Assert.Equal("Signing credential is unavailable.", result.Message);
+            Assert.Contains("ProviderException", result.Detail, StringComparison.Ordinal);
+            Assert.Contains("[REDACTED]", result.Detail, StringComparison.Ordinal);
+            Assert.DoesNotContain("jsign-tool-test-pin", result.Detail, StringComparison.Ordinal);
+            Assert.DoesNotContain("/var/lib/sealforge/artifacts/customer.exe", result.Detail, StringComparison.Ordinal);
         }
         finally
         {

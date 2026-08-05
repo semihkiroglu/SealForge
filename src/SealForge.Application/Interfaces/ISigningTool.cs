@@ -16,6 +16,8 @@ public record SigningResult(
     bool Success,
     string? Message = null,
     string? CertificateThumbprint = null,
-    string? TimestampUrl = null);
+    string? TimestampUrl = null,
+    SigningErrorCode? ErrorCode = null,
+    string? Detail = null);
 
 public record TimestampResult(string FilePath, bool Success, string? Message = null);

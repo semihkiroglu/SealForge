@@ -50,7 +50,13 @@ public class SoftHsmSigningToolTests
         var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
 
         Assert.False(result.Success);
-        Assert.Contains("Jsign", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("TOOL_UNAVAILABLE", ReadContractValue(result, "ErrorCode"));
+        Assert.Equal("Jsign signing tool is unavailable.", result.Message);
+        Assert.DoesNotContain("/nonexistent/path/to/jsign", result.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "/nonexistent/path/to/jsign",
+            ReadRequiredContractValue(result, "Detail"),
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -122,5 +128,19 @@ public class SoftHsmSigningToolTests
             pkcs11ModulePath: "/usr/lib/softhsm/libsofthsm2.so",
             certificateThumbprint: "ABC123",
             pinSecretFilePath: "/tmp/test-pin");
+    }
+
+    private static string? ReadContractValue(object result, string propertyName)
+    {
+        var property = result.GetType().GetProperty(propertyName);
+        Assert.True(property is not null, $"{result.GetType().Name} must expose {propertyName}.");
+        return property!.GetValue(result)?.ToString();
+    }
+
+    private static string ReadRequiredContractValue(object result, string propertyName)
+    {
+        var value = ReadContractValue(result, propertyName);
+        Assert.True(!string.IsNullOrWhiteSpace(value), $"{result.GetType().Name}.{propertyName} must be populated.");
+        return value!;
     }
 }

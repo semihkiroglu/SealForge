@@ -307,6 +307,26 @@ public class SensitiveDataSanitizerRedactionTests
         Assert.Contains("PKCS11", result);
         Assert.Contains("file.exe", result);
     }
+
+    [Fact]
+    public void SanitizeDiagnosticOutput_RemovesPathsSecretsAndCertificateIdentity()
+    {
+        var input = string.Join('\n',
+            "Subject: CN=Semih Kiroglu <semih@example.test>",
+            "artifact=/var/lib/sealforge/artifacts/customer.exe",
+            "password=should-not-leak",
+            "error 20 at 0 depth lookup: unable to get local issuer certificate");
+
+        var result = SensitiveDataSanitizer.SanitizeDiagnosticOutput(input);
+
+        Assert.Contains("[REDACTED_CERTIFICATE_IDENTITY]", result, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", result, StringComparison.Ordinal);
+        Assert.Contains("unable to get local issuer certificate", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("Semih Kiroglu", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("semih@example.test", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("/var/lib/sealforge/artifacts/customer.exe", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("should-not-leak", result, StringComparison.Ordinal);
+    }
 }
 
 public class AuditEventSanitizeFieldsTests

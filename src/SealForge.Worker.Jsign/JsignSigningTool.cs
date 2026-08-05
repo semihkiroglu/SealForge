@@ -62,63 +62,69 @@ public class JsignSigningTool : ISigningTool
         _lastSignSucceededWithTimestampUrl = false;
 
         // Validate configuration
-        if (string.IsNullOrEmpty(_options.ExecutablePath))
+        if (string.IsNullOrWhiteSpace(_options.ExecutablePath))
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing is not configured: ExecutablePath is not set.");
+                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
+                "Jsign signing is not configured.",
+                "The Jsign executable path is not configured.");
         }
 
         if (!File.Exists(_options.ExecutablePath))
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                $"Jsign executable not found at configured path: {_options.ExecutablePath}.");
+                SigningErrorCode.TOOL_UNAVAILABLE,
+                "Jsign signing tool is unavailable.",
+                $"The configured Jsign executable is unavailable: {_options.ExecutablePath}.");
         }
 
-        if (string.IsNullOrEmpty(_options.Pkcs11ModulePath) &&
-            string.IsNullOrEmpty(_options.Pkcs11ConfigPath))
+        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath) &&
+            string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath))
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing requires a PKCS#11 module path (Pkcs11ModulePath) or " +
-                "SunPKCS11 configuration path (Pkcs11ConfigPath) to be configured.");
+                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
+                "Jsign signing configuration is incomplete.",
+                "A PKCS#11 module path or SunPKCS11 configuration path is required.");
         }
 
-        if (!string.IsNullOrEmpty(_options.Pkcs11ConfigPath) &&
+        if (!string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath) &&
             !File.Exists(_options.Pkcs11ConfigPath))
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                $"SunPKCS11 configuration file not found at configured path: {_options.Pkcs11ConfigPath}.");
+                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
+                "Jsign signing configuration is unavailable.",
+                $"The configured SunPKCS11 configuration file is unavailable: {_options.Pkcs11ConfigPath}.");
         }
 
-        if (string.IsNullOrEmpty(_options.CertificateThumbprint))
+        if (string.IsNullOrWhiteSpace(_options.CertificateThumbprint))
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing requires certificate thumbprint (CertificateThumbprint) to be configured.");
+                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
+                "Jsign signing configuration is incomplete.",
+                "The signing certificate thumbprint is not configured.");
         }
 
         if (_secretFileLeaseProvider is null)
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing requires a configured secret-file lease provider.");
+                SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                "Signing credential provider is unavailable.",
+                "No secret-file lease provider is registered.");
         }
 
-        if (string.IsNullOrEmpty(_options.TimestampUrl))
+        if (string.IsNullOrWhiteSpace(_options.TimestampUrl))
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing requires timestamp URL (TimestampUrl) to be configured. Timestamping is mandatory.");
+                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
+                "Timestamp URL is not configured.",
+                "Timestamping is mandatory and requires a configured timestamp URL.");
         }
 
         string? temporaryConfigPath = null;
@@ -132,10 +138,11 @@ public class JsignSigningTool : ISigningTool
                     "token_pin", cancellationToken);
                 if (pinLease is null)
                 {
-                    return new SigningResult(
+                    return Failure(
                         filePath,
-                        false,
-                        "PIN secret provider could not materialize a usable secret-file lease.");
+                        SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                        "Signing credential lease is unavailable.",
+                        "The PIN secret provider did not materialize a usable lease.");
                 }
 
                 commandOptions = commandOptions.WithPinSecretFilePath(pinLease.FilePath);
@@ -153,10 +160,12 @@ public class JsignSigningTool : ISigningTool
 
             if (!result.Success)
             {
-                return new SigningResult(
+                var errorCode = ClassifySigningFailure(result.CombinedOutput);
+                return Failure(
                     filePath,
-                    false,
-                    SanitizeProcessOutput(result.CombinedOutput));
+                    errorCode,
+                    GetSigningFailureMessage(errorCode),
+                    result.CombinedOutput);
             }
 
             // Sign succeeded with timestamp URL configured
@@ -170,24 +179,27 @@ public class JsignSigningTool : ISigningTool
         }
         catch (OperationCanceledException)
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing was cancelled.");
+                SigningErrorCode.OPERATION_CANCELLED,
+                "Jsign signing was cancelled.",
+                "The signing operation was cancelled.");
         }
-        catch (CryptographicException)
+        catch (CryptographicException ex)
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                "Jsign signing could not decrypt the configured PIN secret blob.");
+                SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                "Signing credential could not be accessed.",
+                ex.Message);
         }
         catch (Exception ex)
         {
-            return new SigningResult(
+            return Failure(
                 filePath,
-                false,
-                $"Jsign signing failed: {SanitizeProcessOutput(ex.Message)}");
+                SigningErrorCode.TOOL_EXECUTION_FAILED,
+                "Jsign signing command could not be executed.",
+                ex.Message);
         }
         finally
         {
@@ -264,30 +276,66 @@ public class JsignSigningTool : ISigningTool
             stdErr ?? string.Empty);
     }
 
-    /// <summary>
-    /// Sanitize process output to remove potentially sensitive information
-    /// before returning to callers, audit, or logs.
-    /// </summary>
-    private static string SanitizeProcessOutput(string output)
+    private static SigningResult Failure(
+        string filePath,
+        SigningErrorCode errorCode,
+        string message,
+        string? detail)
+    {
+        return new SigningResult(
+            filePath,
+            false,
+            message,
+            ErrorCode: errorCode,
+            Detail: SensitiveDataSanitizer.SanitizeDiagnosticOutput(detail));
+    }
+
+    private static SigningErrorCode ClassifySigningFailure(string output)
+    {
+        return IsTokenAccessFailure(output)
+            ? SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE
+            : SigningErrorCode.SIGNING_COMMAND_FAILED;
+    }
+
+    private static string GetSigningFailureMessage(SigningErrorCode errorCode) =>
+        errorCode == SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE
+            ? "Signing credential is unavailable."
+            : "Jsign signing command failed.";
+
+    private static bool IsTokenAccessFailure(string output)
     {
         if (string.IsNullOrWhiteSpace(output))
-            return string.Empty;
+            return false;
 
-        // Keep the first line and redact secrets before it can be persisted
-        // by any caller as a signing failure or token soft-lock reason.
-        var firstLine = output.Trim();
-        var idx = firstLine.IndexOfAny(['\r', '\n']);
-        if (idx >= 0)
-            firstLine = firstLine[..idx];
+        return output.Contains("PKCS#11", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("PKCS11", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("CKR_", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("SunPKCS11", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("ProviderException", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("tokenPin", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("--storepass", StringComparison.OrdinalIgnoreCase) ||
+               ContainsStandaloneTerm(output, "PIN") ||
+               ContainsStandaloneTerm(output, "password");
+    }
 
-        firstLine = SensitiveDataSanitizer.Sanitize(firstLine);
+    private static bool ContainsStandaloneTerm(string value, string term)
+    {
+        var startIndex = 0;
 
-        // Limit length to avoid leaking large error dumps
-        const int maxLength = 500;
-        if (firstLine.Length > maxLength)
-            firstLine = firstLine[..maxLength] + "...";
+        while (true)
+        {
+            var index = value.IndexOf(term, startIndex, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+                return false;
 
-        return firstLine;
+            var isPrefixedByWordCharacter = index > 0 && char.IsLetterOrDigit(value[index - 1]);
+            var nextIndex = index + term.Length;
+            var isFollowedByWordCharacter = nextIndex < value.Length && char.IsLetterOrDigit(value[nextIndex]);
+            if (!isPrefixedByWordCharacter && !isFollowedByWordCharacter)
+                return true;
+
+            startIndex = nextIndex;
+        }
     }
 
     private readonly record struct ProcessResult(bool Success, string StdOut, string StdErr)
