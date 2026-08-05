@@ -530,6 +530,10 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("DownloadedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("ExternalJobId")
                         .IsRequired()
                         .HasMaxLength(255)
