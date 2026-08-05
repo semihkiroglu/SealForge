@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
@@ -18,10 +19,14 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
     private readonly AuthenticodeVerificationOptions _options;
+    private readonly ILogger<AuthenticodeVerificationTool> _logger;
 
-    public AuthenticodeVerificationTool(AuthenticodeVerificationOptions options)
+    public AuthenticodeVerificationTool(
+        AuthenticodeVerificationOptions options,
+        ILogger<AuthenticodeVerificationTool> logger)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     public ArtifactType SupportedArtifacts => SupportedArtifactTypes;
@@ -99,6 +104,10 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         var result = await RunProcessAsync(startInfo, cancellationToken);
         if (!result.Success)
         {
+            _logger.LogWarning(
+                "Authenticode verification command failed (exit code non-zero) for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
             return new VerificationResult(
                 filePath,
                 false,
@@ -107,11 +116,19 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
 
         if (HasVerificationStatus(result.CombinedOutput, "Signature verification", "failed"))
         {
+            _logger.LogWarning(
+                "Authenticode signer certificate-chain verification failed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
             return new VerificationResult(filePath, false, "Authenticode signer certificate-chain verification failed.");
         }
 
         if (!HasVerificationStatus(result.CombinedOutput, "Signature verification", "ok"))
         {
+            _logger.LogWarning(
+                "Authenticode signer certificate-chain verification did not succeed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
             return new VerificationResult(
                 filePath,
                 false,
@@ -123,6 +140,10 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "Timestamp Server Signature verification",
                 "failed"))
         {
+            _logger.LogWarning(
+                "Authenticode timestamp verification failed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
             return new VerificationResult(filePath, false, "Authenticode timestamp verification failed.");
         }
 
@@ -131,6 +152,10 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "Timestamp Server Signature verification",
                 "ok"))
         {
+            _logger.LogWarning(
+                "Authenticode timestamp verification did not succeed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
             return new VerificationResult(
                 filePath,
                 false,
@@ -163,6 +188,13 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add("--all");
 
         var result = await RunProcessAsync(startInfo, cancellationToken);
+        if (!result.Success)
+        {
+            _logger.LogWarning(
+                "NuGet package verification command failed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
+        }
         return result.Success
             ? new VerificationResult(
                 filePath,
@@ -226,6 +258,24 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         return firstLine.Length > maxLength
             ? firstLine[..maxLength] + "..."
             : firstLine;
+    }
+
+    /// <summary>
+    /// Sanitizes the full process output for structured L3 worker logging.
+    /// Unlike <see cref="SanitizeProcessOutput"/> (which returns only the first
+    /// line for the public API), this preserves all lines so operators can
+    /// diagnose verification failures without exposing sensitive data.
+    /// </summary>
+    private static string SanitizeProcessOutputForLogging(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return "No diagnostic output was provided.";
+
+        var sanitized = SensitiveDataSanitizer.Sanitize(output.Trim());
+        const int maxLength = 2000;
+        return sanitized.Length > maxLength
+            ? sanitized[..maxLength] + "..."
+            : sanitized;
     }
 
     private readonly record struct ProcessResult(bool Success, string StandardOutput, string StandardError)

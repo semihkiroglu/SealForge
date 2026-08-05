@@ -125,6 +125,18 @@ public class Worker : BackgroundService
             "Acquired job {JobId} ({FileName}) for processing. WorkerId: {WorkerId}",
             job.Id, job.FileName, _workerId);
 
+        // Wrap job processing in a structured logging scope so every log
+        // emitted during this job carries top-level jobId (+ correlationId)
+        // in the JSON output, enabling jq 'select(.jobId==\"...\")' filtering.
+        var scopeState = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["jobId"] = job.Id
+        };
+        if (!string.IsNullOrWhiteSpace(job.ClientCorrelationId))
+            scopeState["correlationId"] = job.ClientCorrelationId;
+
+        using var _ = _logger.BeginScope(scopeState);
+
         try
         {
             // 2. Load or create a default KeyAccessState
