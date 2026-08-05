@@ -1,6 +1,7 @@
 @page "/admin/jobs"
 <PageTitle>Signing Jobs — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
+@using System.Text.Json
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
@@ -8,10 +9,11 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
+@inject IDialogService DialogService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Jobs</MudText>
 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-    Review recent signing jobs and their current processing status.
+    Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.
 </MudText>
 
 @if (jobs is null)
@@ -27,7 +29,7 @@ else
         }
         else
         {
-            <MudTable Items="@jobs" Hover="true" Striped="true">
+            <MudTable T="SigningJob" Items="@jobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table" data-testid="admin-jobs-table">
                 <HeaderContent>
                     <MudTh>External Job ID</MudTh>
                     <MudTh>File Name</MudTh>
@@ -60,10 +62,87 @@ else
     protected override async Task OnInitializedAsync()
     {
         jobs = await Db.SigningJobs
+            .AsNoTracking()
             .OrderByDescending(j => j.CreatedAt)
             .Take(100)
             .ToListAsync();
     }
 
+    private async Task OpenJobDetailsAsync(TableRowClickEventArgs<SigningJob> args)
+    {
+        var clickedJob = args.Item;
+        if (clickedJob is null)
+            return;
 
+        var job = await Db.SigningJobs
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == clickedJob.Id);
+
+        if (job is null)
+            return;
+
+        var jobEvents = await Db.JobEvents
+            .AsNoTracking()
+            .Where(item => item.SigningJobId == job.Id)
+            .OrderBy(item => item.OccurredAt)
+            .ThenBy(item => item.Id)
+            .ToListAsync();
+
+        var auditEvents = await Db.AuditEvents
+            .AsNoTracking()
+            .Where(item => item.JobId == job.Id)
+            .OrderByDescending(item => item.OccurredAt)
+            .ThenByDescending(item => item.Id)
+            .ToListAsync();
+
+        var parameters = new DialogParameters<SigningJobDetailsDialog>
+        {
+            { dialog => dialog.Job, job },
+            { dialog => dialog.JobEvents, jobEvents },
+            { dialog => dialog.AuditEvents, auditEvents },
+            { dialog => dialog.ErrorCode, ExtractErrorCode(auditEvents) }
+        };
+        var options = new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large,
+            FullWidth = true,
+            CloseButton = true,
+            BackdropClick = false,
+            CloseOnEscapeKey = true
+        };
+
+        await DialogService.ShowAsync<SigningJobDetailsDialog>(
+            $"Signing job {job.ExternalJobId}",
+            parameters,
+            options);
+    }
+
+    private static string? ExtractErrorCode(IEnumerable<AuditEvent> auditEvents)
+    {
+        foreach (var auditEvent in auditEvents)
+        {
+            if (string.IsNullOrWhiteSpace(auditEvent.SanitizedData))
+                continue;
+
+            try
+            {
+                using var document = JsonDocument.Parse(auditEvent.SanitizedData);
+                foreach (var property in document.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(property.Name, "errorCode", StringComparison.OrdinalIgnoreCase) &&
+                        property.Value.ValueKind == JsonValueKind.String)
+                    {
+                        return property.Value.GetString();
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Legacy audit rows can contain plain text rather than JSON.
+            }
+        }
+
+        return null;
+    }
 }
+
