@@ -8,6 +8,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Services;
@@ -734,7 +735,7 @@ public class AuthenticodeVerificationToolExecutionTests
                 DotnetExecutablePath = "/nonexistent/path/to/dotnet",
                 TrustedCertificateBundlePath = trustBundlePath
             };
-            var tool = new AuthenticodeVerificationTool(options);
+            var tool = new AuthenticodeVerificationTool(options, NullLogger<AuthenticodeVerificationTool>.Instance);
 
             var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
 
@@ -759,7 +760,7 @@ public class AuthenticodeVerificationToolExecutionTests
                 DotnetExecutablePath = null,
                 TrustedCertificateBundlePath = trustBundlePath
             };
-            var tool = new AuthenticodeVerificationTool(options);
+            var tool = new AuthenticodeVerificationTool(options, NullLogger<AuthenticodeVerificationTool>.Instance);
 
             var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
 
