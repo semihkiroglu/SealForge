@@ -15,6 +15,7 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.ArtifactType).HasConversion<string>().HasMaxLength(50);
         builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.Property(e => e.FailureReason).HasMaxLength(2000);
+        builder.Property(e => e.FailureDetail).HasMaxLength(4000);
         builder.Property(e => e.InputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.OutputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
