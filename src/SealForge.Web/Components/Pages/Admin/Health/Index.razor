@@ -292,6 +292,34 @@
                         </div>
                     </MudPaper>
                 </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="@GetCardClass(TrustBundleEntry)" Elevation="0"
+                              data-testid="health-card-trust-bundle">
+                        <div class="sf-health-card__body"
+                             @onclick="@(() => OpenTrustBundleDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTrustBundleDialogAsync))"
+                             tabindex="0" role="button">
+                            <div class="sf-health-card__header">
+                                <div class="sf-health-card__title-group">
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Shield" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">Trust bundle</span>
+                                </div>
+                                <MudChip T="string" Color="@GetStatusColor(TrustBundleEntry)" Size="Size.Small">
+                                    @GetStatusLabel(TrustBundleEntry)
+                                </MudChip>
+                            </div>
+                            <span class="sf-health-card__value">@GetTrustBundleValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TrustBundleEntry)
+                            </MudText>
+                            <div class="sf-health-card__updated">
+                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                                Updated @LastUpdatedLabel
+                            </div>
+                        </div>
+                    </MudPaper>
+                </MudItem>
             </MudGrid>
         </section>
     }
@@ -385,6 +413,7 @@
     private HealthReportEntry? DiskEntry => GetEntry("disk-space");
     private HealthReportEntry? TlsEntry => GetEntry("tls_certificate");
     private HealthReportEntry? TokenEntry => GetEntry("token-health");
+    private HealthReportEntry? TrustBundleEntry => GetEntry("trust-bundle");
     private string LastUpdatedLabel => _lastUpdatedAt.HasValue
         ? _lastUpdatedAt.Value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
         : "—";
@@ -546,6 +575,12 @@
     {
         var activeLeases = GetDataLong(WorkerEntry, "activeLeases");
         return activeLeases.HasValue ? $"{activeLeases.Value} active" : "Unavailable";
+    }
+
+    private string GetTrustBundleValue()
+    {
+        var caCount = GetDataLong(TrustBundleEntry, "caCount");
+        return caCount.HasValue ? $"{caCount.Value} CA(s)" : "Unavailable";
     }
 
     private string GetDiskValue()
@@ -1333,5 +1368,18 @@
         await ShowCardDetailsDialogAsync(
             "Signing tools", "tools", TokenEntry, details,
             statusLabel: GetToolsLabel(), statusColor: GetToolsColor());
+    }
+
+    private async Task OpenTrustBundleDialogAsync()
+    {
+        var details = new List<DetailItem>
+        {
+            new("CA count", GetDataNumber(TrustBundleEntry, "caCount")),
+            new("Bundle fingerprint (SHA-256)", GetDataString(TrustBundleEntry, "fingerprintSha256")),
+            new("Last reload", FormatTimestamp(GetDataString(TrustBundleEntry, "lastReloadUtc"))),
+            new("Bundle path", GetDataString(TrustBundleEntry, "bundlePath"))
+        };
+
+        await ShowCardDetailsDialogAsync("Trust bundle", "trust-bundle", TrustBundleEntry, details);
     }
 }
