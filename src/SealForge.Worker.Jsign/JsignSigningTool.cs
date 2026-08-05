@@ -141,7 +141,7 @@ public class JsignSigningTool : ISigningTool
                     return Failure(
                         filePath,
                         SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
-                        "Signing credential lease is unavailable.",
+                        "PIN secret provider could not materialize a usable secret-file lease.",
                         "The PIN secret provider did not materialize a usable lease.");
                 }
 
