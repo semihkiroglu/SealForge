@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
@@ -165,7 +166,7 @@ public class AuthenticodeVerificationToolCapabilityTests
     [Fact]
     public void AuthenticodeVerificationTool_SupportedArtifacts_IncludesAllV1Capabilities()
     {
-        var tool = new AuthenticodeVerificationTool(DefaultOptions);
+        var tool = new AuthenticodeVerificationTool(DefaultOptions, NullLogger<AuthenticodeVerificationTool>.Instance);
         var expected = ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
         Assert.Equal(expected, tool.SupportedArtifacts);
@@ -174,7 +175,7 @@ public class AuthenticodeVerificationToolCapabilityTests
     [Fact]
     public void AuthenticodeVerificationTool_SupportedArtifacts_DoesNotIncludeExtraTypes()
     {
-        var tool = new AuthenticodeVerificationTool(DefaultOptions);
+        var tool = new AuthenticodeVerificationTool(DefaultOptions, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var v1Only = ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
         var extra = tool.SupportedArtifacts & ~v1Only;

@@ -17,6 +17,7 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
 {
     public const string FormatterName = "SealForgeJson";
     public const string CorrelationIdPropertyName = "correlationId";
+    public const string JobIdPropertyName = "jobId";
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -44,12 +45,16 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
         var correlationId = _options.CurrentValue.IncludeScopes
             ? FindCorrelationId(scopeProvider)
             : null;
+        var jobId = _options.CurrentValue.IncludeScopes
+            ? FindJobId(scopeProvider)
+            : null;
 
         var payload = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["timestamp"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
             ["level"] = logEntry.LogLevel.ToString(),
             [CorrelationIdPropertyName] = correlationId,
+            [JobIdPropertyName] = jobId,
             ["sourceContext"] = logEntry.Category,
             ["message"] = message,
             ["exception"] = logEntry.Exception?.ToString()
@@ -68,6 +73,7 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
                 ["timestamp"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                 ["level"] = logEntry.LogLevel.ToString(),
                 [CorrelationIdPropertyName] = correlationId,
+                [JobIdPropertyName] = jobId,
                 ["sourceContext"] = logEntry.Category,
                 ["message"] = message,
                 ["exception"] = logEntry.Exception?.ToString()
@@ -99,6 +105,29 @@ public sealed class SealForgeJsonConsoleFormatter : ConsoleFormatter
         }, state: 0);
 
         return correlationId ?? Activity.Current?.TraceId.ToString();
+    }
+
+    private static string? FindJobId(IExternalScopeProvider? scopeProvider)
+    {
+        string? jobId = null;
+
+        scopeProvider?.ForEachScope((scope, _) =>
+        {
+            if (scope is not IEnumerable<KeyValuePair<string, object?>> values)
+                return;
+
+            foreach (var pair in values)
+            {
+                if (!string.Equals(pair.Key, JobIdPropertyName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                jobId = pair.Value?.ToString();
+                if (!string.IsNullOrWhiteSpace(jobId))
+                    return;
+            }
+        }, state: 0);
+
+        return jobId;
     }
 }
 
