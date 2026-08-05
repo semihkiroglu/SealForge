@@ -924,6 +924,7 @@ v1Api.MapPost("/signing-jobs", async (
         job.ClientCorrelationId,
         job.CreatedAt,
         null,
+        null,
         null);
 
     await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Success, 201,
@@ -965,7 +966,8 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
         job.ClientCorrelationId,
         job.CreatedAt,
         job.CompletedAt,
-        job.FailureReason);
+        job.FailureReason,
+        job.ErrorCode);
 
     await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobStatus, AuditOutcomes.Success, 200,
         jobId: job.Id,

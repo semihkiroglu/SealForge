@@ -473,7 +473,8 @@
         job.ClientCorrelationId,
         job.CreatedAt,
         job.CompletedAt,
-        job.FailureReason);
+        job.FailureReason,
+        job.ErrorCode);
 
     private static bool IsTerminalStatus(string status) =>
         status is nameof(SigningJobStatus.ReadyForDownload)

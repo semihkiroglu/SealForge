@@ -18,6 +18,11 @@ public class SigningJob
     public bool IsDownloadable => Status == SigningJobStatus.ReadyForDownload;
     public string? FailureReason { get; private set; }
     /// <summary>
+    /// Machine-readable failure classification from the signing/verification tool.
+    /// Exposed in public status responses so API consumers can branch on it.
+    /// </summary>
+    public string? ErrorCode { get; private set; }
+    /// <summary>
     /// Sanitized diagnostic detail retained for administrator troubleshooting.
     /// This value is intentionally excluded from public status responses.
     /// </summary>
@@ -155,27 +160,27 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
     }
 
-    public void RecordSignFailure(string reason, string? detail = null)
+    public void RecordSignFailure(string reason, string? detail = null, string? errorCode = null)
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot record sign failure in status {Status}.");
-        Fail(reason, detail);
+        Fail(reason, detail, errorCode);
         _events.Add(new ValueObjects.JobEvent(Id, "SignFailed", FailureDetail ?? FailureReason));
     }
 
-    public void RecordTimestampFailure(string reason)
+    public void RecordTimestampFailure(string reason, string? errorCode = null)
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot record timestamp failure in status {Status}.");
-        Fail(reason);
+        Fail(reason, errorCode: errorCode);
         _events.Add(new ValueObjects.JobEvent(Id, "TimestampFailed", reason));
     }
 
-    public void RecordVerifyFailure(string reason, string? detail = null)
+    public void RecordVerifyFailure(string reason, string? detail = null, string? errorCode = null)
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot record verify failure in status {Status}.");
-        Fail(reason, detail);
+        Fail(reason, detail, errorCode);
         _events.Add(new ValueObjects.JobEvent(Id, "VerifyFailed", FailureDetail ?? FailureReason));
     }
 
@@ -315,10 +320,11 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "Expired"));
     }
 
-    private void Fail(string reason, string? detail = null)
+    private void Fail(string reason, string? detail = null, string? errorCode = null)
     {
         Status = SigningJobStatus.Failed;
         FailureReason = SensitiveDataSanitizer.Sanitize(reason);
+        ErrorCode = errorCode;
         FailureDetail = SanitizeFailureDetail(detail);
         CompletedAt = DateTimeOffset.UtcNow;
     }

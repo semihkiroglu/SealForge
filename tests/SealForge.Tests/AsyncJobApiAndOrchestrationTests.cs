@@ -52,6 +52,15 @@ public class SigningJobStatusResponseTests
         Assert.Contains("CreatedAt", props);
         Assert.Contains("CompletedAt", props);
         Assert.Contains("FailureReason", props);
+        Assert.Contains("ErrorCode", props);
+    }
+
+    [Fact]
+    public void StatusResponse_DoesNotContainFailureDetail()
+    {
+        var props = typeof(SigningJobStatusResponse).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name);
+        Assert.DoesNotContain("FailureDetail", props);
     }
 }
 

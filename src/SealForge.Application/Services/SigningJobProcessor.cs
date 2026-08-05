@@ -271,7 +271,7 @@ public class SigningJobProcessor
                 }
 
                 var message = signResult.Message ?? "Signing failed";
-                job.RecordSignFailure(message, signResult.Detail);
+                job.RecordSignFailure(message, signResult.Detail, signResult.ErrorCode?.ToString());
                 await RecordSigningAuditAsync(
                     job,
                     AuditEventTypes.SigningFailed,
@@ -323,7 +323,7 @@ public class SigningJobProcessor
             if (!verifyResult.IsSigned)
             {
                 var message = verifyResult.Message ?? "Verification failed";
-                job.RecordVerifyFailure(message, verifyResult.Detail);
+                job.RecordVerifyFailure(message, verifyResult.Detail, verifyResult.ErrorCode?.ToString());
                 await RecordSigningAuditAsync(
                     job,
                     AuditEventTypes.VerificationFailed,
