@@ -131,6 +131,7 @@ var verificationOptions = new AuthenticodeVerificationOptions
         ?? "/etc/ssl/certs/ca-certificates.crt"
 };
 builder.Services.AddSingleton(verificationOptions);
+builder.Services.AddSingleton<TrustBundleStatusProvider>();
 
 // ── Key Access ───────────────────────────────────────────────
 builder.Services.AddSingleton<ISwapDetector, ProcSwapsDetector>();
@@ -187,6 +188,16 @@ app.MapGet(
     (Pkcs11TokenSlotScanner scanner, CancellationToken cancellationToken) =>
         scanner.ScanAsync(cancellationToken))
     .WithName("WorkerTokenSlots");
+
+// Read-only trust bundle summary (CA count, fingerprint, last reload time).
+// Admin-only surface: the worker status API is reachable only on the Docker
+// internal network and every endpoint except /health requires the shared
+// internal secret. The summary is never exposed through public API scopes.
+app.MapGet(
+    "/api/v1/trust-bundle",
+    (TrustBundleStatusProvider provider, CancellationToken cancellationToken) =>
+        provider.GetSummaryAsync(cancellationToken))
+    .WithName("WorkerTrustBundle");
 
 // Internal-network PIN envelope API. The worker exposes only its public key and
 // accepts encrypted material; plaintext PIN values never cross this boundary.
