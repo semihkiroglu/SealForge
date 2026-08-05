@@ -1,7 +1,6 @@
 @page "/admin/jobs"
 <PageTitle>Signing Jobs — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
-@using System.Text.Json
 @using SealForge.Domain.Entities
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
@@ -100,7 +99,7 @@ else
             { dialog => dialog.Job, job },
             { dialog => dialog.JobEvents, jobEvents },
             { dialog => dialog.AuditEvents, auditEvents },
-            { dialog => dialog.ErrorCode, ExtractErrorCode(auditEvents) }
+            { dialog => dialog.ErrorCode, job.ErrorCode }
         };
         var options = new DialogOptions
         {
@@ -115,34 +114,6 @@ else
             $"Signing job {job.ExternalJobId}",
             parameters,
             options);
-    }
-
-    private static string? ExtractErrorCode(IEnumerable<AuditEvent> auditEvents)
-    {
-        foreach (var auditEvent in auditEvents)
-        {
-            if (string.IsNullOrWhiteSpace(auditEvent.SanitizedData))
-                continue;
-
-            try
-            {
-                using var document = JsonDocument.Parse(auditEvent.SanitizedData);
-                foreach (var property in document.RootElement.EnumerateObject())
-                {
-                    if (string.Equals(property.Name, "errorCode", StringComparison.OrdinalIgnoreCase) &&
-                        property.Value.ValueKind == JsonValueKind.String)
-                    {
-                        return property.Value.GetString();
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // Legacy audit rows can contain plain text rather than JSON.
-            }
-        }
-
-        return null;
     }
 }
 
