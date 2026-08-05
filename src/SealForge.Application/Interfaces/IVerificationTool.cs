@@ -12,4 +12,9 @@ public interface IVerificationTool
         CancellationToken cancellationToken = default);
 }
 
-public record VerificationResult(string FilePath, bool IsSigned, string? Message = null);
+public record VerificationResult(
+    string FilePath,
+    bool IsSigned,
+    string? Message = null,
+    SigningErrorCode? ErrorCode = null,
+    string? Detail = null);

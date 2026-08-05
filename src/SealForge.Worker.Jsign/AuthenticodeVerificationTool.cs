@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
@@ -18,10 +20,25 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
     private readonly AuthenticodeVerificationOptions _options;
+    private readonly ILogger<AuthenticodeVerificationTool> _logger;
+    private readonly TrustBundleStatusProvider _trustBundleStatusProvider;
 
     public AuthenticodeVerificationTool(AuthenticodeVerificationOptions options)
+        : this(
+            options,
+            NullLogger<AuthenticodeVerificationTool>.Instance,
+            new TrustBundleStatusProvider(options))
+    {
+    }
+
+    public AuthenticodeVerificationTool(
+        AuthenticodeVerificationOptions options,
+        ILogger<AuthenticodeVerificationTool> logger,
+        TrustBundleStatusProvider? trustBundleStatusProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _trustBundleStatusProvider = trustBundleStatusProvider ?? new TrustBundleStatusProvider(_options);
     }
 
     public ArtifactType SupportedArtifacts => SupportedArtifactTypes;
@@ -33,21 +50,30 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
         {
-            return new VerificationResult(filePath, false, "Artifact verification input file was not found.");
+            return Failure(
+                filePath,
+                SigningErrorCode.INPUT_ARTIFACT_NOT_FOUND,
+                "Artifact verification input file was not found.",
+                "The artifact input path could not be resolved.");
         }
 
         if ((SupportedArtifacts & artifactType) != artifactType || !IsSingleArtifactType(artifactType))
         {
-            return new VerificationResult(filePath, false, "Artifact type is not supported for signature verification.");
+            return Failure(
+                filePath,
+                SigningErrorCode.UNSUPPORTED_ARTIFACT_TYPE,
+                "Artifact type is not supported for signature verification.",
+                $"Artifact type '{artifactType}' is not supported by the verification tool.");
         }
 
         if (string.IsNullOrWhiteSpace(_options.TrustedCertificateBundlePath) ||
             !File.Exists(_options.TrustedCertificateBundlePath))
         {
-            return new VerificationResult(
+            return Failure(
                 filePath,
-                false,
-                "Artifact verification trust bundle is not configured or is unavailable.");
+                SigningErrorCode.TRUST_BUNDLE_UNAVAILABLE,
+                "Artifact verification trust bundle is unavailable.",
+                "The configured verification trust bundle is unavailable.");
         }
 
         try
@@ -58,19 +84,28 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                     await VerifyAuthenticodeAsync(filePath, cancellationToken),
                 ArtifactType.Nupkg =>
                     await VerifyNuGetPackageAsync(filePath, cancellationToken),
-                _ => new VerificationResult(filePath, false, "Artifact type is not supported for signature verification.")
+                _ => Failure(
+                    filePath,
+                    SigningErrorCode.UNSUPPORTED_ARTIFACT_TYPE,
+                    "Artifact type is not supported for signature verification.",
+                    $"Artifact type '{artifactType}' is not supported by the verification tool.")
             };
         }
         catch (OperationCanceledException)
         {
-            return new VerificationResult(filePath, false, "Artifact verification was cancelled.");
+            return Failure(
+                filePath,
+                SigningErrorCode.OPERATION_CANCELLED,
+                "Artifact verification was cancelled.",
+                "The verification operation was cancelled.");
         }
         catch (Exception ex)
         {
-            return new VerificationResult(
+            return Failure(
                 filePath,
-                false,
-                $"Artifact verification command failed: {SanitizeProcessOutput(ex.Message)}");
+                SigningErrorCode.TOOL_EXECUTION_FAILED,
+                "Artifact verification command could not be executed.",
+                ex.Message);
         }
     }
 
@@ -81,10 +116,11 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         if (string.IsNullOrWhiteSpace(_options.OsslsigncodeExecutablePath) ||
             !File.Exists(_options.OsslsigncodeExecutablePath))
         {
-            return new VerificationResult(
+            return Failure(
                 filePath,
-                false,
-                "Authenticode verification tool is not configured or is unavailable.");
+                SigningErrorCode.TOOL_UNAVAILABLE,
+                "Authenticode verification tool is unavailable.",
+                "The configured osslsigncode executable is unavailable.");
         }
 
         var startInfo = CreateProcessStartInfo(_options.OsslsigncodeExecutablePath);
@@ -99,23 +135,45 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         var result = await RunProcessAsync(startInfo, cancellationToken);
         if (!result.Success)
         {
-            return new VerificationResult(
+            var errorCode = ClassifyAuthenticodeFailure(result.CombinedOutput);
+            _logger.LogWarning(
+                "Authenticode verification command failed (exit code non-zero) for {FilePath}: {Detail}",
                 filePath,
-                false,
-                $"Authenticode verification command failed: {SanitizeProcessOutput(result.CombinedOutput)}");
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
+            return await FailureAsync(
+                filePath,
+                errorCode,
+                GetAuthenticodeFailureMessage(errorCode),
+                result.CombinedOutput,
+                cancellationToken);
         }
 
         if (HasVerificationStatus(result.CombinedOutput, "Signature verification", "failed"))
         {
-            return new VerificationResult(filePath, false, "Authenticode signer certificate-chain verification failed.");
+            var errorCode = ClassifyAuthenticodeFailure(result.CombinedOutput);
+            _logger.LogWarning(
+                "Authenticode signer certificate-chain verification failed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
+            return await FailureAsync(
+                filePath,
+                errorCode,
+                GetAuthenticodeFailureMessage(errorCode),
+                result.CombinedOutput,
+                cancellationToken);
         }
 
         if (!HasVerificationStatus(result.CombinedOutput, "Signature verification", "ok"))
         {
-            return new VerificationResult(
+            _logger.LogWarning(
+                "Authenticode signer certificate-chain verification did not succeed for {FilePath}: {Detail}",
                 filePath,
-                false,
-                "Authenticode signer certificate-chain verification did not succeed.");
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
+            return Failure(
+                filePath,
+                SigningErrorCode.VERIFICATION_INDETERMINATE,
+                "Authenticode signer certificate-chain verification did not succeed.",
+                result.CombinedOutput);
         }
 
         if (HasVerificationStatus(
@@ -123,7 +181,15 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "Timestamp Server Signature verification",
                 "failed"))
         {
-            return new VerificationResult(filePath, false, "Authenticode timestamp verification failed.");
+            _logger.LogWarning(
+                "Authenticode timestamp verification failed for {FilePath}: {Detail}",
+                filePath,
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
+            return Failure(
+                filePath,
+                SigningErrorCode.TIMESTAMP_UNTRUSTED,
+                "Authenticode timestamp verification failed.",
+                result.CombinedOutput);
         }
 
         if (!HasVerificationStatus(
@@ -131,10 +197,15 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "Timestamp Server Signature verification",
                 "ok"))
         {
-            return new VerificationResult(
+            _logger.LogWarning(
+                "Authenticode timestamp verification did not succeed for {FilePath}: {Detail}",
                 filePath,
-                false,
-                "Authenticode timestamp verification did not succeed.");
+                SanitizeProcessOutputForLogging(result.CombinedOutput));
+            return Failure(
+                filePath,
+                SigningErrorCode.TIMESTAMP_UNTRUSTED,
+                "Authenticode timestamp verification did not succeed.",
+                result.CombinedOutput);
         }
 
         return new VerificationResult(
@@ -150,10 +221,11 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         if (string.IsNullOrWhiteSpace(_options.DotnetExecutablePath) ||
             !File.Exists(_options.DotnetExecutablePath))
         {
-            return new VerificationResult(
+            return Failure(
                 filePath,
-                false,
-                "NuGet package verification tool is not configured or is unavailable.");
+                SigningErrorCode.TOOL_UNAVAILABLE,
+                "NuGet package verification tool is unavailable.",
+                "The configured dotnet executable is unavailable.");
         }
 
         var startInfo = CreateProcessStartInfo(_options.DotnetExecutablePath);
@@ -163,15 +235,25 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add("--all");
 
         var result = await RunProcessAsync(startInfo, cancellationToken);
-        return result.Success
-            ? new VerificationResult(
+        if (result.Success)
+        {
+            return new VerificationResult(
                 filePath,
                 true,
-                "NuGet package signature and certificate-chain verification succeeded.")
-            : new VerificationResult(
-                filePath,
-                false,
-                $"NuGet package verification command failed: {SanitizeProcessOutput(result.CombinedOutput)}");
+                "NuGet package signature and certificate-chain verification succeeded.");
+        }
+
+        var errorCode = ClassifyNuGetFailure(result.CombinedOutput);
+        _logger.LogWarning(
+            "NuGet package verification command failed for {FilePath}: {Detail}",
+            filePath,
+            SanitizeProcessOutputForLogging(result.CombinedOutput));
+        return await FailureAsync(
+            filePath,
+            errorCode,
+            "NuGet package signature verification failed.",
+            result.CombinedOutput,
+            cancellationToken);
     }
 
     private static ProcessStartInfo CreateProcessStartInfo(string executablePath) => new()
@@ -211,22 +293,100 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
             .Any(line => line.Trim().Equals(expected, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string SanitizeProcessOutput(string output)
+    private async Task<VerificationResult> FailureAsync(
+        string filePath,
+        SigningErrorCode errorCode,
+        string message,
+        string? detail,
+        CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(output))
-            return "No diagnostic output was provided.";
+        var sanitizedDetail = SensitiveDataSanitizer.SanitizeDiagnosticOutput(detail);
+        if (errorCode == SigningErrorCode.TRUST_ANCHOR_NOT_FOUND)
+        {
+            var trustBundleSummary = await _trustBundleStatusProvider.GetSummaryAsync(cancellationToken);
+            var trustAnchorDetail =
+                $"Signer certificate has no trusted anchor in bundle ({trustBundleSummary.CaCount} CAs).";
+            sanitizedDetail = $"{trustAnchorDetail}\n{sanitizedDetail}";
+        }
 
-        var firstLine = output.Trim();
-        var lineBreak = firstLine.IndexOfAny(['\r', '\n']);
-        if (lineBreak >= 0)
-            firstLine = firstLine[..lineBreak];
-
-        firstLine = SensitiveDataSanitizer.Sanitize(firstLine);
-        const int maxLength = 240;
-        return firstLine.Length > maxLength
-            ? firstLine[..maxLength] + "..."
-            : firstLine;
+        return new VerificationResult(
+            filePath,
+            false,
+            message,
+            ErrorCode: errorCode,
+            Detail: sanitizedDetail);
     }
+
+    private static VerificationResult Failure(
+        string filePath,
+        SigningErrorCode errorCode,
+        string message,
+        string? detail)
+    {
+        return new VerificationResult(
+            filePath,
+            false,
+            message,
+            ErrorCode: errorCode,
+            Detail: SensitiveDataSanitizer.SanitizeDiagnosticOutput(detail));
+    }
+
+    private static string SanitizeProcessOutputForLogging(string output) =>
+        SensitiveDataSanitizer.SanitizeDiagnosticOutput(output);
+
+    private static SigningErrorCode ClassifyAuthenticodeFailure(string output)
+    {
+        if (HasVerificationStatus(output, "Timestamp Server Signature verification", "failed"))
+            return SigningErrorCode.TIMESTAMP_UNTRUSTED;
+
+        if (ContainsTrustAnchorFailure(output))
+            return SigningErrorCode.TRUST_ANCHOR_NOT_FOUND;
+
+        if (HasVerificationStatus(output, "Signature verification", "failed") ||
+            output.Contains("certificate chain", StringComparison.OrdinalIgnoreCase) ||
+            output.Contains("certificate verify", StringComparison.OrdinalIgnoreCase))
+        {
+            return SigningErrorCode.CHAIN_BROKEN;
+        }
+
+        return SigningErrorCode.TOOL_EXECUTION_FAILED;
+    }
+
+    private static SigningErrorCode ClassifyNuGetFailure(string output)
+    {
+        if (output.Contains("timestamp", StringComparison.OrdinalIgnoreCase))
+            return SigningErrorCode.TIMESTAMP_UNTRUSTED;
+
+        if (ContainsTrustAnchorFailure(output))
+            return SigningErrorCode.TRUST_ANCHOR_NOT_FOUND;
+
+        if (output.Contains("certificate chain", StringComparison.OrdinalIgnoreCase) ||
+            output.Contains("certificate", StringComparison.OrdinalIgnoreCase))
+        {
+            return SigningErrorCode.CHAIN_BROKEN;
+        }
+
+        return SigningErrorCode.PACKAGE_SIGNATURE_INVALID;
+    }
+
+    private static bool ContainsTrustAnchorFailure(string output)
+    {
+        return output.Contains("unable to get local issuer certificate", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("unable to get issuer certificate", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("unable to verify the first certificate", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("self-signed certificate", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("untrusted root", StringComparison.OrdinalIgnoreCase) ||
+               output.Contains("trust anchor", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetAuthenticodeFailureMessage(SigningErrorCode errorCode) =>
+        errorCode switch
+        {
+            SigningErrorCode.TIMESTAMP_UNTRUSTED => "Authenticode timestamp verification failed.",
+            SigningErrorCode.TRUST_ANCHOR_NOT_FOUND or SigningErrorCode.CHAIN_BROKEN =>
+                "Authenticode signer certificate-chain verification failed.",
+            _ => "Authenticode verification command failed."
+        };
 
     private readonly record struct ProcessResult(bool Success, string StandardOutput, string StandardError)
     {

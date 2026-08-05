@@ -68,19 +68,36 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Dll, CancellationToken.None);
 
         Assert.False(result.IsSigned);
-        Assert.Contains("timestamp", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("TIMESTAMP_UNTRUSTED", ReadContractValue(result, "ErrorCode"));
+        Assert.Equal("Authenticode timestamp verification failed.", result.Message);
+        Assert.Contains(
+            "Timestamp Server Signature verification: failed",
+            ReadRequiredContractValue(result, "Detail"),
+            StringComparison.Ordinal);
     }
 
     [UnixFact]
-    public async Task VerifyAsync_AuthenticodeSignatureWithRejectedChain_ReturnsFailure()
+    public async Task VerifyAsync_AuthenticodeSignatureWithoutTrustAnchor_ReturnsErrorCodeAndSanitizedDetail()
     {
         var artifactPath = await WriteFileAsync("signed.msi", "fixture");
-        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var trustStorePath = await WriteFileAsync(
+            "trusted-ca.pem",
+            """
+            -----BEGIN CERTIFICATE-----
+            ca-one
+            -----END CERTIFICATE-----
+            -----BEGIN CERTIFICATE-----
+            ca-two
+            -----END CERTIFICATE-----
+            """);
         var verifierPath = await WriteExecutableAsync(
             "osslsigncode-rejected-chain.sh",
             """
             #!/bin/sh
             printf '%s\n' 'Signature verification: failed'
+            printf '%s\n' 'error 20 at 0 depth lookup: unable to get local issuer certificate'
+            printf '%s\n' 'artifact=/var/lib/sealforge/artifacts/customer-signed.msi'
+            printf '%s\n' 'password=should-never-leak'
             printf '%s\n' 'Timestamp Server Signature verification: ok'
             """);
         var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
@@ -93,7 +110,62 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Msi, CancellationToken.None);
 
         Assert.False(result.IsSigned);
-        Assert.Contains("chain", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("TRUST_ANCHOR_NOT_FOUND", ReadContractValue(result, "ErrorCode"));
+        Assert.Equal("Authenticode signer certificate-chain verification failed.", result.Message);
+        var detail = ReadRequiredContractValue(result, "Detail");
+        Assert.Contains(
+            "Signer certificate has no trusted anchor in bundle (2 CAs).",
+            detail,
+            StringComparison.Ordinal);
+        Assert.Contains("unable to get local issuer certificate", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("/var/lib/sealforge/artifacts/customer-signed.msi", detail, StringComparison.Ordinal);
+        Assert.DoesNotContain("should-never-leak", detail, StringComparison.Ordinal);
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_AuthenticodeSignatureWithBrokenChain_ReturnsChainBrokenCode()
+    {
+        var artifactPath = await WriteFileAsync("signed.exe", "fixture");
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var verifierPath = await WriteExecutableAsync(
+            "osslsigncode-broken-chain.sh",
+            """
+            #!/bin/sh
+            printf '%s\n' 'Signature verification: failed'
+            printf '%s\n' 'certificate chain contains an invalid intermediate certificate'
+            printf '%s\n' 'Timestamp Server Signature verification: ok'
+            """);
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = verifierPath,
+            DotnetExecutablePath = "/unused/dotnet",
+            TrustedCertificateBundlePath = trustStorePath
+        });
+
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.Equal("CHAIN_BROKEN", ReadContractValue(result, "ErrorCode"));
+        Assert.Equal("Authenticode signer certificate-chain verification failed.", result.Message);
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_WhenAuthenticodeToolIsUnavailable_ReturnsToolUnavailableCode()
+    {
+        var artifactPath = await WriteFileAsync("signed.exe", "fixture");
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = "/opt/private/osslsigncode",
+            DotnetExecutablePath = "/unused/dotnet",
+            TrustedCertificateBundlePath = trustStorePath
+        });
+
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.Equal("TOOL_UNAVAILABLE", ReadContractValue(result, "ErrorCode"));
+        Assert.Equal("Authenticode verification tool is unavailable.", result.Message);
     }
 
     [UnixFact]
@@ -168,5 +240,19 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             path,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return path;
+    }
+
+    private static string? ReadContractValue(object result, string propertyName)
+    {
+        var property = result.GetType().GetProperty(propertyName);
+        Assert.True(property is not null, $"{result.GetType().Name} must expose {propertyName}.");
+        return property!.GetValue(result)?.ToString();
+    }
+
+    private static string ReadRequiredContractValue(object result, string propertyName)
+    {
+        var value = ReadContractValue(result, propertyName);
+        Assert.True(!string.IsNullOrWhiteSpace(value), $"{result.GetType().Name}.{propertyName} must be populated.");
+        return value!;
     }
 }
