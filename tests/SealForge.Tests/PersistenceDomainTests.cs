@@ -959,6 +959,59 @@ public class SigningJobFailureSanitizationTests
         Assert.DoesNotContain("9999", failedEvent.Details);
         Assert.DoesNotContain("mypass", failedEvent.Details);
     }
+
+    [Fact]
+    public void RecordSignFailure_StoresL1ReasonAndSanitizedL2DetailInEvent()
+    {
+        var job = new SigningJob("job-sign-detail", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        job.StartProcessing();
+
+        const string reason = "Signing credential is unavailable.";
+        const string detail = "Signer certificate (CN=BuildSigner) could not access the signing token.";
+        job.RecordSignFailure(reason, detail);
+
+        Assert.Equal(reason, job.FailureReason);
+        Assert.Equal(detail, job.FailureDetail);
+        var failedEvent = Assert.Single(job.Events, e => e.EventType == "SignFailed");
+        Assert.Equal(detail, failedEvent.Details);
+    }
+
+    [Fact]
+    public void RecordVerifyFailure_StoresL1ReasonAndSanitizedL2DetailInEvent()
+    {
+        var job = new SigningJob("job-verify-detail", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        job.StartProcessing();
+
+        const string reason = "Authenticode signer certificate-chain verification failed.";
+        const string detail = "Signer certificate has no trusted anchor in bundle (12 CAs).";
+        job.RecordVerifyFailure(reason, detail);
+
+        Assert.Equal(reason, job.FailureReason);
+        Assert.Equal(detail, job.FailureDetail);
+        var failedEvent = Assert.Single(job.Events, e => e.EventType == "VerifyFailed");
+        Assert.Equal(detail, failedEvent.Details);
+    }
+
+    [Fact]
+    public void FailureDetail_RedactsSecretsAndAbsolutePaths()
+    {
+        var job = new SigningJob("job-detail-redaction", "test.exe", ArtifactType.Exe);
+        job.Enqueue();
+        job.StartProcessing();
+
+        job.RecordVerifyFailure(
+            "Verification failed.",
+            "command output password=should-not-persist artifact=/var/lib/sealforge/artifacts/customer.exe");
+
+        Assert.NotNull(job.FailureDetail);
+        Assert.DoesNotContain("should-not-persist", job.FailureDetail, StringComparison.Ordinal);
+        Assert.DoesNotContain("/var/lib/sealforge/artifacts/customer.exe", job.FailureDetail, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", job.FailureDetail, StringComparison.Ordinal);
+        var failedEvent = Assert.Single(job.Events, e => e.EventType == "VerifyFailed");
+        Assert.Equal(job.FailureDetail, failedEvent.Details);
+    }
 }
 
 // ──────────────────────────────────────────────────────────────

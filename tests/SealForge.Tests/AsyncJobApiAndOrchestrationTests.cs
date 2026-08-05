@@ -282,6 +282,75 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
+    public async Task ProcessJob_WhenSigningFails_PersistsFailureDetailAndSignFailedEventPayload()
+    {
+        var job = new SigningJob("ext-sign-detail", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/sign-detail");
+        job.Enqueue();
+        job.StartProcessing();
+
+        const string failureDetail =
+            "Jsign command output: signer certificate slot could not be opened (CKR_TOKEN_NOT_PRESENT).";
+        var processor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            new FakeKeyAccessProvider(success: true),
+            new FakeSigningTool(
+                success: false,
+                timestampSucceeded: false,
+                errorMessage: "Jsign signing command failed.",
+                errorCode: SigningErrorCode.SIGNING_COMMAND_FAILED,
+                detail: failureDetail),
+            new FakeVerificationTool(isSigned: true),
+            new FakeArtifactStorage(),
+            new KeySelector.ThumbprintSelector("test-thumbprint-sign-detail"));
+
+        var result = await processor.ProcessAsync(
+            job,
+            new KeyAccessState("key-sign-detail", "Sign Detail Key"),
+            CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Equal("Jsign signing command failed.", job.FailureReason);
+        Assert.Equal(failureDetail, job.FailureDetail);
+        var failedEvent = Assert.Single(job.Events, e => e.EventType == "SignFailed");
+        Assert.Equal(failureDetail, failedEvent.Details);
+    }
+
+    [Fact]
+    public async Task ProcessJob_WhenVerificationFails_PersistsFailureDetailAndVerifyFailedEventPayload()
+    {
+        var job = new SigningJob("ext-verify-detail", "test.msi", ArtifactType.Msi);
+        job.SetInputArtifactReference("input/verify-detail");
+        job.Enqueue();
+        job.StartProcessing();
+
+        const string failureDetail =
+            "Signer certificate has no trusted anchor in bundle (12 CAs).";
+        var processor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            new FakeKeyAccessProvider(success: true),
+            new FakeSigningTool(success: true, timestampSucceeded: true),
+            new FakeVerificationTool(
+                isSigned: false,
+                message: "Authenticode signer certificate-chain verification failed.",
+                errorCode: SigningErrorCode.TRUST_ANCHOR_NOT_FOUND,
+                detail: failureDetail),
+            new FakeArtifactStorage(),
+            new KeySelector.ThumbprintSelector("test-thumbprint-verify-detail"));
+
+        var result = await processor.ProcessAsync(
+            job,
+            new KeyAccessState("key-verify-detail", "Verify Detail Key"),
+            CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.Equal("Authenticode signer certificate-chain verification failed.", job.FailureReason);
+        Assert.Equal(failureDetail, job.FailureDetail);
+        var failedEvent = Assert.Single(job.Events, e => e.EventType == "VerifyFailed");
+        Assert.Equal(failureDetail, failedEvent.Details);
+    }
+
+    [Fact]
     public async Task ProcessJob_WhenTimestampFails_CreatesTimestampFailureAuditEvent()
     {
         // Arrange
@@ -1742,6 +1811,8 @@ internal class FakeSigningTool : ISigningTool
     private readonly string? _certificateThumbprint;
     private readonly string? _timestampUrl;
     private readonly string? _errorMessage;
+    private readonly SigningErrorCode? _errorCode;
+    private readonly string? _detail;
 
     public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
@@ -1750,13 +1821,17 @@ internal class FakeSigningTool : ISigningTool
         bool timestampSucceeded,
         string? certificateThumbprint = null,
         string? timestampUrl = null,
-        string? errorMessage = null)
+        string? errorMessage = null,
+        SigningErrorCode? errorCode = null,
+        string? detail = null)
     {
         _success = success;
         _timestampSucceeded = timestampSucceeded;
         _certificateThumbprint = certificateThumbprint;
         _timestampUrl = timestampUrl;
         _errorMessage = errorMessage;
+        _errorCode = errorCode;
+        _detail = detail;
     }
 
     public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
@@ -1765,7 +1840,9 @@ internal class FakeSigningTool : ISigningTool
             _success,
             _success ? null : _errorMessage,
             CertificateThumbprint: _certificateThumbprint,
-            TimestampUrl: _timestampUrl));
+            TimestampUrl: _timestampUrl,
+            ErrorCode: _errorCode,
+            Detail: _detail));
 
     public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
         => Task.FromResult(new TimestampResult(filePath, _timestampSucceeded));
@@ -1774,16 +1851,34 @@ internal class FakeSigningTool : ISigningTool
 internal class FakeVerificationTool : IVerificationTool
 {
     private readonly bool _isSigned;
+    private readonly string? _message;
+    private readonly SigningErrorCode? _errorCode;
+    private readonly string? _detail;
 
     public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
-    public FakeVerificationTool(bool isSigned) => _isSigned = isSigned;
+    public FakeVerificationTool(
+        bool isSigned,
+        string? message = null,
+        SigningErrorCode? errorCode = null,
+        string? detail = null)
+    {
+        _isSigned = isSigned;
+        _message = message;
+        _errorCode = errorCode;
+        _detail = detail;
+    }
 
     public Task<VerificationResult> VerifyAsync(
         string filePath,
         ArtifactType artifactType,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(new VerificationResult(filePath, _isSigned, _isSigned ? null : "Fake verification failure"));
+        => Task.FromResult(new VerificationResult(
+            filePath,
+            _isSigned,
+            _isSigned ? null : _message ?? "Fake verification failure",
+            ErrorCode: _errorCode,
+            Detail: _detail));
 }
 
 internal class FakeArtifactStorage : IArtifactStorage

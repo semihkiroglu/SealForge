@@ -17,6 +17,11 @@ public class SigningJob
     public SigningJobStatus Status { get; private set; }
     public bool IsDownloadable => Status == SigningJobStatus.ReadyForDownload;
     public string? FailureReason { get; private set; }
+    /// <summary>
+    /// Sanitized diagnostic detail retained for administrator troubleshooting.
+    /// This value is intentionally excluded from public status responses.
+    /// </summary>
+    public string? FailureDetail { get; private set; }
     public string? InputArtifactReference { get; private set; }
     public string? OutputArtifactReference { get; private set; }
     public string? ClientCorrelationId { get; private set; }
@@ -150,12 +155,12 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "ReadyForDownload"));
     }
 
-    public void RecordSignFailure(string reason)
+    public void RecordSignFailure(string reason, string? detail = null)
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot record sign failure in status {Status}.");
-        Fail(reason);
-        _events.Add(new ValueObjects.JobEvent(Id, "SignFailed", reason));
+        Fail(reason, detail);
+        _events.Add(new ValueObjects.JobEvent(Id, "SignFailed", FailureDetail ?? FailureReason));
     }
 
     public void RecordTimestampFailure(string reason)
@@ -166,12 +171,12 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "TimestampFailed", reason));
     }
 
-    public void RecordVerifyFailure(string reason)
+    public void RecordVerifyFailure(string reason, string? detail = null)
     {
         if (Status != SigningJobStatus.Processing)
             throw new InvalidOperationException($"Cannot record verify failure in status {Status}.");
-        Fail(reason);
-        _events.Add(new ValueObjects.JobEvent(Id, "VerifyFailed", reason));
+        Fail(reason, detail);
+        _events.Add(new ValueObjects.JobEvent(Id, "VerifyFailed", FailureDetail ?? FailureReason));
     }
 
     /// <summary>
@@ -310,10 +315,19 @@ public class SigningJob
         _events.Add(new ValueObjects.JobEvent(Id, "Expired"));
     }
 
-    private void Fail(string reason)
+    private void Fail(string reason, string? detail = null)
     {
         Status = SigningJobStatus.Failed;
         FailureReason = SensitiveDataSanitizer.Sanitize(reason);
+        FailureDetail = SanitizeFailureDetail(detail);
         CompletedAt = DateTimeOffset.UtcNow;
+    }
+
+    private static string? SanitizeFailureDetail(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail))
+            return null;
+
+        return SensitiveDataSanitizer.SanitizeDiagnosticOutput(detail, maximumLength: 4_000);
     }
 }

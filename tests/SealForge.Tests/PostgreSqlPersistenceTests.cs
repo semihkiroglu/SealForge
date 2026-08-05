@@ -120,6 +120,34 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SigningJob_PersistsFailureDetailAndDetailedFailureEvents()
+    {
+        var job = new SigningJob("pg-failure-detail", "test.exe", ArtifactType.Exe);
+        job.SetInputArtifactReference("input/failure-detail.exe");
+        job.Enqueue();
+        job.StartProcessing();
+        job.RecordVerifyFailure(
+            "Authenticode signer certificate-chain verification failed.",
+            "Signer certificate has no trusted anchor in bundle (12 CAs).");
+        _db.SigningJobs.Add(job);
+        await _db.SaveChangesAsync();
+
+        var retrieved = await _db.SigningJobs
+            .Include("Events")
+            .SingleAsync(j => j.Id == job.Id);
+
+        Assert.Equal(SigningJobStatus.Failed, retrieved.Status);
+        Assert.Equal(
+            "Authenticode signer certificate-chain verification failed.",
+            retrieved.FailureReason);
+        Assert.Equal(
+            "Signer certificate has no trusted anchor in bundle (12 CAs).",
+            retrieved.FailureDetail);
+        var failedEvent = Assert.Single(retrieved.Events, e => e.EventType == "VerifyFailed");
+        Assert.Equal(retrieved.FailureDetail, failedEvent.Details);
+    }
+
+    [Fact]
     public async Task ApiClient_PersistsWithHashedKey()
     {
         // Arrange
