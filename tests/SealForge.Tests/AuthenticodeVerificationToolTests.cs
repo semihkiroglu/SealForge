@@ -1,5 +1,6 @@
 #pragma warning disable CA1416 // The test is guarded by UnixFact.
 
+using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Domain.Enums;
 using SealForge.Worker.Jsign;
 
@@ -39,7 +40,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
             TrustedCertificateBundlePath = trustStorePath
-        });
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
 
@@ -63,7 +64,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
             TrustedCertificateBundlePath = trustStorePath
-        });
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Dll, CancellationToken.None);
 
@@ -105,7 +106,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
             TrustedCertificateBundlePath = trustStorePath
-        });
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Msi, CancellationToken.None);
 
@@ -187,7 +188,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             OsslsigncodeExecutablePath = verifierPath,
             DotnetExecutablePath = "/unused/dotnet",
             TrustedCertificateBundlePath = trustStorePath
-        });
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
         var arguments = await File.ReadAllLinesAsync(argumentsPath);
@@ -217,7 +218,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             OsslsigncodeExecutablePath = "/unused/osslsigncode",
             DotnetExecutablePath = dotnetPath,
             TrustedCertificateBundlePath = trustStorePath
-        });
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
         var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, CancellationToken.None);
         var arguments = await File.ReadAllLinesAsync(argumentsPath);

@@ -122,7 +122,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<WorkerLivenessHealthCheck>("worker", failureStatus: HealthStatus.Degraded)
     .AddCheck<DiskSpaceHealthCheck>("disk-space", failureStatus: HealthStatus.Degraded)
     .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded)
-    .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded);
+    .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded)
+    .AddCheck<TrustBundleHealthCheck>("trust-bundle", failureStatus: HealthStatus.Degraded);
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
@@ -240,6 +241,13 @@ var workerStatusApiUrl = builder.Configuration["Worker:StatusApiUrl"]
 var workerStatusApiTimeoutSeconds = builder.Configuration.GetValue(
     "Worker:StatusApiTimeoutSeconds", 5);
 builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+})
+    .AddHttpMessageHandler<WorkerInternalAuthHandler>();
+
+builder.Services.AddHttpClient<TrustBundleStatusService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
@@ -753,6 +761,19 @@ app.MapGet("/admin/audit/export", async (
         Encoding.UTF8.GetBytes(content),
         contentType,
         $"audit-log-{timestamp}.{validatedQuery.Format}");
+}).RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
+
+// Admin-only read-only trust bundle summary. The worker serves the data from
+// its internal status API (shared-secret protected); this endpoint restricts
+// it to interactive admins. Never exposed through public API scopes.
+app.MapGet("/admin/trust-bundle", async (
+    HttpResponse response,
+    TrustBundleStatusService trustBundleService,
+    CancellationToken ct) =>
+{
+    response.Headers.CacheControl = "no-store";
+    var summary = await trustBundleService.GetSummaryAsync(ct);
+    return Results.Ok(summary);
 }).RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
 
 var v1Api = app.MapGroup("/api/v1")

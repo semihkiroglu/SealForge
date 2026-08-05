@@ -54,6 +54,76 @@ public sealed class SealForgeJsonConsoleFormatterTests
     }
 
     [Fact]
+    public void Formatter_ExtractsJobIdFromScopeAsTopLevelField()
+    {
+        var formatter = new SealForgeJsonConsoleFormatter(
+            new StaticOptionsMonitor<ConsoleFormatterOptions>(new ConsoleFormatterOptions
+            {
+                IncludeScopes = true
+            }));
+        var scopeProvider = new LoggerExternalScopeProvider();
+        using var scope = scopeProvider.Push(new Dictionary<string, object?>
+        {
+            ["jobId"] = 789
+        });
+
+        var state = new[]
+        {
+            new KeyValuePair<string, object?>("FileName", "app.exe"),
+            new KeyValuePair<string, object?>("{OriginalFormat}", "Processing {FileName}")
+        };
+        var entry = new LogEntry<KeyValuePair<string, object?>[]>(
+            LogLevel.Information,
+            "SealForge.Worker.Jsign.Worker",
+            new EventId(1, "JobProcessing"),
+            state,
+            null,
+            (values, _) => $"Processing {values[0].Value}");
+        var writer = new StringWriter();
+
+        formatter.Write(in entry, scopeProvider, writer);
+
+        using var document = JsonDocument.Parse(writer.ToString());
+        var root = document.RootElement;
+        Assert.Equal("789", root.GetProperty("jobId").GetString());
+        Assert.Equal("Information", root.GetProperty("level").GetString());
+        Assert.Equal("Processing app.exe", root.GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void Formatter_JobIdIsNullWhenScopeDoesNotContainJobId()
+    {
+        var formatter = new SealForgeJsonConsoleFormatter(
+            new StaticOptionsMonitor<ConsoleFormatterOptions>(new ConsoleFormatterOptions
+            {
+                IncludeScopes = true
+            }));
+        var scopeProvider = new LoggerExternalScopeProvider();
+        // No scope at all
+
+        var state = new[]
+        {
+            new KeyValuePair<string, object?>("WorkerId", "worker-test-001"),
+            new KeyValuePair<string, object?>("{OriginalFormat}", "Worker {WorkerId} starting")
+        };
+        var entry = new LogEntry<KeyValuePair<string, object?>[]>(
+            LogLevel.Information,
+            "SealForge.Worker.Jsign.Worker",
+            new EventId(0, "Startup"),
+            state,
+            null,
+            (values, _) => $"Worker {values[0].Value} starting");
+        var writer = new StringWriter();
+
+        formatter.Write(in entry, scopeProvider, writer);
+
+        using var document = JsonDocument.Parse(writer.ToString());
+        var root = document.RootElement;
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("jobId").ValueKind);
+        Assert.Equal("Worker worker-test-001 starting", root.GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task CorrelationMiddleware_AssignsFreshIdAndScopesRequestLogs()
     {
         var logger = new CapturingLogger<CorrelationIdMiddleware>();
