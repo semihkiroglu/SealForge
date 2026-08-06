@@ -891,8 +891,8 @@ public class DockerHubWorkflowTests
     public void Workflow_UsesUpdatedActionVersions()
     {
         var content = ReadWorkflow();
-        // Actions addressing Node 20 deprecation — low-risk major upgrades
-        Assert.Contains("actions/checkout@v6", content);
+        // Actions addressing Node runtime deprecations — low-risk major upgrades
+        Assert.Contains("actions/checkout@v7", content);
         Assert.Contains("docker/setup-qemu-action@v4", content);
         Assert.Contains("docker/setup-buildx-action@v4", content);
         Assert.Contains("docker/login-action@v4", content);
