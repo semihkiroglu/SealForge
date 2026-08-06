@@ -1,15 +1,75 @@
-# SealForge — Internal Code Signing Gateway
+# SealForge — Self-Hosted Code Signing Infrastructure
 
-**SealForge** is an internal code signing gateway built around PKCS#11: it
-provides automated, auditable, hardware-backed artifact signing through any
-operator-supplied PKCS#11 module — a USB security token, smart card, HSM, or
-software module. With:
+**SealForge** is an open-source, self-hosted code signing platform built
+around PKCS#11. It provides a centralized, controlled, and auditable workflow
+for signing software artifacts using operator-provided cryptographic devices
+and modules.
 
-- **Hardware token signing** — key operations through any vendor-neutral PKCS#11 module (USB token, smart card, HSM)
-- **REST API** — submit signing jobs, check status, download signed artifacts
-- **Admin UI** — manage users, API clients, signing assignments, audit, and token health
-- **Worker** — Jsign-based signing and verification via PKCS#11 tokens
-- **Docker Compose** deployment — reverse proxy, web, worker, PostgreSQL
+SealForge works with vendor-neutral PKCS#11 providers, including USB security
+tokens, smart cards, hardware security modules, and software-based PKCS#11
+implementations. Private keys remain inside the configured token or provider
+while SealForge manages access control, signing requests, execution,
+timestamping, verification, and audit records.
+
+## Features
+
+* **PKCS#11-backed signing** — Use USB security tokens, smart cards, HSMs, or
+  software-based PKCS#11 providers without exposing private key material.
+* **Centralized authorization** — Control which users and API clients can
+  access specific signing assignments and operations.
+* **REST API** — Submit signing jobs, monitor their status, and download
+  verified signed artifacts.
+* **Administrative interface** — Manage users, API clients, signing
+  assignments, authentication policies, token health, jobs, and audit records.
+* **Isolated signing worker** — Execute signing and signature verification
+  through Jsign in a dedicated worker process.
+* **Timestamping and verification** — Timestamp signed artifacts and verify
+  the resulting signatures before making them available for download.
+* **Auditable operations** — Record signing activity and security-relevant
+  administrative actions for traceability.
+* **Docker Compose deployment** — Run the reverse proxy, web application,
+  signing worker, and PostgreSQL database as a self-contained deployment.
+
+## How It Works
+
+1. A user or API client submits an artifact for signing.
+2. SealForge evaluates authentication, authorization, and signing assignments.
+3. The signing worker performs the operation through the configured PKCS#11 provider.
+4. The signed artifact is timestamped and its signature is verified.
+5. The verified artifact is made available for download.
+6. Relevant activity is recorded in the audit trail.
+
+```text
+User / CI / API Client
+          │
+          ▼
+      SealForge
+ Authentication · Authorization · Audit
+          │
+          ▼
+    Signing Worker
+          │
+          ▼
+ PKCS#11 Token / HSM
+          │
+          ▼
+ Timestamp · Verification · Download
+```
+
+## Deployment
+
+SealForge is designed to run on infrastructure you control. A standard
+deployment consists of:
+
+* Reverse proxy
+* SealForge web application and REST API
+* Dedicated signing worker
+* PostgreSQL database
+* Operator-provided PKCS#11 device or module
+
+The signing device and its private keys remain under the operator's control.
+SealForge does not generate, export, or store private signing keys outside the
+configured PKCS#11 provider.
 
 > **Platform Support:** SealForge runs on Linux (native) and **Windows (Docker Desktop, Linux container mode)**. See [Docker Compose Deployment](docs/deployment-docker-compose.md#windows-docker-desktop) for Windows setup instructions.
 
@@ -169,4 +229,7 @@ See [Security Model](docs/security-model.md) for details.
 
 ## License
 
-Placeholder — see [LICENSE](LICENSE) for details.
+SealForge is licensed under the [Apache License 2.0](LICENSE).
+
+Third-party components (e.g. Jsign, OpenSC, SoftHSM, MudBlazor, .NET, PostgreSQL)
+remain under their respective licenses — see [THIRD-PARTY-SBOM.md](THIRD-PARTY-SBOM.md).
