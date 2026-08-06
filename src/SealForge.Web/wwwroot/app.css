@@ -193,7 +193,7 @@ h1:focus {
     font-size: 0.9rem;
 }
 
-/* Modern card for dashboard grids — used with Bootstrap row/col */
+/* Modern card for dashboard grids */
 .dashboard-card {
     background: var(--sf-surface);
     border: 1px solid var(--sf-border);
