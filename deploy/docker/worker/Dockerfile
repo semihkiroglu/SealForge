@@ -61,9 +61,14 @@ RUN curl -fsSL -o /usr/local/bin/jsign.jar \
 RUN printf '#!/bin/sh\nexec java -jar /usr/local/bin/jsign.jar "$@"\n' > /usr/local/bin/jsign \
     && chmod +x /usr/local/bin/jsign
 
-# License notice placeholder for third-party notices
-RUN mkdir -p /usr/share/doc/sealforge
-COPY deploy/docker/worker/NOTICE.txt /usr/share/doc/sealforge/NOTICE.txt
+# Legal files: SealForge license/notices + upstream Jsign license text.
+# Third-party component licenses are documented in THIRD_PARTY_NOTICES.md;
+# OS package licenses ship with the distribution under /usr/share/doc/<pkg>/.
+RUN mkdir -p /usr/share/doc/sealforge/jsign
+COPY LICENSE /usr/share/doc/sealforge/LICENSE
+COPY NOTICE /usr/share/doc/sealforge/NOTICE
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/sealforge/THIRD_PARTY_NOTICES.md
+COPY deploy/docker/worker/jsign-LICENSE.txt /usr/share/doc/sealforge/jsign/LICENSE.txt
 
 # Trust-CA import script — runs as root ONLY in the dedicated init container
 # (compose overrides user + command); the worker itself never runs it.

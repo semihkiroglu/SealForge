@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+# Keep in sync with JSIGN_VERSION/JSIGN_SHA256 in deploy/docker/worker/Dockerfile
+env:
+  JSIGN_VERSION: 7.5
+
 jobs:
   test:
     name: dotnet test
@@ -62,7 +66,7 @@ jobs:
           sudo apt-get install -y -qq openjdk-17-jre-headless
           # Download Jsign
           sudo mkdir -p /opt
-          sudo curl -fsSL -o /opt/jsign.jar https://github.com/ebourg/jsign/releases/download/7.5/jsign-7.5.jar
+          sudo curl -fsSL -o /opt/jsign.jar https://github.com/ebourg/jsign/releases/download/${JSIGN_VERSION}/jsign-${JSIGN_VERSION}.jar
           # Verify key binaries are on PATH
           command -v wixl >/dev/null 2>&1 && echo "wixl ($(wixl --version)) ready" || { echo "::error ::wixl not found after msitools install"; exit 1; }
           command -v softhsm2-util >/dev/null 2>&1 && echo "SoftHSM ready" || { echo "::error ::softhsm2-util not found"; exit 1; }

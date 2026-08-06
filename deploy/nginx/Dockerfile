@@ -20,4 +20,10 @@ RUN chmod +x /usr/local/bin/sealforge-entrypoint.sh
 # Copy nginx config template (rendered by entrypoint via envsubst)
 COPY deploy/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 
+# Legal files: SealForge license/notices + third-party notices
+RUN mkdir -p /usr/share/doc/sealforge
+COPY LICENSE /usr/share/doc/sealforge/LICENSE
+COPY NOTICE /usr/share/doc/sealforge/NOTICE
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/sealforge/THIRD_PARTY_NOTICES.md
+
 ENTRYPOINT ["/usr/local/bin/sealforge-entrypoint.sh"]

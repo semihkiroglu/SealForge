@@ -102,3 +102,29 @@ jobs:
             SEALFORGE_APP_UID=1654
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # ── SPDX SBOM generation (syft, pinned) ─────────────────────────
+      # Produces one SPDX JSON SBOM per pushed image and publishes it as a
+      # workflow artifact. SBOMs are NOT committed to the repo (they change
+      # with every build).
+      - name: Install Syft (pinned v1.50.0, SHA-256 verified)
+        run: |
+          curl -fsSL -o /tmp/syft.tar.gz \
+            https://github.com/anchore/syft/releases/download/v1.50.0/syft_1.50.0_linux_amd64.tar.gz
+          curl -fsSL -o /tmp/syft-checksums.txt \
+            https://github.com/anchore/syft/releases/download/v1.50.0/syft_1.50.0_checksums.txt
+          (cd /tmp && grep 'syft_1.50.0_linux_amd64.tar.gz' syft-checksums.txt | sha256sum -c -)
+          sudo tar -xzf /tmp/syft.tar.gz -C /usr/local/bin syft
+
+      - name: Generate SPDX SBOM
+        run: |
+          syft registry:${{ steps.tags.outputs.image }} \
+            --source-name "${{ steps.tags.outputs.image }}" \
+            -o spdx-json=/tmp/sbom-${{ matrix.image.name }}.spdx.json
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        with:
+          name: sbom-${{ matrix.image.name }}-${{ steps.tags.outputs.tag }}
+          path: /tmp/sbom-${{ matrix.image.name }}.spdx.json
+          if-no-files-found: error

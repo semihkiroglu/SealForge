@@ -33,6 +33,12 @@ RUN mkdir -p /var/lib/sealforge/artifacts && chown $APP_UID:$APP_UID /var/lib/se
 # Create DataProtection keys directory (persisted via named volume)
 RUN mkdir -p /var/lib/sealforge/dataprotection-keys && chown $APP_UID:$APP_UID /var/lib/sealforge/dataprotection-keys
 
+# Legal files: SealForge license/notices + third-party notices
+RUN mkdir -p /usr/share/doc/sealforge
+COPY LICENSE /usr/share/doc/sealforge/LICENSE
+COPY NOTICE /usr/share/doc/sealforge/NOTICE
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/sealforge/THIRD_PARTY_NOTICES.md
+
 # Run as non-root user
 USER $APP_UID
 

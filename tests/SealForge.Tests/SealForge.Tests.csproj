@@ -9,9 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Pinned: bunit pulls AngleSharp transitively; pin the fixed version to
-         suppress NU1902 (GHSA-pgww-w46g-26qg, vulnerable in 1.2.0). -->
-    <PackageReference Include="AngleSharp" Version="1.6.0" />
     <PackageReference Include="bunit" Version="2.0.41-preview" />
     <PackageReference Include="coverlet.collector" Version="10.0.1" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.10" />

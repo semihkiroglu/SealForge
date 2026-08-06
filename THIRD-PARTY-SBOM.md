@@ -1,109 +1,187 @@
 SealForge Software Bill of Materials (SBOM)
 ============================================
 Version: V1.0.0
-Generated: June 2026
+Generated: August 2026
 
-This document lists all third-party components used in SealForge V1.0.0
-worker and web container images.
+This document lists third-party components used in SealForge V1.0.0
+container images, split by image (worker, web, nginx). Test/build-only
+dependencies are listed separately at the end.
 
-=== Runtime Dependencies (Direct) ===
+License texts for OS packages ship inside the images under
+/usr/share/doc/<package>/ (Debian) or /usr/share/licenses/<package>/
+(Alpine). NuGet package licenses are embedded in the packages themselves.
+SealForge's own legal files (LICENSE, NOTICE, THIRD_PARTY_NOTICES.md) are
+copied into every image under /usr/share/doc/sealforge/.
 
-1. Jsign 6.0
-   - Purpose: Code signing tool
+=== Worker image (sealforge-worker-jsign) — Runtime Dependencies ===
+
+1. Jsign 7.5
+   - Purpose: Code signing tool (Authenticode)
    - License: Apache License 2.0
    - Source: https://github.com/ebourg/jsign
    - Copyright: Emmanuel Bourg and contributors
-   - CPE: cpe:2.3:a:ebourg:jsign:6.0:*:*:*:*:*:*:*
+   - CPE: cpe:2.3:a:ebourg:jsign:7.5:*:*:*:*:*:*:*
+   - Upstream license text: /usr/share/doc/sealforge/jsign/LICENSE.txt
 
-2. .NET Runtime and SDK 10.0.x
-   - Purpose: Application runtime for all SealForge components; the SDK is included in the worker image for `dotnet nuget verify --all` package verification
+2. OpenJDK 17 JRE (headless, Debian package openjdk-17-jre-headless)
+   - Purpose: Java runtime required by Jsign
+   - License: GPLv2+CE (Classpath Exception)
+   - Source: https://openjdk.org/
+   - Debian copyright: /usr/share/doc/openjdk-17-jre-headless/copyright
+
+3. osslsigncode (Debian package)
+   - Purpose: Authenticode signer-chain and timestamp-chain verification for
+     EXE, DLL, and MSI artifacts
+   - License: GPL-3.0-or-later
+   - Source: https://github.com/mtrojnar/osslsigncode
+   - Debian copyright: /usr/share/doc/osslsigncode/copyright
+
+4. OpenSC + opensc-pkcs11 (Debian packages)
+   - Purpose: PKCS#11 middleware for smart cards / USB tokens (opensc-pkcs11
+     provides the module the operator may point PKCS11_MODULE at)
+   - License: LGPL-2.1+
+   - Source: https://github.com/OpenSC/OpenSC
+   - Debian copyright: /usr/share/doc/opensc/copyright,
+     /usr/share/doc/opensc-pkcs11/copyright
+
+5. libccid + pcscd (Debian packages)
+   - Purpose: CCID smart-card reader driver and PC/SC daemon for the physical
+     USB-token path (pcscd sidecar)
+   - License: LGPL-2.1+ (libccid), BSD-3-Clause (pcscd/pcsc-lite)
+   - Source: https://github.com/LudovicRousseau/CCID,
+     https://github.com/LudovicRousseau/PCSC
+   - Debian copyright: /usr/share/doc/libccid/copyright,
+     /usr/share/doc/pcscd/copyright
+
+6. .NET SDK + Runtime 10.0.x (mcr.microsoft.com/dotnet/sdk:10.0)
+   - Purpose: Application runtime; SDK required for `dotnet nuget verify --all`
    - License: MIT
    - Source: https://github.com/dotnet/runtime
    - Copyright: .NET Foundation and contributors
 
-3. ASP.NET Core 10.0.x
-   - Purpose: Web framework for SealForge.Web (REST API + Admin UI)
-   - License: MIT
-   - Source: https://github.com/dotnet/aspnetcore
-   - Copyright: .NET Foundation and contributors
-
-4. Entity Framework Core 10.0.0
-   - Purpose: ORM for PostgreSQL data access
+7. Entity Framework Core 10.0.10
+   - Purpose: ORM for PostgreSQL data access (worker DB role)
    - License: MIT
    - Source: https://github.com/dotnet/efcore
    - Copyright: .NET Foundation and contributors
 
-5. Npgsql 10.0.3
+8. Npgsql 10.0.x
    - Purpose: PostgreSQL ADO.NET provider
    - License: PostgreSQL License
    - Source: https://github.com/npgsql/npgsql
    - Copyright: The Npgsql Development Team
 
-6. Npgsql.EntityFrameworkCore.PostgreSQL 10.0.2
+9. Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3
    - Purpose: EF Core provider for PostgreSQL
    - License: PostgreSQL License
    - Source: https://github.com/npgsql/efcore.pg
    - Copyright: The Npgsql Development Team
 
-7. OpenJDK 17 JRE (headless)
-   - Purpose: Java runtime required by Jsign
-   - License: GPLv2+CE
-   - Source: https://openjdk.org/
-   - Copyright: Oracle Corporation and/or its affiliates
+10. Pkcs11Interop 5.3.0
+    - Purpose: Managed .NET wrapper used to open and authenticate PKCS#11
+      token sessions before signing
+    - License: Apache License 2.0
+    - Source: https://github.com/Pkcs11Interop/Pkcs11Interop
+    - Copyright: The Pkcs11Interop Project
 
-8. Pkcs11Interop 5.3.0
-   - Purpose: Managed .NET wrapper used to open and authenticate PKCS#11 token sessions before signing
-   - License: Apache License 2.0
-   - Source: https://github.com/Pkcs11Interop/Pkcs11Interop
-   - Copyright: The Pkcs11Interop Project
+=== Web image (sealforge-web) — Runtime Dependencies ===
 
-9. osslsigncode (Debian package)
-   - Purpose: Authenticode signer-chain and timestamp-chain verification for EXE, DLL, and MSI artifacts
-   - License: GPL-3.0-or-later
-   - Source: https://github.com/mtrojnar/osslsigncode
+11. ASP.NET Core / .NET Runtime 10.0.x (mcr.microsoft.com/dotnet/aspnet:10.0)
+    - Purpose: Web framework for SealForge.Web (REST API + Admin UI)
+    - License: MIT
+    - Source: https://github.com/dotnet/aspnetcore
+    - Copyright: .NET Foundation and contributors
 
-=== Runtime Dependencies (Transitive from NuGet) ===
+12. Entity Framework Core 10.0.10
+    - Purpose: ORM for PostgreSQL data access
+    - License: MIT
+    - Source: https://github.com/dotnet/efcore
+    - Copyright: .NET Foundation and contributors
 
-10. Microsoft.Extensions.* (10.0.x family)
-   - Dependency Injection, Logging, Configuration, Hosting
-   - License: MIT
+13. Npgsql 10.0.x / Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3
+    - Purpose: PostgreSQL access from the web app
+    - License: PostgreSQL License
+    - Source: https://github.com/npgsql/npgsql, https://github.com/npgsql/efcore.pg
 
-11. Microsoft.AspNetCore.* (10.0.x family)
-   - Blazor Server, Authentication, Authorization
-   - License: MIT
+14. MudBlazor 9.7.0
+    - Purpose: Admin UI component library (Blazor)
+    - License: MIT
+    - Source: https://github.com/MudBlazor/MudBlazor
 
-=== Infrastructure Dependencies ===
+15. Otp.NET 1.4.1
+    - Purpose: TOTP generation and verification (MFA)
+    - License: MIT
+    - Source: https://github.com/kspearrin/Otp.NET
+    - Copyright: Kyle Spearrin
 
-12. PostgreSQL 16 (Docker image: postgres:16-alpine)
-   - Purpose: Database for job/audit/user/config storage
-   - License: PostgreSQL License
-   - Source: https://www.postgresql.org/
+16. QRCoder 1.8.0
+    - Purpose: TOTP enrollment QR code rendering
+    - License: MIT
+    - Source: https://github.com/codebude/QRCoder
 
-13. Nginx (Docker image: nginx:alpine)
-   - Purpose: Reverse proxy / HTTPS termination
-   - License: 2-Clause BSD
-   - Source: https://nginx.org/
+17. Swashbuckle.AspNetCore 10.2.3
+    - Purpose: OpenAPI document + Swagger UI (API docs page)
+    - License: MIT
+    - Source: https://github.com/domaindrivendev/Swashbuckle.AspNetCore
 
-=== Test Dependencies (Not in Production Images) ===
+=== Nginx image (sealforge-nginx) — Runtime Dependencies ===
 
-14. xUnit.net 2.9.2
-   - License: Apache 2.0
+18. nginx (Alpine package, base image nginx:alpine)
+    - Purpose: Reverse proxy / HTTPS termination
+    - License: BSD-2-Clause
+    - Source: https://nginx.org/
 
-15. Microsoft.NET.Test.Sdk 17.12.0
-   - License: MIT
+19. OpenSSL 3.5.7, coreutils 9.11, gettext 1.0 (Alpine packages)
+    - Purpose: TLS, cert date parsing, envsubst config templating
+    - License: Apache-2.0 (OpenSSL), GPL-3.0-or-later (coreutils),
+      GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT (gettext)
+    - License location: declared in apk package metadata; Alpine ships
+      license files under /usr/share/licenses/<package>/ when present
+      (nginx's own license file is shipped there)
 
-16. coverlet.collector 6.0.2
-   - License: MIT
+=== Infrastructure (Compose, not built images) ===
 
-17. Microsoft.EntityFrameworkCore.InMemory 10.0.0
-   - License: MIT
+20. PostgreSQL 16 (Docker image: postgres:16-alpine)
+    - Purpose: Database for job/audit/user/config storage
+    - License: PostgreSQL License
+    - Source: https://www.postgresql.org/
+
+=== Test / Build Dependencies (Not in Production Images) ===
+
+21. xUnit.net 2.9.3
+    - License: Apache 2.0
+
+22. Microsoft.NET.Test.Sdk 18.8.1
+    - License: MIT
+
+23. coverlet.collector 10.0.1
+    - License: MIT
+
+24. Microsoft.EntityFrameworkCore.InMemory 10.0.10
+    - License: MIT
+
+25. bUnit 2.0.41-preview
+    - License: MIT
+    - Note: pulls AngleSharp transitively (test-only, ~1.2.0); AngleSharp is
+      NOT a direct dependency of any SealForge project and is not distributed
+      in any production image.
+
+26. Testcontainers.PostgreSql 4.13.0
+    - License: MIT
+
+27. Microsoft.AspNetCore.Mvc.Testing / TestHost /
+    Microsoft.AspNetCore.Components.Authorization 10.0.10
+    - License: MIT (test-only)
 
 === Notes ===
 
-- No vendor PKCS#11 middleware is bundled, named, or endorsed. Deployers provide it.
+- No vendor PKCS#11 middleware is bundled, named, or endorsed. Deployers
+  provide it; OpenSC is installed as a convenience module option.
 - Microsoft SignTool is NOT included (Linux-only worker).
-- osslsigncode is included only in the worker image for supported Authenticode verification.
-- Java runtime is included only in the worker image, not in the web image.
-- Runtime dependencies listed above may have their own transitive dependencies
-  not explicitly enumerated here. See individual component documentation for
-  complete dependency trees.
+- Bootstrap is NOT present anywhere in the repository (removed); no SBOM
+  entry applies.
+- Runtime dependencies listed above may have their own transitive
+  dependencies not explicitly enumerated here. See individual component
+  documentation for complete dependency trees.
+- For automated SPDX JSON SBOMs per image, see the docker-hub-publish
+  workflow (syft step).

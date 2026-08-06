@@ -232,4 +232,6 @@ See [Security Model](docs/security-model.md) for details.
 SealForge is licensed under the [Apache License 2.0](LICENSE).
 
 Third-party components (e.g. Jsign, OpenSC, SoftHSM, MudBlazor, .NET, PostgreSQL)
-remain under their respective licenses — see [THIRD-PARTY-SBOM.md](THIRD-PARTY-SBOM.md).
+remain under their respective licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+for runtime-distributed components and [THIRD-PARTY-SBOM.md](THIRD-PARTY-SBOM.md)
+for the full bill of materials.
