@@ -7,7 +7,7 @@ browser-encrypted blob is the single PIN provisioning path.
 
 ## Production Flow
 
-1. Open Admin → Token Review over HTTPS.
+1. Open Admin → Tokens over HTTPS.
 2. Enter the token PIN in the password-only input. The input is not bound to a
    Blazor/.NET model.
 3. Browser WebCrypto imports the worker's RSA-2048 public SPKI key, encrypts the

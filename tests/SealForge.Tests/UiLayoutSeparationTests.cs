@@ -113,7 +113,7 @@ public class UiLayoutSeparationTests
             "/admin/jobs",
             "/admin/audit",
             "/admin/ldap-realms",
-            "/admin/token-review",
+            "/admin/tokens",
             "/admin/backup",
             "/admin/login-limits"
         };
@@ -201,7 +201,7 @@ public class UiLayoutSeparationTests
     [InlineData("Admin/LdapRealms/Index.razor")]
     [InlineData("Admin/SigningAssignments/Index.razor")]
     [InlineData("Admin/Jobs/Index.razor")]
-    [InlineData("Admin/TokenReview/Index.razor")]
+    [InlineData("Admin/Tokens/Index.razor")]
     public void AdminPage_DoesNotOverrideLayout(string relativePath)
     {
         var path = $"Components/Pages/{relativePath}";
@@ -210,6 +210,21 @@ public class UiLayoutSeparationTests
         var content = File.ReadAllText(fullPath);
         // Admin pages should NOT declare @layout — they inherit MainLayout from Routes.razor
         Assert.DoesNotContain("@layout", content);
+    }
+
+    [Fact]
+    public void LegacyTokenReviewRoute_RedirectsToTokens()
+    {
+        var content = File.ReadAllText(Path.Combine(RepoRoot, "src", "SealForge.Web", "Program.cs"));
+
+        Assert.Contains(
+            "app.MapGet(\"/admin/token-review\", () => Results.Redirect(\"/admin/tokens\", permanent: true))",
+            content,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            ".RequireAuthorization(AuthConstants.InteractiveAdminPolicy);",
+            content,
+            StringComparison.Ordinal);
     }
 
     // ── Routes.razor default layout is MainLayout ───────────

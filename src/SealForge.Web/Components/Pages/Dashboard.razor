@@ -202,7 +202,7 @@ else
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
                         @(_tokenStatus.Message ?? (_tokenStatus.TokenDetected ? _tokenStatus.TokenLabel ?? "Token detected." : "No hardware token detected."))
                     </MudText>
-                    <MudButton Href="/admin/token-review" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
+                    <MudButton Href="/admin/tokens" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
                         View details
                     </MudButton>
                 </div>

@@ -43,7 +43,7 @@ Warnings reported:
 
 When starting the worker, verify:
 
-1. **PIN availability** — production: the encrypted PIN blob exists in the `pin-store` volume (or the admin enters the PIN via Admin → Token Review); local dev with the legacy fallback: the PIN file is present at the configured path, owned by UID 1654 with mode 0400 (owner-read only).
+1. **PIN availability** — production: the encrypted PIN blob exists in the `pin-store` volume (or the admin enters the PIN via Admin → Tokens); local dev with the legacy fallback: the PIN file is present at the configured path, owned by UID 1654 with mode 0400 (owner-read only).
 2. **PKCS#11 module** is accessible at the configured path.
 3. **Jsign executable** is available and runnable.
 4. **Timestamp server** is reachable.
@@ -195,7 +195,7 @@ docker compose up -d sealforge-worker-jsign
 | Job fails immediately | PIN/PKCS#11 module missing | Worker logs |
 | `403` on download | Job not yet `ReadyForDownload` | Check job status |
 | Worker logs "permission denied" | PIN lease tmpfs permission issue (rare) | Check `/dev/shm/sealforge-leases` inside the worker |
-| Health page shows critical token warning | Token soft-locked | Admin UI → Token Review |
+| Health page shows critical token warning | Token soft-locked | Admin UI → Tokens |
 
 ## Monitoring
 

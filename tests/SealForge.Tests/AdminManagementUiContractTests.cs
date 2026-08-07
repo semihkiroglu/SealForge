@@ -14,7 +14,7 @@ public sealed class AdminManagementUiContractTests
         Assert.Contains("ticketStore.MarkVerified(refreshedPrincipal, verifiedAt)", content);
         Assert.Contains("ticketStore.Remove(httpContext.User)", content);
 
-        foreach (var pageName in new[] { "Users", "ApiClients", "SigningAssignments", "TokenReview" })
+        foreach (var pageName in new[] { "Users", "ApiClients", "SigningAssignments", "Tokens" })
         {
             var page = ReadAdminPage(pageName);
             Assert.Contains("@inject IAdminActionAuthorizationService AdminAuth", page);

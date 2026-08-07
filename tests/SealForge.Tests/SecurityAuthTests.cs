@@ -858,10 +858,10 @@ public class PageAccessProtectionTests
     }
 
     [Fact]
-    public void AdminTokenReviewPage_HasAuthorizeAttribute()
+    public void AdminTokensPage_HasAuthorizeAttribute()
     {
         var type = WebAssembly.GetTypes()
-            .FirstOrDefault(t => t.FullName == "SealForge.Web.Components.Pages.Admin.TokenReview.Index");
+            .FirstOrDefault(t => t.FullName == "SealForge.Web.Components.Pages.Admin.Tokens.Index");
         Assert.NotNull(type);
         Assert.Contains(type.GetCustomAttributes(true),
             a => a.GetType().Name.Contains("Authorize"));

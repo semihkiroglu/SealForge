@@ -56,7 +56,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
 > **PIN handling:** production does **not** require a PIN file. The PIN is
-> entered once in the Admin → Token Review UI and stored as a browser-encrypted
+> entered once in the Admin → Tokens UI and stored as a browser-encrypted
 > blob on the worker's `pin-store` volume. The plaintext
 > `token_pin` file flow was **removed** — there is no PIN file, no `secrets/`
 > mount, and no development fallback (see [PIN File Guide](pin-file-guide.md)).
@@ -162,7 +162,7 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
 > **PIN in production:** the production path stores only a
 > browser-encrypted PIN envelope. The operator enters the PIN once in the
-> Admin → Token Review page (WebCrypto → worker's RSA public key → encrypted
+> Admin → Tokens page (WebCrypto → worker's RSA public key → encrypted
 > blob on the `pin-store` volume). The plaintext `token_pin` file flow was
 > **removed** — no PIN file, no `secrets/` mount, no development fallback.
 
@@ -257,7 +257,7 @@ nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector 
 # 3. No secret files to create — the one-shot sealforge-secret-init service
 #    provisions INTERNAL_API_SECRET and sealforge_protector_key into the
 #    app-secrets volume on first start. (The PIN is never a file: enter it in
-#    Admin → Token Review; the worker stores the browser-encrypted blob.)
+#    Admin → Tokens; the worker stores the browser-encrypted blob.)
 
 > **Windows (Docker Desktop):** Run these deployment commands from the WSL
 > ext4 checkout, not PowerShell or `/mnt/c`. No secret files need to be
@@ -286,7 +286,7 @@ curl -k https://localhost/health
 
 > Local SoftHSM development uses the same stack with no override file:
 > `docker compose up -d --build`, then enter the SoftHSM token PIN once in
-> Admin → Token Review. See [Local Development & Debugging](development.md)
+> Admin → Tokens. See [Local Development & Debugging](development.md)
 > for the SoftHSM token setup steps.
 
 ### Production with a Physical USB Token (Docker Hub images)

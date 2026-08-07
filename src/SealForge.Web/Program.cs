@@ -627,6 +627,10 @@ app.MapHealthChecks("/health", new HealthCheckOptions
     }
 }).RequireApiScope(ApiScope.HealthRead);
 
+// Legacy Token Review route redirects to the consolidated Tokens page.
+app.MapGet("/admin/token-review", () => Results.Redirect("/admin/tokens", permanent: true))
+    .RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
+
 // Legacy route kept as a permanent redirect after Backup and Restore were consolidated.
 app.MapGet("/admin/db-restore", () => Results.Redirect("/admin/backup", permanent: true))
     .RequireAuthorization(AuthConstants.InteractiveAdminPolicy);
