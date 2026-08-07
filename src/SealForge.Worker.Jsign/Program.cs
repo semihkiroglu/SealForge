@@ -95,7 +95,7 @@ builder.Services.AddSingleton<JsignCommandBuilder>();
 // blobs and, when explicitly enabled, the owner-read-only PKCS#8 key are written
 // to the mounted store. The store is the ONLY secret-file lease provider:
 // the legacy plaintext token_pin file flow was removed — the browser-encrypted
-// blob (Token Review UI) is the single PIN provisioning path.
+// blob (Admin Tokens UI) is the single PIN provisioning path.
 var encryptedPinStoreOptions = new EncryptedPinStoreOptions
 {
     BlobPath = builder.Configuration["Worker:EncryptedPinStorePath"]

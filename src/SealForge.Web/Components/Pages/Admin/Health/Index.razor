@@ -176,7 +176,7 @@
         @* ── Token Health Group ────────────────────────────── *@
             <MudGrid Class="sf-health-grid" Spacing="3">
                 <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                    <MudPaper id="hardware-token-status" Class="@GetCardClass(TokenEntry)" Elevation="0"
                               data-testid="health-card-token">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenTokenDialogAsync())"

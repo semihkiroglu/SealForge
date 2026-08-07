@@ -133,8 +133,14 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("tokenPinHasInput", page);
         Assert.Contains("encryptPinFromInput", page);
         Assert.Contains("clearPinInput", page);
-        Assert.Contains("hardware-token-status", page);
+        Assert.Contains("/admin/health#hardware-token-status", page);
         Assert.Contains("AuditService.RecordAuditAsync", page);
+        Assert.Contains("KeyAccessStates", page);
+        Assert.Contains("ReEnableConfirmationPhrase", page);
+        Assert.Contains("AdminReEnable", page);
+        Assert.Contains("TokenReEnable", page);
+        Assert.Contains("tokens-locked-tokens", page);
+        Assert.DoesNotContain("HardwareTokenStatusCard", page);
     }
 
     private static string FindRepoFile(params string[] parts)
