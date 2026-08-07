@@ -935,22 +935,15 @@ html[data-theme-mode="light"] {
     overflow-y: auto;
 }
 
-/* Custom MudOverlay-based modals must render above MudDrawer/MudAppBar.
-   MudBlazor's default .mud-overlay z-index is 5 while the drawer/appbar sit at 10+,
-   which pushed our dialogs underneath the sidebar. 100 matches the MudDialogProvider level. */
+/* MudBlazor 9 z-index defaults (--mud-zindex-* CSS variables):
+   drawer 1100 < popover 1200 < appbar 1300 < dialog 1300 < dialog+overlay 1301
+   Custom MudOverlay components (MFA re-verification, user modals, API client
+   modals) use the bare .mud-overlay class (default z-index 5) — they need a
+   boost above the persistent drawer.  1400 clears every MudBlazor stacking level. */
 .mud-overlay {
-    z-index: 100;
+    z-index: 1400;
     height: 100vh; /* guarantee full-viewport overlay — without it an overlay
                       rendered inside the appbar collapses to the appbar box */
-}
-
-/* Overlays rendered inside the MudAppBar (e.g. the MFA re-verification modal)
-   are trapped in the appbar's stacking context. MudBlazor z-index defaults:
-   appbar 10 < drawer 12, so the drawer painted over the modal backdrop and the
-   sidebar showed no scrim. Lift the appbar above the drawer (but below the
-   dialog provider at 100) so appbar-hosted overlays cover the whole viewport. */
-.mud-appbar {
-    z-index: 20;
 }
 
 /* User Details modal — separate the tab header from the tab content. */
