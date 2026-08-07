@@ -118,6 +118,9 @@ services:
       # file: it lives only in the encrypted blob (pin-store volume) and the
       # short-lived RAM lease under /dev/shm.
       - ${PKCS11_DIR:-./pkcs11}:/usr/lib/pkcs11:ro
+      # Encrypted PIN blob store — named volume so the worker can write and
+      # chmod the encrypted envelope despite the read-only rootfs.
+      - pin-store:/var/lib/sealforge/pin
       # Shared internal API secret + SecretProtector key, provisioned by
       # sealforge-secret-init (read via AddKeyPerFile).
       - app-secrets:/run/sealforge-secrets:ro
@@ -260,6 +263,7 @@ volumes:
   ca-store:
   pcscd-socket:
   app-secrets:
+  pin-store:
 
 networks:
   sealforge:
