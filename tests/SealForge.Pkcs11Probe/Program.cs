@@ -72,7 +72,10 @@ internal static class Program
             new AuthenticodeVerificationOptions(),
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             serviceProvider.GetRequiredService<IServiceScopeFactory>(),
-            leaseProvider);
+            leaseProvider,
+            new WorkerTokenConfigurationResolver(
+                new JsignOptions { Pkcs11ModulePath = modulePath },
+                serviceProvider.GetRequiredService<IServiceScopeFactory>()));
 
         var status = await probe.GetStatusAsync();
         Console.WriteLine(JsonSerializer.Serialize(
