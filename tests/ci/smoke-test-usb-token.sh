@@ -165,8 +165,13 @@ case "$readers_output" in
 esac
 pass "worker sees at least one PC/SC reader through the sidecar"
 
-module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv PKCS11_MODULE 2>/dev/null || true)"
-[ -n "$module_path" ] || fail "PKCS11_MODULE is not configured"
+# Resolve the module path the same way the worker does: explicit env
+# (Worker__Pkcs11ModulePath / PKCS11_MODULE) first, then the in-image
+# default OpenSC module. An unset path is NOT "not configured" — the
+# scanner falls back to OpenSC.
+module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv Worker__Pkcs11ModulePath 2>/dev/null || true)"
+[ -n "$module_path" ] || module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv PKCS11_MODULE 2>/dev/null || true)"
+[ -n "$module_path" ] || module_path="/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
 "${compose[@]}" exec -T sealforge-worker-jsign test -r "$module_path" \
     || fail "PKCS#11 module is not readable at $module_path"
 
