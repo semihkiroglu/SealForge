@@ -48,13 +48,38 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 
-# OpenSC 0.27 (Ubuntu resolute) — SafeNet eToken 5110 JC / IDPrime 940 ATR
-# recognition. The noble package (0.25.0~rc1) reports "token not recognized"
-# for those tokens; 0.27.0~rc1 identifies them (verified Aug 2026).
-# Pinned to the resolute suite only; everything else stays on noble.
-RUN echo "deb http://archive.ubuntu.com/ubuntu resolute universe" > /etc/apt/sources.list.d/resolute.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends -t resolute opensc opensc-pkcs11 \
+# OpenSC 0.27.0-rc1 (source build) — SafeNet eToken 5110 JC / IDPrime 940 ATR
+# recognition. noble's opensc 0.25.0~rc1 reports "token not recognized" for
+# those tokens. The resolute .deb cannot be used on noble (requires
+# libssl3t64 >= 3.4 vs noble's OpenSSL 3.0), so build the release tarball
+# against noble's stable runtime deps (verified Aug 2026). Installed into
+# the multiarch libdir so the default OpenSC module path stays valid.
+ARG OPENSC_VERSION=0.27.0-rc1
+ARG OPENSC_SHA256=d94ff4f36696f4b474f0a055269d7a98ae0208af17c1481d8e3becd67ea5c2a7
+ARG TARGETARCH=amd64
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libtool \
+    pkg-config \
+    libpcsclite-dev \
+    libssl-dev \
+    && case "${TARGETARCH}" in \
+         arm64) OPENSC_TRIPLET=aarch64-linux-gnu ;; \
+         *) OPENSC_TRIPLET=x86_64-linux-gnu ;; \
+       esac \
+    && curl -fsSL -o /tmp/opensc.tar.gz \
+        "https://github.com/OpenSC/OpenSC/releases/download/${OPENSC_VERSION}/opensc-${OPENSC_VERSION}.tar.gz" \
+    && echo "${OPENSC_SHA256}  /tmp/opensc.tar.gz" | sha256sum -c - \
+    && tar xzf /tmp/opensc.tar.gz -C /tmp \
+    && cd /tmp/opensc-* \
+    && ./configure --prefix=/usr --libdir="/usr/lib/${OPENSC_TRIPLET}" \
+        --enable-pkcs11 --disable-zlib --disable-readline \
+        --disable-doc --disable-man \
+    && make -j"$(nproc)" \
+    && make install \
+    && cd / && rm -rf /tmp/opensc-* \
+    && apt-get purge -y build-essential libtool pkg-config libpcsclite-dev libssl-dev \
+    && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
