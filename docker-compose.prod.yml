@@ -11,7 +11,7 @@
 # Environment variables (set in .env or shell):
 #   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.3)
 #
-# REQUIRED secrets (fail-closed, SEC-W12):
+# REQUIRED secrets (fail-closed):
 #   POSTGRES_USER              — PostgreSQL superuser name (no dev default)
 #   POSTGRES_PASSWORD          — PostgreSQL superuser password (no dev default)
 #   WORKER_DB_PASSWORD         — least-privilege worker role password (no dev default)
@@ -71,7 +71,7 @@ services:
     image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
     build: !reset null
 
-  # Fail-closed secrets (SEC-W12): production refuses to start unless the
+  # Fail-closed secrets: production refuses to start unless the
   # operator supplies real credentials — the dev defaults in docker-compose.yml
   # are never acceptable here.
   postgres:

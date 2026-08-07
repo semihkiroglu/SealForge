@@ -87,7 +87,7 @@ public sealed record HardwareTokenStatusResponse(
     string? Message,
     DateTimeOffset CheckedAtUtc,
 
-    // ── New fields (GEN-103) ──────────────────────────────────
+    // ── New fields ──────────────────────────────────────────────
     bool PinConfigured = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? PinStorageMode = null,

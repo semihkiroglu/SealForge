@@ -2624,7 +2624,7 @@ public class AdminPasswordResetServiceTests
     }
 
     // ══════════════════════════════════════════════════════════════
-    // SEALFORGE-GEN-065: Regression — password reset preserves MFA and recovery codes
+    // SEALFORGE: Regression — password reset preserves MFA and recovery codes
     // ══════════════════════════════════════════════════════════════
 
     [Fact]

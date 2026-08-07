@@ -3,20 +3,20 @@
 ## Unreleased
 
 ### Added
-- **Add Token wizard (V2-001)**: Admin → Tokens now offers a 5-step MudStepper wizard (Connect → Detect → Select → PIN → Verify & Save). The Add Token button is always visible; V1's single-token limit is enforced at button level (disabled with tooltip when a token is selected). Token detection uses the live `/api/v1/token-slots` scan with per-token source library.
-- **Encrypted PIN store (PIN-001)**: The token PIN is encrypted in the browser (WebCrypto AES-256-GCM + RSA-OAEP-SHA256 with the worker's RSA-2048 public key) and stored as an encrypted blob on the worker `pin-store` volume. The worker materializes a short-lived owner-only lease under `/dev/shm/sealforge-leases` (tmpfs, zeroized on disposal). Legacy plaintext PIN files require the explicit `docker-compose.dev.yml` dev override.
-- **PIN lifecycle + admin approval (PIN-002)**: `token.pin_persist` runtime toggle (default off — per-restart key), `awaiting-admin-approval` job state, persisted PKCS#8 key with 0400 mode + atomic write + zeroize.
-- **Admin Tokens screen (TOKENCFG-002)**: operable token list, selection persisted to `runtime_config` (`WorkerTokenConfigurationResolver`: env > runtime_config), single-token UI constraint.
-- **Multi-lib PKCS#11 token scan (TOKENCFG-001)**: `/api/v1/token-slots` endpoint with child-process isolation, per-token source lib, serial→label dedupe, loaded-lib inventory.
-- **Runtime configuration service (SETTINGS-001)**: bounded `RuntimeConfigurationDefaults` catalog + Admin Settings page (`/admin/settings`) for Retention & Session Security thresholds with recommended defaults.
-- **Internal API shared-secret auth (SEC-W1W2)**: Web→worker status/PIN API authenticated with `INTERNAL_API_SECRET` (fail-closed `${VAR:?}` in compose; worker middleware returns 401 on mismatch). Bridge-only deployment invariant.
-- **Compose fail-closed secrets (SEC-W12)**: production compose aborts on missing `POSTGRES_USER`/`POSTGRES_PASSWORD`/`WORKER_DB_PASSWORD`.
-- **Lease startup sweep + cleanup telemetry (SEC-W4)**: stale lease sweep at worker startup; no silent failures.
+- **Add Token wizard**: Admin → Tokens now offers a 5-step MudStepper wizard (Connect → Detect → Select → PIN → Verify & Save). The Add Token button is always visible; V1's single-token limit is enforced at button level (disabled with tooltip when a token is selected). Token detection uses the live `/api/v1/token-slots` scan with per-token source library.
+- **Encrypted PIN store**: The token PIN is encrypted in the browser (WebCrypto AES-256-GCM + RSA-OAEP-SHA256 with the worker's RSA-2048 public key) and stored as an encrypted blob on the worker `pin-store` volume. The worker materializes a short-lived owner-only lease under `/dev/shm/sealforge-leases` (tmpfs, zeroized on disposal). Legacy plaintext PIN files require the explicit `docker-compose.dev.yml` dev override.
+- **PIN lifecycle + admin approval**: `token.pin_persist` runtime toggle (default off — per-restart key), `awaiting-admin-approval` job state, persisted PKCS#8 key with 0400 mode + atomic write + zeroize.
+- **Admin Tokens screen**: operable token list, selection persisted to `runtime_config` (`WorkerTokenConfigurationResolver`: env > runtime_config), single-token UI constraint.
+- **Multi-lib PKCS#11 token scan**: `/api/v1/token-slots` endpoint with child-process isolation, per-token source lib, serial→label dedupe, loaded-lib inventory.
+- **Runtime configuration service**: bounded `RuntimeConfigurationDefaults` catalog + Admin Settings page (`/admin/settings`) for Retention & Session Security thresholds with recommended defaults.
+- **Internal API shared-secret auth**: Web→worker status/PIN API authenticated with `INTERNAL_API_SECRET` (fail-closed `${VAR:?}` in compose; worker middleware returns 401 on mismatch). Bridge-only deployment invariant.
+- **Compose fail-closed secrets**: production compose aborts on missing `POSTGRES_USER`/`POSTGRES_PASSWORD`/`WORKER_DB_PASSWORD`.
+- **Lease startup sweep + cleanup telemetry**: stale lease sweep at worker startup; no silent failures.
 - **Automatic secret provisioning**: one-shot `sealforge-secret-init` service generates `INTERNAL_API_SECRET` and the SecretProtector key into the `app-secrets` named volume on first start — no host `secrets/` directory, no `openssl`/`chmod` steps (idempotent; existing secrets never replaced). Web and worker read them via `AddKeyPerFile` (`/run/sealforge-secrets`).
 - **Plaintext PIN file flow removed**: the legacy `token_pin` file, its `secrets/` bind mount, `docker-compose.dev.yml`, `Worker__AllowLegacyPinSecretFallback`, `Worker__PinSecretFilePath`, `PIN_FILE`, `SECRETS_DIR`, and the `PlainFileSecretProvider`/`LegacyFileSecretLeaseProvider`/`FallbackSecretFileLeaseProvider` adapters were deleted. The browser-encrypted PIN blob (Token Review UI → `pin-store` volume → short-lived `/dev/shm` lease) is now the single PIN path in dev and production alike. Physical-token smoke test takes the PIN via `SMOKE_PIN` env into a transient tmpfs lease, never a disk file.
 
 ### Changed
-- **Config surface cleanup (E-CLEANUP)**: `JSIGN_PATH` config removed — jsign path hardcoded in the worker image (`/usr/local/bin/jsign`); `pkcs11ModulePath` and timestamp URL shown read-only in health.
+- **Config surface cleanup**: `JSIGN_PATH` config removed — jsign path hardcoded in the worker image (`/usr/local/bin/jsign`); `pkcs11ModulePath` and timestamp URL shown read-only in health.
 - **`WORKER_CERT_THUMBPRINT` is now optional** — token selection happens in the Admin UI; the thumbprint only pins the certificate when set.
 - **Jsign 7.5** bundled in the worker image (was 6.0), pinned with SHA-256.
 - **Worker runs by default** in the base compose stack; only the physical-USB `pcscd` sidecar is profile-gated (`usb`).
@@ -24,8 +24,8 @@
 ### Security
 - **Centralized `AuditEvent` for token/key re-enable**: Token/key re-enable actions now create a sanitized, centralized `AuditEvent` with category `TokenReEnable`. Audit data includes admin user ID, key instance ID, and MFA freshness status — no sensitive data (PIN, PKCS#11 path, Jsign command line, private key material) is stored.
 - **Token/key re-enable requires fresh MFA**: Re-enable is gated behind MFA freshness verification (5-minute window per `AuthConstants.HighRiskActionMfaFreshnessWindow`).
-- **SWAP_DETECTED health warning (C1L)**: worker reads `/proc/swaps` on each status poll; host swap triggers an advisory health warning. Worker container swap blocked via `mem_limit` = `memswap_limit`.
-- **Security review W-package (W3/W6/W7/W8/W9/W11)**: fallback fail-closed, 400s on invalid input, file modes, DOM cleanup, legacy DTO removal, health fail-open fixes.
+- **SWAP_DETECTED health warning**: worker reads `/proc/swaps` on each status poll; host swap triggers an advisory health warning. Worker container swap blocked via `mem_limit` = `memswap_limit`.
+- **Security review hardening**: fallback fail-closed, 400s on invalid input, file modes, DOM cleanup, legacy DTO removal, health fail-open fixes.
 
 ### Documentation
 - **Admin recovery docs hash wording corrected**: `docs/operations.md` no longer claims raw SHA-256 for password reset code hashing. The docs now correctly reference ASP.NET Core `PasswordHasher` (cryptographic hash with per-entry salt).

@@ -23,7 +23,7 @@ success.
 
 | Docker available | Meaning |
 |-----------------|---------|
-| Yes | Full verification can run. All ~1430 tests pass (1428 on main, 1430 with the V2-001 wizard UI tests). |
+| Yes | Full verification can run. All ~1430 tests pass (1428 on main, 1430 with the wizard UI tests). |
 | No | Full verification is NOT VERIFIED. Developers may run unit-only subsets, but this is not release-grade. |
 
 CI is not required for local full verification — local Docker is sufficient.
