@@ -48,6 +48,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 
+# OpenSC 0.27 (Ubuntu resolute) — SafeNet eToken 5110 JC / IDPrime 940 ATR
+# recognition. The noble package (0.25.0~rc1) reports "token not recognized"
+# for those tokens; 0.27.0~rc1 identifies them (verified Aug 2026).
+# Pinned to the resolute suite only; everything else stays on noble.
+RUN echo "deb http://archive.ubuntu.com/ubuntu resolute universe" > /etc/apt/sources.list.d/resolute.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends -t resolute opensc opensc-pkcs11 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Jsign version pinning — see https://github.com/ebourg/jsign/releases
 ARG JSIGN_VERSION=7.5
 ARG JSIGN_SHA256=602a51c3545a6dc4fb99bd2ea7152b26d1345916d0c93ddfbd5936cb735af91c
