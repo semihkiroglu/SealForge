@@ -151,8 +151,12 @@ it; an unset path is reported as *"module not configured"*.
   signature).
 - **Open-source option:** [OpenSC](https://github.com/OpenSC/OpenSC) provides a
   PKCS#11 module (`opensc-pkcs11.so`) that supports many smart cards and USB
-  tokens (`apt install opensc`). We point to it as a convenience only and take
-  **no responsibility** for third-party modules or their vendors.
+  tokens. The worker image already ships the `opensc-pkcs11` package, so on
+  Docker-based deployments no host installation is needed — set
+  `PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so` (or copy it into
+  `./pkcs11/` and use `/usr/lib/pkcs11/opensc-pkcs11.so`). We point to it as a
+  convenience only and take **no responsibility** for third-party modules or
+  their vendors.
 - **Commercial middleware:** compatibility depends on the operator-supplied
   module; SealForge does not bundle, name, or endorse any vendor module.
 
