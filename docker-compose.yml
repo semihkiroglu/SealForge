@@ -176,7 +176,7 @@ services:
       - no-new-privileges:true
     logging: *default-logging
 
-  # One-shot secret provisioning (SEC-W1W2 / SecretProtector). Runs as root
+  # One-shot secret provisioning (SecretProtector). Runs as root
   # ONLY here; the Web and worker images have no root path. Creates the shared
   # app-secrets volume contents (internal API secret + SecretProtector key)
   # before Web/worker start. Idempotent — existing secrets are never replaced.

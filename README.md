@@ -77,8 +77,8 @@ configured PKCS#11 provider.
 
 ## Quick Start
 
-> **Zero manual secrets:** `INTERNAL_API_SECRET` (Web→worker internal API,
-> SEC-W1W2) and the SecretProtector key are **provisioned automatically** by
+> **Zero manual secrets:** `INTERNAL_API_SECRET` (Web→worker internal API)
+> and the SecretProtector key are **provisioned automatically** by
 > the one-shot `sealforge-secret-init` service on first start. No `openssl`,
 > no `mkdir`, no `chmod` — just `cp .env.example .env` and `up`.
 
@@ -87,7 +87,7 @@ configured PKCS#11 provider.
 cp .env.example .env
 # 2. Edit .env — only what actually differs for your machine:
 #    PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so   (SoftHSM dev) — or your vendor module
-#    WORKER_CERT_THUMBPRINT=<thumbprint>             (optional since TOKENCFG-002; UI token selection works without it)
+#    WORKER_CERT_THUMBPRINT=<thumbprint>             (optional; UI token selection works without it)
 
 # 3. SoftHSM local dev (no hardware token):
 #    a) Install on the host: sudo apt-get install softhsm2 opensc

@@ -179,7 +179,7 @@ secret and the SecretProtector key are provisioned automatically by the
 one-shot `sealforge-secret-init` service into the `app-secrets` named volume
 (`/run/sealforge-secrets`), mounted read-only into Web and worker. The PIN is
 never a plaintext file: production deployments use the browser-encrypted
-blob in the `pin-store` volume (PIN-001); the legacy `PIN_FILE` path and its
+blob in the `pin-store` volume; the legacy `PIN_FILE` path and its
 fallback were removed.
 The trust input accepts only
 reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the

@@ -1009,7 +1009,7 @@ html[data-theme-mode="light"] {
     }
 }
 
-/* Health card details dialog — no DialogActions anymore (GEN-137), so give the
+/* Health card details dialog — no DialogActions anymore, so give the
    content extra bottom breathing room instead of hugging the dialog edge. */
 .sf-health-details-dialog .mud-dialog-content {
     padding-bottom: 28px;

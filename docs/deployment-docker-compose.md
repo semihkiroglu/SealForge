@@ -57,7 +57,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 > **PIN handling:** production does **not** require a PIN file. The PIN is
 > entered once in the Admin → Token Review UI and stored as a browser-encrypted
-> blob on the worker's `pin-store` volume (PIN-001/002). The plaintext
+> blob on the worker's `pin-store` volume. The plaintext
 > `token_pin` file flow was **removed** — there is no PIN file, no `secrets/`
 > mount, and no development fallback (see [PIN File Guide](pin-file-guide.md)).
 
@@ -147,7 +147,7 @@ PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # path to your PKCS#11 module
 # PKCS11_SLOT=0                              # optional slot ID; auto-detected when empty
 # PKCS11_CONFIG=/usr/lib/pkcs11/pkcs11.cfg   # optional SunPKCS11 config file
 # WORKER_CERT_LABEL=your-certificate-label   # optional PKCS#11 CKA_LABEL
-# WORKER_CERT_THUMBPRINT=ABC123DEF456        # optional since TOKENCFG-002 — token selection
+# WORKER_CERT_THUMBPRINT=ABC123DEF456        # optional — token selection
                                               # happens in the Admin UI; thumbprint only pins
                                               # the certificate when set
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
@@ -160,7 +160,7 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 # SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
 ```
 
-> **PIN in production:** since PIN-001, the production path stores only a
+> **PIN in production:** the production path stores only a
 > browser-encrypted PIN envelope. The operator enters the PIN once in the
 > Admin → Token Review page (WebCrypto → worker's RSA public key → encrypted
 > blob on the `pin-store` volume). The plaintext `token_pin` file flow was

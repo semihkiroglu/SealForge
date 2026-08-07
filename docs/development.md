@@ -239,7 +239,7 @@ Key overrides explained:
   `PKCS11_DIR`; `PKCS11_DIR=/usr/lib/softhsm` mounts the host's SoftHSM dir
   there)
 - `WORKER_CERT_THUMBPRINT` — SHA-1 fingerprint from the SoftHSM certificate (no colons).
-  Optional since TOKENCFG-002: token selection happens in the Admin UI
+  Optional: token selection happens in the Admin UI
   (Admin → Tokens); the thumbprint only pins the certificate when set.
 - `PIN_FILE` — removed. The plaintext PIN-file flow (and its `secrets/token_pin`
   bind mount) was deleted; the browser-encrypted blob is the only PIN path.
@@ -717,11 +717,11 @@ keys (see §B).
 |---|---|---|---|
 | `PKCS11_MODULE` | No | _(none — user supplies)_ | Path to your PKCS#11 shared library (SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`; any vendor module you supply). Empty → health reports "module not configured" |
 | `PKCS11_EXTRA_LIBS` | No | _(empty)_ | Additional container-side PKCS#11 libraries, separated by comma, semicolon, or newline; scanned with the OpenSC default |
-| `WORKER_CERT_THUMBPRINT` | No (since TOKENCFG-002) | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Optional — token selection happens in the Admin UI; when set, pins the certificate |
+| `WORKER_CERT_THUMBPRINT` | No (optional) | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Optional — token selection happens in the Admin UI; when set, pins the certificate |
 | `WORKER_CERT_LABEL` | No | *(empty)* | Optional PKCS#11 `CKA_LABEL` passed to Jsign as `--alias` |
 | `PKCS11_SLOT` | No | *(empty)* | Optional slot ID; worker auto-detects the first token-present slot when empty |
 | `PKCS11_CONFIG` | No | *(empty)* | Optional deployer-provided SunPKCS11 config file; worker generates one from module/slot when unset |
-| `PIN_FILE` | — (removed) | — | No | **Removed** — the plaintext PIN-file flow was deleted; the browser-encrypted blob (PIN-001) is the only PIN path |
+| `PIN_FILE` | — (removed) | — | No | **Removed** — the plaintext PIN-file flow was deleted; the browser-encrypted blob is the only PIN path |
 | `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
 
 #### Worker — Host Mount Directories
@@ -785,7 +785,7 @@ injects most of them automatically from the `A` shorthand above.
 |---|---|---|---|---|
 | `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | — (worker has no fallback — compose sets it) | **Yes** | PostgreSQL connection string |
 | `Worker:Pkcs11ModulePath` / `Worker__Pkcs11ModulePath` | `PKCS11_MODULE` | — (empty → "module not configured") | No | PKCS#11 module path |
-| `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | — | No | SHA-1 certificate thumbprint; optional since TOKENCFG-002 (UI token selection) |
+| `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | — | No | SHA-1 certificate thumbprint; optional (UI token selection) |
 | `Worker:CertificateLabel` / `Worker__CertificateLabel` | `WORKER_CERT_LABEL` | — | No | PKCS#11 `CKA_LABEL` used as Jsign `--alias` |
 | `Worker:Pkcs11Slot` / `Worker__Pkcs11Slot` | `PKCS11_SLOT` | — | No | Slot ID; auto-detected when empty |
 | `Worker:Pkcs11ConfigPath` / `Worker__Pkcs11ConfigPath` | `PKCS11_CONFIG` | — | No | Optional SunPKCS11 config; generated when unset |
