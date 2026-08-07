@@ -16,7 +16,8 @@
 #        usbipd bind --busid <BUSID>
 #   2. PowerShell, attach after every reboot/physical detach:
 #        usbipd attach --wsl --busid <BUSID>
-#   3. In the Docker-integrated WSL distro (checkout must be on WSL ext4):
+#   3. In the Docker-integrated WSL distro (checkout must be on WSL ext4 —
+#      NTFS bind mounts do not preserve the UID/mode contract):
 #        lsusb
 #        docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
 #        tests/ci/smoke-test-usb-token.sh

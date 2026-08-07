@@ -484,11 +484,12 @@ relative mounts are resolved from the Linux side.
    While attached, Windows cannot use the device. The bind is persistent, but
    the attach must be repeated after reboot or a physical detach.
 
-3. Enter the Docker-integrated WSL distribution, verify the device, and
-   configure the PKCS#11 module. No host-side module installation is required
-   for the common case: the worker image already ships `opensc-pkcs11`, so
-   most CCID-compatible tokens work by pointing at the module inside the
-   container (no `./pkcs11` mount needed):
+3. Enter the Docker-integrated WSL distribution and verify the device. The
+   default PKCS#11 module is OpenSC (`opensc-pkcs11.so`), already installed
+   inside the worker image — leave `PKCS11_MODULE` **unset** in `.env`. Only a
+   vendor-specific module needs configuration: place the `.so` in `./pkcs11/`
+   and set `PKCS11_MODULE=/usr/lib/pkcs11/<vendor>.so` (see the Linux host
+   procedure, step 3). A Windows `.dll` is never usable here.
 
    ```powershell
    wsl -d Ubuntu
@@ -497,11 +498,6 @@ relative mounts are resolved from the Linux side.
    ```bash
    lsusb
    test -d /dev/bus/usb
-   # .env:  PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so
-   #        PKCS11_DIR=./pkcs11   (only needed for a vendor module)
-   # For a vendor-specific module, place it at ./pkcs11/your-module.so and
-   # set PKCS11_MODULE=/usr/lib/pkcs11/your-module.so instead — see the
-   # Linux host procedure, step 3. A Windows .dll is never usable here.
    docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
    tests/ci/smoke-test-usb-token.sh
    ```
