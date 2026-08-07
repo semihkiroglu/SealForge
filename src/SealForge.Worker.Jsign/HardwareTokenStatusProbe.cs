@@ -23,6 +23,7 @@ public sealed class HardwareTokenStatusProbe
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
     private readonly ISwapDetector _swapDetector;
+    private readonly WorkerTokenConfigurationResolver _configurationResolver;
 
     public HardwareTokenStatusProbe(
         JsignOptions options,
@@ -30,6 +31,7 @@ public sealed class HardwareTokenStatusProbe
         IHttpClientFactory httpClientFactory,
         IServiceScopeFactory scopeFactory,
         ISecretFileLeaseProvider secretFileLeaseProvider,
+        WorkerTokenConfigurationResolver configurationResolver,
         ISwapDetector? swapDetector = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -38,6 +40,8 @@ public sealed class HardwareTokenStatusProbe
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _secretFileLeaseProvider = secretFileLeaseProvider
             ?? throw new ArgumentNullException(nameof(secretFileLeaseProvider));
+        _configurationResolver = configurationResolver
+            ?? throw new ArgumentNullException(nameof(configurationResolver));
         _swapDetector = swapDetector ?? new ProcSwapsDetector();
     }
 
@@ -45,6 +49,20 @@ public sealed class HardwareTokenStatusProbe
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Refresh the runtime token selection (env/DB) before evaluating the
+        // module path — the Admin UI persists the selection to the DB and the
+        // status probe must observe it without a worker restart. A DB outage
+        // must not kill the status endpoint: fall back to the last known
+        // configuration.
+        try
+        {
+            await _configurationResolver.RefreshAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Keep the current options; status still reports module/PIN state.
+        }
 
         var moduleConfigured = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath);
         var configuredThumbprint = NormalizeThumbprint(_options.CertificateThumbprint);

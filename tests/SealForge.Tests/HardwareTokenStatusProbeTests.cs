@@ -23,7 +23,8 @@ public sealed class HardwareTokenStatusProbeTests
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
         return new HardwareTokenStatusProbe(
             options, verificationOptions, httpFactory, scopeFactory,
-            leaseProvider ?? CreateEmptyPinStore());
+            leaseProvider ?? CreateEmptyPinStore(),
+            new WorkerTokenConfigurationResolver(options, scopeFactory));
     }
 
     /// <summary>Creates an EncryptedPinStore with no blob — the encrypted
