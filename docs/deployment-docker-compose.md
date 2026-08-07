@@ -457,7 +457,10 @@ The signing worker must never receive `/dev/bus/usb` directly.
 Use Docker Desktop in Linux-container mode with the WSL 2 backend. Enable
 Docker Desktop's WSL integration for the Linux distribution from which Compose
 will be run. Run the Compose command **inside that WSL distribution**, so
-`/dev/bus/usb` is the Linux device tree seen by Docker.
+`/dev/bus/usb` is the Linux device tree seen by Docker. The repository
+checkout must also live on the WSL ext4 filesystem (e.g. `~/SealForge`), not
+on a Windows drive (`/mnt/c/...`) — the USB device mapping and Compose
+relative mounts are resolved from the Linux side.
 
 1. In an elevated PowerShell window, install `usbipd-win`, identify the token,
    and bind it once:
@@ -469,18 +472,23 @@ will be run. Run the Compose command **inside that WSL distribution**, so
    ```
 
 2. Attach the bound device to WSL 2. This command does not require elevation
-   after the one-time bind:
+   after the one-time bind. The attach targets the *default* WSL distribution;
+   if your Docker-integrated distro is not the default, name it explicitly:
 
    ```powershell
    usbipd attach --wsl --busid <BUSID>
+   usbipd attach --wsl --distro Ubuntu --busid <BUSID>   # non-default distro
    usbipd list
    ```
 
    While attached, Windows cannot use the device. The bind is persistent, but
    the attach must be repeated after reboot or a physical detach.
 
-3. Enter the Docker-integrated WSL distribution and verify the device before
-   starting Compose:
+3. Enter the Docker-integrated WSL distribution, verify the device, and
+   configure the PKCS#11 module. No host-side module installation is required
+   for the common case: the worker image already ships `opensc-pkcs11`, so
+   most CCID-compatible tokens work by pointing at the module inside the
+   container (no `./pkcs11` mount needed):
 
    ```powershell
    wsl -d Ubuntu
@@ -489,7 +497,11 @@ will be run. Run the Compose command **inside that WSL distribution**, so
    ```bash
    lsusb
    test -d /dev/bus/usb
-   docker info
+   # .env:  PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so
+   #        PKCS11_DIR=./pkcs11   (only needed for a vendor module)
+   # For a vendor-specific module, place it at ./pkcs11/your-module.so and
+   # set PKCS11_MODULE=/usr/lib/pkcs11/your-module.so instead — see the
+   # Linux host procedure, step 3. A Windows .dll is never usable here.
    docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
    tests/ci/smoke-test-usb-token.sh
    ```
