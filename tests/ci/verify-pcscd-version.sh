@@ -2,91 +2,114 @@
 set -Eeuo pipefail
 
 # Verify the worker image contains the pinned pcsc-lite version.
-# Requires Docker. Skips gracefully when Docker is unavailable.
+# Requires Docker. Fails when Docker is unavailable — version
+# verification is mandatory; silently skipping defeats its purpose.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 WORKER_IMAGE="${SEALFORGE_WORKER_IMAGE:-sealforge-worker-hotplug:test}"
+MINIMUM_VERSION="2.4.1"
+PINNED_VERSION="${SEALFORGE_PCSCD_PINNED_VERSION:-2.4.1}"
+readonly DOCKER_TIMEOUT=30
 
-fail() {
-    printf 'FAIL: %s\n' "$1" >&2
-    exit 1
-}
-
-pass() {
-    printf 'PASS: %s\n' "$1"
-}
-
-# ── Docker availability check ──
+# ── Docker availability ──
 
 if ! command -v docker >/dev/null 2>&1; then
-    printf 'SKIP: docker CLI is not installed\n'
-    exit 0
+    printf 'FAIL: docker CLI is not installed\n' >&2
+    exit 1
 fi
 
 if ! docker info >/dev/null 2>&1; then
-    printf 'SKIP: Docker Engine is not reachable\n'
-    exit 0
+    printf 'FAIL: Docker Engine is not reachable\n' >&2
+    exit 1
 fi
 
 # ── Check if the test image exists ──
 
 if ! docker image inspect "$WORKER_IMAGE" >/dev/null 2>&1; then
-    printf 'SKIP: worker test image %s is not available\n' "$WORKER_IMAGE"
-    exit 0
+    printf 'FAIL: worker test image %s is not available\n' "$WORKER_IMAGE" >&2
+    exit 1
 fi
 
-# ── Assert pcsc-lite version ──
+# ── Cleanup trap ──
 
-MINIMUM_VERSION="2.4.1"
-PINNED_VERSION="${SEALFORGE_PCSCD_PINNED_VERSION:-2.4.1}"
-
-version_output="$(docker run --rm "$WORKER_IMAGE" pcscd --version 2>&1)" || {
-    printf 'SKIP: could not run pcscd --version in image %s\n' "$WORKER_IMAGE"
-    exit 0
+cleanup() {
+    # Kill any dangling docker run spawned under timeout
+    if [[ -n "${version_pid:-}" ]] && kill -0 "$version_pid" 2>/dev/null; then
+        kill "$version_pid" 2>/dev/null || true
+    fi
 }
+trap cleanup EXIT
 
-# Extract version: pcsc-lite version X.Y.Z
+# ── Run pcscd --version inside the image ──
+
+# The image ENTRYPOINT is the .NET worker, so pcscd must be invoked
+# explicitly via --entrypoint. pcscd lives at /usr/local/sbin (source build).
+version_output=""
+if version_output="$(timeout "$DOCKER_TIMEOUT" \
+    docker run --rm \
+        --entrypoint /usr/local/sbin/pcscd \
+        "$WORKER_IMAGE" \
+        --version 2>&1)"; then
+    : # captured in version_output
+else
+    rc=$?
+    if (( rc == 124 )); then
+        printf 'FAIL: pcscd --version timed out after %ss\n' "$DOCKER_TIMEOUT" >&2
+    else
+        printf 'FAIL: could not run pcscd --version (exit %d): %s\n' "$rc" "$version_output" >&2
+    fi
+    exit 1
+fi
+
+# ── Parse version ──
+
 detected_version="$(printf '%s\n' "$version_output" | grep -oP 'pcsc-lite version \K[0-9]+\.[0-9]+\.[0-9]+' || true)"
 
 if [[ -z "$detected_version" ]]; then
-    fail "could not parse pcsc-lite version from: $version_output"
+    printf 'FAIL: could not parse pcsc-lite version from output:\n%s\n' "$version_output" >&2
+    exit 1
 fi
 
-pass "pcsc-lite detected version: $detected_version"
+printf 'PASS: pcsc-lite detected version: %s\n' "$detected_version"
 
-# Check minimum version
-if printf '%s\n%s\n' "$MINIMUM_VERSION" "$detected_version" | sort -V -C 2>/dev/null; then
-    # minimum <= detected
-    :
-else
-    # Use simple comparison if sort -V unavailable
-    min_major="${MINIMUM_VERSION%%.*}"
-    det_major="${detected_version%%.*}"
-    min_minor="${MINIMUM_VERSION#*.}"; min_minor="${min_minor%%.*}"
-    det_minor="${detected_version#*.}"; det_minor="${det_minor%%.*}"
-    min_patch="${MINIMUM_VERSION##*.}"
-    det_patch="${detected_version##*.}"
+# ── Version comparison ──
 
-    if (( det_major > min_major )) ||
-       (( det_major == min_major && det_minor > min_minor )) ||
-       (( det_major == min_major && det_minor == min_minor && det_patch >= min_patch )); then
-        :
-    else
-        fail "pcsc-lite $detected_version is below minimum $MINIMUM_VERSION"
+compare_versions() {
+    local a_major="${1%%.*}"; local a_rest="${1#*.}"
+    local a_minor="${a_rest%%.*}"; local a_patch="${a_rest##*.}"
+
+    local b_major="${2%%.*}"; local b_rest="${2#*.}"
+    local b_minor="${b_rest%%.*}"; local b_patch="${b_rest##*.}"
+
+    if (( a_major != b_major )); then
+        (( a_major > b_major )) && return 0 || return 1
     fi
+    if (( a_minor != b_minor )); then
+        (( a_minor > b_minor )) && return 0 || return 1
+    fi
+    (( a_patch >= b_patch )) && return 0 || return 1
+}
+
+if compare_versions "$detected_version" "$MINIMUM_VERSION"; then
+    printf 'PASS: pcsc-lite %s meets minimum %s\n' "$detected_version" "$MINIMUM_VERSION"
+else
+    printf 'FAIL: pcsc-lite %s is below minimum %s\n' "$detected_version" "$MINIMUM_VERSION" >&2
+    exit 1
 fi
 
-pass "pcsc-lite $detected_version meets minimum $MINIMUM_VERSION"
+# ── Pinned version check ──
 
-# Check pinned version if exact match required
 if [[ "$detected_version" == "$PINNED_VERSION" ]]; then
-    pass "pcsc-lite version matches pinned version $PINNED_VERSION"
+    printf 'PASS: pcsc-lite version matches pinned version %s\n' "$PINNED_VERSION"
 elif [[ -n "${SEALFORGE_PCSCD_EXACT_PIN:-}" ]]; then
-    fail "pcsc-lite $detected_version does not match exact pinned version $PINNED_VERSION"
+    printf 'FAIL: pcsc-lite %s does not match exact pinned version %s\n' \
+        "$detected_version" "$PINNED_VERSION" >&2
+    exit 1
 else
-    pass "pcsc-lite exact pin not required ($detected_version >= $MINIMUM_VERSION)"
+    printf 'PASS: pcsc-lite exact pin not required (%s >= %s)\n' \
+        "$detected_version" "$MINIMUM_VERSION"
 fi
 
 printf '%s\n' 'pcsc-lite version verification passed.'

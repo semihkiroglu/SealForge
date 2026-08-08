@@ -53,22 +53,37 @@ hardware token untouched, and surfaces `PIN_REQUIRED_REENTRY` in the worker
 status/health warnings. The administrator must enter the PIN again in Token
 Review before signing can proceed.
 
-## pcscd Restart Semantics
+## PC/SC Reader Rescan and Restart Semantics
 
 The PC/SC daemon lifecycle affects PIN availability differently depending on
-whether the worker is idle or actively signing.
+whether the worker is idle or actively signing, and whether a hotplug-driven
+in-place rescan or a full container restart is performed.
 
-### Idle worker, pcscd restarted
+### Idle worker, SIGUSR1 in-place rescan
 
-When the worker has no active signing job and pcscd is restarted (either by the
-hotplug helper's `SIGUSR1` rescan or a direct container restart), the encrypted
-PIN blob and the worker's process-local RSA key survive. If the blob is
-unexpired and the keypair matches, PIN availability is preserved. The next
-signing job will open a fresh PC/SC context and authenticate normally.
+When the worker has no active signing job and the hotplug helper sends
+`SIGUSR1` to the pcscd sidecar, pcscd performs an in-daemon reader rescan
+**without restarting**. The pcscd process, all active PC/SC client contexts,
+the encrypted PIN blob, and the worker's process-local RSA key survive
+unchanged. If the blob is unexpired and the keypair matches, PIN availability
+is preserved. The next signing job will open a fresh PC/SC context and
+authenticate normally.
 
-### Active signing, pcscd restarted
+This is the preferred hotplug path — no session loss, no PIN re-entry.
 
-If pcscd restarts while a signing operation is in progress:
+### Idle worker, container restart
+
+When the pcscd container is restarted (e.g. `docker compose restart --no-deps
+sealforge-pcscd`), the pcscd process terminates and restarts, invalidating
+all existing PC/SC client contexts. The encrypted PIN blob and the worker's
+process-local RSA key survive the restart as long as the worker container
+itself is **not** restarted. PIN availability is preserved. The next signing
+job will open a fresh PC/SC context against the new pcscd process and
+authenticate normally.
+
+### Active signing, pcscd restarted (container restart only)
+
+If the pcscd container restarts while a signing operation is in progress:
 - the active PC/SC client context is invalidated
 - PKCS#11 preflight or Jsign signing fails
 - the pipeline soft-locks key access, zeroizes the encrypted PIN blob, and
@@ -78,6 +93,9 @@ If pcscd restarts while a signing operation is in progress:
 
 This is fail-closed behavior: no output is released without successful
 signing, timestamping, and verification.
+
+The in-place SIGUSR1 rescan does **not** trigger any of these risks — pcscd
+continues running throughout, so active PC/SC contexts remain valid.
 
 ### Ephemeral worker-key (default, `token.pin_persist=false`)
 

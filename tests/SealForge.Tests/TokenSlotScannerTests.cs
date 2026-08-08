@@ -334,6 +334,77 @@ public sealed class TokenSlotScannerTests
         }
     }
 
+    [Fact]
+    public async Task StaleSocket_ReturnsConnectionFailed_NotReachable()
+    {
+        // This test exercises the real libpcsclite SCardEstablishContext probe
+        // against a stale Unix socket (inode exists, no listener). Requires
+        // libpcsclite.so.1 on the host.
+        if (!OperatingSystem.IsLinux())
+            return; // Test environment: Windows/macOS — not applicable.
+
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-stale-socket-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        // Create a stale Unix domain socket: bind, close immediately.
+        // Using Python to create the socket because .NET Socket.Dispose()
+        // removes the Unix socket file on Linux.
+        var socketPath = Path.Combine(root, "pcscd.comm");
+        var result = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "python3",
+            Arguments = $"-c \"import socket; s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.bind('{socketPath}'); s.close()\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        })!;
+        result.WaitForExit();
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Failed to create stale socket: {result.StandardError.ReadToEnd()}");
+        Assert.True(File.Exists(socketPath), "Stale socket file should exist on disk.");
+
+        var modulePath = Path.Combine(root, "libstale.so");
+        await File.WriteAllTextAsync(modulePath, "fixture");
+
+        var previousEnv = Environment.GetEnvironmentVariable("PCSCLITE_CSOCK_NAME");
+        try
+        {
+            Environment.SetEnvironmentVariable("PCSCLITE_CSOCK_NAME", socketPath);
+
+            var fakeChild = new FakeChildProcess(new Dictionary<string, Pkcs11ChildScanResponse>(
+                StringComparer.OrdinalIgnoreCase)
+            {
+                [Path.GetFullPath(modulePath)] = Loaded(
+                    new TokenSlotInfo(
+                        1, "StaleToken", "SERIAL-STALE", "Vendor",
+                        modulePath, null, null, TokenSlotStatus.Operable))
+            });
+
+            // Use the REAL LibPcscReachabilityProbe (no fake).
+            // A stale socket (inode exists but no listener) must produce
+            // ConnectionFailed, NOT Reachable.
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions { Pkcs11ExtraLibs = modulePath },
+                new ServiceCollection().BuildServiceProvider()
+                    .GetRequiredService<IServiceScopeFactory>(),
+                fakeChild,
+                modulePath,
+                pcscReachabilityProbe: null); // null → uses real LibPcscReachabilityProbe
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(
+                PcscDiagnosticStatus.ConnectionFailed,
+                response.PcscDiagnostic);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PCSCLITE_CSOCK_NAME", previousEnv);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static Pkcs11TokenSlotScanner CreateScanner(
         JsignOptions options,
         IPkcs11TokenSlotChildProcess childProcess,
