@@ -213,18 +213,11 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void LegacyTokenReviewRoute_RedirectsToTokens()
+    public void LegacyTokenReviewRoute_IsRemoved()
     {
         var content = File.ReadAllText(Path.Combine(RepoRoot, "src", "SealForge.Web", "Program.cs"));
 
-        Assert.Contains(
-            "app.MapGet(\"/admin/token-review\", () => Results.Redirect(\"/admin/tokens\", permanent: true))",
-            content,
-            StringComparison.Ordinal);
-        Assert.Contains(
-            ".RequireAuthorization(AuthConstants.InteractiveAdminPolicy);",
-            content,
-            StringComparison.Ordinal);
+        Assert.DoesNotContain("/admin/token-review", content, StringComparison.Ordinal);
     }
 
     // ── Routes.razor default layout is MainLayout ───────────
