@@ -46,6 +46,13 @@ public sealed class InternalApiAuthMiddlewareTests : IAsyncDisposable
 
         app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
         app.MapGet("/api/v1/token-status", () => Results.Ok(new { status = "ok" }));
+        app.MapGet("/api/v1/token-slots", () => Results.Ok(new
+        {
+            tokens = Array.Empty<object>(),
+            loadedLibraries = Array.Empty<object>(),
+            checkedAtUtc = DateTimeOffset.UtcNow,
+            pcscDiagnostic = "SocketMissing"
+        }));
         app.MapGet("/api/v1/pin/public-key", () => Results.Ok("public-key-pem"));
         app.MapPut("/api/v1/pin/blob", () => Results.Ok());
         app.MapDelete("/api/v1/pin/blob", () => Results.Ok());
@@ -203,6 +210,48 @@ public sealed class InternalApiAuthMiddlewareTests : IAsyncDisposable
 
         // Not mapped → 404, but NOT 401 (middleware passed through).
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TokenSlotsEndpoint_WithCorrectSecret_Returns200AndDiagnosticsField()
+    {
+        _app = await GetAppAsync(CorrectSecret);
+        var client = GetClient(_app);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/token-slots");
+        request.Headers.TryAddWithoutValidation("X-Sealforge-Internal", CorrectSecret);
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("pcscDiagnostic", body);
+        Assert.Contains("tokens", body);
+        Assert.Contains("loadedLibraries", body);
+    }
+
+    [Fact]
+    public async Task TokenSlotsEndpoint_WithWrongSecret_Returns401()
+    {
+        _app = await GetAppAsync(CorrectSecret);
+        var client = GetClient(_app);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/token-slots");
+        request.Headers.TryAddWithoutValidation("X-Sealforge-Internal", WrongSecret);
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TokenSlotsEndpoint_MissingHeader_Returns401()
+    {
+        _app = await GetAppAsync(CorrectSecret);
+        var client = GetClient(_app);
+
+        using var response = await client.GetAsync("/api/v1/token-slots");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     public async ValueTask DisposeAsync()

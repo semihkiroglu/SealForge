@@ -654,14 +654,94 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
     }
 
     [Fact]
+    public async Task NotApplicable_ShowsGenericFallbackGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: Array.Empty<Pkcs11LibraryInventory>(),
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.NotApplicable);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
+
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("No token was detected", cut.Markup);
+        });
+
+        // No raw enum values rendered
+        Assert.DoesNotContain("NotApplicable", cut.Markup);
+        // No socket paths
+        Assert.DoesNotContain("pcscd.comm", cut.Markup);
+        Assert.DoesNotContain("/run/pcscd", cut.Markup);
+    }
+
+    [Fact]
+    public async Task Unknown_ShowsGenericFallbackGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: Array.Empty<Pkcs11LibraryInventory>(),
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Unknown);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
+
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("No token was detected", cut.Markup);
+        });
+
+        // No raw enum values rendered
+        Assert.DoesNotContain("Unknown", cut.Markup);
+        // No socket paths
+        Assert.DoesNotContain("pcscd.comm", cut.Markup);
+        Assert.DoesNotContain("/run/pcscd", cut.Markup);
+    }
+
+    [Fact]
     public async Task ZeroTokenGuidance_NeverShowsRawEnumValuesOrPaths()
     {
-        // For each guidance-producing diagnostic, verify the wizard
-        // message never contains raw enum names or socket paths.
-        await AssertGuidanceSanitized(PcscDiagnosticStatus.NotConfigured);
-        await AssertGuidanceSanitized(PcscDiagnosticStatus.SocketMissing);
-        await AssertGuidanceSanitized(PcscDiagnosticStatus.ConnectionFailed);
-        await AssertGuidanceSanitized(PcscDiagnosticStatus.Reachable);
+        // For every diagnostic value, verify the wizard message never
+        // contains raw enum names or socket paths.
+        foreach (var diagnostic in Enum.GetValues<PcscDiagnosticStatus>())
+            await AssertGuidanceSanitized(diagnostic);
     }
 
     private static async Task AssertGuidanceSanitized(PcscDiagnosticStatus diagnostic)
@@ -701,7 +781,8 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
                 cut.Markup.Contains("docker-compose.usb.yml") ||
                 cut.Markup.Contains("pcscd may be down") ||
                 cut.Markup.Contains("no usable token slot") ||
-                cut.Markup.Contains("not be loaded"));
+                cut.Markup.Contains("not be loaded") ||
+                cut.Markup.Contains("No token was detected"));
         }, timeout: TimeSpan.FromSeconds(5));
 
         // No raw enum names anywhere in the rendered output

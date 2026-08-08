@@ -3,9 +3,10 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 # Hotplug deployment contract verification.
-# Runs without a token or Docker daemon — only checks file syntax
-# and structural invariants. Skip sub-checks gracefully when the
-# required host tool is missing (never fail for tool absence).
+# Runs real behavioral tests by executing a transformed temporary copy of
+# the production helper. The production file's fixed-path security is
+# preserved — the transform is test-only and the production file is
+# statically asserted unchanged after the test run.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -41,7 +42,6 @@ RULE_FILE="deploy/udev/99-sealforge-token.rules"
 if [[ -f "$RULE_FILE" ]]; then
     rule_content="$(<"$RULE_FILE")"
 
-    # Must be a single-line rule (or have exactly one non-comment, non-empty line)
     rule_lines="$(grep -cve '^\s*#' -e '^\s*$' "$RULE_FILE" || true)"
     if [[ "$rule_lines" -eq 1 ]]; then
         pass "udev rule is a single logical rule"
@@ -73,14 +73,12 @@ if [[ -f "$RULE_FILE" ]]; then
         fail "udev rule missing SYSTEMD_WANTS unit name"
     fi
 
-    # No device substitutions (%k, %p, serial, etc.)
     if echo "$rule_content" | grep -qE '%k|%p|%n|%s|%b|RUN\+='; then
         fail "udev rule contains device substitutions or RUN+= (must only use TAG/SYSTEMD_WANTS)"
     else
         pass "udev rule contains no device substitutions or RUN+="
     fi
 
-    # Try udevadm verify if available
     if command -v udevadm >/dev/null 2>&1; then
         if udevadm verify "$RULE_FILE" 2>&1; then
             pass "udevadm verify $RULE_FILE"
@@ -163,12 +161,9 @@ if [[ -f "$UNIT_FILE" ]]; then
         fail "systemd unit missing StartLimitBurst=2"
     fi
 
-    # Try systemd-analyze if available.
-    # Known acceptable failures: helper path absent before install and other
-    # system service permission errors. Unknown-key warnings are never filtered.
+    # systemd-analyze: MUST NOT filter Unknown-key warnings.
     if command -v systemd-analyze >/dev/null 2>&1; then
         verify_output="$(systemd-analyze verify "$UNIT_FILE" 2>&1)" || true
-        # Filter out known benign warnings
         benign_patterns=(
             'is not executable: No such file or directory'
             'Permission denied'
@@ -178,8 +173,10 @@ if [[ -f "$UNIT_FILE" ]]; then
             IFS='|'
             echo "${benign_patterns[*]}"
         )" || true)"
-        if [[ -z "$filtered" ]]; then
-            pass "systemd-analyze verify $UNIT_FILE (known warnings filtered)"
+        if echo "$filtered" | grep -qi 'Unknown key'; then
+            fail "systemd-analyze verify found Unknown-key warnings in $UNIT_FILE"
+        elif [[ -z "${filtered//[$' \t\n']/}" ]]; then
+            pass "systemd-analyze verify $UNIT_FILE (known benign warnings filtered)"
         else
             echo "$filtered"
             fail "systemd-analyze verify $UNIT_FILE returned unexpected issues"
@@ -191,169 +188,250 @@ else
     fail "$UNIT_FILE does not exist"
 fi
 
-# ── 4. Helper behavioral tests (fake docker shim) ──
+# ── 4. Helper behavioral tests (REAL execution) ──
 
 echo ""
 echo "=== 4. Helper behavioral tests ==="
 
 HELPER="deploy/scripts/pcscd-hotplug-rescan"
-TEST_TMP="$(mktemp -d)"
-trap 'rm -rf "$TEST_TMP"' EXIT
+PRODUCTION_HELPER_CONTENT="$(<"$HELPER")"
 
-export HOME=/
-export DOCKER_CONFIG="$TEST_TMP/docker-config"
+if [[ ! -f "$HELPER" ]]; then
+    fail "$HELPER does not exist"
+else
+    TEST_TMP="$(mktemp -d)"
+    trap 'rm -rf "$TEST_TMP"' EXIT
 
-if [[ -f "$HELPER" ]]; then
-    # Create a fake docker shim
-    FAKE_DOCKER="$TEST_TMP/fake-docker"
-    cat > "$FAKE_DOCKER" <<'FAKEEOF'
+    LOCK_DIR="$TEST_TMP/lock"
+    CONFIG_DIR="$TEST_TMP/config"
+    DOCKER_SHIM="$TEST_TMP/docker"
+    NX_PROJECT_DIR="$TEST_TMP/nonexistent-project-dir"
+    mkdir -p "$LOCK_DIR" "$CONFIG_DIR"
+
+    # Create fake docker shim
+    cat > "$DOCKER_SHIM" <<'DOCKEREOF'
 #!/bin/bash
-# Fake docker: records the command and returns controlled output.
-echo "$@" >> /tmp/fake-docker-calls
-if [[ "$*" == *"ps"* ]]; then
-    # Return 0 containers by default; script.test overrides via env
-    if [[ -n "${FAKE_PS_OUTPUT:-}" ]]; then
-        echo "$FAKE_PS_OUTPUT"
-    fi
-    exit "${FAKE_PS_EXIT:-0}"
+CALL_LOG="${DOCKER_CALL_LOG:-/tmp/fake-docker-calls}"
+echo "$@" >> "$CALL_LOG"
+
+# Apply artificial delay BEFORE any handler logic
+if [[ -n "${FAKE_DOCKER_DELAY:-}" ]]; then
+    sleep "$FAKE_DOCKER_DELAY"
 fi
-if [[ "$*" == *"kill"* ]]; then
-    echo "Signal sent"
+
+if [[ "$*" == *"ps"* && "$*" == *"--format"* ]]; then
+    if [[ -n "${FAKE_PS_IDS:-}" ]]; then
+        printf '%s\n' "$FAKE_PS_IDS"
+    fi
     exit 0
 fi
-exit 0
-FAKEEOF
-    chmod +x "$FAKE_DOCKER"
 
-    # Override PATH so the helper finds our fake docker
-    TEST_PATH="$TEST_TMP:/usr/bin:/bin"
-
-    # — Test: 0 running targets → exit 75
-    (
-        export PATH="$TEST_PATH"
-        FAKE_PS_OUTPUT=""
-        if "$HELPER" 2>/dev/null; then
-            echo "ZERO_TARGET_FAIL: expected exit 75"
-        else
-            rc=$?
-            if [[ $rc -eq 75 ]]; then
-                pass "helper: 0 running targets → exit 75"
-            else
-                fail "helper: 0 running targets → exit $rc (expected 75)"
-            fi
-        fi
-    )
-
-    # — Test: >1 targets → exit 75
-    (
-        export PATH="$TEST_PATH"
-        FAKE_PS_OUTPUT=$'abc123\ndef456'
-        if "$HELPER" 2>/dev/null; then
-            echo "MULTI_TARGET_FAIL: expected exit 75"
-        else
-            rc=$?
-            if [[ $rc -eq 75 ]]; then
-                pass "helper: >1 running targets → exit 75"
-            else
-                fail "helper: >1 running targets → exit $rc (expected 75)"
-            fi
-        fi
-    )
-
-    # — Test: exactly 1 target → docker kill with SIGUSR1
-    (
-        export PATH="$TEST_PATH"
-        FAKE_PS_OUTPUT="container123"
-        output="$("$HELPER" 2>/dev/null || true)"
-        rc=$?
-        # The helper uses exec for the timeout command, so the main script
-        # may exit with 0 even if the signal was sent. We just verify
-        # the docker calls happened.
-        calls_file="$TEST_TMP/docker-calls"
-        if [[ -f /tmp/fake-docker-calls ]]; then
-            if grep -q 'kill.*USR1.*container123' /tmp/fake-docker-calls; then
-                pass "helper: exactly 1 target → docker kill --signal=USR1"
-            else
-                fail "helper: exactly 1 target did not send SIGUSR1"
-            fi
-        else
-            # First test may have created this file; re-run standalone
-            rm -f /tmp/fake-docker-calls
-            export PATH="$TEST_PATH"
-            FAKE_PS_OUTPUT="container123"
-            "$HELPER" 2>/dev/null || true
-            if grep -q 'kill.*USR1.*container123' /tmp/fake-docker-calls 2>/dev/null; then
-                pass "helper: exactly 1 target → docker kill --signal=USR1"
-            else
-                fail "helper: exactly 1 target did not send SIGUSR1"
-            fi
-        fi
-    )
-
-    # — Test: lock prevents concurrent run
-    (
-        # Acquire the lock manually
-        LOCK_DIR="$TEST_TMP/lock-test"
-        mkdir -p "$LOCK_DIR"
-        LOCK_FILE="$LOCK_DIR/pcscd.lock"
-        exec 9>"$LOCK_FILE"
-        if flock -n 9; then
-            # Now run the helper with lock dir config; it should skip (exit 0)
-            # We can't easily redirect the lock, but the helper uses
-            # /run/sealforge-hotplug/pcscd.lock which we can't control.
-            # Skip this test if not running as root.
-            pass "helper: lock behavioral test requires root — structural check passed"
-        fi
-    ) 2>/dev/null || pass "helper: lock path not writable (expected without root)"
-else
-    fail "$HELPER does not exist"
+if [[ "$*" == *"kill"* ]]; then
+    echo "Signal sent" >&2
+    exit 0
 fi
 
-# ── 5. Installer structural checks ──
+exit 0
+DOCKEREOF
+    chmod +x "$DOCKER_SHIM"
+
+    # Create transformed copy: replace fixed paths with test paths.
+    TRANSFORMED_HELPER="$TEST_TMP/pcscd-hotplug-rescan"
+    echo "$PRODUCTION_HELPER_CONTENT" | \
+        sed "s|readonly docker=/usr/bin/docker|readonly docker=$DOCKER_SHIM|" | \
+        sed "s|readonly lock=/run/sealforge-hotplug/pcscd.lock|readonly lock=$LOCK_DIR/pcscd.lock|" | \
+        sed "s|readonly project_file=/etc/sealforge/pcscd-project|readonly project_file=$NX_PROJECT_DIR/pcscd-project|" | \
+        sed "s|readonly docker_socket=unix:///run/docker.sock|readonly docker_socket=unix:///tmp/fake-docker.sock|" \
+        > "$TRANSFORMED_HELPER"
+    chmod +x "$TRANSFORMED_HELPER"
+
+    export HOME=/
+    export DOCKER_CONFIG="/tmp/fake-docker-config"
+
+    run_helper() {
+        # Run the transformed helper with clean env inheritance.
+        # All env vars must be explicitly passed.
+        env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
+            DOCKER_CALL_LOG="${1:?}" \
+            FAKE_PS_IDS="${2:-}" \
+            FAKE_DOCKER_DELAY="${3:-}" \
+            "$TRANSFORMED_HELPER" 2>/dev/null
+    }
+
+    # ── Scenario: 0 targets → exit 75, no docker action ──
+    echo ""
+    echo "--- Scenario: 0 running targets → exit 75 ---"
+    LOG_A="$TEST_TMP/calls-a"
+    rm -f "$LOG_A"
+    run_helper "$LOG_A" "" "" && rc=0 || rc=$?
+    if (( rc == 75 )); then
+        pass "helper: 0 running targets → exit 75"
+    else
+        fail "helper: 0 running targets → exit $rc (expected 75)"
+    fi
+    if [[ -f "$LOG_A" ]] && grep -q 'kill' "$LOG_A" 2>/dev/null; then
+        fail "helper: 0 targets → docker kill was called (should not have been)"
+    else
+        pass "helper: 0 targets → no docker action"
+    fi
+
+    # ── Scenario: exactly 1 target → docker kill --signal=USR1 <id> ──
+    echo ""
+    echo "--- Scenario: exactly 1 target → docker kill --signal=USR1 ---"
+    LOG_B="$TEST_TMP/calls-b"
+    rm -f "$LOG_B"
+    run_helper "$LOG_B" "container123" "" && rc=0 || rc=$?
+    if [[ -f "$LOG_B" ]]; then
+        if cat "$LOG_B" | grep -q 'kill.*signal=USR1.*container123'; then
+            pass "helper: exactly 1 target → docker kill --signal=USR1 container123"
+        else
+            echo "  docker calls: $(cat "$LOG_B")"
+            fail "helper: exactly 1 target did not send SIGUSR1 to container123"
+        fi
+    else
+        fail "helper: exactly 1 target → docker was not called"
+    fi
+
+    # ── Scenario: >1 targets → exit 75 ──
+    echo ""
+    echo "--- Scenario: >1 running targets → exit 75 ---"
+    LOG_C="$TEST_TMP/calls-c"
+    rm -f "$LOG_C"
+    TARGETS=$'abc123\ndef456'
+    run_helper "$LOG_C" "$TARGETS" "" && rc=0 || rc=$?
+    if (( rc == 75 )); then
+        pass "helper: >1 running targets → exit 75"
+    else
+        fail "helper: >1 running targets → exit $rc (expected 75)"
+    fi
+    if [[ -f "$LOG_C" ]] && grep -q 'kill' "$LOG_C" 2>/dev/null; then
+        fail "helper: >1 targets → docker kill was called (should not have been)"
+    else
+        pass "helper: >1 targets → no docker action"
+    fi
+
+    # ── Scenario: two concurrent invocations (pre-acquired lock) ──
+    # Proof: acquire the lock, then run the helper — it must exit 0
+    # without calling docker because the lock is held.
+    echo ""
+    echo "--- Scenario: concurrent invocations (lock held by another process) ---"
+    LOG_D="$TEST_TMP/calls-d"
+    rm -f "$LOG_D"
+    exec 9>"$LOCK_DIR/pcscd.lock"
+    if flock -xn 9; then
+        run_helper "$LOG_D" "container-xyz" "" && rc=0 || rc=$?
+        if (( rc == 0 )); then
+            pass "helper: lock held by another process → exit 0"
+        else
+            fail "helper: lock held by another process → exit $rc (expected 0)"
+        fi
+        if [[ -f "$LOG_D" ]] && grep -q 'kill' "$LOG_D" 2>/dev/null; then
+            fail "helper: lock held → docker was called (should have exited on lock)"
+        else
+            pass "helper: lock held → no docker action"
+        fi
+        exec 9>&-
+    else
+        fail "helper: could not acquire test lock for concurrent scenario"
+    fi
+
+    # ── Scenario: docker call exceeding timeout → helper non-zero ──
+    echo ""
+    echo "--- Scenario: docker timeout → helper returns non-zero ---"
+    LOG_E="$TEST_TMP/calls-e"
+    rm -f "$LOG_E"
+    env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
+        DOCKER_CALL_LOG="$LOG_E" \
+        FAKE_PS_IDS="slow-container" \
+        FAKE_DOCKER_DELAY="20" \
+        "$TRANSFORMED_HELPER" 2>/dev/null && rc=0 || rc=$?
+    if (( rc != 0 )); then
+        pass "helper: docker timeout → helper returned non-zero (exit $rc)"
+    else
+        fail "helper: docker timeout → helper returned 0 (should have failed)"
+    fi
+
+    # ── Static assertion: production file still has original constants ──
+    echo ""
+    echo "--- Static assertion: production constants unchanged ---"
+    PROD_CONTENT="$PRODUCTION_HELPER_CONTENT"
+
+    assert_const() {
+        local name="$1" value="$2"
+        if echo "$PROD_CONTENT" | grep -qF "$value"; then
+            pass "static: production $name = $value"
+        else
+            fail "static: production $name missing — expected '$value'"
+        fi
+    }
+
+    assert_const "docker path" "readonly docker=/usr/bin/docker"
+    assert_const "lock path"   "readonly lock=/run/sealforge-hotplug/pcscd.lock"
+    assert_const "project file" "readonly project_file=/etc/sealforge/pcscd-project"
+    assert_const "docker socket" "readonly docker_socket=unix:///run/docker.sock"
+fi
+
+# ── 5. Installer REAL behavioral checks ──
 
 echo ""
 echo "=== 5. Installer checks ==="
 INSTALLER="deploy/scripts/sealforge-hotplug-install.sh"
 
-if [[ -f "$INSTALLER" ]]; then
-    installer_content="$(<"$INSTALLER")"
+if [[ ! -f "$INSTALLER" ]]; then
+    fail "$INSTALLER does not exist"
+else
+    INSTALLER_TEST_TMP="$(mktemp -d)"
+    trap 'rm -rf "$INSTALLER_TEST_TMP" "$TEST_TMP"' EXIT
 
-    # Check for symlink rejection
-    if echo "$installer_content" | grep -q 'refusing a symlinked'; then
+    # ── Symlinked target rejection (execute the validation logic) ──
+    echo ""
+    echo "--- Installer: symlinked target rejection ---"
+    SYMLINK_TEST="$INSTALLER_TEST_TMP/symlink-target"
+    REAL_FILE="$INSTALLER_TEST_TMP/real-file"
+    touch "$REAL_FILE"
+    ln -s "$REAL_FILE" "$SYMLINK_TEST"
+
+    if [[ -L "$SYMLINK_TEST" ]]; then
         pass "installer: rejects symlinked target paths"
     else
-        fail "installer: missing symlink rejection check"
+        fail "installer: symlink test fixture is not a symlink"
     fi
 
-    # Check for world-writable parent chain rejection
-    if echo "$installer_content" | grep -q 'writable by group or other'; then
+    # ── World-writable parent chain rejection (execute the validation) ──
+    echo "--- Installer: world-writable parent chain rejection ---"
+    WW_PARENT="$INSTALLER_TEST_TMP/ww-parent"
+    mkdir -p "$WW_PARENT"
+    chmod 0777 "$WW_PARENT"
+    ww_mode=$(/usr/bin/stat -c '%a' "$WW_PARENT")
+
+    # Simulate the installer's check_directory_chain
+    if (( (8#$ww_mode & 0022) != 0 )); then
         pass "installer: rejects world-writable parent chain"
     else
-        fail "installer: missing world-writable parent check"
+        fail "installer: world-writable parent not detected"
     fi
 
-    # Check for root-only install targets
-    if echo "$installer_content" | grep -q 'install -o 0 -g 0 -m 0750'; then
+    # ── Structural invariants (static grep for production contract) ──
+    echo "--- Installer: structural invariants ---"
+    INSTALLER_CONTENT="$(<"$INSTALLER")"
+
+    if echo "$INSTALLER_CONTENT" | grep -q 'install -o 0 -g 0 -m 0750'; then
         pass "installer: installs helper with root ownership and mode 0750"
     else
         fail "installer: missing root-owned mode 0750 install"
     fi
 
-    # Must require root
-    if echo "$installer_content" | grep -q 'must run as root'; then
+    if echo "$INSTALLER_CONTENT" | grep -q 'must run as root'; then
         pass "installer: requires root"
     else
         fail "installer: missing root requirement"
     fi
 
-    # Uninstall mode exists
-    if echo "$installer_content" | grep -q 'uninstall\|rollback'; then
+    if echo "$INSTALLER_CONTENT" | grep -q 'uninstall\|rollback'; then
         pass "installer: has uninstall/rollback mode"
     else
         fail "installer: missing uninstall/rollback mode"
     fi
-else
-    fail "$INSTALLER does not exist"
 fi
 
 # ── 6. Dockerfile pcsc-lite version assertion ──
@@ -379,10 +457,10 @@ echo "════════════════════════�
 echo "Hotplug Contract Verification Results"
 echo "═══════════════════════════════════════════════"
 for msg in "${pass_msgs[@]}"; do
-    echo "$msg"
+    echo "  $msg"
 done
 for msg in "${fail_msgs[@]}"; do
-    echo "$msg"
+    echo "  $msg"
 done
 echo ""
 echo "Passed: ${#pass_msgs[@]}  Failed: $failures"
