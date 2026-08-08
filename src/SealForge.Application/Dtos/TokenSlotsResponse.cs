@@ -24,6 +24,21 @@ public enum Pkcs11LibraryLoadStatus
 }
 
 /// <summary>
+/// Coarse, sanitized reachability state for the worker's PC/SC contract.
+/// This enum intentionally contains no deployment paths, native error values,
+/// process identifiers, or exception text.
+/// </summary>
+public enum PcscDiagnosticStatus
+{
+    NotApplicable,
+    NotConfigured,
+    SocketMissing,
+    ConnectionFailed,
+    Reachable,
+    Unknown
+}
+
+/// <summary>
 /// Public certificate metadata exposed by a PKCS#11 token scan.
 /// </summary>
 public sealed record TokenCertificateInfo(
@@ -64,7 +79,10 @@ public sealed record Pkcs11LibraryInventory(
 public sealed record TokenSlotsResponse(
     IReadOnlyList<TokenSlotInfo> Tokens,
     IReadOnlyList<Pkcs11LibraryInventory> LoadedLibraries,
-    DateTimeOffset CheckedAtUtc);
+    DateTimeOffset CheckedAtUtc,
+    [property: JsonConverter(typeof(JsonStringEnumConverter))]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    PcscDiagnosticStatus? PcscDiagnostic = null);
 
 /// <summary>
 /// Machine-readable result emitted by the isolated child process.

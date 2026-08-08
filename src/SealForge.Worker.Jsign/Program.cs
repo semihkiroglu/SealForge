@@ -79,6 +79,8 @@ var jsignOptions = new JsignOptions
     Pkcs11ModulePath = builder.Configuration["Worker:Pkcs11ModulePath"],
     Pkcs11ExtraLibs = builder.Configuration["PKCS11_EXTRA_LIBS"]
         ?? builder.Configuration["Worker:Pkcs11ExtraLibs"],
+    PcscSocketPath = builder.Configuration["Worker:PcscSocketPath"]
+        ?? builder.Configuration["PCSCLITE_CSOCK_NAME"],
     Pkcs11Slot = builder.Configuration["Worker:Pkcs11Slot"],
     Pkcs11ConfigPath = builder.Configuration["Worker:Pkcs11ConfigPath"],
     CertificateLabel = builder.Configuration["Worker:CertificateLabel"],

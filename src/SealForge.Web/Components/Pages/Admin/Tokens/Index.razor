@@ -1637,6 +1637,17 @@
 
     private string GetNoTokenGuidance()
     {
+        switch (_response?.PcscDiagnostic)
+        {
+            case PcscDiagnosticStatus.NotConfigured:
+            case PcscDiagnosticStatus.SocketMissing:
+                return "No token was detected. Physical USB deployments require the docker-compose.usb.yml override and the pcscd socket mount. Check the USB connection and deployment configuration.";
+            case PcscDiagnosticStatus.ConnectionFailed:
+                return "No token was detected. pcscd may be down, restarting, or misconfigured. Check the worker and pcscd sidecar health before scanning again.";
+            case PcscDiagnosticStatus.Reachable:
+                return "The PC/SC daemon is reachable, but no usable token slot or certificate was found. Check the token, reader, and certificate contents.";
+        }
+
         if (_wizardHealth is null || !IsModuleConfigured(_wizardHealth))
         {
             return "No token was detected using the default OpenSC module. Check the USB connection, pcscd, and the host driver, then review Health.";

@@ -45,6 +45,14 @@ public class JsignOptions
     public string? Pkcs11ExtraLibs { get; set; }
 
     /// <summary>
+    /// Optional PC/SC Unix socket path. When unset, the worker reads
+    /// PCSCLITE_CSOCK_NAME and otherwise uses /run/pcscd/pcscd.comm.
+    /// The path is used only for a local reachability classification; it is
+    /// never returned by the token-slots endpoint.
+    /// </summary>
+    public string? PcscSocketPath { get; set; }
+
+    /// <summary>
     /// Optional PKCS#11 slot ID. When omitted, the first token-present slot
     /// reported by the module is used when the SunPKCS11 configuration
     /// is built. Values may be decimal or hexadecimal (for example, 0x0).
@@ -105,6 +113,7 @@ public class JsignOptions
             ExecutablePath = ExecutablePath,
             Pkcs11ModulePath = Pkcs11ModulePath,
             Pkcs11ExtraLibs = Pkcs11ExtraLibs,
+            PcscSocketPath = PcscSocketPath,
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = configPath,
             CertificateLabel = CertificateLabel,
@@ -122,6 +131,8 @@ public class JsignOptions
         {
             ExecutablePath = ExecutablePath,
             Pkcs11ModulePath = Pkcs11ModulePath,
+            Pkcs11ExtraLibs = Pkcs11ExtraLibs,
+            PcscSocketPath = PcscSocketPath,
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = Pkcs11ConfigPath,
             CertificateLabel = CertificateLabel,

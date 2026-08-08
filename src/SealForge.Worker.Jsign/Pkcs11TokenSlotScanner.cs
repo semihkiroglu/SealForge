@@ -26,6 +26,7 @@ public interface IPkcs11TokenSlotChildProcess
 public sealed class Pkcs11TokenSlotScanner
 {
     public const string DefaultOpenScModulePath = "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so";
+    public const string DefaultPcscSocketPath = "/run/pcscd/pcscd.comm";
 
     private static readonly string[] DefaultOpenScCandidates =
     [
@@ -55,6 +56,27 @@ public sealed class Pkcs11TokenSlotScanner
 
         return null;
     }
+
+    /// <summary>
+    /// Resolves the PC/SC client socket using the explicit worker option, the
+    /// native PCSCLITE_CSOCK_NAME contract, and finally the standard pcscd path.
+    /// The returned path is used only for a local existence check and is never
+    /// copied into the token-slots response.
+    /// </summary>
+    public static string ResolveConfiguredPcscSocketPath(string? configuredPath)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+            return configuredPath.Trim();
+
+        var environmentPath = Environment.GetEnvironmentVariable("PCSCLITE_CSOCK_NAME");
+        return string.IsNullOrWhiteSpace(environmentPath)
+            ? DefaultPcscSocketPath
+            : environmentPath.Trim();
+    }
+
+    private static bool HasExplicitPcscSocketConfiguration(string? configuredPath)
+        => !string.IsNullOrWhiteSpace(configuredPath) ||
+           !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCSCLITE_CSOCK_NAME"));
 
     private static readonly string[] RuntimeConfigurationKeys =
     [
@@ -99,10 +121,43 @@ public sealed class Pkcs11TokenSlotScanner
             discoveredTokens.AddRange(scan.Tokens);
         }
 
+        var pcscDiagnostic = DeterminePcscDiagnostic(modulePaths, inventories);
         return new TokenSlotsResponse(
             Tokens: DeduplicateTokens(discoveredTokens),
             LoadedLibraries: inventories,
-            CheckedAtUtc: DateTimeOffset.UtcNow);
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: pcscDiagnostic);
+    }
+
+    private PcscDiagnosticStatus DeterminePcscDiagnostic(
+        IReadOnlyList<string> modulePaths,
+        IReadOnlyList<Pkcs11LibraryInventory> inventories)
+    {
+        if (!OperatingSystem.IsLinux())
+            return PcscDiagnosticStatus.NotApplicable;
+
+        var socketPath = ResolveConfiguredPcscSocketPath(_options.PcscSocketPath);
+        var hasExplicitSocketContract = HasExplicitPcscSocketConfiguration(_options.PcscSocketPath);
+        if (!hasExplicitSocketContract && !File.Exists(DefaultPcscSocketPath))
+            return PcscDiagnosticStatus.NotConfigured;
+
+        if (!File.Exists(socketPath))
+            return PcscDiagnosticStatus.SocketMissing;
+
+        if (modulePaths.Count == 0)
+            return PcscDiagnosticStatus.NotApplicable;
+
+        var openScInventory = inventories.FirstOrDefault(inventory =>
+            string.Equals(inventory.SourceLib, _defaultModulePath, StringComparison.OrdinalIgnoreCase));
+        if (openScInventory is null)
+            return PcscDiagnosticStatus.Unknown;
+
+        // The isolated OpenSC load performs the PC/SC context and slot-list
+        // operation. A successful load is therefore the active reachability
+        // signal; a present socket plus a failed load is not a healthy context.
+        return openScInventory.Status == Pkcs11LibraryLoadStatus.Loaded
+            ? PcscDiagnosticStatus.Reachable
+            : PcscDiagnosticStatus.ConnectionFailed;
     }
 
     private async Task<IReadOnlyList<string>> ResolveModulePathsAsync(

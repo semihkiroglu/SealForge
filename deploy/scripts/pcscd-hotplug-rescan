@@ -1,0 +1,70 @@
+#!/bin/bash
+set -Eeuo pipefail
+IFS=$'\n\t'
+umask 077
+
+readonly docker=/usr/bin/docker
+readonly flock=/usr/bin/flock
+readonly timeout=/usr/bin/timeout
+readonly docker_socket=unix:///run/docker.sock
+readonly lock=/run/sealforge-hotplug/pcscd.lock
+readonly project_file=/etc/sealforge/pcscd-project
+readonly default_project=sealforge
+
+export HOME=/
+export DOCKER_CONFIG=/run/sealforge-hotplug
+
+if (( $# != 0 )); then
+    printf '%s\n' 'pcscd hotplug refused: arguments are not accepted' >&2
+    exit 64
+fi
+
+compose_project=$default_project
+if [[ -e "$project_file" ]]; then
+    if [[ -L "$project_file" || ! -f "$project_file" ]]; then
+        printf '%s\n' 'pcscd hotplug refused: project configuration is not a regular file' >&2
+        exit 75
+    fi
+
+    owner=$(/usr/bin/stat -c '%u' "$project_file")
+    group=$(/usr/bin/stat -c '%g' "$project_file")
+    mode=$(/usr/bin/stat -c '%a' "$project_file")
+    if [[ "$owner" != 0 || "$group" != 0 ]] || (( 8#$mode & 0022 )); then
+        printf '%s\n' 'pcscd hotplug refused: project configuration is not root-owned' >&2
+        exit 75
+    fi
+
+    mapfile -t project_lines < "$project_file"
+    if (( ${#project_lines[@]} != 1 )); then
+        printf '%s\n' 'pcscd hotplug refused: project configuration is invalid' >&2
+        exit 75
+    fi
+    compose_project=${project_lines[0]}
+fi
+
+if [[ ! "$compose_project" =~ ^[a-z0-9][a-z0-9_.-]{0,62}$ ]]; then
+    printf '%s\n' 'pcscd hotplug refused: project configuration is invalid' >&2
+    exit 75
+fi
+
+exec 9>"$lock"
+if ! "$flock" -n 9; then
+    exit 0
+fi
+
+mapfile -t ids < <(
+    "$timeout" --signal=TERM --kill-after=2s 10s \
+        "$docker" --host "$docker_socket" ps \
+        --filter status=running \
+        --filter "label=com.docker.compose.project=${compose_project}" \
+        --filter 'label=com.docker.compose.service=sealforge-pcscd' \
+        --format '{{.ID}}'
+)
+
+if (( ${#ids[@]} != 1 )); then
+    printf '%s\n' 'pcscd hotplug refused: expected exactly one running target' >&2
+    exit 75
+fi
+
+exec "$timeout" --signal=TERM --kill-after=2s 10s \
+    "$docker" --host "$docker_socket" kill --signal=USR1 "${ids[0]}"

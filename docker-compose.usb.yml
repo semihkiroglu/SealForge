@@ -30,7 +30,13 @@
 # `usbipd list` supplies the Windows BUSID; `lsusb` verifies that the attached
 # device reached Linux. Inside Linux the USB nodes use character-device major
 # 189. The directory mapping and wildcard-minor cgroup rule below tolerate
-# hot-plug minor-number changes.
+# hot-plug minor-number changes. This mapping makes new device nodes visible to
+# the sidecar, but does not forward host udev netlink events into the sidecar.
+#
+# The host udev/systemd hotplug helper therefore performs the pcscd rescan.
+# Do not run `docker compose restart sealforge-pcscd`: dependency restart
+# propagation also restarts the signing worker. Use the installed helper or a
+# direct, explicitly no-dependency operator action instead.
 #
 # Security model:
 #   - the non-root signing worker never receives a USB device mapping;
