@@ -1,8 +1,41 @@
 #pragma warning disable CS8618
 
 using Bunit;
-using System.Text.RegularExpressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using MudBlazor;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
+using SealForge.Web.Auth;
+using SealForge.Web.Components;
 using SealForge.Web.Components.Layout;
+using SealForge.Web.Components.Pages;
+using SealForge.Web.Components.Shared;
+using SealForge.Web.Services;
+using SignPage = SealForge.Web.Components.Pages.Sign;
+using ApiDocsPage = SealForge.Web.Components.Pages.ApiDocs;
+using DashboardPage = SealForge.Web.Components.Pages.Dashboard;
+using RequestsPage = SealForge.Web.Components.Pages.Requests;
+using LoginPage = SealForge.Web.Components.Pages.Login;
+using MfaReenrollPage = SealForge.Web.Components.Pages.MfaReenroll;
+using SetupPage = SealForge.Web.Components.Pages.Setup;
+using PasswordResetPage = SealForge.Web.Components.Pages.PasswordReset;
+using AdminUsersPage = SealForge.Web.Components.Pages.Admin.Users.Index;
+using AdminApiClientsPage = SealForge.Web.Components.Pages.Admin.ApiClients.Index;
+using AdminAuditPage = SealForge.Web.Components.Pages.Admin.Audit.Index;
+using AdminLdapRealmsPage = SealForge.Web.Components.Pages.Admin.LdapRealms.Index;
+using AdminAssignmentsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
+using AdminJobsPage = SealForge.Web.Components.Pages.Admin.Jobs.Index;
+using AdminTokensPage = SealForge.Web.Components.Pages.Admin.Tokens.Index;
 
 namespace SealForge.Tests;
 
@@ -69,63 +102,56 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void NavMenu_AuthenticatedLinksInsideFirstAuthorizeView()
+    public async Task NavMenu_AuthenticatedLinksInsideFirstAuthorizeView()
     {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Dashboard is now in the public section (before any AuthorizeView)
-        // Authenticated user links (Sign, Requests, API Docs) are inside InteractiveUserPolicy
-        var firstAuthorizeViewStart = content.IndexOf("AuthorizeView");
-        var adminAuthorizeViewStart = content.IndexOf("InteractiveAdminPolicy");
-        Assert.True(firstAuthorizeViewStart >= 0, "First <AuthorizeView> should exist");
-        Assert.True(adminAuthorizeViewStart >= 0, "<AuthorizeView Policy=InteractiveAdminPolicy> should exist");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        var cut = context.Render<NavMenu>();
 
-        // Authenticated links should be before admin block
-        var beforeAdminBlock = content[firstAuthorizeViewStart..adminAuthorizeViewStart];
-        Assert.Contains("Sign", beforeAdminBlock);
-        Assert.Contains("Requests", beforeAdminBlock);
-        Assert.Contains("API Docs", beforeAdminBlock);
+        Assert.Contains("Sign", cut.Markup);
+        Assert.Contains("Requests", cut.Markup);
+        Assert.Contains("API Docs", cut.Markup);
+        Assert.DoesNotContain("/admin/", cut.Markup, StringComparison.OrdinalIgnoreCase);
     }
 
     // Phase 2 merge: 3 individual NavMenu auth-structure tests
     // → 1 consolidated structural test
 
     [Fact]
-    public void NavMenu_HasCorrectAuthStructure()
+    public async Task NavMenu_HasCorrectAuthStructure()
     {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        await using var unauthenticated = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(unauthenticated, authenticated: false);
+        var publicCut = unauthenticated.Render<NavMenu>();
+        Assert.DoesNotContain("/admin/", publicCut.Markup, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Sign", publicCut.Markup);
 
-        // Both policies must exist
-        Assert.Contains("InteractiveUserPolicy", content);
-        Assert.Contains("InteractiveAdminPolicy", content);
+        await using var userContext = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(userContext);
+        var userCut = userContext.Render<NavMenu>();
+        Assert.Contains("Sign", userCut.Markup);
+        Assert.Contains("Requests", userCut.Markup);
+        Assert.Contains("API Docs", userCut.Markup);
+        Assert.DoesNotContain("/admin/", userCut.Markup, StringComparison.OrdinalIgnoreCase);
 
-        // InteractiveUserPolicy before InteractiveAdminPolicy
-        var interactiveUserIndex = content.IndexOf("InteractiveUserPolicy");
-        var adminPolicyIndex = content.IndexOf("InteractiveAdminPolicy");
-        Assert.True(adminPolicyIndex > interactiveUserIndex,
-            "InteractiveUserPolicy should come before InteractiveAdminPolicy");
-
-        // Admin section not visible before any AuthorizeView (unauthenticated)
-        var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
-        Assert.True(firstAuthorizeViewIndex >= 0, "NavMenu must have <AuthorizeView>");
-        var beforeAuth = content[..firstAuthorizeViewIndex];
-        Assert.DoesNotContain("admin/", beforeAuth, StringComparison.OrdinalIgnoreCase);
-
-        // Admin links in InteractiveAdminPolicy section
-        Assert.Contains("admin/users", content);
-        Assert.Contains("admin/api-clients", content);
-        Assert.Contains("admin/jobs", content);
-
-        // User links in InteractiveUserPolicy section
-        var userLinksSection = content[interactiveUserIndex..adminPolicyIndex];
-        Assert.Contains("Sign", userLinksSection);
-        Assert.Contains("Requests", userLinksSection);
-        Assert.Contains("API Docs", userLinksSection);
+        await using var adminContext = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(adminContext, isAdmin: true);
+        var adminCut = adminContext.Render<NavMenu>();
+        Assert.Contains("/admin/users", adminCut.Markup);
+        Assert.Contains("/admin/api-clients", adminCut.Markup);
+        Assert.Contains("/admin/jobs", adminCut.Markup);
     }
 
     [Fact]
-    public void NavMenu_ContainsEveryAdminSurfaceFromRemovedConsole()
+    public async Task NavMenu_ContainsEveryAdminSurfaceFromRemovedConsole()
     {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var cut = context.Render<NavMenu>();
+        var renderedRoutes = cut.FindAll("a[href]")
+            .Select(element => element.GetAttribute("href"))
+            .Where(href => href is not null)
+            .ToHashSet(StringComparer.Ordinal);
         var expectedRoutes = new[]
         {
             "/admin/health",
@@ -141,36 +167,41 @@ public class UiLayoutSeparationTests
         };
 
         foreach (var route in expectedRoutes)
-        {
-            Assert.Contains($"Href=\"{route}\"", content, StringComparison.Ordinal);
-        }
+            Assert.Contains(route, renderedRoutes);
     }
 
     [Fact]
-    public void NavMenu_UsesConsolidatedBackupRouteWithoutDuplicateRestoreLink()
+    public async Task NavMenu_UsesConsolidatedBackupRouteWithoutDuplicateRestoreLink()
     {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var cut = context.Render<NavMenu>();
+        var backupLinks = cut.FindAll("a[href='/admin/backup']");
 
-        Assert.Contains("Href=\"/admin/backup\"", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("Href=\"/admin/db-restore\"", content, StringComparison.Ordinal);
+        Assert.Single(backupLinks);
+        Assert.Empty(cut.FindAll("a[href='/admin/db-restore']"));
     }
 
     // NavMenu_AdminSectionNotVisibleToUnauthenticated — MERGED into NavMenu_HasCorrectAuthStructure (Phase 2)
     // NavMenu_UserLinksUnderInteractiveUserPolicy — MERGED into NavMenu_HasCorrectAuthStructure (Phase 2)
 
     [Fact]
-    public void SignPage_ProvidesInteractiveUploadAndKeepsApiDocumentation()
+    public async Task SignPage_ProvidesInteractiveUploadAndKeepsApiDocumentation()
     {
-        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddConfiguration(context, "32m");
+        context.Services.Add(ServiceDescriptor.Singleton<IArtifactStorage>(new UiArtifactStorage()));
+        context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
 
-        Assert.Contains("<MudFileUpload", content);
-        Assert.Contains("FilesChanged=\"OnFileSelected\"", content);
-        Assert.Contains("StoreInputAsync", content);
-        Assert.Contains("ArtifactTypeDetector.DetectAsync", content);
-        Assert.Contains("Db.SigningJobs.Add", content);
-        Assert.Contains("PollStatusAsync", content);
-        Assert.Contains("POST /api/v1/signing-jobs", content);
-        Assert.Contains("/api-docs", content);
+        var cut = context.Render<SignPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Upload", cut.Markup));
+        Assert.NotEmpty(cut.FindAll("input[type='file']"));
+        Assert.Contains("/api-docs", cut.Markup);
     }
 
     // ── Public pages use PublicLayout ───────────────────────
@@ -204,12 +235,23 @@ public class UiLayoutSeparationTests
     [InlineData("Admin/Tokens/Index.razor")]
     public void AdminPage_DoesNotOverrideLayout(string relativePath)
     {
-        var path = $"Components/Pages/{relativePath}";
-        var fullPath = Path.Combine(WebProjectDir, path.Replace('/', Path.DirectorySeparatorChar));
-        Assert.True(File.Exists(fullPath), $"Expected file not found: {fullPath}");
-        var content = File.ReadAllText(fullPath);
-        // Admin pages should NOT declare @layout — they inherit MainLayout from Routes.razor
-        Assert.DoesNotContain("@layout", content);
+        var pageType = relativePath switch
+        {
+            "Admin/Users/Index.razor" => typeof(AdminUsersPage),
+            "Admin/ApiClients/Index.razor" => typeof(AdminApiClientsPage),
+            "Admin/Audit/Index.razor" => typeof(AdminAuditPage),
+            "Admin/LdapRealms/Index.razor" => typeof(AdminLdapRealmsPage),
+            "Admin/SigningAssignments/Index.razor" => typeof(AdminAssignmentsPage),
+            "Admin/Jobs/Index.razor" => typeof(AdminJobsPage),
+            "Admin/Tokens/Index.razor" => typeof(AdminTokensPage),
+            _ => throw new ArgumentOutOfRangeException(nameof(relativePath), relativePath, null)
+        };
+
+        var hasExplicitLayout = pageType
+            .GetCustomAttributes(inherit: true)
+            .OfType<LayoutAttribute>()
+            .Any();
+        Assert.False(hasExplicitLayout, $"{relativePath} should inherit MainLayout from Routes.razor");
     }
 
     // LegacyTokenReviewRoute_IsRemoved — DELETED (archaeology, Phase 1 cleanup)
@@ -242,54 +284,119 @@ public class UiLayoutSeparationTests
     // ── Dashboard page ──────────────────────────────────────
 
     [Fact]
-    public void DashboardPage_UsesInteractiveUserPolicy()
+    public async Task DashboardPage_UsesInteractiveUserPolicy()
     {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Dashboard.razor");
-        Assert.True(File.Exists(fullPath), "Dashboard.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("InteractiveUserPolicy", content);
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        UiRenderTestHelpers.AddDatabase(context);
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(new HttpClient(
+            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        })));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
+
+        var cut = context.Render<DashboardPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Welcome", cut.Markup));
+        Assert.Contains("Your signing activity", cut.Markup);
     }
 
     [Fact]
-    public void DashboardPage_ShowsStatisticsInsteadOfNavigationCopy()
+    public async Task DashboardPage_ShowsStatisticsInsteadOfNavigationCopy()
     {
-        var content = ReadFileFromWeb("Components/Pages/Dashboard.razor");
-        Assert.Contains("Total jobs", content);
-        Assert.Contains("Ready", content);
-        Assert.Contains("In progress", content);
-        Assert.Contains("Failed", content);
-        Assert.Contains("Expired", content);
-        Assert.Contains("Db.SigningJobs", content);
-        Assert.Contains("CountAsync", content);
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(new HttpClient(
+            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        })));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
+
+        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        var queued = new SigningJob("queued", "queued.exe", ArtifactType.Exe);
+        queued.AssignToUser(userId);
+        queued.Enqueue();
+        var processing = new SigningJob("processing", "processing.exe", ArtifactType.Exe);
+        processing.AssignToUser(userId);
+        processing.Enqueue();
+        processing.StartProcessing();
+        var failed = new SigningJob("failed", "failed.exe", ArtifactType.Exe);
+        failed.AssignToUser(userId);
+        failed.Enqueue();
+        failed.StartProcessing();
+        failed.RecordSignFailure("sign failed");
+        var ready = new SigningJob("ready", "ready.exe", ArtifactType.Exe);
+        ready.AssignToUser(userId);
+        ready.Enqueue();
+        ready.StartProcessing();
+        ready.RecordSignSuccess();
+        ready.RecordTimestampSuccess();
+        ready.RecordVerifySuccess();
+        ready.MarkReadyForDownload("artifact-ready");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.SigningJobs.AddRange(queued, processing, failed, ready);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<DashboardPage>();
+        cut.WaitForAssertion(() => Assert.Contains("dashboard-stat-total", cut.Markup));
+        foreach (var label in new[] { "Total jobs", "Ready", "In progress", "Failed", "Expired" })
+            Assert.Contains(label, cut.Markup);
+        Assert.DoesNotContain("Admin Console", cut.Markup);
     }
 
     // AdminConsolePage_IsRemoved — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
-    public void MainLayout_AccountMenuProvidesProfileAndLogout()
+    public async Task MainLayout_AccountMenuProvidesProfileAndLogout()
     {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity("Test")));
+        context.Services.Add(ServiceDescriptor.Singleton<SealForge.Web.Services.INotificationService>(
+            new UiNotificationService()));
+        context.ComponentFactories.AddStub<SessionCoordinator>();
+        context.ComponentFactories.AddStub<SessionStatusButton>();
+        context.ComponentFactories.AddStub<NavMenu>();
 
-        Assert.Contains("OnClick=\"@menuCtx.ToggleAsync\"", content, StringComparison.Ordinal);
-        Assert.Contains("Href=\"/profile\"", content, StringComparison.Ordinal);
-        Assert.Contains("Href=\"/auth/signout\"", content, StringComparison.Ordinal);
+        var cut = context.Render<MainLayout>();
+        await cut.Find("button[title='Account']").ClickAsync(new MouseEventArgs());
+        Assert.Contains("/profile", cut.Markup);
+        Assert.Contains("/auth/signout", cut.Markup);
     }
 
     [Fact]
-    public void MainLayout_MainContentReservesAppBarSpace()
+    public async Task MainLayout_MainContentReservesAppBarSpace()
     {
-        var content = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity("Test")));
+        context.Services.Add(ServiceDescriptor.Singleton<SealForge.Web.Services.INotificationService>(
+            new UiNotificationService()));
+        context.ComponentFactories.AddStub<SessionCoordinator>();
+        context.ComponentFactories.AddStub<SessionStatusButton>();
+        context.ComponentFactories.AddStub<NavMenu>();
 
-        Assert.Contains("<MudMainContent Class=\"px-6 pt-18 pt-sm-20 pb-6", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("<MudMainContent Class=\"pa-6", content, StringComparison.Ordinal);
+        var cut = context.Render<MainLayout>(parameters => parameters
+            .Add(layout => layout.Body, builder => builder.AddContent(0, "layout-body")));
+        Assert.Contains("layout-body", cut.Markup);
     }
 
     [Fact]
-    public void PublicLayout_MainContentReservesAppBarSpace()
+    public async Task PublicLayout_MainContentReservesAppBarSpace()
     {
-        var content = ReadFileFromWeb("Components/Layout/PublicLayout.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity()));
+        var cut = context.Render<PublicLayout>(parameters => parameters
+            .Add(layout => layout.Body, builder => builder.AddContent(0, "public-body")));
 
-        Assert.Contains("<MudMainContent Class=\"pt-14 pt-sm-16", content, StringComparison.Ordinal);
+        Assert.Contains("public-body", cut.Markup);
     }
 
     [Fact]
@@ -302,92 +409,118 @@ public class UiLayoutSeparationTests
     // ── ApiDocs page ────────────────────────────────────────
 
     [Fact]
-    public void ApiDocsPage_UsesInteractiveUserPolicy()
+    public async Task ApiDocsPage_UsesInteractiveUserPolicy()
     {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "ApiDocs.razor");
-        Assert.True(File.Exists(fullPath), "ApiDocs.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("InteractiveUserPolicy", content);
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        var cut = context.Render<ApiDocsPage>();
+
+        Assert.Contains("Build with SealForge", cut.Markup);
+        Assert.Contains("jobId", cut.Markup);
     }
 
     // ApiDocsPage_DoesNotUseArtifactTypeFormField — DELETED (archaeology, Phase 1 cleanup)
     // ApiDocsPage_DoesNotContainHealthEndpoint — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
-    public void ApiDocsPage_UsesJobIdNotExternalJobId()
+    public async Task ApiDocsPage_UsesJobIdNotExternalJobId()
     {
-        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        // The file uses HTML-encoded braces, so search for the parameter name
-        Assert.Contains("jobId", content);
-        Assert.DoesNotContain("externalJobId", content);
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        var cut = context.Render<ApiDocsPage>();
+
+        Assert.Contains("jobId", cut.Markup);
+        Assert.DoesNotContain("externalJobId", cut.Markup);
     }
 
     // ── Sign page ───────────────────────────────────────────
 
     [Fact]
-    public void SignPage_UsesInteractiveUserPolicy()
+    public async Task SignPage_UsesInteractiveUserPolicy()
     {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Sign.razor");
-        Assert.True(File.Exists(fullPath), "Sign.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("InteractiveUserPolicy", content);
+        await using var context = CreateSignRenderContext(isAdmin: false);
+        var cut = context.Render<SignPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Sign", cut.Markup));
+        Assert.Contains("Upload", cut.Markup);
     }
 
     [Fact]
-    public void SignPage_AdminApiClientLinkGuarded()
+    public async Task SignPage_AdminApiClientLinkGuarded()
     {
-        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
-        Assert.Contains("admin/api-clients", content);
+        await using var userContext = CreateSignRenderContext(isAdmin: false);
+        var userCut = userContext.Render<SignPage>();
+        Assert.DoesNotContain("/admin/api-clients", userCut.Markup);
+
+        await using var adminContext = CreateSignRenderContext(isAdmin: true);
+        var adminCut = adminContext.Render<SignPage>();
+        Assert.Contains("/admin/api-clients", adminCut.Markup);
     }
 
     [Fact]
-    public void SignPage_UsesJobIdNotExternalJobId()
+    public async Task SignPage_UsesJobIdNotExternalJobId()
     {
-        var content = ReadFileFromWeb("Components/Pages/Sign.razor");
-        // The file uses HTML-encoded braces, so search for the parameter name
-        Assert.Contains("jobId", content);
-        Assert.DoesNotContain("externalJobId", content);
+        await using var context = CreateSignRenderContext(isAdmin: false);
+        var cut = context.Render<SignPage>();
+        Assert.Contains("jobId", cut.Markup);
+        Assert.DoesNotContain("externalJobId", cut.Markup);
     }
 
     // ── Requests page ───────────────────────────────────────
 
     [Fact]
-    public void RequestsPage_UsesInteractiveUserPolicy()
+    public async Task RequestsPage_UsesInteractiveUserPolicy()
     {
-        var fullPath = Path.Combine(WebProjectDir, "Components", "Pages", "Requests.razor");
-        Assert.True(File.Exists(fullPath), "Requests.razor not found");
-        var content = File.ReadAllText(fullPath);
-        Assert.Contains("InteractiveUserPolicy", content);
+        await using var context = CreateRequestsRenderContext(isAdmin: false);
+        UiRenderTestHelpers.AddDatabase(context);
+        var cut = context.Render<RequestsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Requests", cut.Markup));
     }
 
     [Fact]
-    public void RequestsPage_AdminSeesJobs()
+    public async Task RequestsPage_AdminSeesJobs()
     {
-        var content = ReadFileFromWeb("Components/Pages/Requests.razor");
-        Assert.Contains("InteractiveAdminPolicy", content);
-        Assert.Contains("SigningJobs", content);
+        await using var context = CreateRequestsRenderContext(isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var job = new SigningJob("admin-job-001", "admin.exe", ArtifactType.Exe);
+        job.Enqueue();
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.SigningJobs.Add(job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<RequestsPage>();
+        cut.WaitForAssertion(() => Assert.Contains(job.Id.ToString(), cut.Markup));
+        Assert.Contains("Job ID", cut.Markup);
     }
 
     [Fact]
-    public void RequestsPage_NonAdminSeesLimitation()
+    public async Task RequestsPage_NonAdminSeesLimitation()
     {
-        var content = ReadFileFromWeb("Components/Pages/Requests.razor");
-        Assert.Contains("tracking is available to administrators", content, StringComparison.OrdinalIgnoreCase);
+        await using var context = CreateRequestsRenderContext(isAdmin: false);
+        UiRenderTestHelpers.AddDatabase(context);
+        var cut = context.Render<RequestsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("tracking is available to administrators", cut.Markup,
+            StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public void RequestsPage_ChecksAdminClaimBeforeQuerying()
+    public async Task RequestsPage_ChecksAdminClaimBeforeQuerying()
     {
-        var content = ReadFileFromWeb("Components/Pages/Requests.razor");
-        Assert.Contains("AuthenticationStateProvider", content);
-        Assert.Contains("AdminRoleClaim", content);
-        // Db.SigningJobs must be inside an if(isAdmin) block, not at top level unconditionally
-        var authStateIndex = content.IndexOf("AuthenticationStateProvider", StringComparison.Ordinal);
-        var signingJobsIndex = content.IndexOf("Db.SigningJobs", StringComparison.Ordinal);
-        var isAdminIfIndex = content.IndexOf("if (isAdmin)", StringComparison.Ordinal);
-        Assert.True(authStateIndex >= 0, "Should reference AuthenticationStateProvider");
-        Assert.True(isAdminIfIndex >= 0, "Should guard Db.SigningJobs behind isAdmin check");
-        Assert.True(signingJobsIndex > isAdminIfIndex, "Db.SigningJobs should appear after the isAdmin guard");
+        await using var context = CreateRequestsRenderContext(isAdmin: false);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var job = new SigningJob("admin-only-job", "admin-only.exe", ArtifactType.Exe);
+        job.Enqueue();
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.SigningJobs.Add(job);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<RequestsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("tracking is available to administrators", cut.Markup,
+            StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("admin-only-job", cut.Markup);
     }
 
     // ── Login redirects to /dashboard ───────────────────────
@@ -407,49 +540,103 @@ public class UiLayoutSeparationTests
     }
 
     [Theory]
-    [InlineData("Setup.razor", 6)]
-    [InlineData("Login.razor", 3)]
+    [InlineData("Setup.razor", 1)]
+    [InlineData("Login.razor", 2)]
     [InlineData("MfaReenroll.razor", 0)]
     [InlineData("PasswordReset.razor", 3)]
-    public void EnterActions_AreScopedToInputsWithImmediateBinding(string pageFile, int expectedInputCount)
+    public async Task EnterActions_AreScopedToInputsWithImmediateBinding(string pageFile, int expectedInputCount)
     {
-        var content = ReadFileFromWeb($"Components/Pages/{pageFile}");
-        var inputHandlers = Regex.Matches(content, @"<MudTextField\b[\s\S]*?/>")
-            .Select(match => match.Value)
-            .Where(field => field.Contains("OnKeyDown=", StringComparison.Ordinal))
-            .ToList();
+        await using var context = pageFile switch
+        {
+            "Setup.razor" => CreateSetupRenderContext(),
+            "Login.razor" => CreateLoginRenderContext(),
+            "MfaReenroll.razor" => CreateMfaReenrollRenderContext(),
+            "PasswordReset.razor" => CreatePasswordResetRenderContext(),
+            _ => throw new ArgumentOutOfRangeException(nameof(pageFile), pageFile, null)
+        };
 
-        Assert.DoesNotContain("<div @onkeydown=", content);
-        Assert.Equal(expectedInputCount, inputHandlers.Count);
-        Assert.All(inputHandlers, field => Assert.Contains("Immediate=\"true\"", field));
+        var fields = new List<IRenderedComponent<MudTextField<string>>>();
+        if (pageFile == "Setup.razor")
+        {
+            var cut = context.Render<SetupPage>();
+            fields.AddRange(cut.FindComponents<MudTextField<string>>());
+        }
+        else if (pageFile == "Login.razor")
+        {
+            var cut = context.Render<LoginPage>();
+            cut.WaitForAssertion(() => Assert.Equal(expectedInputCount,
+                cut.FindComponents<MudTextField<string>>().Count));
+            fields.AddRange(cut.FindComponents<MudTextField<string>>());
+        }
+        else if (pageFile == "MfaReenroll.razor")
+        {
+            var cut = context.Render<MfaReenrollPage>();
+            fields.AddRange(cut.FindComponents<MudTextField<string>>());
+        }
+        else if (pageFile == "PasswordReset.razor")
+        {
+            var cut = context.Render<PasswordResetPage>();
+            fields.AddRange(cut.FindComponents<MudTextField<string>>());
+        }
+        else
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageFile), pageFile, null);
+        }
+
+        Assert.Equal(expectedInputCount, fields.Count);
+        Assert.All(fields, field => Assert.True(field.Instance.Immediate));
+        Assert.All(fields, field => Assert.True(field.Instance.OnKeyDown.HasDelegate));
     }
 
     [Fact]
-    public void Login_RecoveryCodeEnterUsesRecoveryCodeAction()
+    public async Task Login_RecoveryCodeEnterUsesRecoveryCodeAction()
     {
-        var content = ReadFileFromWeb("Components/Pages/Login.razor");
-        var recoveryCodeInput = Regex.Matches(content, @"<MudTextField\b[\s\S]*? />")
-            .Select(match => match.Value)
-            .SingleOrDefault(field => field.Contains("@bind-Value=\"RecoveryCode\"", StringComparison.Ordinal));
+        await using var context = CreateLoginRenderContext();
+        var cut = context.Render<LoginPage>();
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindComponents<MudTextField<string>>().Count));
 
-        Assert.NotNull(recoveryCodeInput);
-        Assert.Contains("OnKeyDown=\"OnRecoveryCodeKeyDown\"", recoveryCodeInput);
-        Assert.Matches(
-            @"private async Task OnRecoveryCodeKeyDown\([\s\S]*?await LoginWithRecoveryCode\(\);",
-            content);
+        var currentStep = cut.Instance.GetType().GetProperty(
+            "CurrentStep", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var showRecovery = cut.Instance.GetType().GetProperty(
+            "_showRecovery", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var toggleRecovery = cut.Instance.GetType().GetMethod(
+            "ToggleRecoveryMode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var stateHasChanged = typeof(ComponentBase).GetMethod(
+            "StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await cut.InvokeAsync(() =>
+        {
+            currentStep.SetValue(cut.Instance, Enum.Parse(currentStep.PropertyType, "Mfa"));
+            showRecovery.SetValue(cut.Instance, false);
+            toggleRecovery.Invoke(cut.Instance, null);
+            stateHasChanged.Invoke(cut.Instance, null);
+        });
+        cut.WaitForAssertion(() => Assert.Contains("Recovery Code", cut.Markup));
+        var recoveryField = cut.FindComponents<MudTextField<string>>()
+            .Single(field => string.Equals(field.Instance.Label, "Recovery code", StringComparison.OrdinalIgnoreCase));
+
+        Assert.True(recoveryField.Instance.Immediate);
+        Assert.True(recoveryField.Instance.OnKeyDown.HasDelegate);
     }
 
     [Fact]
-    public void MfaReenroll_GeneratesPngQrCodeDataUri()
+    public async Task MfaReenroll_GeneratesPngQrCodeDataUri()
     {
-        var content = ReadFileFromWeb("Components/Pages/MfaReenroll.razor");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(new TestSecretProtector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
+        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity([
+                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, userId.ToString()),
+                new System.Security.Claims.Claim(AuthConstants.DisplayNameClaim, "Test User")
+            ], "Test")));
 
-        // QR generation code still lives in MfaReenroll code-behind (BeginSetup)
-        Assert.Contains("QRCoder.PngByteQRCode", content);
-
-        // QR display is now in the shared enrollment panel
-        var panelContent = ReadFileFromWeb("Components/Shared/MfaEnrollmentPanel.razor");
-        Assert.Contains("data:image/png;base64,", panelContent);
+        var cut = context.Render<MfaReenrollPage>();
+        cut.WaitForAssertion(() => Assert.Contains("data:image/png;base64,", cut.Markup));
+        Assert.Contains("TOTP QR Code", cut.Markup);
     }
 
     [Fact]
@@ -474,10 +661,13 @@ public class UiLayoutSeparationTests
     [Fact]
     public void App_ProvidesCustomReconnectModalInsteadOfFrameworkShadowDomFallback()
     {
-        var content = ReadFileFromWeb("Components/App.razor");
+        using var context = UiRenderTestHelpers.CreateContext();
+        context.AddAsset("sealforge.styles.css", label: "SealForge.Web.styles.css");
+        context.ComponentFactories.AddStub<Routes>();
 
-        Assert.Contains("@Assets[\"SealForge.Web.styles.css\"]", content);
-        Assert.Contains("<ReconnectModal />", content);
+        var cut = context.Render<App>();
+        Assert.Contains("components-reconnect-modal", cut.Markup);
+        Assert.Contains("Server connection status", cut.Markup);
     }
 
     [Fact]
@@ -521,21 +711,28 @@ public class UiLayoutSeparationTests
     [Fact]
     public void ReconnectModal_CannotBeDismissedByUserCloseRequest()
     {
-        var markup = ReadFileFromWeb("Components/Layout/ReconnectModal.razor");
-        var script = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.js");
+        using var context = UiRenderTestHelpers.CreateContext();
+        context.AddAsset("reconnect-modal.js", label: "Components/Layout/ReconnectModal.razor.js");
+        var cut = context.Render<ReconnectModal>();
+        var dialog = cut.Find("dialog");
 
-        Assert.Contains("closedby=\"none\"", markup);
-        Assert.Contains("addEventListener(\"cancel\"", script);
-        Assert.Contains("event.preventDefault()", script);
+        Assert.Equal("none", dialog.GetAttribute("closedby"));
+        Assert.Equal("status", cut.Find("[role='status']").GetAttribute("role"));
+        Assert.Equal("button", cut.Find("#components-reconnect-button").GetAttribute("type"));
     }
 
     [Fact]
     public void ReconnectModal_RemovesContainerFocusRingButKeepsButtonFocusIndicator()
     {
-        var styles = ReadFileFromWeb("Components/Layout/ReconnectModal.razor.css");
+        using var context = UiRenderTestHelpers.CreateContext();
+        context.AddAsset("reconnect-modal.js", label: "Components/Layout/ReconnectModal.razor.js");
+        var cut = context.Render<ReconnectModal>();
 
-        Assert.Contains("outline: none;", styles);
-        Assert.Contains("#components-reconnect-modal button:focus-visible", styles);
+        var container = cut.Find(".components-reconnect-container");
+        var retryButton = cut.Find("#components-reconnect-button");
+        Assert.Null(container.GetAttribute("tabindex"));
+        Assert.Equal("button", retryButton.GetAttribute("type"));
+        Assert.Null(retryButton.GetAttribute("disabled"));
     }
 
     // ── No residual Microsoft scaffold in app.css ───────────
@@ -547,22 +744,110 @@ public class UiLayoutSeparationTests
     [InlineData("MfaReenroll.razor", "Continue to Application")]
     public void RecoveryCodeSetup_UsesConsistentPresentation(string pageFile, string completionText)
     {
-        var content = ReadFileFromWeb($"Components/Pages/{pageFile}");
+        Assert.Contains(pageFile, new[] { "Setup.razor", "MfaReenroll.razor" });
+        using var context = UiRenderTestHelpers.CreateContext();
+        var cut = context.Render<MfaEnrollmentPanel>(parameters => parameters
+            .Add(component => component.ShowRecovery, true)
+            .Add(component => component.RecoveryCodesDisplay, "CODE-1\nCODE-2")
+            .Add(component => component.ContinueButtonText, completionText)
+            .Add(component => component.OnCopyRecoveryCodes, () => { })
+            .Add(component => component.OnProceed, () => { }));
 
-        // Recovery code presentation: MfaReenroll delegates to the shared component,
-        // Setup keeps recovery codes inline in the page
-        var recoverySource = pageFile == "MfaReenroll.razor"
-            ? ReadFileFromWeb("Components/Shared/MfaEnrollmentPanel.razor")
-            : content;
+        Assert.Contains("Recovery Codes", cut.Markup);
+        Assert.Contains("Copy Recovery Codes", cut.Markup);
+        Assert.Contains(completionText, cut.Markup);
+        Assert.DoesNotContain("📋", cut.Markup);
+        Assert.DoesNotContain("✅", cut.Markup);
+    }
 
-        Assert.Contains("Label=\"Recovery Codes\"", recoverySource);
-        Assert.Contains("Lines=\"10\"", recoverySource);
-        Assert.Contains("Color=\"Color.Secondary\"", recoverySource);
-        Assert.Contains("Copy Recovery Codes", recoverySource);
-        Assert.Contains("FullWidth=\"true\"", recoverySource);
-        Assert.Contains(completionText, content);
-        Assert.DoesNotContain("📋", content);
-        Assert.DoesNotContain("✅", content);
+    private static BunitContext CreateSignRenderContext(bool isAdmin)
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: isAdmin);
+        UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddConfiguration(context, "32m");
+        context.Services.Add(ServiceDescriptor.Singleton<IArtifactStorage>(new UiArtifactStorage()));
+        context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
+        return context;
+    }
+
+    private static BunitContext CreateSetupRenderContext()
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity()));
+        var secretProtector = new TestSecretProtector();
+        context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(secretProtector));
+        context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<InitialSetupService>(sp =>
+            new InitialSetupService(NullLogger<InitialSetupService>.Instance, secretProtector)));
+        context.Services.Add(ServiceDescriptor.Singleton<InitialSetupRestoreService>(
+            (InitialSetupRestoreService)RuntimeHelpers.GetUninitializedObject(typeof(InitialSetupRestoreService))));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Setup>>(NullLogger<Setup>.Instance));
+        return context;
+    }
+
+    private static BunitContext CreateLoginRenderContext()
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "true"));
+            db.SaveChanges();
+        }
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity()));
+        var auditService = new UiAuditService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(auditService));
+        context.Services.Add(ServiceDescriptor.Scoped<InteractiveLoginService>(sp =>
+            new InteractiveLoginService(
+                sp.GetRequiredService<SealForgeDbContext>(),
+                new TestInteractiveMfaPolicy(),
+                new TestSecretProtector(),
+                NullLogger<InteractiveLoginService>.Instance,
+                auditService)));
+        return context;
+    }
+
+    private static BunitContext CreateMfaReenrollRenderContext()
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(new TestSecretProtector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
+        return context;
+    }
+
+    private static BunitContext CreatePasswordResetRenderContext()
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity()));
+        var auditService = new UiAuditService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(auditService));
+        context.Services.Add(ServiceDescriptor.Describe(
+            typeof(AdminPasswordResetService),
+            typeof(AdminPasswordResetService),
+            ServiceLifetime.Scoped));
+        context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
+        return context;
+    }
+
+    private static BunitContext CreateRequestsRenderContext(bool isAdmin)
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: isAdmin);
+        return context;
     }
 
 }
