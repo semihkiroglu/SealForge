@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **Test suite cleanup Phase 1+2**: Removed ~23 archaeology tests and merged ~10 redundant tests into 3 consolidated tests per audit report `docs/test-audit-report.md`. Net test count ~1415 (was ~1438). No behavioral impact.
+
 ### Added
 - **Add Token wizard**: Admin → Tokens now offers a 5-step MudStepper wizard (Connect → Detect → Select → PIN → Verify & Save). The Add Token button is always visible; V1's single-token limit is enforced at button level (disabled with tooltip when a token is selected). Token detection uses the live `/api/v1/token-slots` scan with per-token source library.
 - **Encrypted PIN store**: The token PIN is encrypted in the browser (WebCrypto AES-256-GCM + RSA-OAEP-SHA256 with the worker's RSA-2048 public key) and stored as an encrypted blob on the worker `pin-store` volume. The worker materializes a short-lived owner-only lease under `/dev/shm/sealforge-leases` (tmpfs, zeroized on disposal). Legacy plaintext PIN files require the explicit `docker-compose.dev.yml` dev override.

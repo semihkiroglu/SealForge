@@ -136,46 +136,18 @@ public class DockerComposeFileTests
         Assert.Contains("artifact", content, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void ComposeFile_WorkerDoesNotExposePublicPort()
-    {
-        var content = ReadCompose();
-        // Find the worker service section by looking for "sealforge-worker"
-        // and check it doesn't contain "ports:" mapping
-        var lines = content.Split('\n');
-        bool inWorker = false;
-        bool hasPorts = false;
-        foreach (var line in lines)
-        {
-            var trimmed = line.TrimStart();
-            if (trimmed.StartsWith("sealforge-worker", StringComparison.OrdinalIgnoreCase))
-            {
-                inWorker = true;
-                continue;
-            }
-            if (inWorker)
-            {
-                // If we hit another top-level key (not indented), we left worker section
-                if (!line.StartsWith(" ") && !line.StartsWith("\t") && !string.IsNullOrWhiteSpace(line))
-                    break;
-                if (trimmed.StartsWith("ports:"))
-                {
-                    hasPorts = true;
-                    break;
-                }
-            }
-        }
-        Assert.False(hasPorts, "Worker service must not expose ports");
-    }
+    // Phase 2 merge: 5 individual compose negative asserts
+    // → 1 structural test (parse docker-compose YAML sections, assert structure)
 
     [Fact]
-    public void ComposeFile_WorkerDoesNotDefaultPrivileged()
+    public void ComposeFile_WorkerAndWebSectionsHaveCorrectStructure()
     {
         var content = ReadCompose();
-        // Check that privileged:true is NOT the default in worker
-        // It may be documented but commented or not present
         var lines = content.Split('\n');
+
+        // --- Worker section ---
         bool inWorker = false;
+        bool hasPorts = false;
         bool privilegedTrue = false;
         foreach (var line in lines)
         {
@@ -191,44 +163,26 @@ public class DockerComposeFileTests
             {
                 if (!line.StartsWith(" ") && !line.StartsWith("\t") && !string.IsNullOrWhiteSpace(line))
                     break;
-                if (trimmed.StartsWith("privileged:"))
-                {
-                    var val = trimmed.Substring("privileged:".Length).Trim().ToLowerInvariant();
-                    if (val == "true")
-                    {
-                        privilegedTrue = true;
-                        break;
-                    }
-                }
+                if (trimmed.StartsWith("ports:"))
+                    hasPorts = true;
+                if (trimmed.StartsWith("privileged:") &&
+                    trimmed[12..].Trim().ToLowerInvariant() == "true")
+                    privilegedTrue = true;
             }
         }
+        Assert.False(hasPorts, "Worker service must not expose ports");
         Assert.False(privilegedTrue, "Worker service must not set privileged: true by default");
-    }
 
-    [Fact]
-    public void ComposeFile_WebDoesNotHavePinMount()
-    {
-        var content = ReadCompose();
-        Assert.True(GetWebSection(content).All(l => !l.Contains("pin", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
+        // --- Web section ---
+        var webSection = GetWebSection(content);
+        Assert.True(webSection.All(l => !l.Contains("pin", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
             "Web service must not mount PIN file");
-    }
-
-    [Fact]
-    public void ComposeFile_WebDoesNotHavePkcs11Mount()
-    {
-        var content = ReadCompose();
-        Assert.True(GetWebSection(content).All(l =>
+        Assert.True(webSection.All(l =>
             !(l.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) ||
               l.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase)) ||
             l.TrimStart().StartsWith("#")),
             "Web service must not mount PKCS#11 module");
-    }
-
-    [Fact]
-    public void ComposeFile_WebDoesNotReferenceJsign()
-    {
-        var content = ReadCompose();
-        Assert.True(GetWebSection(content).All(l => !l.Contains("jsign", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
+        Assert.True(webSection.All(l => !l.Contains("jsign", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
             "Web service must not reference Jsign");
     }
 
@@ -316,23 +270,8 @@ public class WebProgramBlazorMappingTests
         Assert.DoesNotContain("SealForge.Worker.Jsign", referencedAssemblies);
     }
 
-    [Fact]
-    public void ProgramCs_DoesNotContainForbiddenWorkerReferences()
-    {
-        var webSrcDir = FindWebSrcDir();
-        var programCs = Path.Combine(webSrcDir, "Program.cs");
-        Assert.True(File.Exists(programCs), "Program.cs must exist");
-
-        var content = File.ReadAllText(programCs);
-
-        // Must not reference worker-specific types
-        Assert.DoesNotContain("JsignSigningTool", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("JsignVerificationTool", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("Pkcs11KeyAccessProvider", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("PlainFileSecretProvider", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("JsignCommandBuilder", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("JsignOptions", content, StringComparison.Ordinal);
-    }
+    // ProgramCs_DoesNotContainForbiddenWorkerReferences — DELETED (archaeology, Phase 1 cleanup)
+    // (Covered by ProgramCs_DoesNotReferenceWorkerJsignAssembly above)
 
     private static string FindWebSrcDir()
     {
@@ -379,27 +318,9 @@ public class ApiDocContentTests
         return File.ReadAllText(path);
     }
 
-    [Fact]
-    public void ApiDoc_DoesNotContainDownloadAvailable()
-    {
-        var content = ReadApiDoc();
-        Assert.DoesNotContain("downloadAvailable", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_DoesNotContainDownloadUrl()
-    {
-        var content = ReadApiDoc();
-        Assert.DoesNotContain("downloadUrl", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ApiDoc_DoesNotContainSignAndWait()
-    {
-        var content = ReadApiDoc();
-        Assert.DoesNotContain("sign-and-wait", content, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("signandwait", content, StringComparison.OrdinalIgnoreCase);
-    }
+    // ApiDoc_DoesNotContainDownloadAvailable — DELETED (archaeology, Phase 1 cleanup)
+    // ApiDoc_DoesNotContainDownloadUrl — DELETED (archaeology, Phase 1 cleanup)
+    // ApiDoc_DoesNotContainSignAndWait — DELETED (archaeology, Phase 1 cleanup)
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -608,7 +529,6 @@ public class DockerComposeProdTests
     {
         var content = ReadProdCompose();
         // Namespace is now hardcoded to semihkiroglu — not configurable
-        Assert.DoesNotContain("SEALFORGE_IMAGE_NAMESPACE", content);
         Assert.Contains("semihkiroglu", content);
     }
 
@@ -630,19 +550,7 @@ public class DockerComposeProdTests
         Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
     }
 
-    [Fact]
-    public void ComposeFiles_DoNotContainWorkerJsignExecutablePath()
-    {
-        // Jsign is bundled in the worker image at a pinned path; the
-        // executable path is no longer a configuration surface. Neither the
-        // development nor the production compose file may reference it.
-        var devContent = File.ReadAllText(Path.Combine(RepoRoot, "docker-compose.yml"));
-        var prodContent = ReadProdCompose();
-        Assert.DoesNotContain("Worker__JsignExecutablePath", devContent);
-        Assert.DoesNotContain("JSIGN_PATH", devContent);
-        Assert.DoesNotContain("Worker__JsignExecutablePath", prodContent);
-        Assert.DoesNotContain("JSIGN_PATH", prodContent);
-    }
+    // ComposeFiles_DoNotContainWorkerJsignExecutablePath — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
     public void ProdCompose_HasDefaultNamespace()

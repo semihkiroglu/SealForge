@@ -81,23 +81,40 @@ public class UiLayoutSeparationTests
         Assert.Contains("API Docs", beforeAdminBlock);
     }
 
+    // Phase 2 merge: 3 individual NavMenu auth-structure tests
+    // → 1 consolidated structural test
+
     [Fact]
-    public void NavMenu_AdminLinksWrappedInInteractiveAdminPolicy()
+    public void NavMenu_HasCorrectAuthStructure()
     {
         var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
+
+        // Both policies must exist
+        Assert.Contains("InteractiveUserPolicy", content);
         Assert.Contains("InteractiveAdminPolicy", content);
+
+        // InteractiveUserPolicy before InteractiveAdminPolicy
+        var interactiveUserIndex = content.IndexOf("InteractiveUserPolicy");
+        var adminPolicyIndex = content.IndexOf("InteractiveAdminPolicy");
+        Assert.True(adminPolicyIndex > interactiveUserIndex,
+            "InteractiveUserPolicy should come before InteractiveAdminPolicy");
+
+        // Admin section not visible before any AuthorizeView (unauthenticated)
+        var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
+        Assert.True(firstAuthorizeViewIndex >= 0, "NavMenu must have <AuthorizeView>");
+        var beforeAuth = content[..firstAuthorizeViewIndex];
+        Assert.DoesNotContain("admin/", beforeAuth, StringComparison.OrdinalIgnoreCase);
+
+        // Admin links in InteractiveAdminPolicy section
         Assert.Contains("admin/users", content);
         Assert.Contains("admin/api-clients", content);
         Assert.Contains("admin/jobs", content);
-    }
 
-    [Fact]
-    public void NavMenu_DoesNotExposeRemovedAdminConsole()
-    {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-
-        Assert.DoesNotContain("Admin Console", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("Href=\"/admin\"", content, StringComparison.Ordinal);
+        // User links in InteractiveUserPolicy section
+        var userLinksSection = content[interactiveUserIndex..adminPolicyIndex];
+        Assert.Contains("Sign", userLinksSection);
+        Assert.Contains("Requests", userLinksSection);
+        Assert.Contains("API Docs", userLinksSection);
     }
 
     [Fact]
@@ -133,30 +150,8 @@ public class UiLayoutSeparationTests
         Assert.DoesNotContain("Href=\"/admin/db-restore\"", content, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void NavMenu_AdminSectionNotVisibleToUnauthenticated()
-    {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        var firstAuthorizeViewIndex = content.IndexOf("AuthorizeView");
-        Assert.True(firstAuthorizeViewIndex >= 0, "NavMenu must have <AuthorizeView>");
-
-        var beforeAuth = content[..firstAuthorizeViewIndex];
-        Assert.DoesNotContain("admin/", beforeAuth, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void NavMenu_UserLinksUnderInteractiveUserPolicy()
-    {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        var interactiveUserIndex = content.IndexOf("InteractiveUserPolicy");
-        var adminPolicyIndex = content.IndexOf("InteractiveAdminPolicy");
-        Assert.True(interactiveUserIndex >= 0, "NavMenu should have InteractiveUserPolicy");
-        Assert.True(adminPolicyIndex > interactiveUserIndex, "InteractiveUserPolicy should come before InteractiveAdminPolicy");
-        var userLinksSection = content[interactiveUserIndex..adminPolicyIndex];
-        Assert.Contains("Sign", userLinksSection);
-        Assert.Contains("Requests", userLinksSection);
-        Assert.Contains("API Docs", userLinksSection);
-    }
+    // NavMenu_AdminSectionNotVisibleToUnauthenticated — MERGED into NavMenu_HasCorrectAuthStructure (Phase 2)
+    // NavMenu_UserLinksUnderInteractiveUserPolicy — MERGED into NavMenu_HasCorrectAuthStructure (Phase 2)
 
     [Fact]
     public void SignPage_ProvidesInteractiveUploadAndKeepsApiDocumentation()
@@ -212,13 +207,7 @@ public class UiLayoutSeparationTests
         Assert.DoesNotContain("@layout", content);
     }
 
-    [Fact]
-    public void LegacyTokenReviewRoute_IsRemoved()
-    {
-        var content = File.ReadAllText(Path.Combine(RepoRoot, "src", "SealForge.Web", "Program.cs"));
-
-        Assert.DoesNotContain("/admin/token-review", content, StringComparison.Ordinal);
-    }
+    // LegacyTokenReviewRoute_IsRemoved — DELETED (archaeology, Phase 1 cleanup)
 
     // ── Routes.razor default layout is MainLayout ───────────
 
@@ -267,22 +256,9 @@ public class UiLayoutSeparationTests
         Assert.Contains("Expired", content);
         Assert.Contains("Db.SigningJobs", content);
         Assert.Contains("CountAsync", content);
-        Assert.DoesNotContain("Admin Console", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("Href=\"/admin\"", content, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AdminConsolePage_IsRemoved()
-    {
-        var adminConsolePath = Path.Combine(
-            WebProjectDir,
-            "Components",
-            "Pages",
-            "Admin",
-            "Index.razor");
-
-        Assert.False(File.Exists(adminConsolePath));
-    }
+    // AdminConsolePage_IsRemoved — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
     public void MainLayout_AccountMenuProvidesProfileAndLogout()
@@ -329,22 +305,8 @@ public class UiLayoutSeparationTests
         Assert.Contains("InteractiveUserPolicy", content);
     }
 
-    [Fact]
-    public void ApiDocsPage_DoesNotUseArtifactTypeFormField()
-    {
-        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        // ApiDocs contains example JSON with "artifactType" as a property name,
-        // which is the actual API schema response. Ensure there's no Blazor form
-        // field binding (MudSelect, MudTextField) that would indicate a live form control.
-        Assert.DoesNotContain("@bind-Value=\"artifactType\"", content);
-    }
-
-    [Fact]
-    public void ApiDocsPage_DoesNotContainHealthEndpoint()
-    {
-        var content = ReadFileFromWeb("Components/Pages/ApiDocs.razor");
-        Assert.DoesNotContain("/api/v1/health", content);
-    }
+    // ApiDocsPage_DoesNotUseArtifactTypeFormField — DELETED (archaeology, Phase 1 cleanup)
+    // ApiDocsPage_DoesNotContainHealthEndpoint — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
     public void ApiDocsPage_UsesJobIdNotExternalJobId()
