@@ -212,6 +212,7 @@ else
     # FAKE_DOCKER_PS_DELAY    — delay only for docker ps (default 0)
     # FAKE_DOCKER_KILL_DELAY  — delay only for docker kill (default 0)
     # FAKE_DOCKER_EXEC_DELAY  — delay only for docker exec (default 0)
+    # FAKE_DOCKER_EXEC_OUTPUT — sanitized child output (default Reachable)
     # FAKE_DOCKER_EXEC_RESULT — exit status for docker exec (default 0)
     # FAKE_PS_IDS             — newline-separated container IDs for docker ps
     cat > "$DOCKER_SHIM" <<'DOCKEREOF'
@@ -233,20 +234,18 @@ if [[ "$*" == *"kill"* ]]; then
     if [[ -n "${FAKE_DOCKER_KILL_DELAY:-}" ]]; then
         sleep "$FAKE_DOCKER_KILL_DELAY"
     fi
-    echo "Signal sent" >&2
     exit 0
 fi
 
 if [[ "$*" == *"exec"* ]]; then
+    if [[ "$*" != *"/app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm"* ]]; then
+        exit 97
+    fi
     if [[ -n "${FAKE_DOCKER_EXEC_DELAY:-}" ]]; then
         sleep "$FAKE_DOCKER_EXEC_DELAY"
     fi
-    echo "fake exec stdout"
-    echo "fake exec stderr" >&2
-    if [[ "$*" == *"test -S /run/pcscd/pcscd.comm"* ]]; then
-        exit "${FAKE_DOCKER_EXEC_RESULT:-0}"
-    fi
-    exit 0
+    printf '%s' "${FAKE_DOCKER_EXEC_OUTPUT:-Reachable}"
+    exit "${FAKE_DOCKER_EXEC_RESULT:-0}"
 fi
 
 exit 0
@@ -276,6 +275,7 @@ DOCKEREOF
             FAKE_DOCKER_KILL_DELAY="${4:-}" \
             FAKE_DOCKER_EXEC_DELAY="${5:-}" \
             FAKE_DOCKER_EXEC_RESULT="${6:-0}" \
+            FAKE_DOCKER_EXEC_OUTPUT="${7:-Reachable}" \
             "$TRANSFORMED_HELPER" 2>/dev/null
     }
 
@@ -296,9 +296,9 @@ DOCKEREOF
         pass "helper: 0 targets → no docker action"
     fi
 
-    # ── Scenario: exactly 1 target → docker kill then socket verification, exit 0 ──
+    # ── Scenario: exactly 1 target → docker kill then active PC/SC probe, exit 0 ──
     echo ""
-    echo "--- Scenario: exactly 1 target → kill + socket verification, exit 0 ---"
+    echo "--- Scenario: exactly 1 target → kill + active PC/SC probe, exit 0 ---"
     LOG_B="$TEST_TMP/calls-b"
     rm -f "$LOG_B"
     OUTPUT_B="$(run_helper "$LOG_B" "container123" "" "")" && rc=0 || rc=$?
@@ -309,11 +309,11 @@ DOCKEREOF
             echo "  docker calls: $(<"$LOG_B")"
             fail "helper: exactly 1 target did not send SIGUSR1 to container123"
         fi
-        if grep -q 'exec.*container123.*/bin/sh.*test -S' "$LOG_B"; then
-            pass "helper: exactly 1 target → fixed socket verification was called"
+        if grep -q 'exec.*container123.*/app/SealForge.Worker.Jsign.*--pcsc-reachability-child.*/run/pcscd/pcscd.comm' "$LOG_B"; then
+            pass "helper: exactly 1 target → fixed active PC/SC probe was called"
         else
             echo "  docker calls: $(<"$LOG_B")"
-            fail "helper: exactly 1 target did not call fixed socket verification"
+            fail "helper: exactly 1 target did not call fixed active PC/SC probe"
         fi
     else
         fail "helper: exactly 1 target → docker was not called"
@@ -330,86 +330,86 @@ DOCKEREOF
         fail "helper: successful verification → unexpected result output"
     fi
 
-    # ── Scenario: kill succeeds but socket verification fails → non-zero ──
+    # ── Scenario: kill succeeds but active PC/SC probe reports ConnectionFailed → non-zero ──
     echo ""
-    echo "--- Scenario: socket verification failure → stable failed result ---"
+    echo "--- Scenario: active PC/SC connection failure → stable failed result ---"
     LOG_F="$TEST_TMP/calls-f"
     rm -f "$LOG_F"
-    OUTPUT_F="$(run_helper "$LOG_F" "failure-container" "" "" "" "1")" && rc=0 || rc=$?
+    OUTPUT_F="$(run_helper "$LOG_F" "failure-container" "" "" "" "1" "ConnectionFailed")" && rc=0 || rc=$?
     if (( rc != 0 )); then
-        pass "helper: failed socket verification → non-zero exit"
+        pass "helper: ConnectionFailed probe → non-zero exit"
     else
-        fail "helper: failed socket verification → helper returned 0"
+        fail "helper: ConnectionFailed probe → helper returned 0"
     fi
     if [[ "$OUTPUT_F" == "SEALFORGE_HOTPLUG_RESULT=failed" ]]; then
-        pass "helper: failed socket verification → stable failed result"
+        pass "helper: ConnectionFailed probe → stable failed result"
     else
         echo "  helper output: $OUTPUT_F"
-        fail "helper: failed socket verification → unexpected result output"
+        fail "helper: ConnectionFailed probe → unexpected result output"
     fi
     EXEC_CALLS_F="$(grep -c 'exec.*failure-container' "$LOG_F" || true)"
     KILL_CALLS_F="$(grep -c 'kill.*signal=USR1.*failure-container' "$LOG_F" || true)"
     if (( EXEC_CALLS_F == 2 )); then
-        pass "helper: failed socket verification → exactly two bounded attempts"
+        pass "helper: ConnectionFailed probe → exactly two bounded attempts"
     else
-        fail "helper: failed socket verification → $EXEC_CALLS_F verification attempts (expected 2)"
+        fail "helper: ConnectionFailed probe → $EXEC_CALLS_F verification attempts (expected 2)"
     fi
     if (( KILL_CALLS_F == 1 )); then
-        pass "helper: failed socket verification → kill was not retried"
+        pass "helper: ConnectionFailed probe → kill was not retried"
     else
-        fail "helper: failed socket verification → kill call count $KILL_CALLS_F (expected 1)"
+        fail "helper: ConnectionFailed probe → kill call count $KILL_CALLS_F (expected 1)"
     fi
 
-    # ── Scenario: socket verification hangs → bounded timeout result ──
+    # ── Scenario: active PC/SC probe hangs → bounded timeout result ──
     echo ""
-    echo "--- Scenario: socket verification timeout → stable timeout result ---"
+    echo "--- Scenario: active PC/SC probe timeout → stable timeout result ---"
     LOG_G="$TEST_TMP/calls-g"
     rm -f "$LOG_G"
-    OUTPUT_G="$(run_helper "$LOG_G" "timeout-container" "" "" "10" "0")" && rc=0 || rc=$?
+    OUTPUT_G="$(run_helper "$LOG_G" "timeout-container" "" "" "10" "0" "ConnectionFailed")" && rc=0 || rc=$?
     if (( rc != 0 )); then
-        pass "helper: hanging socket verification → non-zero exit"
+        pass "helper: hanging active PC/SC probe → non-zero exit"
     else
-        fail "helper: hanging socket verification → helper returned 0"
+        fail "helper: hanging active PC/SC probe → helper returned 0"
     fi
     if [[ "$OUTPUT_G" == "SEALFORGE_HOTPLUG_RESULT=timeout" ]]; then
-        pass "helper: hanging socket verification → stable timeout result"
+        pass "helper: hanging active PC/SC probe → stable timeout result"
     else
         echo "  helper output: $OUTPUT_G"
-        fail "helper: hanging socket verification → unexpected result output"
+        fail "helper: hanging active PC/SC probe → unexpected result output"
     fi
     EXEC_CALLS_G="$(grep -c 'exec.*timeout-container' "$LOG_G" || true)"
     if (( EXEC_CALLS_G == 2 )); then
-        pass "helper: hanging socket verification → exactly two bounded attempts"
+        pass "helper: hanging active PC/SC probe → exactly two bounded attempts"
     else
-        fail "helper: hanging socket verification → $EXEC_CALLS_G verification attempts (expected 2)"
+        fail "helper: hanging active PC/SC probe → $EXEC_CALLS_G verification attempts (expected 2)"
     fi
 
-    # ── Scenario: deliberately broken verification must fail the contract ──
+    # ── Scenario: deliberately broken active-probe mapping must be rejected ──
     echo ""
-    echo "--- Scenario: sabotage proof for the socket verification contract ---"
+    echo "--- Scenario: sabotage proof for the active-probe mapping ---"
     SABOTAGED_HELPER="$TEST_TMP/pcscd-hotplug-rescan-sabotaged"
-    sed 's|test -S /run/pcscd/pcscd.comm|true|' "$TRANSFORMED_HELPER" > "$SABOTAGED_HELPER"
+    sed 's|Reachable)|Reachable_BROKEN)|' "$TRANSFORMED_HELPER" > "$SABOTAGED_HELPER"
     chmod +x "$SABOTAGED_HELPER"
 
-    assert_failure_contract() {
+    assert_success_contract() {
         local candidate="$1" call_log="$2" output rc exec_calls
         output="$(env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
             DOCKER_CALL_LOG="$call_log" \
-            FAKE_PS_IDS="sabotage-container" \
-            FAKE_DOCKER_EXEC_RESULT="1" \
+            FAKE_PS_IDS="success-container" \
+            FAKE_DOCKER_EXEC_OUTPUT="Reachable" \
             "$candidate" 2>/dev/null)" && rc=0 || rc=$?
-        (( rc != 0 )) || return 1
-        [[ "$output" == "SEALFORGE_HOTPLUG_RESULT=failed" ]] || return 1
-        exec_calls="$(grep -c 'exec.*sabotage-container' "$call_log" || true)"
-        (( exec_calls == 2 ))
+        (( rc == 0 )) || return 1
+        [[ "$output" == "SEALFORGE_HOTPLUG_RESULT=verified" ]] || return 1
+        exec_calls="$(grep -c 'exec.*success-container' "$call_log" || true)"
+        (( exec_calls == 1 ))
     }
 
     LOG_H="$TEST_TMP/calls-h"
     rm -f "$LOG_H"
-    if assert_failure_contract "$SABOTAGED_HELPER" "$LOG_H"; then
-        fail "sabotage proof: broken verification passed the failure contract"
+    if assert_success_contract "$SABOTAGED_HELPER" "$LOG_H"; then
+        fail "sabotage proof: broken active-probe mapping passed the success contract"
     else
-        pass "sabotage proof: removing the socket probe is rejected by the failure contract"
+        pass "sabotage proof: breaking Reachable mapping is rejected by the success contract"
     fi
 
     # ── Scenario: >1 targets → exit 75 ──
@@ -511,10 +511,18 @@ DOCKEREOF
     assert_const "docker socket" "readonly docker_socket=unix:///run/docker.sock"
     assert_const "list timeout" "readonly docker_list_timeout=2s"
     assert_const "action timeout" "readonly docker_action_timeout=5s"
-    assert_const "verification timeout" "readonly docker_verify_timeout=1s"
+    assert_const "verification timeout" "readonly docker_verify_timeout=3s"
     assert_const "verification attempts" "readonly verification_attempts=2"
-    assert_const "fixed socket probe" "test -S /run/pcscd/pcscd.comm"
+    assert_const "worker binary" "readonly worker_binary=/app/SealForge.Worker.Jsign"
+    assert_const "probe argument" "readonly pcsc_reachability_argument=--pcsc-reachability-child"
+    assert_const "probe socket" "readonly pcsc_socket=/run/pcscd/pcscd.comm"
     assert_const "stable verified result" "SEALFORGE_HOTPLUG_RESULT=verified"
+
+    if echo "$PROD_CONTENT" | grep -qE '/bin/sh[[:space:]]+-c|test -S /run/pcscd/pcscd.comm'; then
+        fail "static: helper contains a socket-inode or shell-based verification"
+    else
+        pass "static: helper uses the active PC/SC child probe, not socket-inode presence"
+    fi
 
     if echo "$PROD_CONTENT" | grep -q 'exec "$timeout"'; then
         fail "static: helper still execs the kill command"
@@ -771,8 +779,14 @@ if ! command -v docker >/dev/null 2>&1; then
     pass "unresponsive-daemon: SKIP — docker unavailable (explicit skip)"
 else
     PROBE_TMP="$(mktemp -d)"
-    # Extend the EXIT trap so all tmp dirs are cleaned up.
-    trap 'rm -rf "$PROBE_TMP" "$INSTALLER_TMP" "$TEST_TMP"' EXIT
+    # Extend the EXIT trap so all tmp dirs and any real test container are cleaned up.
+    REAL_TARGET_NAME=""
+    cleanup_real_target() {
+        if [[ -n "$REAL_TARGET_NAME" ]]; then
+            docker rm -f "$REAL_TARGET_NAME" >/dev/null 2>&1 || true
+        fi
+    }
+    trap 'cleanup_real_target; rm -rf "$PROBE_TMP" "$INSTALLER_TMP" "$TEST_TMP"' EXIT
 
     SOCKET_PATH="$PROBE_TMP/pcscd.comm"
 
@@ -848,6 +862,66 @@ while True:
             fail "unresponsive-daemon: container count grew from $pre_container_count to $post_container_count"
         fi
 
+        # Real-image stale-socket proof: the socket inode exists, but no listener
+        # owns it. The helper must report failed, never verified.
+        echo ""
+        echo "--- Scenario: real image + stale PC/SC socket → failed, never verified ---"
+        STALE_SOCKET_PATH="$PROBE_TMP/stale-pcscd.comm"
+        python3 -c "import socket; p='$STALE_SOCKET_PATH'; s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.bind(p); s.close()"
+        REAL_PROJECT="sealforge-r5a-${BASHPID}"
+        REAL_TARGET_NAME="sealforge-r5a-pcscd-${BASHPID}"
+        REAL_HELPER="$PROBE_TMP/pcscd-hotplug-rescan-real"
+        REAL_LOCK_DIR="$PROBE_TMP/real-lock"
+        mkdir -p "$REAL_LOCK_DIR"
+        sed "s|readonly lock=/run/sealforge-hotplug/pcscd.lock|readonly lock=$REAL_LOCK_DIR/pcscd.lock|" \
+            "$HELPER" | \
+            sed "s|readonly project_file=/etc/sealforge/pcscd-project|readonly project_file=$PROBE_TMP/nonexistent-project/pcscd-project|" | \
+            sed "s|readonly default_project=sealforge|readonly default_project=$REAL_PROJECT|" \
+            > "$REAL_HELPER"
+        chmod +x "$REAL_HELPER"
+        real_started=false
+        if docker run -d --rm \
+            --name "$REAL_TARGET_NAME" \
+            --label "com.docker.compose.project=$REAL_PROJECT" \
+            --label "com.docker.compose.service=sealforge-pcscd" \
+            -v "$STALE_SOCKET_PATH:/run/pcscd/pcscd.comm:ro" \
+            --entrypoint /bin/sh \
+            "$DOCKER_IMAGE" \
+            -c 'trap ":" USR1; while :; do sleep 1; done' >/dev/null 2>&1; then
+            for _ in $(seq 1 20); do
+                if [[ "$(docker inspect -f '{{.State.Running}}' "$REAL_TARGET_NAME" 2>/dev/null || true)" == "true" ]]; then
+                    real_started=true
+                    break
+                fi
+                sleep 0.25
+            done
+        fi
+
+        if $real_started; then
+            REAL_PROBE_COMMAND="docker exec $REAL_TARGET_NAME /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm"
+            REAL_HELPER_OUTPUT=""
+            if REAL_HELPER_OUTPUT="$("$REAL_HELPER" 2>/dev/null)"; then
+                REAL_HELPER_RC=0
+            else
+                REAL_HELPER_RC=$?
+            fi
+            echo "  real-image command: $REAL_PROBE_COMMAND"
+            echo "  real-image helper output: ${REAL_HELPER_OUTPUT:-<empty>} (exit $REAL_HELPER_RC)"
+            if (( REAL_HELPER_RC != 0 )) && \
+               [[ "$REAL_HELPER_OUTPUT" == "SEALFORGE_HOTPLUG_RESULT=failed" ]] && \
+               [[ "$REAL_HELPER_OUTPUT" != *"verified"* ]]; then
+                pass "real-image stale socket: active probe failed closed and never emitted verified"
+            else
+                fail "real-image stale socket: expected failed without verified (output=$REAL_HELPER_OUTPUT, exit=$REAL_HELPER_RC)"
+            fi
+        else
+            fail "real-image stale socket: could not start labeled target container"
+        fi
+
+        if [[ -n "${REAL_TARGET_NAME:-}" ]]; then
+            docker rm -f "$REAL_TARGET_NAME" >/dev/null 2>&1 || true
+            REAL_TARGET_NAME=""
+        fi
         kill "$HANG_LISTENER_PID" 2>/dev/null || true
     fi
     rm -rf "$PROBE_TMP"

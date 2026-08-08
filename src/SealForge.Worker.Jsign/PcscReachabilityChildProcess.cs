@@ -11,8 +11,11 @@ internal static class PcscReachabilityChildProcess
     private const uint ScardScopeSystem = 2;
     private static readonly TimeSpan NativeProbeTimeout = TimeSpan.FromSeconds(2);
 
-    public static int Run()
+    public static int Run(string? socketPath = null)
     {
+        if (!string.IsNullOrWhiteSpace(socketPath))
+            Environment.SetEnvironmentVariable("PCSCLITE_CSOCK_NAME", socketPath);
+
         var result = ProbeWithProcessLocalTimeout();
         Console.Out.Write(result switch
         {
