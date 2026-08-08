@@ -162,6 +162,9 @@ public sealed class Pkcs11TokenSlotScanner
         // Module load status is not PC/SC daemon reachability evidence. A module
         // can load successfully while its client socket is stale or has no
         // listener, so establish an independent system PC/SC context instead.
+        if (_pcscReachabilityProbe is IConfiguredPcscReachabilityProbe configuredProbe)
+            return await configuredProbe.ProbeAsync(socketPath, cancellationToken);
+
         return await _pcscReachabilityProbe.ProbeAsync(cancellationToken);
     }
 

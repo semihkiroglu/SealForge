@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application.Dtos;
@@ -405,6 +407,117 @@ public sealed class TokenSlotScannerTests
         }
     }
 
+    [Fact]
+    public async Task UnresponsiveSocket_ConsecutiveScansReturnConnectionFailedWithoutParentThreadGrowth()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-unresponsive-pcsc-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var socketPath = Path.Combine(root, "pcscd.comm");
+        var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+        await File.WriteAllTextAsync(modulePath, "fixture");
+
+        using var listener = new Socket(
+            AddressFamily.Unix,
+            SocketType.Stream,
+            ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+        listener.Listen(backlog: 8);
+
+        using var serverCancellation = new CancellationTokenSource();
+        var acceptedConnections = new List<Socket>();
+        var acceptTask = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var connection = await listener.AcceptAsync(serverCancellation.Token);
+                    lock (acceptedConnections)
+                    {
+                        acceptedConnections.Add(connection);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (serverCancellation.IsCancellationRequested)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (SocketException) when (serverCancellation.IsCancellationRequested)
+            {
+            }
+        });
+
+        try
+        {
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = Loaded(
+                        new TokenSlotInfo(
+                            1,
+                            "Unresponsive daemon fixture",
+                            "SERIAL-HANG",
+                            "Fixture",
+                            modulePath,
+                            null,
+                            null,
+                            TokenSlotStatus.Operable))
+                });
+            var scanner = CreateScanner(
+                new JsignOptions { PcscSocketPath = socketPath },
+                fakeChild,
+                modulePath);
+
+            var parentProcess = Process.GetCurrentProcess();
+            parentProcess.Refresh();
+            var initialThreadCount = parentProcess.Threads.Count;
+            var threadCounts = new List<int>();
+
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                var response = await scanner.ScanAsync();
+                Assert.Equal(PcscDiagnosticStatus.ConnectionFailed, response.PcscDiagnostic);
+
+                parentProcess.Refresh();
+                threadCounts.Add(parentProcess.Threads.Count);
+            }
+
+            var maximumGrowth = threadCounts.Max() - initialThreadCount;
+            Assert.True(
+                maximumGrowth <= 2,
+                $"Parent process thread count grew from {initialThreadCount} to " +
+                $"{string.Join(", ", threadCounts)} across child probes.");
+        }
+        finally
+        {
+            serverCancellation.Cancel();
+            listener.Dispose();
+            lock (acceptedConnections)
+            {
+                foreach (var connection in acceptedConnections)
+                    connection.Dispose();
+            }
+
+            try
+            {
+                await acceptTask.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch
+            {
+                // The listener is intentionally torn down after the fixture.
+            }
+
+            if (File.Exists(socketPath))
+                File.Delete(socketPath);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static Pkcs11TokenSlotScanner CreateScanner(
         JsignOptions options,
         IPkcs11TokenSlotChildProcess childProcess,
@@ -443,7 +556,7 @@ public sealed class TokenSlotScannerTests
         }
     }
 
-    private sealed class FakePcscReachabilityProbe : IPcscReachabilityProbe
+    private sealed class FakePcscReachabilityProbe : IConfiguredPcscReachabilityProbe
     {
         private readonly PcscDiagnosticStatus _result;
 
@@ -456,7 +569,13 @@ public sealed class TokenSlotScannerTests
 
         public Task<PcscDiagnosticStatus> ProbeAsync(
             CancellationToken cancellationToken = default)
+            => ProbeAsync("test-socket", cancellationToken);
+
+        public Task<PcscDiagnosticStatus> ProbeAsync(
+            string socketPath,
+            CancellationToken cancellationToken = default)
         {
+            Assert.False(string.IsNullOrWhiteSpace(socketPath));
             cancellationToken.ThrowIfCancellationRequested();
             Calls++;
             return Task.FromResult(_result);
