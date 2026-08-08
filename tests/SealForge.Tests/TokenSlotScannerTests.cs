@@ -249,6 +249,46 @@ public sealed class TokenSlotScannerTests
     }
 
     [Fact]
+    public async Task ReachabilityProbeReturnsUnknown_PassesThroughUnknownStatus()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+            await File.WriteAllTextAsync(modulePath, "fixture");
+
+            var socketPath = Path.Combine(root, "pcscd.comm");
+            await File.WriteAllTextAsync(socketPath, string.Empty);
+
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = Loaded(
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                });
+            var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Unknown);
+
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions { PcscSocketPath = socketPath },
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                fakeChild,
+                modulePath,
+                reachabilityProbe);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(PcscDiagnosticStatus.Unknown, response.PcscDiagnostic);
+            Assert.Equal(1, reachabilityProbe.Calls);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SocketPresentAndModuleFailsToLoad_DoesNotOverrideReachability()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
