@@ -158,7 +158,9 @@
 
     private string PinStatusLabel => tokenStatus is null
         ? "Loading..."
-        : tokenStatus.PinZeroized
+        : tokenStatus.Status == HardwareTokenStatus.NotConfigured
+            ? "Not configured"
+            : tokenStatus.PinZeroized
             ? "PIN zeroized — re-enter"
             : string.Equals(tokenStatus.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase)
                 ? tokenStatus.EncryptedPinBlobPresent && tokenStatus.PinConfigured
@@ -185,7 +187,7 @@
                                     : "Configured and readable";
 
     private Color PinStatusColor => tokenStatus is null ||
-        tokenStatus.Status == HardwareTokenStatus.Unavailable
+        tokenStatus.Status is HardwareTokenStatus.NotConfigured or HardwareTokenStatus.Unavailable
             ? Color.Default
             : tokenStatus.PinZeroized ||
               (string.Equals(tokenStatus.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase) &&

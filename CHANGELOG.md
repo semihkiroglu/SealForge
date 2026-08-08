@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- **PIN warnings gated on token configuration**: Health warnings and the hardware-token card no longer show "PIN required — re-enter" / "PIN zeroized" style states while no token is configured (no selected certificate) — PIN state is meaningless without a signing path and was misleading after token removal. PIN warnings now only appear when a token is actually selected.
 - **OpenSC default module**: The worker now resolves the PKCS#11 module path with the OpenSC library bundled in the worker image as the default (`Pkcs11TokenSlotScanner.ResolveConfiguredModulePath` — x86_64/aarch64/usr-lib layouts). `PKCS11_MODULE` is only an optional vendor override; probe, key-access provider, and Jsign signing no longer report "module not configured" when no path is set. UI/health copy updated accordingly (no more "set PKCS11_MODULE" guidance; "PKCS#11 module is unavailable" only when no OpenSC library exists).
 - **Admin Tokens polish**: Simplified header and empty-state copy, single persistent Add Token button in the page header (removed the duplicate from the empty-state card), and the Add Token wizard now opens as a modal overlay (MudOverlay) instead of an inline page section.
 - **Admin Tokens redesign**: The configured token now renders as a Users-style non-dense table; Details opens a MudOverlay with General, Key access, and Actions tabs while preserving MFA gates, encrypted PIN provisioning, re-enable auditing, selection removal, and worker PIN zeroization.

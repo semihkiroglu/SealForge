@@ -207,6 +207,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
+            CertificateThumbprintConfigured = true,
             PinSecretFileConfigured = false,
             PinSecretFileExists = false,
             PinSecretFileReadable = false,
@@ -221,10 +222,32 @@ public sealed class HealthWarningServiceTokenTests
     }
 
     [Fact]
+    public async Task GetWarningsAsync_PinIssuesWithoutConfiguredToken_DoNotEmitPinWarnings()
+    {
+        // Owner scenario: token removed (selection cleared) — zeroized PIN
+        // store must not produce misleading "PIN required" health warnings
+        // while no token is configured.
+        var snapshot = HealthySnapshot with
+        {
+            CertificateThumbprintConfigured = false,
+            PinZeroized = true,
+            PinStorageMode = "encrypted-blob",
+            EncryptedPinBlobPresent = false
+        };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, w => w.Code == "PIN_REQUIRED_REENTRY");
+        Assert.DoesNotContain(warnings, w => w.Code == "PIN_SECRET_MISSING");
+    }
+
+    [Fact]
     public async Task GetWarningsAsync_PinFileMissing_EmitsPinSecretMissing()
     {
         var snapshot = HealthySnapshot with
         {
+            CertificateThumbprintConfigured = true,
             PinSecretFileConfigured = true,
             PinSecretFileExists = false,
             PinSecretFileReadable = false,
@@ -244,6 +267,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
+            CertificateThumbprintConfigured = true,
             PinSecretFileConfigured = true,
             PinSecretFileExists = true,
             PinSecretFileReadable = false,
@@ -261,6 +285,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
+            CertificateThumbprintConfigured = true,
             PinSecretFileConfigured = true,
             PinSecretFileExists = true,
             PinSecretFileReadable = true,
@@ -279,6 +304,7 @@ public sealed class HealthWarningServiceTokenTests
         // File exists, readable, has content — but not owner-only
         var snapshot = HealthySnapshot with
         {
+            CertificateThumbprintConfigured = true,
             PinSecretFileOwnerOnly = false
         };
         var service = CreateService(CreateMockProvider(snapshot));
@@ -701,6 +727,7 @@ public sealed class HealthWarningServiceTokenTests
         // Verify the single-token flow is identical to before the multi-token refactor.
         var snapshot = HealthySnapshot with
         {
+            CertificateThumbprintConfigured = true,
             PinSecretFileConfigured = false,
             PinSecretFileExists = false,
             PinSecretFileReadable = false,
