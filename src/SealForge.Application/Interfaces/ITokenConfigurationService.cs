@@ -47,4 +47,7 @@ public interface ITokenConfigurationService
     Task<TokenConfigurationResult> SaveSelectionAsync(
         TokenSlotInfo token,
         CancellationToken cancellationToken = default);
+
+    Task<TokenConfigurationResult> ClearSelectionAsync(
+        CancellationToken cancellationToken = default);
 }
