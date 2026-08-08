@@ -48,6 +48,50 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 
+# pcsc-lite 2.4.1 adds the libudev USB-bus rescan used by the hotplug helper.
+# Ubuntu noble's packaged 2.0.3 handler is a no-op for this signal. The source
+# archive is pinned by SHA-256 and installed before OpenSC so OpenSC links its
+# PC/SC backend to this version rather than the distribution library.
+ARG PCSC_LITE_VERSION=2.4.1
+ARG PCSC_LITE_SHA256=e7b6737f68c3b9a763fb0b0370d899cea091cced9d762ca8a6032c959576d5be
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    flex \
+    libtool \
+    libudev-dev \
+    meson \
+    ninja-build \
+    pkg-config \
+    && curl -fsSL -o /tmp/pcsc-lite.tar.gz \
+        "https://github.com/LudovicRousseau/PCSC/archive/refs/tags/${PCSC_LITE_VERSION}.tar.gz" \
+    && echo "${PCSC_LITE_SHA256}  /tmp/pcsc-lite.tar.gz" | sha256sum -c - \
+    && tar xzf /tmp/pcsc-lite.tar.gz -C /tmp \
+    && meson setup /tmp/pcsc-lite-build /tmp/PCSC-${PCSC_LITE_VERSION} \
+        --prefix=/usr/local \
+        --libdir=lib \
+        --sbindir=sbin \
+        -Ddefault_library=shared \
+        -Dlibsystemd=false \
+        -Dlibudev=true \
+        -Dlibusb=false \
+        -Dpolkit=false \
+        -Dserial=false \
+        -Dsystemdunit=system \
+        -Dusb=true \
+    && meson compile -C /tmp/pcsc-lite-build \
+    && meson install -C /tmp/pcsc-lite-build \
+    && ldconfig \
+    && ln -sf /usr/local/sbin/pcscd /usr/sbin/pcscd \
+    && rm -rf /tmp/pcsc-lite.tar.gz /tmp/PCSC-${PCSC_LITE_VERSION} /tmp/pcsc-lite-build
+
+# The PATH and loader order prevent apt pcscd/libpcsclite artifacts from
+# silently becoming the runtime implementation after a base-image change.
+ENV PATH="/usr/local/sbin:/usr/local/bin:${PATH}"
+ENV LD_LIBRARY_PATH=/usr/local/lib
+RUN printf '%s\n' /usr/local/lib > /etc/ld.so.conf.d/00-sealforge-pcsc.conf \
+    && ldconfig \
+    && pcscd --version 2>&1 | grep -F "pcsc-lite version ${PCSC_LITE_VERSION}"
+
 # OpenSC 0.27.0-rc1 (source build) — SafeNet eToken 5110 JC / IDPrime 940 ATR
 # recognition. noble's opensc 0.25.0~rc1 reports "token not recognized" for
 # those tokens. The resolute .deb cannot be used on noble (requires
@@ -58,15 +102,12 @@ ARG OPENSC_VERSION=0.27.0-rc1
 ARG OPENSC_SHA256=d94ff4f36696f4b474f0a055269d7a98ae0208af17c1481d8e3becd67ea5c2a7
 ARG TARGETARCH=amd64
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libtool \
-    pkg-config \
-    libpcsclite-dev \
     libssl-dev \
     && case "${TARGETARCH}" in \
          arm64) OPENSC_TRIPLET=aarch64-linux-gnu ;; \
          *) OPENSC_TRIPLET=x86_64-linux-gnu ;; \
        esac \
+    && export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig:${PKG_CONFIG_PATH:-}" \
     && curl -fsSL -o /tmp/opensc.tar.gz \
         "https://github.com/OpenSC/OpenSC/releases/download/${OPENSC_VERSION}/opensc-${OPENSC_VERSION}.tar.gz" \
     && echo "${OPENSC_SHA256}  /tmp/opensc.tar.gz" | sha256sum -c - \
@@ -78,7 +119,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && make -j"$(nproc)" \
     && make install \
     && cd / && rm -rf /tmp/opensc-* \
-    && apt-get purge -y build-essential libtool pkg-config libpcsclite-dev libssl-dev \
+    && apt-get purge -y build-essential flex libtool libudev-dev meson ninja-build pkg-config libssl-dev \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 

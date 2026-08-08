@@ -88,10 +88,9 @@ services:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
       # Explicit non-root contract (SEC-REVIEW P0-1) — overridable but never implicit.
       - APP_UID=${APP_UID:-1654}
-      # User-provided PKCS#11 module — no vendor default or endorsement. The
-      # user mounts their module into /usr/lib/pkcs11 and points PKCS11_MODULE
-      # at it. Empty by design: an unset path is reported as "module not
-      # configured" until the user supplies one.
+      # User-provided PKCS#11 module. Empty means the worker uses the OpenSC
+      # module bundled in the image; a vendor path is optional and can be
+      # supplied through PKCS11_MODULE.
       - Worker__Pkcs11ModulePath=${PKCS11_MODULE:-}
       - PKCS11_EXTRA_LIBS=${PKCS11_EXTRA_LIBS:-}
       # Optional explicit slot/label overrides. Without them the worker detects

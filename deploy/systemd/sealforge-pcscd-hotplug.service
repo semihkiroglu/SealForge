@@ -1,0 +1,22 @@
+[Unit]
+Description=SealForge PC/SC hotplug rescan
+After=docker.service
+ConditionPathExists=/run/docker.sock
+ConditionPathIsSocket=/run/docker.sock
+StartLimitIntervalSec=30
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/sealforge/pcscd-hotplug-rescan
+TimeoutStartSec=15
+RuntimeDirectory=sealforge-hotplug
+RuntimeDirectoryMode=0700
+UMask=0077
+Environment=HOME=/
+Environment=DOCKER_CONFIG=/run/sealforge-hotplug
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
