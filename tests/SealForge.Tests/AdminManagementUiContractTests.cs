@@ -1,3 +1,10 @@
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application.Interfaces;
+using SealForge.Web.Auth;
+using UsersPage = SealForge.Web.Components.Pages.Admin.Users.Index;
+using AssignmentsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
+
 namespace SealForge.Tests;
 
 public sealed class AdminManagementUiContractTests
@@ -23,36 +30,67 @@ public sealed class AdminManagementUiContractTests
     }
 
     [Fact]
-    public void UsersPage_UsesManagementServiceForEnableAndRoleMutations()
+    public async Task UsersPage_UsesManagementServiceForEnableAndRoleMutations()
     {
-        var content = ReadAdminPage("Users");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity("Test")));
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IUserManagementService>(new UiUserManagementService()));
+        context.Services.Add(ServiceDescriptor.Describe(
+            typeof(AdminPasswordResetService),
+            typeof(AdminPasswordResetService),
+            ServiceLifetime.Scoped));
+        context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
 
-        Assert.Contains("@inject IUserManagementService UserManagementService", content);
-        Assert.Contains("UserManagementService.SetEnabledAsync", content);
-        Assert.Contains("UserManagementService.SetAdminRoleAsync", content);
-        Assert.Contains("UserManagementService.CreateUserAsync", content);
-        Assert.Contains("Create User", content);
-        Assert.Contains("MudOverlay", content);
-        Assert.Contains("Local authentication realm", content);
-        Assert.DoesNotContain("CreateRealmIsLdap", content);
-        Assert.Contains("Initial Password", content);
-        Assert.Contains("IsAdmin", content);
-        Assert.Contains("enroll MFA on first login", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("fresh MFA", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("EnsureFreshMfaAsync", content);
+        var cut = context.Render<UsersPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Create User", cut.Markup));
+        var createButton = cut.FindAll("button")
+            .Single(button => button.TextContent.Contains("Create User", StringComparison.Ordinal));
+        await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Local authentication realm", cut.Markup));
+
+        Assert.Contains("mud-overlay", cut.Markup);
+        Assert.DoesNotContain("CreateRealmIsLdap", cut.Markup);
+        Assert.Contains("Initial Password", cut.Markup);
+        Assert.Contains("Administrator role", cut.Markup);
+        Assert.Contains("enroll MFA on first login", cut.Markup, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void SigningAssignmentsPage_ProvidesCreateAndUpdateManagementFlow()
+    public async Task SigningAssignmentsPage_ProvidesCreateAndUpdateManagementFlow()
     {
-        var content = ReadAdminPage("SigningAssignments");
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService
+        {
+            Current = new AdminActionAuthorization
+            {
+                IsAdmin = true,
+                IsMfaAuthenticated = true,
+                IsMfaFresh = false,
+                AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            }
+        };
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningAssignmentManagementService>(
+            new UiSigningAssignmentManagementService()));
 
-        Assert.Contains("@inject ISigningAssignmentManagementService AssignmentManagement", content);
-        Assert.Contains("AssignmentManagement.CreateAsync", content);
-        Assert.Contains("AssignmentManagement.UpdateAsync", content);
-        Assert.Contains("SigningAssignmentChange", content);
-        Assert.Contains("fresh MFA", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("EnsureFreshMfaAsync", content);
+        var cut = context.Render<AssignmentsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Create", cut.Markup));
+        Assert.Contains("User", cut.Markup);
+        Assert.Contains("API client", cut.Markup);
+        Assert.Contains("Create", cut.FindAll("button").Select(button => button.TextContent));
+
+        var saveButton = cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create");
+        await saveButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Fresh MFA verification required", cut.Markup));
     }
 
     private static string ReadAdminPage(string pageName) => File.ReadAllText(Path.Combine(

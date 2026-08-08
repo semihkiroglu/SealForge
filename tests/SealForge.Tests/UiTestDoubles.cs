@@ -1,0 +1,234 @@
+using System.Net;
+using System.Net.Http.Json;
+using SealForge.Application;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+
+namespace SealForge.Tests;
+
+internal sealed class UiAdminAuthorizationService : IAdminActionAuthorizationService
+{
+    public AdminActionAuthorization Current { get; set; } = new()
+    {
+        IsAdmin = true,
+        IsMfaAuthenticated = true,
+        IsMfaFresh = true,
+        AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    };
+
+    public Task<AdminActionAuthorization> GetCurrentAsync() => Task.FromResult(Current);
+}
+
+internal sealed class UiAuditService : IAuditService
+{
+    public List<AuditRecord> AuditRecords { get; } = [];
+
+    public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+    {
+        AuditRecords.Add(record);
+        return Task.CompletedTask;
+    }
+
+    public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+}
+
+internal sealed class UiHealthWarningService : IHealthWarningService
+{
+    public Task<List<HealthWarning>> GetWarningsAsync() => Task.FromResult(new List<HealthWarning>());
+}
+
+internal sealed class UiTlsCertificateMetadataService : ITlsCertificateMetadataService
+{
+    public TlsCertificateMetadataStatus Status { get; set; } = new();
+
+    public void Observe(TlsCertificateMetadata metadata) { }
+
+    public TlsCertificateMetadataStatus GetStatus() => Status;
+}
+
+internal sealed class UiTokenConfigurationService : ITokenConfigurationService
+{
+    public TokenSelection? Selection { get; set; }
+
+    public Task<TokenSelection?> GetSelectionAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(Selection);
+
+    public Task<TokenConfigurationResult> SaveSelectionAsync(
+        TokenSlotInfo token,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(TokenConfigurationResult.Success());
+
+    public Task<TokenConfigurationResult> ClearSelectionAsync(
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(TokenConfigurationResult.Success());
+}
+
+internal sealed class UiRuntimeConfigurationService : IRuntimeConfigurationService
+{
+    public RuntimeConfigurationSnapshot Current { get; private set; } = RuntimeConfigurationSnapshot.Defaults;
+
+    public Task<RuntimeConfigurationSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(Current);
+
+    public Task<RuntimeConfigurationChange> SetValueAsync(
+        string key,
+        string value,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new RuntimeConfigurationChange(key, string.Empty, value, true));
+}
+
+internal sealed class UiUserManagementService : IUserManagementService
+{
+    public Task<UserManagementResult> SetEnabledAsync(
+        Guid targetUserId,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Success(true));
+
+    public Task<UserManagementResult> SetAdminRoleAsync(
+        Guid targetUserId,
+        bool isAdmin,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Success(true));
+
+    public Task<UserManagementResult> CreateUserAsync(
+        string displayName,
+        string email,
+        string? initialPassword,
+        bool isAdmin,
+        string? realmName,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));
+}
+
+internal sealed class UiSigningAssignmentManagementService : ISigningAssignmentManagementService
+{
+    public Task<SigningAssignmentManagementResult> CreateAsync(
+        SigningAssignmentChange change,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(SigningAssignmentManagementResult.Success(Guid.NewGuid(), true));
+
+    public Task<SigningAssignmentManagementResult> UpdateAsync(
+        Guid assignmentId,
+        SigningAssignmentChange change,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+}
+
+internal sealed class UiPasswordResetRateLimiter : IPasswordResetRateLimiter
+{
+    public bool IsConsumeAllowed(string ip) => true;
+    public PasswordResetRateLimitStatus RecordFailedConsume(string ip) => new(false, TimeSpan.Zero, 1, false);
+    public void RecordSuccessfulConsume(string ip) { }
+    public bool IsGenerateAllowed(string ip) => true;
+    public PasswordResetRateLimitStatus RecordCodeGeneration(string ip) => new(false, TimeSpan.Zero, 1, false);
+    public IReadOnlyList<PasswordResetBlockedEntry> GetAllEntries() => [];
+    public void Unlock(string ip, PasswordResetLimitType type) { }
+}
+
+internal sealed class UiArtifactStorage : IArtifactStorage
+{
+    public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
+        => Task.FromResult("artifact-reference");
+
+    public Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
+        => Task.FromResult("artifact-reference");
+
+    public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
+        => Task.FromResult(Path.GetTempFileName());
+
+    public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default)
+        => Task.FromResult<Stream>(new MemoryStream());
+
+    public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public Task<long> GetAvailableFreeSpaceAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(long.MaxValue);
+}
+
+internal sealed class UiArtifactTypeDetector : IArtifactTypeDetector
+{
+    public Task<ArtifactTypeDetectionResult> DetectAsync(
+        string fileName,
+        Stream contentStream,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+}
+
+internal sealed class UiTotpVerificationService : ITotpVerificationService
+{
+    public TotpVerificationResult VerifyEnrollmentCode(string base32Secret, string totpCode)
+        => new(TotpVerificationOutcome.InvalidCode, null);
+
+    public Task<TotpVerificationResult> VerifyAndConsumeAsync(
+        Guid mfaStateId,
+        string totpCode,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new TotpVerificationResult(TotpVerificationOutcome.InvalidCode, null));
+}
+
+internal sealed class UiNotificationService : SealForge.Web.Services.INotificationService
+{
+    public IReadOnlyList<SealForge.Web.Services.NotificationItem> Notifications { get; } = [];
+    public int UnreadCount => 0;
+    public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public void MarkAsRead(Guid notificationId) { }
+    public void MarkAllAsRead() { }
+}
+
+internal sealed class UiHttpMessageHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;
+
+    public UiHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage>? handler = null)
+    {
+        _handler = handler ?? (_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+    }
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+        => Task.FromResult(_handler(request));
+
+    public static UiHttpMessageHandler ForStatus(HardwareTokenStatusResponse status)
+        => new(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(status)
+        });
+}
+
+internal static class UiTestData
+{
+    public static HardwareTokenStatusResponse DetectedToken() => new(
+        HardwareTokenStatus.Detected,
+        ModuleConfigured: true,
+        ModuleAvailable: true,
+        ConfigurationComplete: true,
+        TokenDetected: true,
+        TokenLabel: "Test token",
+        TokenSerialNumber: "SERIAL-001",
+        TokenCertificateThumbprints: ["ABC123"],
+        TokenCertificateThumbprint: "ABC123",
+        ConfiguredCertificateThumbprint: "ABC123",
+        CertificateThumbprintMatches: true,
+        PinSecretFileConfigured: true,
+        PinSecretFileExists: true,
+        PinSecretFileReadable: true,
+        PinSecretFileOwnerOnly: true,
+        PinSecretFileHasContent: true,
+        Message: "Token ready",
+        CheckedAtUtc: DateTimeOffset.UtcNow,
+        PinConfigured: true,
+        PinStorageMode: "encrypted-blob",
+        EncryptedPinBlobPresent: true,
+        PinPersistenceEnabled: true,
+        ToolsReady: true,
+        TimestampReachable: true);
+}

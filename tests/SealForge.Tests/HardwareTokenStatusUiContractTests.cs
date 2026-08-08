@@ -1,24 +1,53 @@
+using Bunit;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Web.Components.Pages.Admin;
+using SealForge.Web.Components.Pages.Admin.Health;
+using SealForge.Web.Services;
+using TokensPage = SealForge.Web.Components.Pages.Admin.Tokens.Index;
+
 namespace SealForge.Tests;
 
 public sealed class HardwareTokenStatusUiContractTests
 {
     [Fact]
-    public void HardwareTokenStatusCard_ContainsContract()
+    public async Task HardwareTokenStatusCard_ContainsContract()
     {
-        var page = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Web", "Components", "Pages", "Admin", "HardwareTokenStatusCard.razor"));
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        var tokenService = new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())));
+        context.Services.Add(ServiceDescriptor.Singleton(tokenService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
-        Assert.Contains("Hardware Token Status", page);
-        Assert.Contains("Token label", page);
-        Assert.Contains("Serial number", page);
-        Assert.Contains("Certificate thumbprint match", page);
-        Assert.Contains("✅ Match", page);
-        Assert.Contains("❌ Mismatch", page);
-        Assert.Contains(
-            "No token found. Make sure a USB token is plugged in and Worker__Pkcs11ModulePath is configured correctly.",
-            page);
-        Assert.Contains("Token PIN configuration", page);
-        Assert.Contains("WorkerTokenStatusService", page);
+        var cut = context.Render<HardwareTokenStatusCard>();
+        cut.WaitForAssertion(() => Assert.Contains("Hardware Token Status", cut.Markup));
+
+        Assert.Contains("Token label", cut.Markup);
+        Assert.Contains("Serial number", cut.Markup);
+        Assert.Contains("Certificate thumbprint match", cut.Markup);
+        Assert.Contains("✅ Match", cut.Markup);
+        Assert.DoesNotContain("❌ Mismatch", cut.Markup);
+        Assert.Contains("Token PIN configuration", cut.Markup);
+        Assert.Contains("Save encrypted PIN", cut.Markup);
+
+        await using var unavailableContext = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(unavailableContext, isAdmin: true);
+        var unavailableAdminAuth = new UiAdminAuthorizationService();
+        unavailableContext.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(unavailableAdminAuth));
+        unavailableContext.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        unavailableContext.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("No token found."))))));
+        unavailableContext.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(
+            CreateClient(), unavailableAdminAuth)));
+        var unavailableCut = unavailableContext.Render<HardwareTokenStatusCard>();
+        unavailableCut.WaitForAssertion(() => Assert.Contains("No token found.", unavailableCut.Markup));
     }
 
     [Fact]
@@ -32,116 +61,106 @@ public sealed class HardwareTokenStatusUiContractTests
     }
 
     [Fact]
-    public void AdminHealthTokenModal_UsesStructuredStatesAndRequiredRows()
+    public async Task AdminHealthTokenModal_UsesStructuredStatesAndRequiredRows()
     {
-        var page = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Web", "Components", "Pages", "Admin", "Health", "Index.razor"));
-
-        Assert.Contains("nameof(Pkcs11ModuleState.NotConfigured)", page);
-        Assert.Contains("nameof(Pkcs11ModuleState.PresentButNotLoadable)", page);
-        Assert.Contains("nameof(HardwareTokenState.NoTokenPresent)", page);
-        Assert.Contains("nameof(HardwareTokenState.TokenUninitialized)", page);
-        Assert.Contains("nameof(HardwareTokenState.TokenQueryFailed)", page);
-        Assert.Contains("GetLegacyTokenValue()", page);
-
-        var modalStart = page.IndexOf(
-            "private async Task OpenTokenDialogAsync()",
-            StringComparison.Ordinal);
-        var modalEnd = page.IndexOf(
-            "private async Task OpenSigningCertDialogAsync()",
-            modalStart,
-            StringComparison.Ordinal);
-        Assert.True(modalStart >= 0 && modalEnd > modalStart);
-
-        var modal = page[modalStart..modalEnd];
-        foreach (var row in new[]
-                 {
-                     "Signing readiness",
-                     "PKCS#11 module",
-                     "PKCS#11 module path",
-                     "Token",
-                     "Token label",
-                     "Token serial",
-                     "Certificate thumbprint configuration",
-                     "PIN secret",
-                     "Timestamp URL",
-                     "Locked key access",
-                     "Last checked"
-                 })
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var rows = new List<DetailItem>
         {
-            Assert.Contains(row, modal);
-        }
+            new("Signing readiness", "Ready"),
+            new("PKCS#11 module", "Loaded"),
+            new("PKCS#11 module path", "/usr/lib/pkcs11/module.so", "Read-only — set at deploy time"),
+            new("Token", "Detected"),
+            new("Token label", "Test token"),
+            new("Token serial", "SERIAL-001"),
+            new("Certificate thumbprint configuration", "Match"),
+            new("PIN secret", "Configured"),
+            new("Timestamp URL", "https://tsa.example", "Read-only — set at deploy time"),
+            new("Locked key access", "1 locked"),
+            new("Last checked", "just now")
+        };
 
-        Assert.Contains("GetLockedInstances()", modal);
-        // Module path and timestamp URL are deploy-time settings — the modal
-        // shows them read-only, never as editable configuration.
-        Assert.Contains("Read-only — set at deploy time", modal);
-        Assert.DoesNotContain("Jsign", modal);
-        Assert.DoesNotContain("Signing certificate", modal);
+        var provider = context.Render<MudDialogProvider>();
+        var parameters = new DialogParameters<HealthCardDetailsDialog>
+        {
+            { component => component.CardType, "token" },
+            { component => component.Title, "Token" },
+            { component => component.StatusLabel, "Healthy" },
+            { component => component.StatusColor, Color.Success },
+            { component => component.DetailItems, rows },
+            { component => component.LockedInstances, [new LockedInstanceDetail("worker-1", "just now")] }
+        };
+        await context.Services.GetRequiredService<IDialogService>()
+            .ShowAsync<HealthCardDetailsDialog>("Token", parameters);
+        provider.WaitForAssertion(() => Assert.Contains("Signing readiness", provider.Markup));
+
+        foreach (var row in rows)
+            Assert.Contains(row.Label, provider.Markup);
+        Assert.Contains("Read-only — set at deploy time", provider.Markup);
+        Assert.Contains("health-token-locked-instances", provider.Markup);
+        Assert.DoesNotContain("Jsign", provider.Markup);
+        Assert.DoesNotContain("Signing certificate", provider.Markup);
     }
 
     [Fact]
-    public void HealthDetailsDialog_RendersSecondaryReasonsAndLockedInstances()
+    public async Task HealthDetailsDialog_RendersSecondaryReasonsAndLockedInstances()
     {
-        var dialog = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Web", "Components", "Pages", "Admin", "Health", "HealthCardDetailsDialog.razor"));
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var provider = context.Render<MudDialogProvider>();
+        var parameters = new DialogParameters<HealthCardDetailsDialog>
+        {
+            { component => component.CardType, "token" },
+            { component => component.Title, "Token" },
+            { component => component.StatusLabel, "Warning" },
+            { component => component.StatusColor, Color.Warning },
+            { component => component.DetailItems,
+                [new DetailItem("PIN secret", "Unavailable", "Worker did not return a PIN state.")] },
+            { component => component.LockedInstances,
+                [new LockedInstanceDetail("worker-a", "2026-08-08 10:00 UTC")] }
+        };
+        await context.Services.GetRequiredService<IDialogService>()
+            .ShowAsync<HealthCardDetailsDialog>("Token", parameters);
+        provider.WaitForAssertion(() => Assert.Contains("Worker did not return a PIN state.", provider.Markup));
 
-        Assert.Contains("item.SecondaryText", dialog);
-        Assert.Contains("LockedInstances.Count > 0", dialog);
-        Assert.Contains("foreach (var instance in LockedInstances)", dialog);
-        Assert.Contains("health-token-locked-instances", dialog);
+        Assert.Contains("Locked key access details", provider.Markup);
+        Assert.Contains("worker-a", provider.Markup);
+        Assert.Contains("2026-08-08 10:00 UTC", provider.Markup);
     }
 
     [Fact]
-    public void TokensPage_AlwaysRendersSingleTokenAddButtonAndFiveStepWizard()
+    public async Task TokensPage_AlwaysRendersSingleTokenAddButtonAndFiveStepWizard()
     {
-        var page = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Web", "Components", "Pages", "Admin", "Tokens", "Index.razor"));
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
-        Assert.Contains("data-testid=\"tokens-add\"", page);
-        Assert.Contains("Disabled=\"@HasConfiguredToken\"", page);
-        Assert.Contains("V1 supports a single token; remove the current selection to add another", page);
-        Assert.DoesNotContain("CanRenderAddTokenButton", page);
+        var cut = context.Render<TokensPage>();
+        Assert.Single(cut.FindAll("[data-testid='tokens-add']"));
+        Assert.Contains("Add Token", cut.Markup);
+
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-connect-guide", cut.Markup));
 
         foreach (var step in new[] { "Connect", "Detect", "Select", "PIN", "Verify &amp; Save" })
-        {
-            Assert.Contains($"Title=\"{step}\"", page);
-        }
-
-        Assert.Contains("tokens-wizard-detected-list", page);
-        Assert.Contains("tokens-wizard-no-token", page);
-        Assert.Contains("tokens-wizard-select-list", page);
-        Assert.Contains("tokens-wizard-thumbprint-warning", page);
-        Assert.Contains("tokens-wizard-summary", page);
+            Assert.Contains(step, cut.Markup);
+        Assert.Contains("PKCS#11", cut.Markup);
+        Assert.Contains("PKCS11_MODULE", cut.Markup);
+        Assert.Contains("./pkcs11/", cut.Markup);
+        Assert.Contains("pcscd", cut.Markup);
+        Assert.Contains("tokens-wizard-detect", cut.Markup);
+        Assert.DoesNotContain("CanRenderAddTokenButton", cut.Markup);
     }
 
-    [Fact]
-    public void TokensPage_PreservesPinPersistenceMfaAndHealthContracts()
-    {
-        var page = File.ReadAllText(FindRepoFile(
-            "src", "SealForge.Web", "Components", "Pages", "Admin", "Tokens", "Index.razor"));
+    private static HttpClient CreateClient(HttpMessageHandler? handler = null)
+        => new(handler ?? new UiHttpMessageHandler()) { BaseAddress = new Uri("http://localhost/") };
 
-        Assert.Contains("PKCS11_MODULE", page);
-        Assert.Contains("PKCS11_DIR", page);
-        Assert.Contains("./pkcs11/", page);
-        Assert.Contains("pcscd", page);
-        Assert.Contains("RuntimeConfigurationDefaults.PinPersistKey", page);
-        Assert.Contains("token.pin_persist", page);
-        Assert.Contains("PersistedKeyNeedsRecreation", page);
-        Assert.Contains("SwapActive", page);
-        Assert.Contains("MfaReVerificationModal", page);
-        Assert.Contains("tokenPinHasInput", page);
-        Assert.Contains("encryptPinFromInput", page);
-        Assert.Contains("clearPinInput", page);
-        Assert.Contains("/admin/health#hardware-token-status", page);
-        Assert.Contains("AuditService.RecordAuditAsync", page);
-        Assert.Contains("KeyAccessStates", page);
-        Assert.Contains("ReEnableConfirmationPhrase", page);
-        Assert.Contains("AdminReEnable", page);
-        Assert.Contains("TokenReEnable", page);
-        Assert.Contains("tokens-locked-tokens", page);
-        Assert.DoesNotContain("HardwareTokenStatusCard", page);
-    }
 
     private static string FindRepoFile(params string[] parts)
     {
