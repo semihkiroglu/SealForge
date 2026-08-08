@@ -6,7 +6,7 @@ namespace SealForge.Tests;
 
 /// <summary>
 /// Unit tests for HealthWarningService token-health warning logic.
-/// Verifies that real token-review conditions (PIN file, token status,
+/// Verifies that real token-health conditions (PIN file, token status,
 /// certificate thumbprint, soft-locked keys) produce the correct warning
 /// codes, severities, and counts.
 /// </summary>

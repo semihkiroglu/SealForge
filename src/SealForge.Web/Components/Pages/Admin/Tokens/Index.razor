@@ -2,9 +2,12 @@
 @using SealForge.Application
 @using System.Globalization
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
 @using Microsoft.JSInterop
 @using SealForge.Application.Dtos
 @using SealForge.Application.Interfaces
+@using SealForge.Domain.Entities
+@using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
@@ -14,6 +17,7 @@
 @inject ITokenConfigurationService TokenConfigurationService
 @inject IRuntimeConfigurationService RuntimeConfiguration
 @inject IAdminActionAuthorizationService AdminAuth
+@inject SealForgeDbContext Db
 @inject IAuditService AuditService
 @inject IJSRuntime JSRuntime
 
@@ -71,8 +75,8 @@
             @_message
             @if (_messageHasHardwareTokenLink)
             {
-                <MudLink Href="/admin/token-review#hardware-token-status" Class="d-block mt-2">
-                    View Hardware Token Status
+                <MudLink Href="/admin/health#hardware-token-status" Class="d-block mt-2">
+                    View Token Health
                 </MudLink>
             }
         </MudAlert>
@@ -156,6 +160,117 @@
                     </PagerContent>
                 </MudTable>
             </MudPaper>
+        }
+    }
+
+    @if (_keyStates is null)
+    {
+        <MudProgressLinear Indeterminate="true" Class="my-4" data-testid="tokens-key-access-loading" />
+    }
+    else
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="1" data-testid="tokens-key-access-states">
+            <MudText Typo="Typo.h6">Token key access</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Review token key access state and re-enable a soft-locked key after fresh MFA verification.
+            </MudText>
+
+            @if (!_keyStates.Any())
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state">No token key access states found.</MudText>
+            }
+            else
+            {
+                <MudTable Items="@_keyStates" Hover="true" Striped="true" Dense="true">
+                    <HeaderContent>
+                        <MudTh>Key Instance</MudTh>
+                        <MudTh>Display Name</MudTh>
+                        <MudTh>Locked</MudTh>
+                        <MudTh>Can Sign</MudTh>
+                        <MudTh>Sanitized Summary</MudTh>
+                        <MudTh>Locked At</MudTh>
+                        <MudTh>Re-enabled By</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTr Class="@(context.IsLocked ? "locked-row" : "")">
+                            <MudTd DataLabel="Key Instance"><code>@context.KeyInstanceId</code></MudTd>
+                            <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
+                            <MudTd DataLabel="Locked">@(context.IsLocked ? "🔒 Yes" : "No")</MudTd>
+                            <MudTd DataLabel="Can Sign">@(context.CanSign ? "✓" : "✗")</MudTd>
+                            <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
+                            <MudTd DataLabel="Locked At">@(context.LockedAt?.ToString("g") ?? "—")</MudTd>
+                            <MudTd DataLabel="Re-enabled By">@(context.ReEnabledBy ?? "—")</MudTd>
+                        </MudTr>
+                    </RowTemplate>
+                    <PagerContent>
+                        <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
+                    </PagerContent>
+                </MudTable>
+            }
+        </MudPaper>
+
+        @if (_selectedKeyState is not null && _selectedKeyState.IsLocked)
+        {
+            <MudCard Class="mt-4" data-testid="tokens-reenable-card">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h5">Re-enable Token: @_selectedKeyState.DisplayName</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (!_keyAdminAuthorization.IsMfaAuthenticated)
+                    {
+                        <MudAlert Severity="Severity.Warning" Class="mb-4">
+                            <strong>Authentication required.</strong>
+                            Token re-enable requires a current MFA-authenticated admin session.
+                            The re-enable action is unavailable until an authenticated admin session is established.
+                        </MudAlert>
+                    }
+                    else if (!_isKeyMfaFresh)
+                    {
+                        <MudAlert Severity="Severity.Warning" Class="mb-4">
+                            <strong>MFA session is stale.</strong>
+                            Token re-enable requires fresh MFA verification (within
+                            @RuntimeConfiguration.Current.MfaFreshnessWindow.TotalMinutes minutes).
+                            Click "Re-enable Token" to verify your TOTP code before continuing.
+                        </MudAlert>
+                    }
+
+                    <div class="mb-3">
+                        <MudText Typo="Typo.body2">Confirmation Phrase</MudText>
+                        <MudTextField @bind-Value="ConfirmationPhrase" Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Placeholder="Enter the required confirmation phrase to re-enable..." />
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            Required phrase: <code>@KeyAccessState.ReEnableConfirmationPhrase</code>
+                        </MudText>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_keyMessage))
+                    {
+                        <MudAlert Severity="@(_keyMessageIsError ? Severity.Error : Severity.Success)" Class="mb-4">
+                            @_keyMessage
+                        </MudAlert>
+                    }
+
+                    <MudButton Variant="Variant.Filled" Color="Color.Warning" @onclick="ReEnableTokenAsync" Disabled="@(!CanReEnableToken())">
+                        Re-enable Token
+                    </MudButton>
+                </MudCardContent>
+            </MudCard>
+        }
+
+        @if (_keyStates.Any(s => s.IsLocked))
+        {
+            <div class="mt-3" data-testid="tokens-locked-tokens">
+                <MudText Typo="Typo.h5">Locked Tokens</MudText>
+                @foreach (var state in _keyStates.Where(s => s.IsLocked))
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Class="me-2 mb-2"
+                               @onclick="@(() => SelectLockedToken(state))">
+                        Review @state.DisplayName
+                    </MudButton>
+                }
+            </div>
         }
     }
 
@@ -596,6 +711,8 @@
 @code {
     private MudStepper? _tokenWizard;
     private TokenSlotsResponse? _response;
+    private List<KeyAccessState>? _keyStates;
+    private KeyAccessState? _selectedKeyState;
     private TokenSlotInfo? _selectedToken;
     private TokenSlotInfo? _wizardSelectedToken;
     private TokenSelection? _persistedSelection;
@@ -616,6 +733,12 @@
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "saving the token configuration";
     private Func<Task>? _pendingMfaAction;
+    private bool _pendingKeyReEnable;
+    private string ConfirmationPhrase { get; set; } = string.Empty;
+    private AdminActionAuthorization _keyAdminAuthorization = AdminActionAuthorization.Denied;
+    private bool _isKeyMfaFresh;
+    private string? _keyMessage;
+    private bool _keyMessageIsError;
 
     private IReadOnlyList<TokenSlotInfo> _operableTokens =>
         (IReadOnlyList<TokenSlotInfo>?)_response?.Tokens
@@ -645,7 +768,21 @@
     protected override async Task OnInitializedAsync()
     {
         _persistedSelection = await TokenConfigurationService.GetSelectionAsync();
+        await RuntimeConfiguration.RefreshAsync();
+        _keyAdminAuthorization = await AdminAuth.GetCurrentAsync();
+        _isKeyMfaFresh = _keyAdminAuthorization.IsMfaFresh;
+        await RefreshKeyAccessStatesAsync();
         await RefreshAsync();
+    }
+
+    private async Task RefreshKeyAccessStatesAsync()
+    {
+        _keyStates = await Db.KeyAccessStates
+            .OrderBy(k => k.DisplayName)
+            .ToListAsync();
+
+        if (_selectedKeyState is null && _keyStates.Any(s => s.IsLocked))
+            _selectedKeyState = _keyStates.First(s => s.IsLocked);
     }
 
     private async Task RefreshAsync()
@@ -669,6 +806,111 @@
         finally
         {
             _loading = false;
+        }
+    }
+
+    private void SelectLockedToken(KeyAccessState state)
+    {
+        _selectedKeyState = state;
+        ConfirmationPhrase = string.Empty;
+        _keyMessage = null;
+    }
+
+    private bool CanReEnableToken()
+    {
+        if (!_keyAdminAuthorization.IsAdmin)
+            return false;
+        if (!_keyAdminAuthorization.IsMfaAuthenticated)
+            return false;
+        if (string.IsNullOrEmpty(_keyAdminAuthorization.AdminUserId))
+            return false;
+        if (!string.Equals(ConfirmationPhrase, KeyAccessState.ReEnableConfirmationPhrase, StringComparison.Ordinal))
+            return false;
+        return true;
+    }
+
+    private async Task ReEnableTokenAsync()
+    {
+        if (_selectedKeyState is null || !CanReEnableToken())
+            return;
+
+        var currentAuthorization = await AdminAuth.GetCurrentAsync();
+        if (!currentAuthorization.IsAdmin ||
+            !currentAuthorization.IsMfaAuthenticated ||
+            string.IsNullOrEmpty(currentAuthorization.AdminUserId))
+        {
+            _keyMessage = "Current administrator authentication is no longer valid.";
+            _keyMessageIsError = true;
+            return;
+        }
+
+        _keyAdminAuthorization = currentAuthorization;
+        if (!currentAuthorization.IsMfaFresh)
+        {
+            _isKeyMfaFresh = false;
+            _pendingMfaAction = ReEnableTokenCoreAsync;
+            _pendingKeyReEnable = true;
+            _mfaActionDescription = "re-enabling this token";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        _isKeyMfaFresh = true;
+        await ReEnableTokenCoreAsync();
+    }
+
+    private async Task ReEnableTokenCoreAsync()
+    {
+        if (_selectedKeyState is null)
+            return;
+
+        try
+        {
+            // Re-check authorization at execution time for defense-in-depth.
+            var currentAuthorization = await AdminAuth.GetCurrentAsync();
+            if (!currentAuthorization.IsAdmin ||
+                !currentAuthorization.IsMfaAuthenticated ||
+                !currentAuthorization.IsMfaFresh ||
+                string.IsNullOrEmpty(currentAuthorization.AdminUserId))
+            {
+                _isKeyMfaFresh = false;
+                _keyMessage = "Fresh MFA verification is required to re-enable this token.";
+                _keyMessageIsError = true;
+                return;
+            }
+
+            _keyAdminAuthorization = currentAuthorization;
+            _isKeyMfaFresh = true;
+
+            _selectedKeyState.AdminReEnable(
+                adminMfaAuthenticated: _keyAdminAuthorization.IsMfaAuthenticated,
+                confirmationPhrase: ConfirmationPhrase,
+                adminUserId: _keyAdminAuthorization.AdminUserId!);
+
+            // Centralized audit event — no sensitive details in audit data
+            var auditEvent = new AuditEvent(
+                "TokenReEnable",
+                $"Token/Key re-enabled by admin {_keyAdminAuthorization.AdminUserId} — " +
+                $"key instance: {_selectedKeyState.KeyInstanceId}, " +
+                $"display: {_selectedKeyState.DisplayName}, " +
+                $"MFA-authenticated: {_keyAdminAuthorization.IsMfaAuthenticated}, " +
+                $"MFA-fresh: {_isKeyMfaFresh}");
+            Db.AuditEvents.Add(auditEvent);
+
+            await Db.SaveChangesAsync();
+            _keyMessage = $"Token \"{_selectedKeyState.DisplayName}\" re-enabled successfully.";
+            _keyMessageIsError = false;
+
+            // Refresh list
+            await RefreshKeyAccessStatesAsync();
+
+            _selectedKeyState = null;
+            ConfirmationPhrase = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _keyMessage = $"Error: {ex.Message}";
+            _keyMessageIsError = true;
         }
     }
 
@@ -773,6 +1015,7 @@
         _wizardHealth = null;
         _wizardMessage = null;
         _pendingMfaAction = null;
+        _pendingKeyReEnable = false;
         _showMfaReVerification = false;
     }
 
@@ -992,6 +1235,7 @@
     {
         _mfaActionDescription = actionDescription;
         _pendingMfaAction = pendingAction;
+        _pendingKeyReEnable = false;
         _showMfaReVerification = true;
     }
 
@@ -1018,6 +1262,7 @@
     {
         var pendingAction = _pendingMfaAction;
         _pendingMfaAction = null;
+        _pendingKeyReEnable = false;
         _showMfaReVerification = false;
         if (pendingAction is not null)
             await pendingAction();
@@ -1025,7 +1270,15 @@
 
     private Task HandleMfaCancelled()
     {
+        var pendingKeyReEnable = _pendingKeyReEnable;
         _pendingMfaAction = null;
+        _pendingKeyReEnable = false;
+        if (pendingKeyReEnable)
+        {
+            _mfaActionDescription = "this action";
+            return Task.CompletedTask;
+        }
+
         _wizardMessage = "Fresh MFA verification is required before saving the token configuration.";
         _wizardMessageIsError = true;
         return Task.CompletedTask;
