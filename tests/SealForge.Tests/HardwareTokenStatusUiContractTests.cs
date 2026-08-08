@@ -1,9 +1,12 @@
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Components.Pages.Admin;
 using SealForge.Web.Components.Pages.Admin.Health;
 using SealForge.Web.Services;
@@ -156,6 +159,315 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("pcscd", cut.Markup);
         Assert.Contains("tokens-wizard-detect", cut.Markup);
         Assert.DoesNotContain("CanRenderAddTokenButton", cut.Markup);
+    }
+
+    [Fact]
+    public async Task TokensPage_RendersTableRowWhenSelectionPersisted()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+
+        var tokenConfig = new UiTokenConfigurationService
+        {
+            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
+        };
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var tokenStatusService = new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())));
+        context.Services.Add(ServiceDescriptor.Singleton(tokenStatusService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+
+        var cut = context.Render<TokensPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
+
+        // Row content — two-line token/certificate cell
+        Assert.Contains("TestCert", cut.Markup);
+        Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
+
+        // PIN chip — provisioned
+        var pinChip = cut.Find("[data-testid='tokens-pin-state']");
+        Assert.Contains("Provisioned", pinChip.TextContent);
+
+        // Key access chip — healthy (no locked states in DB)
+        var keyAccessChip = cut.Find("[data-testid='tokens-key-access-state']");
+        Assert.Contains("Healthy", keyAccessChip.TextContent);
+
+        // Details button present
+        Assert.Single(cut.FindAll("[data-testid='tokens-details']"));
+
+        // Empty state NOT rendered when selection exists
+        Assert.Empty(cut.FindAll("[data-testid='tokens-empty']"));
+    }
+
+    [Fact]
+    public async Task TokensPage_RendersEmptyStateWhenNoSelection()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+
+        var cut = context.Render<TokensPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty']")));
+
+        Assert.Contains("No token configured", cut.Markup);
+        Assert.Single(cut.FindAll("[data-testid='tokens-empty-add']"));
+
+        // Table NOT rendered when no selection
+        Assert.Empty(cut.FindAll("[data-testid='tokens-table']"));
+    }
+
+    [Fact]
+    public async Task TokensPage_DetailsOpensModalWithTabsAndGeneralContent()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+
+        var tokenConfig = new UiTokenConfigurationService
+        {
+            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
+        };
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var tokenStatusService = new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())));
+        context.Services.Add(ServiceDescriptor.Singleton(tokenStatusService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+
+        var cut = context.Render<TokensPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+
+        // Click Details → opens modal
+        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+
+        // Modal tabs present
+        Assert.Single(cut.FindAll("[data-testid='tokens-details-tabs']"));
+        Assert.Single(cut.FindAll("[data-testid='tokens-details-close']"));
+
+        // General tab content — metadata fields
+        Assert.Contains("Token Details", cut.Markup);
+        Assert.Contains("TestCert", cut.Markup);
+        Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
+        Assert.Contains("ABCD1234ABCD1234", cut.Markup);
+
+        // PIN state chip in General tab
+        var pinChip = cut.Find("[data-testid='tokens-details-pin-state']");
+        Assert.Contains("Provisioned", pinChip.TextContent);
+
+        // Key access and Actions tabs exist (header text)
+        Assert.Contains("Key access", cut.Markup);
+        Assert.Contains("Actions", cut.Markup);
+
+        // Switch to Key access tab → shows empty state (no key states in DB)
+        var keyAccessTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Key access"));
+        Assert.NotNull(keyAccessTab);
+        await keyAccessTab!.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-key-access-empty']")));
+    }
+
+    [Fact]
+    public async Task TokensPage_KeyAccessTabShowsLockedStateAndReEnableCard()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var dbOptions = UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+
+        // Seed a locked key access state
+        SeedLockedKeyState(dbOptions);
+
+        var tokenConfig = new UiTokenConfigurationService
+        {
+            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
+        };
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var tokenStatusService = new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())));
+        context.Services.Add(ServiceDescriptor.Singleton(tokenStatusService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+
+        var cut = context.Render<TokensPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+
+        // Key access chip should show Soft-locked (not Healthy) because of locked state in DB
+        var keyAccessChip = cut.Find("[data-testid='tokens-key-access-state']");
+        Assert.Contains("Soft-locked", keyAccessChip.TextContent);
+
+        // Click Details → opens modal (default tab = Key access for soft-locked)
+        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+
+        // Key access tab content — states table renders
+        Assert.Single(cut.FindAll("[data-testid='tokens-key-access-states']"));
+
+        // Review button for locked key
+        Assert.Single(cut.FindAll("[data-testid='tokens-key-review']"));
+
+        // Click Review → re-enable card appears
+        await cut.Find("[data-testid='tokens-key-review']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-reenable-card']")));
+
+        // Confirmation phrase hint visible
+        Assert.Contains(KeyAccessState.ReEnableConfirmationPhrase, cut.Markup);
+    }
+
+    [Fact]
+    public async Task TokensPage_ActionsTabShowsSaveAndRemoveTwoStep()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+
+        var tokenConfig = new UiTokenConfigurationService
+        {
+            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
+        };
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var tokenStatusService = new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())));
+        context.Services.Add(ServiceDescriptor.Singleton(tokenStatusService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+
+        var cut = context.Render<TokensPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+
+        // Open Details modal
+        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+
+        // Switch to Actions tab by clicking it
+        var actionsTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Actions"));
+        Assert.NotNull(actionsTab);
+        await actionsTab!.ClickAsync(new MouseEventArgs());
+
+        // Actions tab content
+        Assert.Single(cut.FindAll("[data-testid='tokens-details-actions']"));
+
+        // Save button present
+        Assert.Single(cut.FindAll("[data-testid='tokens-save']"));
+
+        // Remove button present
+        Assert.Single(cut.FindAll("[data-testid='tokens-remove']"));
+        Assert.Contains("Remove token", cut.Markup);
+
+        // PIN provision button present
+        Assert.Single(cut.FindAll("[data-testid='tokens-pin-provision']"));
+
+        // Click Remove → arms (two-step confirm)
+        await cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Confirm remove", cut.Markup));
+        Assert.Single(cut.FindAll("[data-testid='tokens-remove-cancel']"));
+
+        // Click Cancel → unarms
+        await cut.Find("[data-testid='tokens-remove-cancel']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Confirm remove", cut.Markup));
+    }
+
+    [Fact]
+    public async Task TokensPage_PinChipStatesReflectStatusPrecedence()
+    {
+        // Provisioned → Not provisioned → Unavailable
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+
+        var tokenConfig = new UiTokenConfigurationService
+        {
+            Selection = new TokenSelection(0, null, "CertOnly", "ABCD1234", "/usr/lib/lib.so")
+        };
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        // Status with NOT provisioned PIN
+        var notProvisioned = new HardwareTokenStatusResponse(
+            HardwareTokenStatus.Detected,
+            ModuleConfigured: true,
+            ModuleAvailable: true,
+            ConfigurationComplete: true,
+            TokenDetected: true,
+            TokenLabel: "Test",
+            TokenSerialNumber: "S1",
+            TokenCertificateThumbprints: [],
+            TokenCertificateThumbprint: null,
+            ConfiguredCertificateThumbprint: null,
+            CertificateThumbprintMatches: false,
+            PinSecretFileConfigured: false,
+            PinSecretFileExists: false,
+            PinSecretFileReadable: false,
+            PinSecretFileOwnerOnly: false,
+            PinSecretFileHasContent: false,
+            Message: null,
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PinConfigured: false,
+            PinStorageMode: null,
+            EncryptedPinBlobPresent: false,
+            PinPersistenceEnabled: false,
+            ToolsReady: true,
+            TimestampReachable: true);
+
+        var tokenStatusService = new WorkerTokenStatusService(
+            CreateClient(UiHttpMessageHandler.ForStatus(notProvisioned)));
+        context.Services.Add(ServiceDescriptor.Singleton(tokenStatusService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
+
+        var cut = context.Render<TokensPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-pin-state']")));
+
+        // Not provisioned chip
+        var pinChip = cut.Find("[data-testid='tokens-pin-state']");
+        Assert.Contains("Not provisioned", pinChip.TextContent);
+
+        // Key access chip — Healthy (detected token, no locked key states)
+        var keyAccessChip = cut.Find("[data-testid='tokens-key-access-state']");
+        Assert.Contains("Healthy", keyAccessChip.TextContent);
+    }
+
+    private static void SeedLockedKeyState(DbContextOptions<SealForgeDbContext> dbOptions)
+    {
+        using var db = new SealForgeDbContext(dbOptions);
+        db.Database.EnsureCreated();
+        var lockedKey = new KeyAccessState("worker-1", "Default key");
+        lockedKey.SoftLock("PKCS#11 CKR_USER_PIN_LOCKED");
+        db.KeyAccessStates.Add(lockedKey);
+        db.SaveChanges();
     }
 
     private static HttpClient CreateClient(HttpMessageHandler? handler = null)
