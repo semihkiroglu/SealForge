@@ -107,7 +107,25 @@
                 </MudText>
             </div>
 
-            <div class="d-flex justify-end mt-4">
+            <div class="d-flex justify-end align-center gap-2 mt-4">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.Delete"
+                           OnClick="RemoveTokenAsync"
+                           Disabled="@_removing"
+                           data-testid="tokens-remove">
+                    @(_removeArmed ? "Confirm remove" : "Remove token")
+                </MudButton>
+                @if (_removeArmed)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Default"
+                               OnClick="CancelRemoveToken"
+                               Disabled="@_removing"
+                               data-testid="tokens-remove-cancel">
+                        Cancel
+                    </MudButton>
+                }
                 <MudButton Variant="Variant.Filled"
                            Color="Color.Primary"
                            OnClick="SaveSelectionAsync"
@@ -635,6 +653,8 @@
     private bool _wizardMessageIsError;
     private bool _messageHasHardwareTokenLink;
     private bool _saving;
+    private bool _removeArmed;
+    private bool _removing;
     private bool _showAddTokenWizard;
     private bool _wizardDetecting;
     private bool _wizardSaving;
@@ -813,6 +833,92 @@
         _message = null;
         _messageHasHardwareTokenLink = false;
         await LoadWizardHealthAsync();
+    }
+
+    private void CancelRemoveToken()
+    {
+        _removeArmed = false;
+        _message = null;
+    }
+
+    private async Task RemoveTokenAsync()
+    {
+        if (_persistedSelection is null || _removing)
+            return;
+
+        if (!_removeArmed)
+        {
+            _removeArmed = true;
+            _message = "Click \"Confirm remove\" again to remove the persisted token selection.";
+            _messageIsError = false;
+            _messageHasHardwareTokenLink = false;
+            return;
+        }
+
+        _removeArmed = false;
+        await RemoveTokenCoreAsync();
+    }
+
+    private async Task RemoveTokenCoreAsync()
+    {
+        if (_persistedSelection is null || _removing)
+            return;
+
+        var authorization = await AdminAuth.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        {
+            _message = "An MFA-authenticated administrator session is required to remove the token configuration.";
+            _messageIsError = true;
+            return;
+        }
+
+        if (!authorization.IsMfaFresh)
+        {
+            RequestWizardMfa("removing the token configuration", RemoveTokenCoreAsync);
+            return;
+        }
+
+        _removing = true;
+        _message = null;
+        try
+        {
+            // Defense-in-depth: re-check authorization at execution time.
+            authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin ||
+                !authorization.IsMfaAuthenticated ||
+                !authorization.IsMfaFresh ||
+                string.IsNullOrEmpty(authorization.AdminUserId))
+            {
+                _message = "Fresh MFA verification is required to remove the token configuration.";
+                _messageIsError = true;
+                return;
+            }
+
+            var clearResult = await TokenConfigurationService.ClearSelectionAsync();
+            if (!clearResult.Succeeded)
+            {
+                _message = clearResult.Error ?? "The token configuration could not be removed.";
+                _messageIsError = true;
+                return;
+            }
+
+            var zeroizeResult = await WorkerPinSecretService.ZeroizeAsync();
+            _persistedSelection = null;
+            _message = zeroizeResult.Success
+                ? "Token configuration removed and the worker PIN was zeroized."
+                : "Token configuration removed, but the worker PIN could not be zeroized. Re-enter the PIN before signing, or restart the worker.";
+            _messageIsError = false;
+            _messageHasHardwareTokenLink = true;
+        }
+        catch
+        {
+            _message = "The token configuration could not be removed.";
+            _messageIsError = true;
+        }
+        finally
+        {
+            _removing = false;
+        }
     }
 
     private async Task LoadWizardHealthAsync()

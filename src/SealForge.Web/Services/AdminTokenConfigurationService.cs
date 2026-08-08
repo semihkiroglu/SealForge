@@ -137,6 +137,56 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
         return TokenConfigurationResult.Success();
     }
 
+    public async Task<TokenConfigurationResult> ClearSelectionAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "TokenConfiguration",
+            requireAdmin: true,
+            requireMfaFresh: true,
+            cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return TokenConfigurationResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
+        var authorization = await _authorizationService.GetCurrentAsync();
+        if (!authorization.IsAdmin ||
+            !authorization.IsMfaAuthenticated ||
+            !authorization.IsMfaFresh ||
+            !Guid.TryParse(authorization.AdminUserId, out var adminUserId))
+        {
+            return TokenConfigurationResult.Failure(AuthorizationError);
+        }
+
+        var currentAdmin = await _db.Users
+            .AsNoTracking()
+            .AnyAsync(user => user.Id == adminUserId && user.Enabled && user.IsAdmin, cancellationToken);
+        if (!currentAdmin)
+            return TokenConfigurationResult.Failure(AuthorizationError);
+
+        var selectionRows = await _db.RuntimeConfigurations
+            .Where(configuration => TokenRuntimeConfigurationKeys.SelectionKeys.Contains(configuration.Key))
+            .ToListAsync(cancellationToken);
+
+        _db.RuntimeConfigurations.RemoveRange(selectionRows);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        // The selection fields are public token metadata; no PIN or secret is
+        // included in this audit event.
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "TokenConfiguration",
+            "TokenConfigurationRemoved",
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["removedKeys"] = selectionRows.Select(row => row.Key).ToArray()
+            }),
+            cancellationToken);
+
+        return TokenConfigurationResult.Success();
+    }
+
     private async Task UpsertAsync(
         string key,
         string value,
