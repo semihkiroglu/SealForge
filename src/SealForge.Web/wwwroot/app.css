@@ -978,6 +978,25 @@ html[data-theme-mode="light"] {
         max-height: 100vh;
     }
 }
+/* Admin Tokens Add Token wizard modal — stepper stays readable at width. */
+.sf-token-wizard-overlay {
+    background-color: rgba(33, 33, 33, 0.5);
+}
+.sf-token-wizard-dialog {
+    width: min(96vw, 1100px);
+    max-height: calc(100vh - 64px);
+    margin: 0;
+    overflow-y: auto;
+}
+.sf-token-wizard-dialog .mud-table-container {
+    overflow-x: auto;
+}
+@media (max-width: 600px) {
+    .sf-token-wizard-dialog {
+        width: 100%;
+        max-height: 100vh;
+    }
+}
 
 /* Admin signing job details dialog — keep L1/L2 and long audit payloads readable. */
 .sf-job-details-dialog {

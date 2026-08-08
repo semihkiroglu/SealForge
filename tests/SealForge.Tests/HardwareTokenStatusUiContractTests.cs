@@ -227,7 +227,6 @@ public sealed class HardwareTokenStatusUiContractTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty']")));
 
         Assert.Contains("No token configured", cut.Markup);
-        Assert.Single(cut.FindAll("[data-testid='tokens-empty-add']"));
 
         // Table NOT rendered when no selection
         Assert.Empty(cut.FindAll("[data-testid='tokens-table']"));

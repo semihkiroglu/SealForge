@@ -28,7 +28,7 @@
         <div>
             <MudText Typo="Typo.h4" GutterBottom="true">Admin — Tokens</MudText>
             <MudText Typo="Typo.body1" Class="mud-text-secondary">
-                Select the single PKCS#11 token used by the signing worker. Token health remains available separately on the Health page.
+                Manage the PKCS#11 token used by the signing worker.
             </MudText>
         </div>
         <div class="d-flex align-center gap-2">
@@ -66,18 +66,9 @@
     {
         <MudPaper Class="mb-8" Elevation="1" data-testid="tokens-empty">
             <MudText Typo="Typo.h6" Class="pa-4 pb-0">No token configured</MudText>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 pt-2">
-                No signing token is configured yet. Use "Add Token" to connect, scan, and select a PKCS#11 token used by the signing worker.
+            <MudText Typo="Typo.body2" Class="mud-text-secondary px-4 pt-1 pb-4">
+                No signing token is configured. Use Add Token to connect and select one.
             </MudText>
-            <div class="px-4 pb-4">
-                <MudButton Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           StartIcon="@Icons.Material.Filled.Add"
-                           OnClick="AddTokenAsync"
-                           data-testid="tokens-empty-add">
-                    Add Token
-                </MudButton>
-            </div>
         </MudPaper>
     }
     else
@@ -141,8 +132,17 @@
 
     @if (_showAddTokenWizard)
     {
-        <MudPaper Class="pa-4 mb-4 sf-token-wizard" Elevation="1" data-testid="tokens-add-wizard">
-            @if (_wizardMessage is not null)
+        <MudOverlay Visible="true" Class="sf-token-wizard-overlay">
+            <MudPaper Class="pa-6 sf-token-wizard-dialog" data-testid="tokens-add-wizard">
+                <div class="d-flex align-center justify-space-between mb-4">
+                    <MudText Typo="Typo.h5">Add Token</MudText>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                   Color="Color.Default"
+                                   OnClick="CloseAddTokenWizardAsync"
+                                   aria-label="Close add token wizard"
+                                   data-testid="tokens-wizard-close" />
+                </div>
+                @if (_wizardMessage is not null)
             {
                 <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Info)"
                           Dense="true"
@@ -502,7 +502,8 @@
                     </MudStep>
                 </ChildContent>
             </MudStepper>
-        </MudPaper>
+            </MudPaper>
+        </MudOverlay>
     }
 
 </div>
