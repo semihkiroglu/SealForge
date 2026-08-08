@@ -154,7 +154,7 @@ public sealed class HardwareTokenStatusUiContractTests
         foreach (var step in new[] { "Connect", "Detect", "Select", "PIN", "Verify &amp; Save" })
             Assert.Contains(step, cut.Markup);
         Assert.Contains("PKCS#11", cut.Markup);
-        Assert.Contains("PKCS11_MODULE", cut.Markup);
+        Assert.Contains("PKCS11_EXTRA_LIBS", cut.Markup);
         Assert.Contains("./pkcs11/", cut.Markup);
         Assert.Contains("pcscd", cut.Markup);
         Assert.Contains("tokens-wizard-detect", cut.Markup);

@@ -64,7 +64,7 @@ public sealed class HardwareTokenStatusProbe
             // Keep the current options; status still reports module/PIN state.
         }
 
-        var moduleConfigured = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath);
+        var moduleConfigured = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath) is not null;
         var configuredThumbprint = NormalizeThumbprint(_options.CertificateThumbprint);
         var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
             "token_pin",
@@ -90,7 +90,7 @@ public sealed class HardwareTokenStatusProbe
 
         if (!moduleConfigured)
         {
-            const string reason = "PKCS#11 module path is not configured.";
+            const string reason = "PKCS#11 module is unavailable. No OpenSC library was found in the worker image.";
             return CreateStatus(
                 new Pkcs11ModuleStatus(
                     Pkcs11ModuleState.NotConfigured,
@@ -532,7 +532,7 @@ public sealed class HardwareTokenStatusProbe
         {
             return Blocked(
                 "TOKEN_NOT_CONFIGURED",
-                pkcs11Module.Reason ?? "PKCS#11 module path is not configured.");
+                pkcs11Module.Reason ?? "PKCS#11 module is unavailable. No OpenSC library was found in the worker image.");
         }
 
         if (pkcs11Module.State is Pkcs11ModuleState.Missing or Pkcs11ModuleState.PresentButNotLoadable)

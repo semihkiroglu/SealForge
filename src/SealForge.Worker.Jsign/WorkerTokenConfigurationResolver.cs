@@ -51,9 +51,10 @@ public sealed class WorkerTokenConfigurationResolver
         {
             var values = await ReadSelectionAsync(cancellationToken);
 
-            _options.Pkcs11ModulePath = FirstConfigured(
-                _explicitModulePath,
-                ReadValue(values, TokenRuntimeConfigurationKeys.SourceLib));
+            _options.Pkcs11ModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(
+                FirstConfigured(
+                    _explicitModulePath,
+                    ReadValue(values, TokenRuntimeConfigurationKeys.SourceLib)));
             _options.Pkcs11Slot = FirstConfigured(
                 _explicitSlot,
                 ReadValue(values, TokenRuntimeConfigurationKeys.SelectedSlot));

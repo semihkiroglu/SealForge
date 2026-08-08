@@ -478,7 +478,7 @@ public class HealthWarningService : IHealthWarningService
         string tokenId = "")
     {
         var message = reason
-            ?? "Hardware token configuration is incomplete. The PKCS#11 module path or certificate thumbprint is not set.";
+            ?? "Hardware token configuration is incomplete. The signing certificate is not selected.";
         if (tokenId.Length > 0)
             message = $"{tokenId}: {message}";
 
