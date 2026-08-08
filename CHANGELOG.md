@@ -4,6 +4,7 @@
 
 ### Changed
 - **Test suite cleanup Phase 1+2**: Removed ~23 archaeology tests and merged ~10 redundant tests into 3 consolidated tests per audit report `docs/test-audit-report.md`. Net test count ~1415 (was ~1438). No behavioral impact.
+- **Test suite cleanup Phase 4**: Refactored ~34 compose/Dockerfile/doc string-scan tests to structured parsing (YAML deserialization via YamlDotNet for compose files, structural Dockerfile ARG extraction, markdown section parsing for doc tests). Removed manual line-scanning helpers (`GetWebSection`, `GetProdWebSection`). All assertions preserved; probe method changed from raw `string.Contains` to type-safe structural queries.
 
 ### Added
 - **Add Token wizard**: Admin → Tokens now offers a 5-step MudStepper wizard (Connect → Detect → Select → PIN → Verify & Save). The Add Token button is always visible; V1's single-token limit is enforced at button level (disabled with tooltip when a token is selected). Token detection uses the live `/api/v1/token-slots` scan with per-token source library.

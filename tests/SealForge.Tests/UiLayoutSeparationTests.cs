@@ -1,6 +1,8 @@
 #pragma warning disable CS8618
 
+using Bunit;
 using System.Text.RegularExpressions;
+using SealForge.Web.Components.Layout;
 
 namespace SealForge.Tests;
 
@@ -53,14 +55,17 @@ public class UiLayoutSeparationTests
     // ── NavMenu ─────────────────────────────────────────────
 
     [Fact]
-    public void NavMenu_HasAuthenticatedUserLinks()
+    public async Task NavMenu_HasAuthenticatedUserLinks()
     {
-        var content = ReadFileFromWeb("Components/Layout/NavMenu.razor");
-        // Authenticated section should contain Dashboard, Sign, Requests, API Docs
-        Assert.Contains("Dashboard", content);
-        Assert.Contains("Sign", content);
-        Assert.Contains("Requests", content);
-        Assert.Contains("API Docs", content);
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+
+        var cut = context.Render<NavMenu>();
+
+        Assert.Contains("Dashboard", cut.Markup);
+        Assert.Contains("Sign", cut.Markup);
+        Assert.Contains("Requests", cut.Markup);
+        Assert.Contains("API Docs", cut.Markup);
     }
 
     [Fact]
