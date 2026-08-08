@@ -89,6 +89,11 @@ jobs:
       - name: Test
         run: dotnet test --no-build
 
+      - name: Build worker image for hotplug contract verification
+        run: |
+          docker build -f deploy/docker/worker/Dockerfile -t sf-worker-hotplug:ci .
+          echo "SEALFORGE_WORKER_IMAGE=sf-worker-hotplug:ci" >> "$GITHUB_ENV"
+
       - name: Hotplug deploy contracts
         run: bash tests/ci/verify-hotplug-contracts.sh
 

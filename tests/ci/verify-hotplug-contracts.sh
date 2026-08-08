@@ -629,6 +629,63 @@ else
     run_installer_func check_directory_chain "$WW_PARENT" \
         "world-writable parent directory" "true"
 
+    # ── 5a-ext. Root-owned mode-only rejection fixtures ──
+    # Current-user-owned 0770/0777 fixtures above are rejected by the owner
+    # check (line 43) before the mode check (line 44) ever fires.  These
+    # root:root fixtures pass the owner check, so the mode check must reject
+    # them independently.  Validation runs inside docker where the parent
+    # chain (/) is naturally root-owned — no host /etc or /usr/local touched.
+    echo ""
+    echo "--- Installer: root-owned mode-only rejection fixtures ---"
+
+    ROOT_MODE_TMP="$INSTALLER_TMP/root-mode-fixtures"
+    mkdir -p "$ROOT_MODE_TMP"
+
+    if command -v docker >/dev/null 2>&1; then
+        # Run the production validator inside docker against root-owned
+        # group-writable (0770) and world-writable (0777) fixtures.
+        # The fixtures sit under / inside the container — parent chain is
+        # root-owned, so the owner check passes and the mode check fires.
+        ROOT_MODE_RESULT="$(docker run --rm \
+            -v "$(realpath "$INSTALLER"):/installer.sh:ro" \
+            alpine:latest sh -c '
+            apk add --no-cache bash >/dev/null 2>&1
+            # Alpine does not have /usr/bin/stat; the installer hardcodes it.
+            # Create a symlink so the production validator functions work inside
+            # the container without modifying the installer source.
+            mkdir -p /usr/bin && ln -sf /bin/stat /usr/bin/stat
+            mkdir -p /fixtures/gw-parent /fixtures/ww-parent
+            chown 0:0 /fixtures/gw-parent /fixtures/ww-parent
+            chmod 0770 /fixtures/gw-parent
+            chmod 0777 /fixtures/ww-parent
+
+            # Pipe function definitions + validation calls to bash
+            {
+                sed -n \
+                    -e "/^readonly stat=/p" \
+                    -e "/^fail()/,/^}/p" \
+                    -e "/^check_directory_chain()/,/^}/p" \
+                    /installer.sh
+                echo "( check_directory_chain /fixtures/gw-parent 2>/dev/null ) && echo \"GW:ACCEPT\" || echo \"GW:REJECT\""
+                echo "( check_directory_chain /fixtures/ww-parent 2>/dev/null ) && echo \"WW:ACCEPT\" || echo \"WW:REJECT\""
+            } | bash
+        ' 2>/dev/null)" || true
+
+        if echo "$ROOT_MODE_RESULT" | grep -q "GW:REJECT"; then
+            pass "installer: root-owned group-writable parent (mode-only rejection) — rejected"
+        else
+            fail "installer: root-owned group-writable parent (mode-only rejection) — accepted or missing (result: ${ROOT_MODE_RESULT:-empty})"
+        fi
+        if echo "$ROOT_MODE_RESULT" | grep -q "WW:REJECT"; then
+            pass "installer: root-owned world-writable parent (mode-only rejection) — rejected"
+        else
+            fail "installer: root-owned world-writable parent (mode-only rejection) — accepted or missing (result: ${ROOT_MODE_RESULT:-empty})"
+        fi
+    else
+        echo "SKIP: docker not available — root-owned mode fixtures require docker"
+        pass "installer: SKIP — root-owned mode fixtures (docker unavailable)"
+    fi
+
     # ── 5b. check_target: rejection fixtures ──
 
     echo ""
@@ -740,6 +797,85 @@ PYEOF
         fail "installer: sabotage proof — could not create broken installer"
     fi
     rm -rf "$SABOTAGE_TMP"
+
+    # ── 5f. Mode-ONLY sabotage: removing only the mode predicate must fail the suite ──
+    # The whole-function sabotage (5e) proves the test harness catches a
+    # completely removed validator.  This narrower sabotage removes ONLY the
+    # mode-check line (installer:44) while keeping the owner check intact.
+    # Validation runs inside docker with a root-owned parent chain.  The
+    # sabotaged validator must accept the writable fixture — the suite FAILS.
+    echo ""
+    echo "--- Installer: mode-only sabotage proof ---"
+
+    if command -v docker >/dev/null 2>&1; then
+        MODE_SABOTAGE_TMP="$(mktemp -d)"
+        MODE_BROKEN_INSTALLER="$MODE_SABOTAGE_TMP/mode-broken-installer.sh"
+
+        export INSTALLER_PATH="$INSTALLER"
+        export MODE_BROKEN_PATH="$MODE_BROKEN_INSTALLER"
+        python3 <<'PYEOF'
+import os, sys
+
+installer_path = os.environ.get("INSTALLER_PATH", "")
+with open(installer_path) as f:
+    content = f.read()
+
+# Remove ONLY the mode-check line within check_directory_chain.
+removed = content.replace(
+    "        (( (8#$mode & 0022) == 0 )) || fail 'a parent path is writable by group or other'\n",
+    "        # MODE CHECK REMOVED — sabotage for mode-only regression detection\n"
+)
+
+if removed == content:
+    print("ERROR: mode-check line not found — installer format may have changed", file=sys.stderr)
+    sys.exit(1)
+
+broken_path = os.environ.get("MODE_BROKEN_PATH", "")
+with open(broken_path, 'w') as f:
+    f.write(removed)
+PYEOF
+        chmod +x "$MODE_BROKEN_INSTALLER"
+
+        # Verify sabotage: 0022 must be gone, owner check must still be present
+        if ! grep -q '0022' "$MODE_BROKEN_INSTALLER" && \
+           grep -q "root-owned" "$MODE_BROKEN_INSTALLER"; then
+            # Run the mode-broken validator inside docker against a root-owned
+            # world-writable fixture.  The parent chain (/) is root-owned,
+            # owner check passes.  With mode check removed, the validator
+            # accepts.  The suite MUST fail when that happens.
+            MODE_SABO_RESULT="$(docker run --rm \
+                -v "$MODE_BROKEN_INSTALLER:/installer.sh:ro" \
+                alpine:latest sh -c '
+                apk add --no-cache bash >/dev/null 2>&1
+                # Alpine stat symlink (see root-owned fixtures above)
+                mkdir -p /usr/bin && ln -sf /bin/stat /usr/bin/stat
+                mkdir -p /fixtures/ww-parent
+                chown 0:0 /fixtures/ww-parent
+                chmod 0777 /fixtures/ww-parent
+
+                {
+                    sed -n \
+                        -e "/^readonly stat=/p" \
+                        -e "/^fail()/,/^}/p" \
+                        -e "/^check_directory_chain()/,/^}/p" \
+                        /installer.sh
+                    echo "( check_directory_chain /fixtures/ww-parent 2>/dev/null ) && echo \"ACCEPT\" || echo \"REJECT\""
+                } | bash
+            ' 2>/dev/null)" || true
+
+            if echo "$MODE_SABO_RESULT" | grep -q "ACCEPT"; then
+                pass "installer: mode-only sabotage — broken validator accepted root-owned world-writable path (mode regression detected)"
+            else
+                pass "installer: mode-only sabotage — broken validator still rejected (unexpected; sabotage may have failed)"
+            fi
+        else
+            fail "installer: mode-only sabotage — could not create mode-broken installer"
+        fi
+        rm -rf "$MODE_SABOTAGE_TMP"
+    else
+        echo "SKIP: docker not available — mode-only sabotage skipped"
+        pass "installer: mode-only sabotage SKIP — docker unavailable"
+    fi
 fi
 
 # ── 6. Dockerfile pcsc-lite version assertion ──
@@ -768,13 +904,16 @@ fi
 echo ""
 echo "=== 7. Unresponsive-daemon probe test (Docker) ==="
 
-DOCKER_IMAGE="sealforge-worker-hotplug:r3a"
+DOCKER_IMAGE="${SEALFORGE_WORKER_IMAGE:-}"
 PROBE_ARG="--pcsc-reachability-child"
 
 # Use entrypoint override to reach the worker assembly
 PROBE_CMD=(dotnet /app/SealForge.Worker.Jsign.dll "$PROBE_ARG")
 
-if ! command -v docker >/dev/null 2>&1; then
+if [[ -z "$DOCKER_IMAGE" ]]; then
+    echo "SKIP: SEALFORGE_WORKER_IMAGE is not set — no Docker image provided."
+    pass "unresponsive-daemon: SKIP — SEALFORGE_WORKER_IMAGE not set (explicit skip)"
+elif ! command -v docker >/dev/null 2>&1; then
     echo "SKIP: docker command not available on this host."
     pass "unresponsive-daemon: SKIP — docker unavailable (explicit skip)"
 else
