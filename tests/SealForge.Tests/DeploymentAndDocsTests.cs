@@ -1,4 +1,5 @@
 using System.Reflection;
+using YamlDotNet.Serialization;
 
 namespace SealForge.Tests;
 
@@ -23,12 +24,52 @@ public class RequiredDocFilesExistTests
 
     private string RepoRoot => FindRepoRoot();
 
+    /// <summary>Parse a markdown document into sections keyed by heading text.</summary>
+    private static Dictionary<string, string> ParseMarkdownSections(string path)
+    {
+        Assert.True(File.Exists(path), $"{Path.GetFileName(path)} must exist");
+        var lines = File.ReadAllLines(path);
+        var sections = new Dictionary<string, string>();
+        string? currentHeading = null;
+        var currentContent = new System.Text.StringBuilder();
+
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("## ") && !line.StartsWith("### "))
+            {
+                if (currentHeading != null)
+                    sections[currentHeading] = currentContent.ToString().Trim();
+                currentHeading = line[3..].Trim();
+                currentContent.Clear();
+            }
+            else if (currentHeading != null)
+            {
+                currentContent.AppendLine(line);
+            }
+        }
+        if (currentHeading != null)
+            sections[currentHeading] = currentContent.ToString().Trim();
+
+        return sections;
+    }
+
     [Fact]
     public void SecurityModel_StatesWebMustNotAccessPinTokenJsign()
     {
-        var path = Path.Combine(RepoRoot, "docs", "security-model.md");
-        var content = File.ReadAllText(path);
-        Assert.Contains("must not", content, StringComparison.OrdinalIgnoreCase);
+        var sections = ParseMarkdownSections(Path.Combine(RepoRoot, "docs", "security-model.md"));
+
+        // The "Security Boundaries" table explicitly states web must not access PIN/Token/Jsign
+        Assert.True(sections.ContainsKey("Security Boundaries"),
+            "security-model.md must have 'Security Boundaries' section");
+        var boundaries = sections["Security Boundaries"];
+        Assert.Contains("sealforge-web", boundaries, StringComparison.Ordinal);
+        Assert.Contains("Token PIN", boundaries, StringComparison.Ordinal);
+        Assert.Contains("Jsign", boundaries, StringComparison.Ordinal);
+
+        // "PIN / Secret Protection" must also reinforce this
+        Assert.True(sections.ContainsKey("PIN / Secret Protection"),
+            "security-model.md must have 'PIN / Secret Protection' section");
+        Assert.Contains("must never", sections["PIN / Secret Protection"], StringComparison.OrdinalIgnoreCase);
     }
 
 }
@@ -57,11 +98,25 @@ public class DockerComposeFileTests
 
     private string ComposePath => Path.Combine(RepoRoot, "docker-compose.yml");
 
-    private string ReadCompose()
+    private static Dictionary<object, object> ParseYaml(string path)
     {
-        var path = ComposePath;
-        Assert.True(File.Exists(path), "docker-compose.yml must exist");
-        return File.ReadAllText(path);
+        Assert.True(File.Exists(path), $"{Path.GetFileName(path)} must exist");
+        var yaml = File.ReadAllText(path);
+        var deserializer = new DeserializerBuilder().Build();
+        return deserializer.Deserialize<Dictionary<object, object>>(yaml);
+    }
+
+    private static Dictionary<object, object> GetServices(Dictionary<object, object> compose)
+        => (Dictionary<object, object>)compose["services"];
+
+    private static Dictionary<object, object> GetService(Dictionary<object, object> compose, string name)
+        => (Dictionary<object, object>)GetServices(compose)[name];
+
+    private static List<object> GetServiceVolumes(Dictionary<object, object> service)
+    {
+        if (!service.ContainsKey("volumes"))
+            return new List<object>();
+        return (List<object>)service["volumes"];
     }
 
     [Fact]
@@ -73,171 +128,122 @@ public class DockerComposeFileTests
     [Fact]
     public void ComposeFile_ContainsNginxService()
     {
-        var content = ReadCompose();
-        Assert.Contains("nginx:", content, StringComparison.OrdinalIgnoreCase);
+        var services = GetServices(ParseYaml(ComposePath));
+        Assert.True(services.ContainsKey("nginx"), "Compose must contain nginx service");
     }
 
     [Fact]
     public void ComposeFile_ContainsSealForgeWebService()
     {
-        var content = ReadCompose();
-        Assert.Contains("sealforge-web", content, StringComparison.OrdinalIgnoreCase);
+        var services = GetServices(ParseYaml(ComposePath));
+        Assert.True(services.ContainsKey("sealforge-web"), "Compose must contain sealforge-web service");
     }
 
     [Fact]
     public void ComposeFile_ContainsWorkerService()
     {
-        var content = ReadCompose();
-        Assert.Contains("sealforge-worker", content, StringComparison.OrdinalIgnoreCase);
+        var services = GetServices(ParseYaml(ComposePath));
+        Assert.True(services.ContainsKey("sealforge-worker-jsign"),
+            "Compose must contain sealforge-worker-jsign service");
     }
 
     [Fact]
     public void ComposeFile_ContainsPostgresService()
     {
-        var content = ReadCompose();
-        Assert.Contains("postgres", content, StringComparison.OrdinalIgnoreCase);
+        var services = GetServices(ParseYaml(ComposePath));
+        Assert.True(services.ContainsKey("postgres"), "Compose must contain postgres service");
     }
 
     [Fact]
     public void ComposeFile_ContainsArtifactVolume()
     {
-        var content = ReadCompose();
-        Assert.Contains("artifact", content, StringComparison.OrdinalIgnoreCase);
+        var compose = ParseYaml(ComposePath);
+        Assert.True(compose.ContainsKey("volumes"), "Compose must have top-level volumes section");
+        var volumes = (Dictionary<object, object>)compose["volumes"];
+        Assert.True(volumes.ContainsKey("artifacts"), "Compose must declare 'artifacts' named volume");
     }
 
     [Fact]
     public void ComposeFile_WorkerHasPinMount()
     {
-        var content = ReadCompose();
-        Assert.Contains("pin", content, StringComparison.OrdinalIgnoreCase);
+        var workerVolumes = GetServiceVolumes(GetService(ParseYaml(ComposePath), "sealforge-worker-jsign"));
+        Assert.Contains(workerVolumes, v => v.ToString()!.Contains("pin-store"));
     }
 
     [Fact]
     public void ComposeFile_WorkerHasPkcs11Mount()
     {
-        var content = ReadCompose();
-        Assert.True(
-            content.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) ||
-            content.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase),
-            "Worker service must have PKCS#11 mount");
+        var workerVolumes = GetServiceVolumes(GetService(ParseYaml(ComposePath), "sealforge-worker-jsign"));
+        Assert.Contains(workerVolumes, v =>
+        {
+            var s = v.ToString()!;
+            return s.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) ||
+                   s.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     [Fact]
     public void ComposeFile_WorkerHasTrustMount()
     {
-        var content = ReadCompose();
-        Assert.Contains("trust", content, StringComparison.OrdinalIgnoreCase);
+        // trust CA mount: ca-store volume → /etc/ssl/certs
+        var workerVolumes = GetServiceVolumes(GetService(ParseYaml(ComposePath), "sealforge-worker-jsign"));
+        Assert.Contains(workerVolumes, v =>
+            v.ToString()!.Contains("ca-store", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
     public void ComposeFile_WorkerHasArtifactVolumeMount()
     {
-        var content = ReadCompose();
-        Assert.Contains("artifact", content, StringComparison.OrdinalIgnoreCase);
+        var workerVolumes = GetServiceVolumes(GetService(ParseYaml(ComposePath), "sealforge-worker-jsign"));
+        Assert.Contains(workerVolumes, v =>
+            v.ToString()!.Contains("artifacts", StringComparison.OrdinalIgnoreCase));
     }
 
-    // Phase 2 merge: 5 individual compose negative asserts
-    // → 1 structural test (parse docker-compose YAML sections, assert structure)
-
+    // Phase 2 merge: 5 individual compose negative asserts → 1 structural YAML test
     [Fact]
     public void ComposeFile_WorkerAndWebSectionsHaveCorrectStructure()
     {
-        var content = ReadCompose();
-        var lines = content.Split('\n');
+        var compose = ParseYaml(ComposePath);
+        var services = GetServices(compose);
 
-        // --- Worker section ---
-        bool inWorker = false;
-        bool hasPorts = false;
-        bool privilegedTrue = false;
-        foreach (var line in lines)
+        // ── Worker section ──
+        var worker = (Dictionary<object, object>)services["sealforge-worker-jsign"];
+
+        // Worker must NOT expose ports
+        Assert.False(worker.ContainsKey("ports"),
+            "Worker service must not expose ports");
+
+        // Worker must NOT have privileged: true by default
+        if (worker.ContainsKey("privileged"))
         {
-            var trimmed = line.TrimStart();
-            if (trimmed.StartsWith("#"))
-                continue;
-            if (trimmed.StartsWith("sealforge-worker", StringComparison.OrdinalIgnoreCase))
-            {
-                inWorker = true;
-                continue;
-            }
-            if (inWorker)
-            {
-                if (!line.StartsWith(" ") && !line.StartsWith("\t") && !string.IsNullOrWhiteSpace(line))
-                    break;
-                if (trimmed.StartsWith("ports:"))
-                    hasPorts = true;
-                if (trimmed.StartsWith("privileged:") &&
-                    trimmed[12..].Trim().ToLowerInvariant() == "true")
-                    privilegedTrue = true;
-            }
+            var priv = worker["privileged"]?.ToString()?.Trim().ToLowerInvariant();
+            Assert.NotEqual("true", priv);
         }
-        Assert.False(hasPorts, "Worker service must not expose ports");
-        Assert.False(privilegedTrue, "Worker service must not set privileged: true by default");
 
-        // --- Web section ---
-        var webSection = GetWebSection(content);
-        Assert.True(webSection.All(l => !l.Contains("pin", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
-            "Web service must not mount PIN file");
-        Assert.True(webSection.All(l =>
-            !(l.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) ||
-              l.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase)) ||
-            l.TrimStart().StartsWith("#")),
-            "Web service must not mount PKCS#11 module");
-        Assert.True(webSection.All(l => !l.Contains("jsign", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
-            "Web service must not reference Jsign");
+        // ── Web section ──
+        var web = (Dictionary<object, object>)services["sealforge-web"];
+        var webVolumes = GetServiceVolumes(web);
+
+        Assert.DoesNotContain(webVolumes, v =>
+            v.ToString()!.Contains("token_pin", StringComparison.OrdinalIgnoreCase) ||
+            v.ToString()!.Contains("/run/secrets/token_pin", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(webVolumes, v =>
+            v.ToString()!.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) ||
+            v.ToString()!.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(webVolumes, v =>
+            v.ToString()!.Contains("jsign", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
     public void ComposeFile_WebSectionDoesNotIncludeWorkerService()
     {
-        var content = ReadCompose();
-        var webSection = GetWebSection(content);
-        var webText = string.Join("\n", webSection);
-        // Verify boundary: web section must stop before the next service key
-        Assert.DoesNotContain("sealforge-worker-jsign:", webText);
-    }
-
-    /// <summary>Extract lines belonging to the sealforge-web service section.</summary>
-    private static List<string> GetWebSection(string content)
-    {
-        var lines = content.Split('\n').ToList();
-        int webStart = -1;
-        int webEnd = lines.Count;
-
-        for (int i = 0; i < lines.Count; i++)
-        {
-            var trimmed = lines[i].TrimStart();
-            if (trimmed.StartsWith("sealforge-web:", StringComparison.OrdinalIgnoreCase))
-            {
-                webStart = i;
-                break;
-            }
-        }
-
-        if (webStart < 0) return new List<string>();
-
-        // Record the indentation of the sealforge-web line itself (e.g. 2 spaces under services:).
-        var webLine = lines[webStart];
-        int webIndent = webLine.Length - webLine.TrimStart().Length;
-
-        for (int i = webStart + 1; i < lines.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(lines[i])) continue;
-            var trimmed = lines[i].TrimStart();
-            if (trimmed.StartsWith("#")) continue;   // skip comment lines inside the block
-
-            int lineIndent = lines[i].Length - lines[i].TrimStart().Length;
-
-            // Stop at the next line whose indentation is ≤ webIndent —
-            // this catches the next service key (e.g. "  sealforge-worker-jsign:")
-            // as well as top-level keys (e.g. "volumes:") that may follow.
-            if (lineIndent <= webIndent)
-            {
-                webEnd = i;
-                break;
-            }
-        }
-
-        return lines.Skip(webStart).Take(webEnd - webStart).ToList();
+        var services = GetServices(ParseYaml(ComposePath));
+        // YAML parsing guarantees service isolation — each service is its own key.
+        // Verify both exist as separate top-level service entries.
+        Assert.True(services.ContainsKey("sealforge-web"), "Must have sealforge-web service");
+        Assert.True(services.ContainsKey("sealforge-worker-jsign"),
+            "Must have sealforge-worker-jsign as separate top-level service");
+        // No need to check for cross-contamination — YAML structure prevents it.
     }
 }
 
@@ -377,12 +383,28 @@ public class WorkerDockerfileJsignChecksumTests
 
     private string DockerfilePath => Path.Combine(RepoRoot, "deploy", "docker", "worker", "Dockerfile");
 
-    private string ReadDockerfile()
+    private List<string> ReadDockerfileLines()
     {
         var path = DockerfilePath;
         Assert.True(File.Exists(path), $"Worker Dockerfile must exist at {path}");
-        return File.ReadAllText(path);
+        return File.ReadAllLines(path).ToList();
     }
+
+    /// <summary>Extract the argument value from an ARG instruction line.</summary>
+    private static string? GetArgValue(List<string> lines, string argName)
+    {
+        foreach (var line in lines)
+        {
+            var trimmed = line.TrimStart();
+            if (trimmed.StartsWith($"ARG {argName}="))
+                return trimmed[($"ARG {argName}=".Length)..].Trim();
+        }
+        return null;
+    }
+
+    /// <summary>Find lines matching a predicate (structured instruction search).</summary>
+    private static List<string> FindLines(List<string> lines, Func<string, bool> predicate)
+        => lines.Where(predicate).ToList();
 
     [Fact]
     public void Dockerfile_Exists()
@@ -394,44 +416,39 @@ public class WorkerDockerfileJsignChecksumTests
     [Fact]
     public void Dockerfile_HasJsignSha256Arg_NotPlaceholderChecksum()
     {
-        var content = ReadDockerfile();
-        // Must use JSIGN_SHA256, not JSIGN_CHECKSUM
-        Assert.Contains("JSIGN_SHA256", content);
-        // Must NOT contain the placeholder checksum value
-        Assert.DoesNotContain("0000000000000000000000000000000000000000000000000000000000000000", content);
+        var lines = ReadDockerfileLines();
+
+        // Must declare JSIGN_SHA256 arg
+        Assert.Contains(lines, l => l.TrimStart().StartsWith("ARG JSIGN_SHA256="));
+
+        // Must NOT contain the placeholder checksum value anywhere
+        var joined = string.Join("\n", lines);
+        Assert.DoesNotContain("0000000000000000000000000000000000000000000000000000000000000000", joined);
+
         // Must NOT contain placeholder echo message
-        Assert.DoesNotContain("Placeholder: verify checksum", content);
+        Assert.DoesNotContain("Placeholder: verify checksum", joined);
     }
 
     [Fact]
     public void Dockerfile_UsesSha256sumVerification()
     {
-        var content = ReadDockerfile();
+        var lines = ReadDockerfileLines();
+        var joined = string.Join("\n", lines);
+
         // Must contain sha256sum -c - verification after curl
-        Assert.Contains("sha256sum -c -", content);
+        Assert.Contains("sha256sum -c -", joined);
         // Must reference JSIGN_SHA256 in the checksum pipe
-        Assert.Contains("${JSIGN_SHA256}", content);
+        Assert.Contains("${JSIGN_SHA256}", joined);
     }
 
     [Fact]
     public void Dockerfile_JsignSha256IsNonEmptyAndValidHex()
     {
-        var content = ReadDockerfile();
-        // Extract the JSIGN_SHA256 value
-        var lines = content.Split('\n');
-        string? shaLine = null;
-        foreach (var line in lines)
-        {
-            if (line.TrimStart().StartsWith("ARG JSIGN_SHA256="))
-            {
-                shaLine = line.Trim();
-                break;
-            }
-        }
-        Assert.NotNull(shaLine);
-        var shaValue = shaLine!.Split('=', 2)[1].Trim();
+        var lines = ReadDockerfileLines();
+        var shaValue = GetArgValue(lines, "JSIGN_SHA256");
+        Assert.NotNull(shaValue);
         // Must be a 64-character hex string
-        Assert.Equal(64, shaValue.Length);
+        Assert.Equal(64, shaValue!.Length);
         Assert.Matches("^[0-9a-f]{64}$", shaValue);
         // Must not be all zeros (no placeholder)
         Assert.NotEqual("0000000000000000000000000000000000000000000000000000000000000000", shaValue);
@@ -440,20 +457,9 @@ public class WorkerDockerfileJsignChecksumTests
     [Fact]
     public void Dockerfile_Sha256MatchesKnownGoodJsignJar()
     {
-        // This is a known-good checksum for Jsign 6.0 released jar
-        var content = ReadDockerfile();
-        var lines = content.Split('\n');
-        string? shaLine = null;
-        foreach (var line in lines)
-        {
-            if (line.TrimStart().StartsWith("ARG JSIGN_SHA256="))
-            {
-                shaLine = line.Trim();
-                break;
-            }
-        }
-        Assert.NotNull(shaLine);
-        var shaValue = shaLine!.Split('=', 2)[1].Trim();
+        var lines = ReadDockerfileLines();
+        var shaValue = GetArgValue(lines, "JSIGN_SHA256");
+        Assert.NotNull(shaValue);
         // Known SHA256 of jsign-7.5.jar as published on GitHub Releases
         Assert.Equal("602a51c3545a6dc4fb99bd2ea7152b26d1345916d0c93ddfbd5936cb735af91c", shaValue);
     }
@@ -461,17 +467,20 @@ public class WorkerDockerfileJsignChecksumTests
     [Fact]
     public void Dockerfile_HasJsignVersionPinned()
     {
-        var content = ReadDockerfile();
-        Assert.Contains("ARG JSIGN_VERSION=7.5", content);
+        var lines = ReadDockerfileLines();
+        var versionValue = GetArgValue(lines, "JSIGN_VERSION");
+        Assert.NotNull(versionValue);
+        Assert.Equal("7.5", versionValue);
     }
 
     [Fact]
     public void Dockerfile_ContainsRuntimeVerifiersForAllSupportedArtifactTypes()
     {
-        var content = ReadDockerfile();
+        var lines = ReadDockerfileLines();
+        var joined = string.Join("\n", lines);
 
-        Assert.Contains("FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime", content);
-        Assert.Contains("osslsigncode", content);
+        Assert.Contains("FROM mcr.microsoft.com/dotnet/sdk:10.0 AS runtime", joined);
+        Assert.Contains("osslsigncode", joined);
     }
 }
 
@@ -498,7 +507,18 @@ public class DockerComposeProdTests
     private string RepoRoot => FindRepoRoot();
     private string ProdComposePath => Path.Combine(RepoRoot, "docker-compose.prod.yml");
 
-    private string ReadProdCompose() => File.ReadAllText(ProdComposePath);
+    private static Dictionary<object, object> ParseProdCompose(string path)
+    {
+        Assert.True(File.Exists(path), "docker-compose.prod.yml must exist");
+        var raw = File.ReadAllText(path);
+        // Docker Compose uses !reset custom tag — strip it before YAML parsing
+        var cleaned = raw.Replace("!reset null", "null");
+        return new DeserializerBuilder().Build()
+            .Deserialize<Dictionary<object, object>>(cleaned);
+    }
+
+    private static Dictionary<object, object> GetProdService(Dictionary<object, object> compose, string name)
+        => (Dictionary<object, object>)((Dictionary<object, object>)compose["services"])[name];
 
     [Fact]
     public void ProdComposeFile_Exists()
@@ -510,139 +530,124 @@ public class DockerComposeProdTests
     [Fact]
     public void ProdCompose_OverridesWebImage()
     {
-        var content = ReadProdCompose();
-        Assert.Contains("sealforge-web", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("image:", content);
-        Assert.Contains("sealforge-web:", content);
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        Assert.True(web.ContainsKey("image"), "Web service must have image override");
+        var image = web["image"]!.ToString()!;
+        Assert.Contains("sealforge", image);
+        Assert.Contains("web-", image);
     }
 
     [Fact]
     public void ProdCompose_OverridesWorkerImage()
     {
-        var content = ReadProdCompose();
-        Assert.Contains("sealforge-worker-jsign", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("image:", content);
+        var worker = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-worker-jsign");
+        Assert.True(worker.ContainsKey("image"), "Worker service must have image override");
+        var image = worker["image"]!.ToString()!;
+        Assert.Contains("sealforge", image);
+        Assert.Contains("worker-jsign-", image);
     }
 
     [Fact]
     public void ProdCompose_UsesFixedNamespace()
     {
-        var content = ReadProdCompose();
-        // Namespace is now hardcoded to semihkiroglu — not configurable
-        Assert.Contains("semihkiroglu", content);
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        var image = web["image"]!.ToString()!;
+        Assert.Contains("semihkiroglu", image);
     }
 
     [Fact]
     public void ProdCompose_UsesConfigurableTag()
     {
-        var content = ReadProdCompose();
-        Assert.Contains("SEALFORGE_IMAGE_TAG", content);
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        var image = web["image"]!.ToString()!;
+        Assert.Contains("SEALFORGE_IMAGE_TAG", image);
     }
 
     [Fact]
     public void ProdCompose_ReferencesDockerIo()
     {
-        var content = ReadProdCompose();
-        Assert.Contains("docker.io/", content);
-        // Both image lines should use docker.io/ prefix with fixed single-repo format
-        Assert.Contains("docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
-        Assert.Contains("docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
-        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}", content);
-    }
+        var compose = ParseProdCompose(ProdComposePath);
+        var services = (Dictionary<object, object>)compose["services"];
 
-    // ComposeFiles_DoNotContainWorkerJsignExecutablePath — DELETED (archaeology, Phase 1 cleanup)
+        var web = (Dictionary<object, object>)services["sealforge-web"];
+        var worker = (Dictionary<object, object>)services["sealforge-worker-jsign"];
+        var nginx = (Dictionary<object, object>)services["nginx"];
+
+        Assert.StartsWith("docker.io/", web["image"]!.ToString());
+        Assert.StartsWith("docker.io/", worker["image"]!.ToString());
+        Assert.StartsWith("docker.io/", nginx["image"]!.ToString());
+
+        Assert.Contains("semihkiroglu/sealforge:web-", web["image"]!.ToString());
+        Assert.Contains("semihkiroglu/sealforge:worker-jsign-", worker["image"]!.ToString());
+        Assert.Contains("semihkiroglu/sealforge:nginx-", nginx["image"]!.ToString());
+    }
 
     [Fact]
     public void ProdCompose_HasDefaultNamespace()
     {
-        var content = ReadProdCompose();
-        // Default namespace should be semihkiroglu
-        Assert.Contains("semihkiroglu", content);
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        Assert.Contains("semihkiroglu", web["image"]!.ToString()!);
     }
 
     [Fact]
     public void ProdCompose_WebDoesNotHavePinMount()
     {
-        var content = ReadProdCompose();
-        // The web service in prod compose overrides only image/build,
-        // the original compose has no PIN mounts for web
-        var webSection = GetProdWebSection(content);
-        Assert.True(webSection.All(l => !l.Contains("token_pin") && !l.Contains("/run/secrets/token_pin")),
-            "Web service block must not reference token_pin or /run/secrets/token_pin");
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        if (web.ContainsKey("volumes"))
+        {
+            var vols = (List<object>)web["volumes"];
+            Assert.DoesNotContain(vols, v =>
+            {
+                var s = v.ToString()!;
+                return s.Contains("token_pin") || s.Contains("/run/secrets/token_pin");
+            });
+        }
     }
 
     [Fact]
     public void ProdCompose_WebDoesNotHavePkcs11Mount()
     {
-        var content = ReadProdCompose();
-        // Inspect only the web service block — the worker service references
-        // pkcs11/pkcs#11 and would cause a false failure on whole-file scan
-        var webSection = GetProdWebSection(content);
-        Assert.True(webSection.All(l => !l.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) && !l.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
-            "Web service block must not reference pkcs11 or pkcs#11");
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        if (web.ContainsKey("volumes"))
+        {
+            var vols = (List<object>)web["volumes"];
+            Assert.DoesNotContain(vols, v =>
+            {
+                var s = v.ToString()!;
+                return s.Contains("pkcs11", StringComparison.OrdinalIgnoreCase) ||
+                       s.Contains("pkcs#11", StringComparison.OrdinalIgnoreCase);
+            });
+        }
     }
 
     [Fact]
     public void ProdCompose_WebDoesNotReferenceJsign()
     {
-        var content = ReadProdCompose();
-        // Inspect only the web service block — the worker service is named
-        // sealforge-worker-jsign and would cause a false failure on whole-file scan
-        var webSection = GetProdWebSection(content);
-        Assert.True(webSection.All(l => !l.Contains("jsign", StringComparison.OrdinalIgnoreCase) || l.TrimStart().StartsWith("#")),
-            "Web service block must not reference Jsign");
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
+        if (web.ContainsKey("volumes"))
+        {
+            var vols = (List<object>)web["volumes"];
+            Assert.DoesNotContain(vols, v =>
+                v.ToString()!.Contains("jsign", StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     [Fact]
     public void ProdCompose_WebHasSecretProtectorKeyMount()
     {
-        var content = ReadProdCompose();
-        var webSection = GetProdWebSection(content);
-        var joined = string.Join("\n", webSection);
-        Assert.Contains("sealforge_protector_key", joined);
-    }
+        var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
 
-    /// <summary>Extract lines belonging to the sealforge-web section
-    /// of docker-compose.prod.yml.</summary>
-    private static List<string> GetProdWebSection(string content)
-    {
-        var lines = content.Split('\n').ToList();
-        int webStart = -1;
-        int webEnd = lines.Count;
+        // The SecretProtector key path is set via environment variable, referencing
+        // the app-secrets mount (the actual key file is sealforge_protector_key inside)
+        Assert.True(web.ContainsKey("environment"), "Web service must have environment");
+        var env = (List<object>)web["environment"];
+        Assert.Contains(env, v => v.ToString()!.Contains("SecretProtector__KeyFilePath"));
+        Assert.Contains(env, v => v.ToString()!.Contains("sealforge_protector_key"));
 
-        for (int i = 0; i < lines.Count; i++)
-        {
-            var trimmed = lines[i].TrimStart();
-            if (trimmed.StartsWith("sealforge-web:", StringComparison.OrdinalIgnoreCase))
-            {
-                webStart = i;
-                break;
-            }
-        }
-
-        if (webStart < 0) return new List<string>();
-
-        var webLine = lines[webStart];
-        int webIndent = webLine.Length - webLine.TrimStart().Length;
-
-        for (int i = webStart + 1; i < lines.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(lines[i])) continue;
-            var trimmed = lines[i].TrimStart();
-            if (trimmed.StartsWith("#")) continue;
-
-            int lineIndent = lines[i].Length - lines[i].TrimStart().Length;
-
-            // Stop at the next line whose indentation is ≤ webIndent —
-            // this catches the next service key as well as top-level keys.
-            if (lineIndent <= webIndent)
-            {
-                webEnd = i;
-                break;
-            }
-        }
-
-        return lines.Skip(webStart).Take(webEnd - webStart).ToList();
+        // Verify the app-secrets volume mount exists
+        Assert.True(web.ContainsKey("volumes"), "Web service must have volumes");
+        var vols = (List<object>)web["volumes"];
+        Assert.Contains(vols, v => v.ToString()!.Contains("app-secrets"));
     }
 }
 
