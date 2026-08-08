@@ -208,10 +208,12 @@ else
     NX_PROJECT_DIR="$TEST_TMP/nonexistent-project-dir"
     mkdir -p "$LOCK_DIR" "$CONFIG_DIR"
 
-    # Create fake docker shim with per-command delay controls.
-    # FAKE_DOCKER_PS_DELAY  — delay only for docker ps  (default 0)
-    # FAKE_DOCKER_KILL_DELAY — delay only for docker kill (default 0)
-    # FAKE_PS_IDS            — newline-separated container IDs for docker ps
+    # Create fake docker shim with per-command delay and result controls.
+    # FAKE_DOCKER_PS_DELAY    — delay only for docker ps (default 0)
+    # FAKE_DOCKER_KILL_DELAY  — delay only for docker kill (default 0)
+    # FAKE_DOCKER_EXEC_DELAY  — delay only for docker exec (default 0)
+    # FAKE_DOCKER_EXEC_RESULT — exit status for docker exec (default 0)
+    # FAKE_PS_IDS             — newline-separated container IDs for docker ps
     cat > "$DOCKER_SHIM" <<'DOCKEREOF'
 #!/bin/bash
 CALL_LOG="${DOCKER_CALL_LOG:-/tmp/fake-docker-calls}"
@@ -232,6 +234,18 @@ if [[ "$*" == *"kill"* ]]; then
         sleep "$FAKE_DOCKER_KILL_DELAY"
     fi
     echo "Signal sent" >&2
+    exit 0
+fi
+
+if [[ "$*" == *"exec"* ]]; then
+    if [[ -n "${FAKE_DOCKER_EXEC_DELAY:-}" ]]; then
+        sleep "$FAKE_DOCKER_EXEC_DELAY"
+    fi
+    echo "fake exec stdout"
+    echo "fake exec stderr" >&2
+    if [[ "$*" == *"test -S /run/pcscd/pcscd.comm"* ]]; then
+        exit "${FAKE_DOCKER_EXEC_RESULT:-0}"
+    fi
     exit 0
 fi
 
@@ -260,6 +274,8 @@ DOCKEREOF
             FAKE_PS_IDS="${2:-}" \
             FAKE_DOCKER_PS_DELAY="${3:-}" \
             FAKE_DOCKER_KILL_DELAY="${4:-}" \
+            FAKE_DOCKER_EXEC_DELAY="${5:-}" \
+            FAKE_DOCKER_EXEC_RESULT="${6:-0}" \
             "$TRANSFORMED_HELPER" 2>/dev/null
     }
 
@@ -280,18 +296,24 @@ DOCKEREOF
         pass "helper: 0 targets → no docker action"
     fi
 
-    # ── Scenario: exactly 1 target → docker kill --signal=USR1 <id>, exit 0 ──
+    # ── Scenario: exactly 1 target → docker kill then socket verification, exit 0 ──
     echo ""
-    echo "--- Scenario: exactly 1 target → docker kill --signal=USR1, exit 0 ---"
+    echo "--- Scenario: exactly 1 target → kill + socket verification, exit 0 ---"
     LOG_B="$TEST_TMP/calls-b"
     rm -f "$LOG_B"
-    run_helper "$LOG_B" "container123" "" "" && rc=0 || rc=$?
+    OUTPUT_B="$(run_helper "$LOG_B" "container123" "" "")" && rc=0 || rc=$?
     if [[ -f "$LOG_B" ]]; then
-        if cat "$LOG_B" | grep -q 'kill.*signal=USR1.*container123'; then
+        if grep -q 'kill.*signal=USR1.*container123' "$LOG_B"; then
             pass "helper: exactly 1 target → docker kill --signal=USR1 container123"
         else
-            echo "  docker calls: $(cat "$LOG_B")"
+            echo "  docker calls: $(<"$LOG_B")"
             fail "helper: exactly 1 target did not send SIGUSR1 to container123"
+        fi
+        if grep -q 'exec.*container123.*/bin/sh.*test -S' "$LOG_B"; then
+            pass "helper: exactly 1 target → fixed socket verification was called"
+        else
+            echo "  docker calls: $(<"$LOG_B")"
+            fail "helper: exactly 1 target did not call fixed socket verification"
         fi
     else
         fail "helper: exactly 1 target → docker was not called"
@@ -300,6 +322,94 @@ DOCKEREOF
         pass "helper: exactly 1 target → exit 0"
     else
         fail "helper: exactly 1 target → exit $rc (expected 0)"
+    fi
+    if [[ "$OUTPUT_B" == "SEALFORGE_HOTPLUG_RESULT=verified" ]]; then
+        pass "helper: successful verification → stable verified result"
+    else
+        echo "  helper output: $OUTPUT_B"
+        fail "helper: successful verification → unexpected result output"
+    fi
+
+    # ── Scenario: kill succeeds but socket verification fails → non-zero ──
+    echo ""
+    echo "--- Scenario: socket verification failure → stable failed result ---"
+    LOG_F="$TEST_TMP/calls-f"
+    rm -f "$LOG_F"
+    OUTPUT_F="$(run_helper "$LOG_F" "failure-container" "" "" "" "1")" && rc=0 || rc=$?
+    if (( rc != 0 )); then
+        pass "helper: failed socket verification → non-zero exit"
+    else
+        fail "helper: failed socket verification → helper returned 0"
+    fi
+    if [[ "$OUTPUT_F" == "SEALFORGE_HOTPLUG_RESULT=failed" ]]; then
+        pass "helper: failed socket verification → stable failed result"
+    else
+        echo "  helper output: $OUTPUT_F"
+        fail "helper: failed socket verification → unexpected result output"
+    fi
+    EXEC_CALLS_F="$(grep -c 'exec.*failure-container' "$LOG_F" || true)"
+    KILL_CALLS_F="$(grep -c 'kill.*signal=USR1.*failure-container' "$LOG_F" || true)"
+    if (( EXEC_CALLS_F == 2 )); then
+        pass "helper: failed socket verification → exactly two bounded attempts"
+    else
+        fail "helper: failed socket verification → $EXEC_CALLS_F verification attempts (expected 2)"
+    fi
+    if (( KILL_CALLS_F == 1 )); then
+        pass "helper: failed socket verification → kill was not retried"
+    else
+        fail "helper: failed socket verification → kill call count $KILL_CALLS_F (expected 1)"
+    fi
+
+    # ── Scenario: socket verification hangs → bounded timeout result ──
+    echo ""
+    echo "--- Scenario: socket verification timeout → stable timeout result ---"
+    LOG_G="$TEST_TMP/calls-g"
+    rm -f "$LOG_G"
+    OUTPUT_G="$(run_helper "$LOG_G" "timeout-container" "" "" "10" "0")" && rc=0 || rc=$?
+    if (( rc != 0 )); then
+        pass "helper: hanging socket verification → non-zero exit"
+    else
+        fail "helper: hanging socket verification → helper returned 0"
+    fi
+    if [[ "$OUTPUT_G" == "SEALFORGE_HOTPLUG_RESULT=timeout" ]]; then
+        pass "helper: hanging socket verification → stable timeout result"
+    else
+        echo "  helper output: $OUTPUT_G"
+        fail "helper: hanging socket verification → unexpected result output"
+    fi
+    EXEC_CALLS_G="$(grep -c 'exec.*timeout-container' "$LOG_G" || true)"
+    if (( EXEC_CALLS_G == 2 )); then
+        pass "helper: hanging socket verification → exactly two bounded attempts"
+    else
+        fail "helper: hanging socket verification → $EXEC_CALLS_G verification attempts (expected 2)"
+    fi
+
+    # ── Scenario: deliberately broken verification must fail the contract ──
+    echo ""
+    echo "--- Scenario: sabotage proof for the socket verification contract ---"
+    SABOTAGED_HELPER="$TEST_TMP/pcscd-hotplug-rescan-sabotaged"
+    sed 's|test -S /run/pcscd/pcscd.comm|true|' "$TRANSFORMED_HELPER" > "$SABOTAGED_HELPER"
+    chmod +x "$SABOTAGED_HELPER"
+
+    assert_failure_contract() {
+        local candidate="$1" call_log="$2" output rc exec_calls
+        output="$(env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
+            DOCKER_CALL_LOG="$call_log" \
+            FAKE_PS_IDS="sabotage-container" \
+            FAKE_DOCKER_EXEC_RESULT="1" \
+            "$candidate" 2>/dev/null)" && rc=0 || rc=$?
+        (( rc != 0 )) || return 1
+        [[ "$output" == "SEALFORGE_HOTPLUG_RESULT=failed" ]] || return 1
+        exec_calls="$(grep -c 'exec.*sabotage-container' "$call_log" || true)"
+        (( exec_calls == 2 ))
+    }
+
+    LOG_H="$TEST_TMP/calls-h"
+    rm -f "$LOG_H"
+    if assert_failure_contract "$SABOTAGED_HELPER" "$LOG_H"; then
+        fail "sabotage proof: broken verification passed the failure contract"
+    else
+        pass "sabotage proof: removing the socket probe is rejected by the failure contract"
     fi
 
     # ── Scenario: >1 targets → exit 75 ──
@@ -347,22 +457,28 @@ DOCKEREOF
 
     # ── Scenario: docker kill exceeds timeout → helper non-zero ──
     # ps returns the target immediately (no delay); kill sleeps 20s,
-    # which exceeds the helper's 10s docker timeout → the helper cuts
+    # which exceeds the helper's 5s action timeout → the helper cuts
     # off the action and returns non-zero.
     echo ""
     echo "--- Scenario: docker kill timeout → helper returns non-zero ---"
     LOG_E="$TEST_TMP/calls-e"
     rm -f "$LOG_E"
-    env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
+    OUTPUT_E="$(env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
         DOCKER_CALL_LOG="$LOG_E" \
         FAKE_PS_IDS="slow-container" \
         FAKE_DOCKER_PS_DELAY="0" \
         FAKE_DOCKER_KILL_DELAY="20" \
-        "$TRANSFORMED_HELPER" 2>/dev/null && rc=0 || rc=$?
+        "$TRANSFORMED_HELPER" 2>/dev/null)" && rc=0 || rc=$?
     if (( rc != 0 )); then
         pass "helper: docker kill timeout → helper returned non-zero (exit $rc)"
     else
         fail "helper: docker kill timeout → helper returned 0 (should have failed)"
+    fi
+    if [[ "$OUTPUT_E" == "SEALFORGE_HOTPLUG_RESULT=timeout" ]]; then
+        pass "helper: docker kill timeout → stable timeout result"
+    else
+        echo "  helper output: $OUTPUT_E"
+        fail "helper: docker kill timeout → unexpected result output"
     fi
     # Verify: ps was called (target list retrieved) AND kill was attempted
     if [[ -f "$LOG_E" ]]; then
@@ -370,7 +486,7 @@ DOCKEREOF
            grep -q 'kill.*signal=USR1.*slow-container' "$LOG_E" 2>/dev/null; then
             pass "helper: docker kill timeout → ps returned target AND kill was attempted"
         else
-            echo "  docker calls: $(cat "$LOG_E")"
+            echo "  docker calls: $(<"$LOG_E")"
             fail "helper: docker kill timeout → ps or kill call missing from log"
         fi
     fi
@@ -393,6 +509,18 @@ DOCKEREOF
     assert_const "lock path"   "readonly lock=/run/sealforge-hotplug/pcscd.lock"
     assert_const "project file" "readonly project_file=/etc/sealforge/pcscd-project"
     assert_const "docker socket" "readonly docker_socket=unix:///run/docker.sock"
+    assert_const "list timeout" "readonly docker_list_timeout=2s"
+    assert_const "action timeout" "readonly docker_action_timeout=5s"
+    assert_const "verification timeout" "readonly docker_verify_timeout=1s"
+    assert_const "verification attempts" "readonly verification_attempts=2"
+    assert_const "fixed socket probe" "test -S /run/pcscd/pcscd.comm"
+    assert_const "stable verified result" "SEALFORGE_HOTPLUG_RESULT=verified"
+
+    if echo "$PROD_CONTENT" | grep -q 'exec "$timeout"'; then
+        fail "static: helper still execs the kill command"
+    else
+        pass "static: helper captures kill status before verification"
+    fi
 fi
 
 # ── 5. Installer REAL behavioral checks ──
