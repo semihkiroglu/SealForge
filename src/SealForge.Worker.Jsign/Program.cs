@@ -20,6 +20,13 @@ internal static class WorkerProgram
 {
     public static async Task Main(string[] args)
     {
+        if (args.Length == 1 &&
+            string.Equals(args[0], LibPcscReachabilityProbe.ChildArgument, StringComparison.Ordinal))
+        {
+            Environment.ExitCode = Pkcs11TokenSlotChildProcess.RunPcscReachability();
+            return;
+        }
+
         if (args.Length == 2 &&
             string.Equals(args[0], IsolatedPkcs11TokenSlotChildProcess.ChildArgument, StringComparison.Ordinal))
         {

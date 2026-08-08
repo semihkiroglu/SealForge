@@ -1,4 +1,5 @@
-using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Text;
 using SealForge.Application.Dtos;
 
 namespace SealForge.Worker.Jsign;
@@ -12,107 +13,222 @@ public interface IPcscReachabilityProbe
 }
 
 /// <summary>
-/// Establishes and releases a system PC/SC context without opening a card session.
+/// Optional extension for probes that need the scanner's resolved socket path.
+/// The base interface remains compatible with existing test and host adapters.
 /// </summary>
-public sealed class LibPcscReachabilityProbe : IPcscReachabilityProbe
+public interface IConfiguredPcscReachabilityProbe : IPcscReachabilityProbe
 {
-    private const uint ScardScopeSystem = 2;
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
+    Task<PcscDiagnosticStatus> ProbeAsync(
+        string socketPath,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Runs the native PC/SC context probe in a short-lived child process.
+/// Native PC/SC calls cannot be cancelled from managed code; the process boundary
+/// is therefore the timeout and cancellation boundary for the long-lived worker.
+/// </summary>
+public sealed class LibPcscReachabilityProbe : IConfiguredPcscReachabilityProbe
+{
+    public const string ChildArgument = "--pcsc-reachability-child";
+
+    private const int MaxChildOutputCharacters = 64;
+    private static readonly TimeSpan DefaultParentTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ProcessStopTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ChildOutputDrainTimeout = TimeSpan.FromSeconds(1);
+    private readonly TimeSpan _parentTimeout;
+
+    public LibPcscReachabilityProbe()
+        : this(DefaultParentTimeout)
+    {
+    }
+
+    internal LibPcscReachabilityProbe(TimeSpan parentTimeout)
+    {
+        if (parentTimeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(parentTimeout));
+
+        _parentTimeout = parentTimeout;
+    }
 
     public async Task<PcscDiagnosticStatus> ProbeAsync(
         CancellationToken cancellationToken = default)
     {
+        var socketPath = Environment.GetEnvironmentVariable("PCSCLITE_CSOCK_NAME");
+        return await ProbeAsync(
+            string.IsNullOrWhiteSpace(socketPath)
+                ? "/run/pcscd/pcscd.comm"
+                : socketPath,
+            cancellationToken);
+    }
+
+    public async Task<PcscDiagnosticStatus> ProbeAsync(
+        string socketPath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(socketPath);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // SCardEstablishContext has no cancellation or timeout parameter. Run the
-        // short native call away from the request thread and bound the await. The
-        // native operation releases any context it establishes before completing.
-        var probeTask = Task.Run(EstablishContext, CancellationToken.None);
+        using var process = StartChildProcess(socketPath);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(_parentTimeout);
+
+        var stdoutTask = ReadBoundedOutputAsync(process.StandardOutput, timeout.Token);
+        var stderrTask = DrainOutputAsync(process.StandardError, timeout.Token);
+
         try
         {
-            return await probeTask.WaitAsync(ProbeTimeout, cancellationToken);
+            await process.WaitForExitAsync(timeout.Token);
+            var stdout = await stdoutTask.WaitAsync(ChildOutputDrainTimeout);
+            await stderrTask.WaitAsync(ChildOutputDrainTimeout);
+
+            if (process.ExitCode != 0)
+                return PcscDiagnosticStatus.Unknown;
+
+            return ParseChildResult(stdout) ?? PcscDiagnosticStatus.Unknown;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            await StopProcessAsync(process);
             throw;
         }
-        catch (TimeoutException)
+        catch (OperationCanceledException)
         {
+            await StopProcessAsync(process);
             return PcscDiagnosticStatus.ConnectionFailed;
-        }
-        catch (DllNotFoundException)
-        {
-            return PcscDiagnosticStatus.Unknown;
-        }
-        catch (EntryPointNotFoundException)
-        {
-            return PcscDiagnosticStatus.Unknown;
-        }
-        catch (BadImageFormatException)
-        {
-            return PcscDiagnosticStatus.Unknown;
         }
         catch
         {
-            return PcscDiagnosticStatus.ConnectionFailed;
+            await StopProcessAsync(process);
+            return PcscDiagnosticStatus.Unknown;
+        }
+        finally
+        {
+            await ObserveTaskAsync(stdoutTask);
+            await ObserveTaskAsync(stderrTask);
         }
     }
 
-    private static PcscDiagnosticStatus EstablishContext()
+    private static Process StartChildProcess(string socketPath)
+    {
+        var processPath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(processPath))
+            throw new InvalidOperationException("Worker process path is unavailable.");
+
+        var isDotnetHost = string.Equals(
+            Path.GetFileNameWithoutExtension(processPath),
+            "dotnet",
+            StringComparison.OrdinalIgnoreCase);
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = processPath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        if (isDotnetHost)
+        {
+            var assemblyPath = typeof(WorkerProgram).Assembly.Location;
+            if (string.IsNullOrWhiteSpace(assemblyPath))
+                throw new InvalidOperationException("Worker assembly path is unavailable.");
+            startInfo.ArgumentList.Add(assemblyPath);
+        }
+
+        startInfo.ArgumentList.Add(ChildArgument);
+        // libpcsclite reads the socket contract from this environment variable.
+        // Setting it on the child avoids mutating the long-lived worker process.
+        startInfo.Environment["PCSCLITE_CSOCK_NAME"] = socketPath;
+
+        return Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Unable to start isolated PC/SC child process.");
+    }
+
+    private static PcscDiagnosticStatus? ParseChildResult(string? output)
+        => output switch
+        {
+            nameof(PcscDiagnosticStatus.NotApplicable) => PcscDiagnosticStatus.NotApplicable,
+            nameof(PcscDiagnosticStatus.NotConfigured) => PcscDiagnosticStatus.NotConfigured,
+            nameof(PcscDiagnosticStatus.SocketMissing) => PcscDiagnosticStatus.SocketMissing,
+            nameof(PcscDiagnosticStatus.ConnectionFailed) => PcscDiagnosticStatus.ConnectionFailed,
+            nameof(PcscDiagnosticStatus.Reachable) => PcscDiagnosticStatus.Reachable,
+            nameof(PcscDiagnosticStatus.Unknown) => PcscDiagnosticStatus.Unknown,
+            _ => null
+        };
+
+    private static async Task<string?> ReadBoundedOutputAsync(
+        StreamReader reader,
+        CancellationToken cancellationToken)
+    {
+        var retained = new StringBuilder(capacity: MaxChildOutputCharacters);
+        var buffer = new char[256];
+        var exceededLimit = false;
+
+        while (true)
+        {
+            var read = await reader.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0)
+                return exceededLimit ? null : retained.ToString();
+
+            if (exceededLimit)
+                continue;
+
+            var remaining = MaxChildOutputCharacters - retained.Length;
+            if (read > remaining)
+            {
+                retained.Append(buffer, 0, remaining);
+                exceededLimit = true;
+            }
+            else
+            {
+                retained.Append(buffer, 0, read);
+            }
+        }
+    }
+
+    private static async Task DrainOutputAsync(
+        StreamReader reader,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new char[256];
+        while (await reader.ReadAsync(buffer.AsMemory(), cancellationToken) > 0)
+        {
+        }
+    }
+
+    private static async Task StopProcessAsync(Process process)
     {
         try
         {
-            var result = SCardEstablishContext(
-                ScardScopeSystem,
-                IntPtr.Zero,
-                IntPtr.Zero,
-                out var context);
-
-            if (result != 0 || context == IntPtr.Zero)
-                return PcscDiagnosticStatus.ConnectionFailed;
-
-            try
-            {
-                return PcscDiagnosticStatus.Reachable;
-            }
-            finally
-            {
-                _ = SCardReleaseContext(context);
-            }
-        }
-        catch (DllNotFoundException)
-        {
-            return PcscDiagnosticStatus.Unknown;
-        }
-        catch (EntryPointNotFoundException)
-        {
-            return PcscDiagnosticStatus.Unknown;
-        }
-        catch (BadImageFormatException)
-        {
-            return PcscDiagnosticStatus.Unknown;
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
         }
         catch
         {
-            return PcscDiagnosticStatus.ConnectionFailed;
+            // The process may have exited between HasExited and Kill.
+        }
+
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(ProcessStopTimeout);
+        }
+        catch
+        {
+            // The bounded parent path must not wait indefinitely for a dead child.
         }
     }
 
-    [DllImport(
-        "libpcsclite.so.1",
-        EntryPoint = "SCardEstablishContext",
-        CallingConvention = CallingConvention.Cdecl,
-        ExactSpelling = true)]
-    private static extern int SCardEstablishContext(
-        uint scope,
-        IntPtr reserved1,
-        IntPtr reserved2,
-        out IntPtr context);
-
-    [DllImport(
-        "libpcsclite.so.1",
-        EntryPoint = "SCardReleaseContext",
-        CallingConvention = CallingConvention.Cdecl,
-        ExactSpelling = true)]
-    private static extern int SCardReleaseContext(IntPtr context);
+    private static async Task ObserveTaskAsync(Task task)
+    {
+        try
+        {
+            await task.WaitAsync(ChildOutputDrainTimeout);
+        }
+        catch
+        {
+            // The child has already been killed or the output was malformed.
+        }
+    }
 }
