@@ -80,6 +80,11 @@ public class JsignSigningTool : ISigningTool
                 $"The configured Jsign executable is unavailable: {_options.ExecutablePath}.");
         }
 
+        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath))
+        {
+            _options.Pkcs11ModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null);
+        }
+
         if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath) &&
             string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath))
         {
@@ -87,7 +92,7 @@ public class JsignSigningTool : ISigningTool
                 filePath,
                 SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
                 "Jsign signing configuration is incomplete.",
-                "A PKCS#11 module path or SunPKCS11 configuration path is required.");
+                "A PKCS#11 module path (OpenSC default) or SunPKCS11 configuration path is required.");
         }
 
         if (!string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath) &&

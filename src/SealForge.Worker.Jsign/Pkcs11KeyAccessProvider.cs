@@ -44,13 +44,18 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
                 "Subject-based key selection is not allowed. Use an explicit thumbprint selector.");
         }
 
+        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath))
+        {
+            _options.Pkcs11ModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null);
+        }
+
         if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath) ||
             !File.Exists(_options.Pkcs11ModulePath))
         {
             return new KeyAccessResult(
                 false,
                 null,
-                "PKCS#11 module is not configured or is unavailable.");
+                "PKCS#11 module is unavailable (no OpenSC library found in the worker image).");
         }
 
         await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(

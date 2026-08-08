@@ -27,6 +27,35 @@ public sealed class Pkcs11TokenSlotScanner
 {
     public const string DefaultOpenScModulePath = "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so";
 
+    private static readonly string[] DefaultOpenScCandidates =
+    [
+        DefaultOpenScModulePath,
+        "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
+        "/usr/lib/opensc-pkcs11.so",
+        "/usr/local/lib/opensc-pkcs11.so",
+        "/usr/lib64/opensc-pkcs11.so"
+    ];
+
+    /// <summary>
+    /// Resolves the PKCS#11 module path to use: the explicitly configured path
+    /// when set, otherwise the OpenSC module bundled in the worker image
+    /// (searched across supported library layouts). Returns null only when no
+    /// candidate exists on the host.
+    /// </summary>
+    public static string? ResolveConfiguredModulePath(string? configuredPath)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+            return configuredPath.Trim();
+
+        foreach (var candidate in DefaultOpenScCandidates)
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return null;
+    }
+
     private static readonly string[] RuntimeConfigurationKeys =
     [
         "PKCS11_EXTRA_LIBS",
@@ -50,7 +79,7 @@ public sealed class Pkcs11TokenSlotScanner
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _childProcess = childProcess ?? throw new ArgumentNullException(nameof(childProcess));
         _defaultModulePath = string.IsNullOrWhiteSpace(defaultModulePath)
-            ? DefaultOpenScModulePath
+            ? ResolveConfiguredModulePath(null) ?? DefaultOpenScModulePath
             : defaultModulePath;
     }
 

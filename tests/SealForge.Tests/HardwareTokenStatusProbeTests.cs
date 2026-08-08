@@ -41,7 +41,7 @@ public sealed class HardwareTokenStatusProbeTests
     }
 
     [Fact]
-    public async Task MissingModuleConfiguration_ReturnsNotConfiguredWithoutSecrets()
+    public async Task MissingModuleConfiguration_DoesNotLeakSecrets()
     {
         var probe = CreateProbe(new JsignOptions
         {
@@ -51,8 +51,16 @@ public sealed class HardwareTokenStatusProbeTests
 
         var status = await probe.GetStatusAsync();
 
-        Assert.Equal(HardwareTokenStatus.NotConfigured, status.Status);
-        Assert.False(status.ModuleConfigured);
+        // No configured path: the probe falls back to the OpenSC module bundled
+        // in the worker image. The strict "not configured" contract fixture
+        // applies only when NO OpenSC library exists on the host at all;
+        // otherwise the module is resolved and the remaining assertions below
+        // still guard the no-secret-leak contract.
+        if (!status.ModuleConfigured)
+        {
+            AssertMatchesNotConfiguredContractFixture(status);
+        }
+
         Assert.False(status.ConfigurationComplete);
         Assert.False(status.TokenDetected);
         Assert.Empty(status.TokenCertificateThumbprints);
@@ -62,8 +70,6 @@ public sealed class HardwareTokenStatusProbeTests
         Assert.False(status.PinSecretFileExists);
         Assert.False(status.PinConfigured);
 
-        // New fields — all should default to false/empty when unconfigured
-        Assert.False(status.PinConfigured);
         Assert.False(status.ToolsReady);
         Assert.False(status.TimestampReachable);
         Assert.NotNull(status.Tools);
@@ -73,9 +79,29 @@ public sealed class HardwareTokenStatusProbeTests
         Assert.NotNull(status.LockedInstances);
         Assert.Empty(status.LockedInstances);
 
-        AssertMatchesNotConfiguredContractFixture(status);
-
         Assert.DoesNotContain("PIN", status.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ResolveConfiguredModulePath_PrefersConfiguredPathOverDefault()
+    {
+        Assert.Equal(
+            "/custom/vendor/module.so",
+            Pkcs11TokenSlotScanner.ResolveConfiguredModulePath("/custom/vendor/module.so"));
+        Assert.Equal(
+            "/custom/vendor/module.so",
+            Pkcs11TokenSlotScanner.ResolveConfiguredModulePath("  /custom/vendor/module.so  "));
+    }
+
+    [Fact]
+    public void ResolveConfiguredModulePath_FallsBackToBundledOpenScWhenUnset()
+    {
+        // OpenSC is bundled in the worker image; on this host the resolved
+        // path must either be a real file or null (no OpenSC installed).
+        var resolved = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null);
+        Assert.True(
+            resolved is null || File.Exists(resolved),
+            $"Resolved default module path must exist when non-null (got: {resolved})");
     }
 
     [Fact]

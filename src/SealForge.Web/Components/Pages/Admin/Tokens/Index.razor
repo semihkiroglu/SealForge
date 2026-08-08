@@ -186,7 +186,7 @@
                         else if (!IsModuleConfigured(_wizardHealth))
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-module-warning">
-                                PKCS#11 module is not configured. Set <code>PKCS11_MODULE</code> in <code>.env</code> to the module path.
+                                PKCS#11 module is unavailable. Check the OpenSC installation in the worker image.
                                 Use the mounted <code>./pkcs11/</code> volume convention and set <code>PKCS11_EXTRA_LIBS</code> for additional modules.
                                 <a href="/admin/health" class="d-block mt-2">Open Health to review the module path</a>
                             </MudAlert>
@@ -1639,7 +1639,7 @@
     {
         if (_wizardHealth is null || !IsModuleConfigured(_wizardHealth))
         {
-            return "No token was detected because the PKCS#11 module is not configured. Return to Connect and set PKCS11_MODULE (or PKCS11_DIR) in .env, then review Health.";
+            return "No token was detected using the default OpenSC module. Check the USB connection, pcscd, and the host driver, then review Health.";
         }
 
         if (_wizardHealth?.ModuleAvailable == true ||
