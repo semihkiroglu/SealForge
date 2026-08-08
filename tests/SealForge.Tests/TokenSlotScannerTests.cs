@@ -166,6 +166,166 @@ public sealed class TokenSlotScannerTests
         }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // PcscDiagnostic behavior tests
+    // ══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task SocketPathAbsent_ReturnsSocketMissing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+            await File.WriteAllTextAsync(modulePath, "fixture");
+
+            var socketPath = Path.Combine(root, "nonexistent.sock");
+
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = Loaded(
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                });
+
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions { PcscSocketPath = socketPath },
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                fakeChild,
+                modulePath);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(PcscDiagnosticStatus.SocketMissing, response.PcscDiagnostic);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SocketPresentAndModuleLoads_ReturnsReachable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+            await File.WriteAllTextAsync(modulePath, "fixture");
+
+            var socketPath = Path.Combine(root, "pcscd.comm");
+            await File.WriteAllTextAsync(socketPath, string.Empty);
+
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = Loaded(
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                });
+
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions { PcscSocketPath = socketPath },
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                fakeChild,
+                modulePath);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(PcscDiagnosticStatus.Reachable, response.PcscDiagnostic);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SocketPresentAndModuleFailsToLoad_ReturnsConnectionFailed()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        try
+        {
+            var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+            await File.WriteAllTextAsync(modulePath, "fixture");
+
+            var socketPath = Path.Combine(root, "pcscd.comm");
+            await File.WriteAllTextAsync(socketPath, string.Empty);
+
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = new Pkcs11ChildScanResponse(
+                        Loaded: false,
+                        FailureCode: Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                        Message: "PC/SC context failed.",
+                        Tokens: Array.Empty<TokenSlotInfo>())
+                });
+
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions { PcscSocketPath = socketPath },
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                fakeChild,
+                modulePath);
+
+            var response = await scanner.ScanAsync();
+
+            Assert.Equal(PcscDiagnosticStatus.ConnectionFailed, response.PcscDiagnostic);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task NoConfiguredSocketAndDefaultPathAbsent_ReturnsNotConfigured()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+
+        var previousEnv = Environment.GetEnvironmentVariable("PCSCLITE_CSOCK_NAME");
+        Environment.SetEnvironmentVariable("PCSCLITE_CSOCK_NAME", null);
+
+        try
+        {
+            var modulePath = Path.Combine(root, "opensc-pkcs11.so");
+            await File.WriteAllTextAsync(modulePath, "fixture");
+
+            var fakeChild = new FakeChildProcess(
+                new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [Path.GetFullPath(modulePath)] = Loaded(
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                });
+
+            var scanner = new Pkcs11TokenSlotScanner(
+                new JsignOptions(),
+                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+                fakeChild,
+                modulePath);
+
+            var response = await scanner.ScanAsync();
+
+            // NotConfigured when no explicit config and default path absent
+            Assert.Equal(
+                OperatingSystem.IsLinux() && !File.Exists(Pkcs11TokenSlotScanner.DefaultPcscSocketPath)
+                    ? PcscDiagnosticStatus.NotConfigured
+                    : PcscDiagnosticStatus.Reachable,
+                response.PcscDiagnostic);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PCSCLITE_CSOCK_NAME", previousEnv);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static Pkcs11TokenSlotScanner CreateScanner(
         JsignOptions options,
         IPkcs11TokenSlotChildProcess childProcess,
