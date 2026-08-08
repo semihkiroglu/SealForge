@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- **Admin Tokens redesign**: The configured token now renders as a Users-style non-dense table; Details opens a MudOverlay with General, Key access, and Actions tabs while preserving MFA gates, encrypted PIN provisioning, re-enable auditing, selection removal, and worker PIN zeroization.
 - **Test suite cleanup Phase 1+2**: Removed ~23 archaeology tests and merged ~10 redundant tests into 3 consolidated tests per audit report `docs/test-audit-report.md`. Net test count ~1415 (was ~1438). No behavioral impact.
 - **Test suite cleanup Phase 4**: Refactored ~34 compose/Dockerfile/doc string-scan tests to structured parsing (YAML deserialization via YamlDotNet for compose files, structural Dockerfile ARG extraction, markdown section parsing for doc tests). Removed manual line-scanning helpers (`GetWebSection`, `GetProdWebSection`). All assertions preserved; probe method changed from raw `string.Contains` to type-safe structural queries.
 - **Test suite cleanup Phase 3**: Replaced the targeted UI source scans in layout, hardware-token, admin-management, and admin-jobs contract tests with bUnit render and interaction coverage. Shared MudBlazor/auth/database test doubles now exercise rendered navigation, wizard, dialog, form, and authorization behavior; critical endpoint and routing guards remain intentionally structural.
