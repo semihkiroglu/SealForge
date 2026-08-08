@@ -207,7 +207,7 @@ public sealed class TokenSlotScannerTests
     }
 
     [Fact]
-    public async Task SocketPresentAndModuleLoads_ReturnsReachable()
+    public async Task SocketPresentAndReachabilityProbeSucceeds_ReturnsReachable()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -226,16 +226,19 @@ public sealed class TokenSlotScannerTests
                     [Path.GetFullPath(modulePath)] = Loaded(
                         new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
                 });
+            var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Reachable);
 
             var scanner = new Pkcs11TokenSlotScanner(
                 new JsignOptions { PcscSocketPath = socketPath },
                 new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
-                modulePath);
+                modulePath,
+                reachabilityProbe);
 
             var response = await scanner.ScanAsync();
 
             Assert.Equal(PcscDiagnosticStatus.Reachable, response.PcscDiagnostic);
+            Assert.Equal(1, reachabilityProbe.Calls);
         }
         finally
         {
@@ -244,7 +247,7 @@ public sealed class TokenSlotScannerTests
     }
 
     [Fact]
-    public async Task SocketPresentAndModuleFailsToLoad_ReturnsConnectionFailed()
+    public async Task SocketPresentAndModuleFailsToLoad_DoesNotOverrideReachability()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-pcsc-diag-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -266,16 +269,19 @@ public sealed class TokenSlotScannerTests
                         Message: "PC/SC context failed.",
                         Tokens: Array.Empty<TokenSlotInfo>())
                 });
+            var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Reachable);
 
             var scanner = new Pkcs11TokenSlotScanner(
                 new JsignOptions { PcscSocketPath = socketPath },
                 new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
-                modulePath);
+                modulePath,
+                reachabilityProbe);
 
             var response = await scanner.ScanAsync();
 
-            Assert.Equal(PcscDiagnosticStatus.ConnectionFailed, response.PcscDiagnostic);
+            Assert.Equal(PcscDiagnosticStatus.Reachable, response.PcscDiagnostic);
+            Assert.Equal(1, reachabilityProbe.Calls);
         }
         finally
         {
@@ -303,12 +309,14 @@ public sealed class TokenSlotScannerTests
                     [Path.GetFullPath(modulePath)] = Loaded(
                         new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
                 });
+            var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Reachable);
 
             var scanner = new Pkcs11TokenSlotScanner(
                 new JsignOptions(),
                 new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
-                modulePath);
+                modulePath,
+                reachabilityProbe);
 
             var response = await scanner.ScanAsync();
 
@@ -329,14 +337,16 @@ public sealed class TokenSlotScannerTests
     private static Pkcs11TokenSlotScanner CreateScanner(
         JsignOptions options,
         IPkcs11TokenSlotChildProcess childProcess,
-        string? defaultModulePath = null)
+        string? defaultModulePath = null,
+        IPcscReachabilityProbe? pcscReachabilityProbe = null)
     {
         var services = new ServiceCollection().BuildServiceProvider();
         return new Pkcs11TokenSlotScanner(
             options,
             services.GetRequiredService<IServiceScopeFactory>(),
             childProcess,
-            defaultModulePath);
+            defaultModulePath,
+            pcscReachabilityProbe);
     }
 
     private static Pkcs11ChildScanResponse Loaded(params TokenSlotInfo[] tokens)
@@ -359,6 +369,26 @@ public sealed class TokenSlotScannerTests
         {
             Calls.Add(modulePath);
             return Task.FromResult(_responses[modulePath]);
+        }
+    }
+
+    private sealed class FakePcscReachabilityProbe : IPcscReachabilityProbe
+    {
+        private readonly PcscDiagnosticStatus _result;
+
+        public FakePcscReachabilityProbe(PcscDiagnosticStatus result)
+        {
+            _result = result;
+        }
+
+        public int Calls { get; private set; }
+
+        public Task<PcscDiagnosticStatus> ProbeAsync(
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            return Task.FromResult(_result);
         }
     }
 }

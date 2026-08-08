@@ -115,6 +115,18 @@ if [[ -f "$UNIT_FILE" ]]; then
         fail "systemd unit ExecStart not under /usr/local/libexec/sealforge/"
     fi
 
+    if echo "$unit_content" | grep -q 'ExecCondition=/usr/bin/test -S /run/docker.sock'; then
+        pass "systemd unit ExecCondition validates Docker socket type"
+    else
+        fail "systemd unit missing ExecCondition socket type check"
+    fi
+
+    if echo "$unit_content" | grep -q 'ConditionPathIsSocket='; then
+        fail "systemd unit contains unsupported ConditionPathIsSocket directive"
+    else
+        pass "systemd unit has no unsupported ConditionPathIsSocket directive"
+    fi
+
     if echo "$unit_content" | grep -q 'RuntimeDirectoryMode=0700'; then
         pass "systemd unit RuntimeDirectoryMode=0700"
     else
@@ -152,13 +164,12 @@ if [[ -f "$UNIT_FILE" ]]; then
     fi
 
     # Try systemd-analyze if available.
-    # Known acceptable failures: ConditionPathIsSocket unknown on older systemd,
-    # helper path absent before install, other system service permission errors.
+    # Known acceptable failures: helper path absent before install and other
+    # system service permission errors. Unknown-key warnings are never filtered.
     if command -v systemd-analyze >/dev/null 2>&1; then
         verify_output="$(systemd-analyze verify "$UNIT_FILE" 2>&1)" || true
         # Filter out known benign warnings
         benign_patterns=(
-            'ConditionPathIsSocket'
             'is not executable: No such file or directory'
             'Permission denied'
             'marked executable'
