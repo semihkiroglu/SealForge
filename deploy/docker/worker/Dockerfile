@@ -48,10 +48,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pcscd \
     && rm -rf /var/lib/apt/lists/*
 
-# pcsc-lite 2.4.1 adds the libudev USB-bus rescan used by the hotplug helper.
-# Ubuntu noble's packaged 2.0.3 handler is a no-op for this signal. The source
-# archive is pinned by SHA-256 and installed before OpenSC so OpenSC links its
-# PC/SC backend to this version rather than the distribution library.
+# pcsc-lite 2.4.1 is the pinned PC/SC runtime used by the hotplug sidecar.
+# The helper restarts the sidecar directly so pcscd re-enumerates USB readers
+# during startup; this does not depend on signal-based reader handling. The
+# source archive is pinned by SHA-256 and installed before OpenSC so OpenSC
+# links its PC/SC backend to this version rather than the distribution library.
 ARG PCSC_LITE_VERSION=2.4.1
 ARG PCSC_LITE_SHA256=e7b6737f68c3b9a763fb0b0370d899cea091cced9d762ca8a6032c959576d5be
 RUN apt-get update && apt-get install -y --no-install-recommends \

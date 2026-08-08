@@ -160,7 +160,7 @@ This document distinguishes security invariants from known implementation gaps. 
 ### udev / systemd / Docker Hotplug Trust Boundary
 
 The optional USB token hotplug automation introduces a host-root execution chain:
-`udev → systemd oneshot → helper → Docker socket → pcscd container (SIGUSR1)`.
+`udev → systemd oneshot → helper → Docker socket → direct pcscd container restart`.
 
 - **Boundary:** the udev rule adds only `TAG+="systemd"` and a fixed
   `SYSTEMD_WANTS` unit name. No device properties (`%k`, `%p`, serial, model,
@@ -170,10 +170,14 @@ The optional USB token hotplug automation introduces a host-root execution chain
   `StartLimitIntervalSec=30` and `StartLimitBurst=2`. The helper acquires a
   non-blocking flock on a root-owned `/run` path and acts only on exactly one
   already-running pcscd container identified by pinned Compose project/service
-  labels.
+  labels. It invokes `docker restart` directly, so Compose dependency restart
+  propagation cannot restart the signing worker.
 - **Timeout and fail-closed:** the helper uses a bounded timeout
-  (`TimeoutStartSec=15`), the Docker command is wrapped with `timeout`, and the
-  helper refuses zero or multiple matching containers (exit 75).
+  (`TimeoutStartSec=15`), with 2 seconds for target discovery, 5 seconds for
+  the direct restart, and two 2-second active PC/SC probe attempts plus 0.5
+  seconds of command timeout grace (approximately 11.5 seconds total). Docker
+  output is suppressed, post-action verification is retried at most twice, and
+  the helper refuses zero or multiple matching containers (exit 75).
 - **Installation:** all artifacts live under root-owned, non-world-writable
   directories (`/usr/local/libexec/sealforge/`, `/etc/udev/rules.d/`,
   `/etc/systemd/system/`). The installer rejects symlinked targets and

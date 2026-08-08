@@ -53,33 +53,29 @@ hardware token untouched, and surfaces `PIN_REQUIRED_REENTRY` in the worker
 status/health warnings. The administrator must enter the PIN again in Token
 Review before signing can proceed.
 
-## PC/SC Reader Rescan and Restart Semantics
+## PC/SC Reader Restart and PIN Semantics
 
 The PC/SC daemon lifecycle affects PIN availability differently depending on
-whether the worker is idle or actively signing, and whether a hotplug-driven
-in-place rescan or a full container restart is performed.
+whether the worker is idle or actively signing. USB hotplug uses the bounded
+helper action: select exactly one running `sealforge-pcscd` container, restart
+that container directly, and leave the signing worker untouched. The helper
+then runs the active `--pcsc-reachability-child` probe at most twice.
 
-### Idle worker, SIGUSR1 in-place rescan
+### Idle worker, bounded direct pcscd restart
 
-When the worker has no active signing job and the hotplug helper sends
-`SIGUSR1` to the pcscd sidecar, pcscd performs an in-daemon reader rescan
-**without restarting**. The pcscd process, all active PC/SC client contexts,
-the encrypted PIN blob, and the worker's process-local RSA key survive
-unchanged. If the blob is unexpired and the keypair matches, PIN availability
-is preserved. The next signing job will open a fresh PC/SC context and
-authenticate normally.
+When the worker has no active signing job and the hotplug helper restarts only
+the pcscd sidecar, the pcscd process terminates and starts again, invalidating
+existing PC/SC client contexts. The encrypted PIN blob and the worker's
+process-local RSA key survive because the worker container is **not** restarted.
+PIN availability is preserved. The next signing job opens a fresh PC/SC
+context against the new pcscd process and authenticates normally.
 
-This is the preferred hotplug path — no session loss, no PIN re-entry.
-
-### Idle worker, container restart
-
-When the pcscd container is restarted (e.g. `docker compose restart --no-deps
-sealforge-pcscd`), the pcscd process terminates and restarts, invalidating
-all existing PC/SC client contexts. The encrypted PIN blob and the worker's
-process-local RSA key survive the restart as long as the worker container
-itself is **not** restarted. PIN availability is preserved. The next signing
-job will open a fresh PC/SC context against the new pcscd process and
-authenticate normally.
+The helper uses a 2-second target-discovery timeout, a 5-second direct restart
+timeout, and two 2-second post-action probe attempts, with 0.5 seconds of
+command timeout grace. This is approximately 11.5 seconds and remains below
+the systemd `TimeoutStartSec=15` budget. A successful probe emits
+`SEALFORGE_HOTPLUG_RESULT=verified`; connection or socket failures emit
+`failed`, and bounded probe/restart timeouts emit `timeout`.
 
 ### Active signing, pcscd restarted (container restart only)
 
@@ -94,9 +90,6 @@ If the pcscd container restarts while a signing operation is in progress:
 This is fail-closed behavior: no output is released without successful
 signing, timestamping, and verification.
 
-The in-place SIGUSR1 rescan does **not** trigger any of these risks — pcscd
-continues running throughout, so active PC/SC contexts remain valid.
-
 ### Ephemeral worker-key (default, `token.pin_persist=false`)
 
 The RSA keypair that wraps the PIN AES key lives only in worker process memory.
@@ -104,8 +97,8 @@ When the worker container restarts, the new process generates a new keypair.
 A previously valid encrypted blob is rejected because the old RSA private key
 no longer exists. PIN re-entry is required.
 
-The preferred hotplug rescan path (`SIGUSR1` to pcscd) does **not** restart the
-worker and therefore preserves the ephemeral keypair and PIN availability.
+The hotplug helper restarts only the pcscd sidecar and therefore preserves the
+ephemeral keypair and PIN availability while the worker is idle.
 
 ### Persistent worker-key (`token.pin_persist=true`)
 

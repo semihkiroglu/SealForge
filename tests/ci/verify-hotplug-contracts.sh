@@ -209,12 +209,13 @@ else
     mkdir -p "$LOCK_DIR" "$CONFIG_DIR"
 
     # Create fake docker shim with per-command delay and result controls.
-    # FAKE_DOCKER_PS_DELAY    — delay only for docker ps (default 0)
-    # FAKE_DOCKER_KILL_DELAY  — delay only for docker kill (default 0)
-    # FAKE_DOCKER_EXEC_DELAY  — delay only for docker exec (default 0)
-    # FAKE_DOCKER_EXEC_OUTPUT — sanitized child output (default Reachable)
-    # FAKE_DOCKER_EXEC_RESULT — exit status for docker exec (default 0)
-    # FAKE_PS_IDS             — newline-separated container IDs for docker ps
+    # FAKE_DOCKER_PS_DELAY       — delay only for docker ps (default 0)
+    # FAKE_DOCKER_RESTART_DELAY  — delay only for docker restart (default 0)
+    # FAKE_DOCKER_RESTART_RESULT — exit status for docker restart (default 0)
+    # FAKE_DOCKER_EXEC_DELAY     — delay only for docker exec (default 0)
+    # FAKE_DOCKER_EXEC_OUTPUT    — sanitized child output (default Reachable)
+    # FAKE_DOCKER_EXEC_RESULT    — exit status for docker exec (default 0)
+    # FAKE_PS_IDS                — newline-separated container IDs for docker ps
     cat > "$DOCKER_SHIM" <<'DOCKEREOF'
 #!/bin/bash
 CALL_LOG="${DOCKER_CALL_LOG:-/tmp/fake-docker-calls}"
@@ -230,11 +231,11 @@ if [[ "$*" == *"ps"* && "$*" == *"--format"* ]]; then
     exit 0
 fi
 
-if [[ "$*" == *"kill"* ]]; then
-    if [[ -n "${FAKE_DOCKER_KILL_DELAY:-}" ]]; then
-        sleep "$FAKE_DOCKER_KILL_DELAY"
+if [[ "$*" == *"restart"* ]]; then
+    if [[ -n "${FAKE_DOCKER_RESTART_DELAY:-}" ]]; then
+        sleep "$FAKE_DOCKER_RESTART_DELAY"
     fi
-    exit 0
+    exit "${FAKE_DOCKER_RESTART_RESULT:-0}"
 fi
 
 if [[ "$*" == *"exec"* ]]; then
@@ -272,10 +273,11 @@ DOCKEREOF
             DOCKER_CALL_LOG="${1:?}" \
             FAKE_PS_IDS="${2:-}" \
             FAKE_DOCKER_PS_DELAY="${3:-}" \
-            FAKE_DOCKER_KILL_DELAY="${4:-}" \
+            FAKE_DOCKER_RESTART_DELAY="${4:-}" \
             FAKE_DOCKER_EXEC_DELAY="${5:-}" \
             FAKE_DOCKER_EXEC_RESULT="${6:-0}" \
             FAKE_DOCKER_EXEC_OUTPUT="${7:-Reachable}" \
+            FAKE_DOCKER_RESTART_RESULT="${8:-0}" \
             "$TRANSFORMED_HELPER" 2>/dev/null
     }
 
@@ -290,30 +292,36 @@ DOCKEREOF
     else
         fail "helper: 0 running targets → exit $rc (expected 75)"
     fi
-    if [[ -f "$LOG_A" ]] && grep -q 'kill' "$LOG_A" 2>/dev/null; then
-        fail "helper: 0 targets → docker kill was called (should not have been)"
+    if [[ -f "$LOG_A" ]] && grep -q 'restart' "$LOG_A" 2>/dev/null; then
+        fail "helper: 0 targets → docker restart was called (should not have been)"
     else
         pass "helper: 0 targets → no docker action"
     fi
 
-    # ── Scenario: exactly 1 target → docker kill then active PC/SC probe, exit 0 ──
+    # ── Scenario: exactly 1 target → docker restart then active PC/SC probe, exit 0 ──
     echo ""
-    echo "--- Scenario: exactly 1 target → kill + active PC/SC probe, exit 0 ---"
+    echo "--- Scenario: exactly 1 target → restart + active PC/SC probe, exit 0 ---"
     LOG_B="$TEST_TMP/calls-b"
     rm -f "$LOG_B"
     OUTPUT_B="$(run_helper "$LOG_B" "container123" "" "")" && rc=0 || rc=$?
     if [[ -f "$LOG_B" ]]; then
-        if grep -q 'kill.*signal=USR1.*container123' "$LOG_B"; then
-            pass "helper: exactly 1 target → docker kill --signal=USR1 container123"
+        if grep -q 'restart.*container123' "$LOG_B"; then
+            pass "helper: exactly 1 target → docker restart container123"
         else
             echo "  docker calls: $(<"$LOG_B")"
-            fail "helper: exactly 1 target did not send SIGUSR1 to container123"
+            fail "helper: exactly 1 target did not restart container123"
         fi
         if grep -q 'exec.*container123.*/app/SealForge.Worker.Jsign.*--pcsc-reachability-child.*/run/pcscd/pcscd.comm' "$LOG_B"; then
             pass "helper: exactly 1 target → fixed active PC/SC probe was called"
         else
             echo "  docker calls: $(<"$LOG_B")"
             fail "helper: exactly 1 target did not call fixed active PC/SC probe"
+        fi
+        RESTART_CALLS_B="$(grep -c 'restart.*container123' "$LOG_B" || true)"
+        if (( RESTART_CALLS_B == 1 )); then
+            pass "helper: exactly 1 target → restart called exactly once"
+        else
+            fail "helper: exactly 1 target → restart call count $RESTART_CALLS_B (expected 1)"
         fi
     else
         fail "helper: exactly 1 target → docker was not called"
@@ -330,9 +338,39 @@ DOCKEREOF
         fail "helper: successful verification → unexpected result output"
     fi
 
-    # ── Scenario: kill succeeds but active PC/SC probe reports ConnectionFailed → non-zero ──
+    # ── Scenario: restart fails → stable failed result, no probe ──
     echo ""
-    echo "--- Scenario: active PC/SC connection failure → stable failed result ---"
+    echo "--- Scenario: container restart failure → stable failed result ---"
+    LOG_I="$TEST_TMP/calls-i"
+    rm -f "$LOG_I"
+    OUTPUT_I="$(run_helper "$LOG_I" "failed-restart-container" "" "" "" "0" "Reachable" "42")" && rc=0 || rc=$?
+    if (( rc != 0 )); then
+        pass "helper: restart failure → non-zero exit"
+    else
+        fail "helper: restart failure → helper returned 0"
+    fi
+    if [[ "$OUTPUT_I" == "SEALFORGE_HOTPLUG_RESULT=failed" ]]; then
+        pass "helper: restart failure → stable failed result"
+    else
+        echo "  helper output: $OUTPUT_I"
+        fail "helper: restart failure → unexpected result output"
+    fi
+    RESTART_CALLS_I="$(grep -c 'restart.*failed-restart-container' "$LOG_I" || true)"
+    EXEC_CALLS_I="$(grep -c 'exec.*failed-restart-container' "$LOG_I" || true)"
+    if (( RESTART_CALLS_I == 1 )); then
+        pass "helper: restart failure → restart called exactly once"
+    else
+        fail "helper: restart failure → restart call count $RESTART_CALLS_I (expected 1)"
+    fi
+    if (( EXEC_CALLS_I == 0 )); then
+        pass "helper: restart failure → verification was not attempted"
+    else
+        fail "helper: restart failure → verification was attempted $EXEC_CALLS_I times"
+    fi
+
+    # ── Scenario: restart succeeds but active PC/SC probe reports ConnectionFailed → non-zero ──
+    echo ""
+    echo "--- Scenario: active PC/SC connection failure after restart → stable failed result ---"
     LOG_F="$TEST_TMP/calls-f"
     rm -f "$LOG_F"
     OUTPUT_F="$(run_helper "$LOG_F" "failure-container" "" "" "" "1" "ConnectionFailed")" && rc=0 || rc=$?
@@ -348,16 +386,16 @@ DOCKEREOF
         fail "helper: ConnectionFailed probe → unexpected result output"
     fi
     EXEC_CALLS_F="$(grep -c 'exec.*failure-container' "$LOG_F" || true)"
-    KILL_CALLS_F="$(grep -c 'kill.*signal=USR1.*failure-container' "$LOG_F" || true)"
+    RESTART_CALLS_F="$(grep -c 'restart.*failure-container' "$LOG_F" || true)"
     if (( EXEC_CALLS_F == 2 )); then
         pass "helper: ConnectionFailed probe → exactly two bounded attempts"
     else
         fail "helper: ConnectionFailed probe → $EXEC_CALLS_F verification attempts (expected 2)"
     fi
-    if (( KILL_CALLS_F == 1 )); then
-        pass "helper: ConnectionFailed probe → kill was not retried"
+    if (( RESTART_CALLS_F == 1 )); then
+        pass "helper: ConnectionFailed probe → restart was not retried"
     else
-        fail "helper: ConnectionFailed probe → kill call count $KILL_CALLS_F (expected 1)"
+        fail "helper: ConnectionFailed probe → restart call count $RESTART_CALLS_F (expected 1)"
     fi
 
     # ── Scenario: active PC/SC probe hangs → bounded timeout result ──
@@ -412,6 +450,35 @@ DOCKEREOF
         pass "sabotage proof: breaking Reachable mapping is rejected by the success contract"
     fi
 
+    # ── Scenario: deliberately broken direct-restart mapping must be rejected ──
+    echo ""
+    echo "--- Scenario: sabotage proof for the direct-restart mapping ---"
+    SABOTAGED_RESTART_HELPER="$TEST_TMP/pcscd-hotplug-rescan-restart-sabotaged"
+    sed 's|restart "${ids\[0\]}"|restart "${ids[0]}-BROKEN"|' "$TRANSFORMED_HELPER" > "$SABOTAGED_RESTART_HELPER"
+    chmod +x "$SABOTAGED_RESTART_HELPER"
+
+    assert_restart_contract() {
+        local candidate="$1" call_log="$2" output rc restart_calls exec_calls
+        output="$(env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
+            DOCKER_CALL_LOG="$call_log" \
+            FAKE_PS_IDS="success-container" \
+            FAKE_DOCKER_EXEC_OUTPUT="Reachable" \
+            "$candidate" 2>/dev/null)" && rc=0 || rc=$?
+        (( rc == 0 )) || return 1
+        [[ "$output" == "SEALFORGE_HOTPLUG_RESULT=verified" ]] || return 1
+        restart_calls="$(grep -Ec 'restart success-container$' "$call_log" || true)"
+        exec_calls="$(grep -Ec 'exec success-container /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm$' "$call_log" || true)"
+        (( restart_calls == 1 && exec_calls == 1 ))
+    }
+
+    LOG_J="$TEST_TMP/calls-j"
+    rm -f "$LOG_J"
+    if assert_restart_contract "$SABOTAGED_RESTART_HELPER" "$LOG_J"; then
+        fail "sabotage proof: broken direct-restart mapping passed the success contract"
+    else
+        pass "sabotage proof: breaking direct-restart mapping is rejected by the success contract"
+    fi
+
     # ── Scenario: >1 targets → exit 75 ──
     echo ""
     echo "--- Scenario: >1 running targets → exit 75 ---"
@@ -424,8 +491,8 @@ DOCKEREOF
     else
         fail "helper: >1 running targets → exit $rc (expected 75)"
     fi
-    if [[ -f "$LOG_C" ]] && grep -q 'kill' "$LOG_C" 2>/dev/null; then
-        fail "helper: >1 targets → docker kill was called (should not have been)"
+    if [[ -f "$LOG_C" ]] && grep -q 'restart' "$LOG_C" 2>/dev/null; then
+        fail "helper: >1 targets → docker restart was called (should not have been)"
     else
         pass "helper: >1 targets → no docker action"
     fi
@@ -445,8 +512,8 @@ DOCKEREOF
         else
             fail "helper: lock held by another process → exit $rc (expected 0)"
         fi
-        if [[ -f "$LOG_D" ]] && grep -q 'kill' "$LOG_D" 2>/dev/null; then
-            fail "helper: lock held → docker was called (should have exited on lock)"
+        if [[ -f "$LOG_D" ]] && grep -q 'restart' "$LOG_D" 2>/dev/null; then
+            fail "helper: lock held → docker restart was called (should have exited on lock)"
         else
             pass "helper: lock held → no docker action"
         fi
@@ -455,39 +522,45 @@ DOCKEREOF
         fail "helper: could not acquire test lock for concurrent scenario"
     fi
 
-    # ── Scenario: docker kill exceeds timeout → helper non-zero ──
-    # ps returns the target immediately (no delay); kill sleeps 20s,
+    # ── Scenario: docker restart exceeds timeout → helper non-zero ──
+    # ps returns the target immediately (no delay); restart sleeps 20s,
     # which exceeds the helper's 5s action timeout → the helper cuts
     # off the action and returns non-zero.
     echo ""
-    echo "--- Scenario: docker kill timeout → helper returns non-zero ---"
+    echo "--- Scenario: docker restart timeout → helper returns non-zero ---"
     LOG_E="$TEST_TMP/calls-e"
     rm -f "$LOG_E"
     OUTPUT_E="$(env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
         DOCKER_CALL_LOG="$LOG_E" \
         FAKE_PS_IDS="slow-container" \
         FAKE_DOCKER_PS_DELAY="0" \
-        FAKE_DOCKER_KILL_DELAY="20" \
+        FAKE_DOCKER_RESTART_DELAY="20" \
         "$TRANSFORMED_HELPER" 2>/dev/null)" && rc=0 || rc=$?
     if (( rc != 0 )); then
-        pass "helper: docker kill timeout → helper returned non-zero (exit $rc)"
+        pass "helper: docker restart timeout → helper returned non-zero (exit $rc)"
     else
-        fail "helper: docker kill timeout → helper returned 0 (should have failed)"
+        fail "helper: docker restart timeout → helper returned 0 (should have failed)"
     fi
     if [[ "$OUTPUT_E" == "SEALFORGE_HOTPLUG_RESULT=timeout" ]]; then
-        pass "helper: docker kill timeout → stable timeout result"
+        pass "helper: docker restart timeout → stable timeout result"
     else
         echo "  helper output: $OUTPUT_E"
-        fail "helper: docker kill timeout → unexpected result output"
+        fail "helper: docker restart timeout → unexpected result output"
     fi
-    # Verify: ps was called (target list retrieved) AND kill was attempted
+    # Verify: ps was called (target list retrieved) AND restart was attempted once
     if [[ -f "$LOG_E" ]]; then
         if grep -q 'ps.*--format' "$LOG_E" 2>/dev/null && \
-           grep -q 'kill.*signal=USR1.*slow-container' "$LOG_E" 2>/dev/null; then
-            pass "helper: docker kill timeout → ps returned target AND kill was attempted"
+           grep -q 'restart.*slow-container' "$LOG_E" 2>/dev/null; then
+            pass "helper: docker restart timeout → ps returned target AND restart was attempted"
         else
             echo "  docker calls: $(<"$LOG_E")"
-            fail "helper: docker kill timeout → ps or kill call missing from log"
+            fail "helper: docker restart timeout → ps or restart call missing from log"
+        fi
+        RESTART_CALLS_E="$(grep -c 'restart.*slow-container' "$LOG_E" || true)"
+        if (( RESTART_CALLS_E == 1 )); then
+            pass "helper: docker restart timeout → restart called exactly once"
+        else
+            fail "helper: docker restart timeout → restart call count $RESTART_CALLS_E (expected 1)"
         fi
     fi
 
@@ -511,12 +584,24 @@ DOCKEREOF
     assert_const "docker socket" "readonly docker_socket=unix:///run/docker.sock"
     assert_const "list timeout" "readonly docker_list_timeout=2s"
     assert_const "action timeout" "readonly docker_action_timeout=5s"
-    assert_const "verification timeout" "readonly docker_verify_timeout=3s"
+    assert_const "verification timeout" "readonly docker_verify_timeout=2s"
     assert_const "verification attempts" "readonly verification_attempts=2"
     assert_const "worker binary" "readonly worker_binary=/app/SealForge.Worker.Jsign"
     assert_const "probe argument" "readonly pcsc_reachability_argument=--pcsc-reachability-child"
     assert_const "probe socket" "readonly pcsc_socket=/run/pcscd/pcscd.comm"
     assert_const "stable verified result" "SEALFORGE_HOTPLUG_RESULT=verified"
+
+    if echo "$PROD_CONTENT" | grep -q 'restart "${ids\[0\]}"'; then
+        pass "static: helper uses direct container restart"
+    else
+        fail "static: helper does not use direct container restart"
+    fi
+
+    if echo "$PROD_CONTENT" | grep -q 'kill --signal=USR1'; then
+        fail "static: helper still sends SIGUSR1 instead of restarting pcscd"
+    else
+        pass "static: helper has no SIGUSR1 action"
+    fi
 
     if echo "$PROD_CONTENT" | grep -qE '/bin/sh[[:space:]]+-c|test -S /run/pcscd/pcscd.comm'; then
         fail "static: helper contains a socket-inode or shell-based verification"
@@ -525,9 +610,9 @@ DOCKEREOF
     fi
 
     if echo "$PROD_CONTENT" | grep -q 'exec "$timeout"'; then
-        fail "static: helper still execs the kill command"
+        fail "static: helper still execs the restart command"
     else
-        pass "static: helper captures kill status before verification"
+        pass "static: helper captures restart status before verification"
     fi
 fi
 

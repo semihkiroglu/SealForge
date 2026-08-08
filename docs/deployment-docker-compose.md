@@ -538,34 +538,53 @@ merged security contract and confirm that production services contain no local
 The directory-level device mapping and major-189 cgroup rule survive changing
 USB minor numbers. Reattach the token at the host/WSL layer first.
 
-**In-place rescan (preferred):** SealForge uses pcsc-lite 2.4.1 or later. The
-worker image source-builds this version because Ubuntu 24.04 ships pcscd 2.0.3,
-whose libudev `SIGUSR1` handler does not rescan USB. When the host udev/systemd
-hotplug installation is active (see below), a CCID reader add event sends
-`SIGUSR1` to the running pcscd sidecar, which discovers the newly attached
-reader without restarting the container. The worker's PC/SC session and PIN
-lease survive.
+**Bounded direct pcscd restart (primary):** USB reader reattachment is recovered by
+restarting only the running `sealforge-pcscd` container. The host udev/systemd
+helper selects exactly one running target by its pinned Compose project/service
+labels and executes a direct, bounded Docker restart:
 
-**Manual rescan (without udev/systemd):** send `SIGUSR1` directly to the pcscd
-container:
+```text
+timeout 5s docker --host unix:///run/docker.sock restart <pcscd-container-id>
+```
+
+This is intentionally a direct container action, not a Compose operation. It
+starts pcscd again so it re-enumerates every USB bus at startup, while Docker
+does not propagate `depends_on` restart behavior to the signing worker. The
+worker container, its process-local key, and the PIN lease therefore remain
+untouched when the worker is idle. After the restart, the helper runs the
+active `--pcsc-reachability-child` probe at most twice and emits
+`SEALFORGE_HOTPLUG_RESULT=verified|failed|timeout`.
+
+The helper stays below the systemd `TimeoutStartSec=15` budget: 2 seconds for
+target discovery + 5 seconds for the restart + 2 attempts at 2 seconds for
+verification + 0.5 seconds of timeout grace is approximately 11.5 seconds.
+
+**Manual recovery (without udev/systemd):** restart the pcscd container
+directly, never through a dependency-propagating Compose restart:
 
 ```bash
-docker kill --signal=USR1 sealforge-pcscd-1
+timeout 5s docker restart sealforge-pcscd-1
 ```
+
+A direct restart is the supported USB recovery mechanism because pcsc-lite's
+signal-based reader path only covers serial readers; it does not rescan USB
+buses in this container deployment. The pcsc-lite `2.4.1` source build remains
+pinned for the worker runtime, but it does not change that signal behavior.
 
 > **Do NOT use `docker compose restart sealforge-pcscd`.** The worker declares
 > `depends_on.sealforge-pcscd.restart: true`, so a plain Compose restart
 > propagates to the signing worker. In default ephemeral PIN mode, a worker
-> restart discards the process-local RSA key and requires PIN re-entry. If
-> manual restart is ever needed, target the container directly or use
-> `docker compose restart --no-deps sealforge-pcscd`.
+> restart discards the process-local RSA key and requires PIN re-entry. The
+> helper's direct restart, or `docker compose restart --no-deps sealforge-pcscd`,
+> keeps the worker untouched.
 
 ### udev/systemd hotplug installation
 
 SealForge ships a root-owned udev rule, systemd oneshot service, and a
-standalone helper script. Together they detect CCID USB-device add events
-and deliver `SIGUSR1` to the running pcscd sidecar. This eliminates the need
-for manual intervention after physical token reattachment.
+standalone helper script. Together they detect CCID USB-device add events and
+run a bounded direct restart of exactly one running pcscd sidecar. This
+eliminates the need for manual intervention after physical token reattachment
+without restarting the signing worker.
 
 **What is installed:**
 
@@ -606,11 +625,11 @@ sudo deploy/scripts/sealforge-hotplug-install.sh uninstall
 
 This removes all four artifacts and reloads udev and systemd.
 
-**Minimum pcsc-lite version:** 2.4.1 or later is required for in-place USB
-rescan. Ubuntu 24.04 (noble) ships pcsc-lite 2.0.3 whose `SIGUSR1` handler
-is a no-op. The SealForge worker image source-builds pcsc-lite 2.4.1+ from the
-upstream PCSC repository; the Dockerfile pins both the release tag and a SHA256
-hash. Verify the runtime version:
+**Minimum pcsc-lite version:** SealForge keeps pcsc-lite 2.4.1 or later pinned
+in the worker image. The source build provides the supported PC/SC runtime for
+the sidecar; the direct restart re-enumerates USB readers when pcscd starts,
+independently of signal-based reader handling. The Dockerfile pins both the
+release tag and a SHA256 hash. Verify the runtime version:
 
 ```bash
 tests/ci/verify-pcscd-version.sh
