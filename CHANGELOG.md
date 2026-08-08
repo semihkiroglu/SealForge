@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- **Admin Tokens polish**: Simplified header and empty-state copy, single persistent Add Token button in the page header (removed the duplicate from the empty-state card), and the Add Token wizard now opens as a modal overlay (MudOverlay) instead of an inline page section.
 - **Admin Tokens redesign**: The configured token now renders as a Users-style non-dense table; Details opens a MudOverlay with General, Key access, and Actions tabs while preserving MFA gates, encrypted PIN provisioning, re-enable auditing, selection removal, and worker PIN zeroization.
 - **Admin Tokens bUnit tests**: Added 6 new bUnit contract tests for the redesigned table + modal tabs (table row, empty state, Details modal, Key access locked states, Actions two-step remove, PIN/Key access chip status precedence). Existing wizard, health card, and worker program tests unchanged.
 - **Test suite cleanup Phase 1+2**: Removed ~23 archaeology tests and merged ~10 redundant tests into 3 consolidated tests per audit report `docs/test-audit-report.md`. Net test count ~1415 (was ~1438). No behavioral impact.
