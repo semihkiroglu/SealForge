@@ -132,8 +132,10 @@ public sealed class HealthWarningServiceTokenTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_NewContractWithoutCertificateConfiguration_EmitsNotConfiguredWarning()
+    public async Task GetWarningsAsync_WithoutCertificateConfiguration_DoesNotEmitNotConfiguredWarning()
     {
+        // No token selected (thumbprint absent) — the system is intentionally
+        // not signing; "not configured" warning noise must not appear.
         var snapshot = HealthySnapshot with
         {
             Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
@@ -143,6 +145,26 @@ public sealed class HealthWarningServiceTokenTests
                 SigningReadinessState.Blocked,
                 "TOKEN_NOT_CONFIGURED",
                 "Certificate thumbprint is not configured.")
+        };
+
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        Assert.DoesNotContain(warnings, warning => warning.Code == "TOKEN_NOT_CONFIGURED");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_ConfiguredTokenWithMissingModule_EmitsNotConfiguredWarning()
+    {
+        // Token IS selected but the worker module is not configured — the
+        // signing configuration is genuinely broken, so the warning must appear.
+        var snapshot = HealthySnapshot with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.NotConfigured,
+                null,
+                "PKCS#11 module is unavailable."),
+            Token = new HardwareTokenDetails(HardwareTokenState.NotQueried, null, null, null),
+            CertificateThumbprintConfigured = true
         };
 
         var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
@@ -323,9 +345,11 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_TokenNotDetected_EmitsWarning()
     {
+        // Token IS selected but the device is not detected.
         var snapshot = HealthySnapshot with
         {
-            Status = HardwareTokenStatus.NotDetected
+            Status = HardwareTokenStatus.NotDetected,
+            CertificateThumbprintConfigured = true
         };
         var service = CreateService(CreateMockProvider(snapshot));
 
@@ -339,9 +363,12 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_TokenNotConfigured_EmitsCritical()
     {
+        // Token IS selected but the worker reports the legacy NotConfigured
+        // aggregate status (module unavailable on the worker side).
         var snapshot = HealthySnapshot with
         {
-            Status = HardwareTokenStatus.NotConfigured
+            Status = HardwareTokenStatus.NotConfigured,
+            CertificateThumbprintConfigured = true
         };
         var service = CreateService(CreateMockProvider(snapshot));
 
@@ -355,10 +382,12 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_TokenUnavailable_EmitsPkcs11Warning()
     {
+        // Token IS selected but the module is unavailable on the worker side.
         var snapshot = HealthySnapshot with
         {
             Status = HardwareTokenStatus.Unavailable,
-            EndpointReachable = true // endpoint reachable but token unavailable
+            EndpointReachable = true, // endpoint reachable but token unavailable
+            CertificateThumbprintConfigured = true
         };
         var service = CreateService(CreateMockProvider(snapshot));
 

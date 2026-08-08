@@ -301,16 +301,23 @@ public class HealthWarningService : IHealthWarningService
             }
 
             // ── Token-status checks ────────────────────────────
-            // New Workers expose structured component states. Older Workers do
-            // not, so retain the legacy aggregate-status fallback for one
-            // compatibility window.
-            if (snapshot.Pkcs11Module is not null)
+            // Token state warnings are meaningful only when a signing token is
+            // actually configured. Without a selected certificate the system is
+            // intentionally not signing — a fresh install must not produce
+            // "not configured" / "not detected" warning noise.
+            if (tokenConfigured)
             {
-                AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
-            }
-            else
-            {
-                AddLegacyTokenStatusWarnings(warnings, snapshot.Status, tokenId);
+                // New Workers expose structured component states. Older Workers do
+                // not, so retain the legacy aggregate-status fallback for one
+                // compatibility window.
+                if (snapshot.Pkcs11Module is not null)
+                {
+                    AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
+                }
+                else
+                {
+                    AddLegacyTokenStatusWarnings(warnings, snapshot.Status, tokenId);
+                }
             }
 
             // ── Certificate thumbprint mismatch ────────────────
@@ -422,12 +429,6 @@ public class HealthWarningService : IHealthWarningService
                     break;
                 }
             }
-        }
-
-        if (snapshot.CertificateThumbprintConfigured == false &&
-            module.State != Dtos.Pkcs11ModuleState.NotConfigured)
-        {
-            AddTokenNotConfiguredWarning(warnings, "Certificate thumbprint is not configured.", tokenId);
         }
     }
 
