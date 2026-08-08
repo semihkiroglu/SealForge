@@ -9,6 +9,10 @@ using SealForge.Worker.Jsign;
 
 namespace SealForge.Tests;
 
+[CollectionDefinition("SealForge.NonParallel", DisableParallelization = true)]
+public sealed class SealForgeNonParallelCollection { }
+
+[Collection("SealForge.NonParallel")]
 public sealed class TokenSlotScannerTests
 {
     [Fact]
