@@ -89,17 +89,20 @@ public sealed class Pkcs11TokenSlotScanner
     private readonly JsignOptions _options;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IPkcs11TokenSlotChildProcess _childProcess;
+    private readonly IPcscReachabilityProbe _pcscReachabilityProbe;
     private readonly string _defaultModulePath;
 
     public Pkcs11TokenSlotScanner(
         JsignOptions options,
         IServiceScopeFactory scopeFactory,
         IPkcs11TokenSlotChildProcess childProcess,
-        string? defaultModulePath = null)
+        string? defaultModulePath = null,
+        IPcscReachabilityProbe? pcscReachabilityProbe = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _childProcess = childProcess ?? throw new ArgumentNullException(nameof(childProcess));
+        _pcscReachabilityProbe = pcscReachabilityProbe ?? new LibPcscReachabilityProbe();
         _defaultModulePath = string.IsNullOrWhiteSpace(defaultModulePath)
             ? ResolveConfiguredModulePath(null) ?? DefaultOpenScModulePath
             : defaultModulePath;
@@ -121,7 +124,10 @@ public sealed class Pkcs11TokenSlotScanner
             discoveredTokens.AddRange(scan.Tokens);
         }
 
-        var pcscDiagnostic = DeterminePcscDiagnostic(modulePaths, inventories);
+        var pcscDiagnostic = await DeterminePcscDiagnosticAsync(
+            modulePaths,
+            inventories,
+            cancellationToken);
         return new TokenSlotsResponse(
             Tokens: DeduplicateTokens(discoveredTokens),
             LoadedLibraries: inventories,
@@ -129,9 +135,10 @@ public sealed class Pkcs11TokenSlotScanner
             PcscDiagnostic: pcscDiagnostic);
     }
 
-    private PcscDiagnosticStatus DeterminePcscDiagnostic(
+    private async Task<PcscDiagnosticStatus> DeterminePcscDiagnosticAsync(
         IReadOnlyList<string> modulePaths,
-        IReadOnlyList<Pkcs11LibraryInventory> inventories)
+        IReadOnlyList<Pkcs11LibraryInventory> inventories,
+        CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsLinux())
             return PcscDiagnosticStatus.NotApplicable;
@@ -152,12 +159,10 @@ public sealed class Pkcs11TokenSlotScanner
         if (openScInventory is null)
             return PcscDiagnosticStatus.Unknown;
 
-        // The isolated OpenSC load performs the PC/SC context and slot-list
-        // operation. A successful load is therefore the active reachability
-        // signal; a present socket plus a failed load is not a healthy context.
-        return openScInventory.Status == Pkcs11LibraryLoadStatus.Loaded
-            ? PcscDiagnosticStatus.Reachable
-            : PcscDiagnosticStatus.ConnectionFailed;
+        // Module load status is not PC/SC daemon reachability evidence. A module
+        // can load successfully while its client socket is stale or has no
+        // listener, so establish an independent system PC/SC context instead.
+        return await _pcscReachabilityProbe.ProbeAsync(cancellationToken);
     }
 
     private async Task<IReadOnlyList<string>> ResolveModulePathsAsync(

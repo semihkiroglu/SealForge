@@ -2,12 +2,12 @@
 Description=SealForge PC/SC hotplug rescan
 After=docker.service
 ConditionPathExists=/run/docker.sock
-ConditionPathIsSocket=/run/docker.sock
 StartLimitIntervalSec=30
 StartLimitBurst=2
 
 [Service]
 Type=oneshot
+ExecCondition=/usr/bin/test -S /run/docker.sock
 ExecStart=/usr/local/libexec/sealforge/pcscd-hotplug-rescan
 TimeoutStartSec=15
 RuntimeDirectory=sealforge-hotplug

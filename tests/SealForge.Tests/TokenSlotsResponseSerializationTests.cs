@@ -105,7 +105,7 @@ public sealed class TokenSlotsResponseSerializationTests
         Assert.NotNull(response);
         // The deserialized value is (int)99, which is not a defined enum name.
         // The UI must never render raw integers — it should only match defined cases.
-        Assert.False(Enum.IsDefined(typeof(PcscDiagnosticStatus), response!.PcscDiagnostic));
+        Assert.False(Enum.IsDefined(typeof(PcscDiagnosticStatus), response!.PcscDiagnostic!.Value));
     }
 
     [Fact]

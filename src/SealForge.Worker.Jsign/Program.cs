@@ -121,6 +121,7 @@ builder.Services.AddHttpClient("TimestampProbe", client =>
 
 builder.Services.AddSingleton<HardwareTokenStatusProbe>();
 builder.Services.AddSingleton<IPkcs11TokenSlotChildProcess, IsolatedPkcs11TokenSlotChildProcess>();
+builder.Services.AddSingleton<IPcscReachabilityProbe, LibPcscReachabilityProbe>();
 builder.Services.AddSingleton<Pkcs11TokenSlotScanner>();
 
 var verificationOptions = new AuthenticodeVerificationOptions
