@@ -43,28 +43,8 @@
                     Add Token
                 </MudButton>
             </MudTooltip>
-            <MudButton Variant="Variant.Outlined"
-                       Color="Color.Primary"
-                       StartIcon="@Icons.Material.Filled.Refresh"
-                       OnClick="RefreshAsync"
-                       Disabled="@_loading"
-                       data-testid="tokens-refresh">
-                @(_loading ? "Refreshing..." : "Refresh")
-            </MudButton>
         </div>
     </div>
-
-    @if (_loading && _response is null)
-    {
-        <MudProgressLinear Indeterminate="true" Class="my-4" />
-    }
-
-    @if (_error is not null)
-    {
-        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4" data-testid="tokens-error">
-            @_error
-        </MudAlert>
-    }
 
     @if (_message is not null)
     {
@@ -82,85 +62,78 @@
         </MudAlert>
     }
 
-    @if (_response is not null)
+    @if (_persistedSelection is not null)
     {
-        <MudPaper Class="pa-4 mb-4" Elevation="1" data-testid="tokens-inventory-summary">
-            <div class="d-flex justify-space-between align-center flex-wrap gap-2">
-                <div>
-                    <MudText Typo="Typo.h6">Operable token inventory</MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        Checked @_response.CheckedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)
-                    </MudText>
-                </div>
-                <MudChip T="string" Color="@(_operableTokens.Count == 0 ? Color.Warning : Color.Success)" Size="Size.Small">
-                    @_operableTokens.Count operable
-                </MudChip>
+        <MudPaper Class="pa-4 mb-4" Elevation="1" data-testid="tokens-selection-form">
+            <MudText Typo="Typo.h6">Selected token</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Selection is persisted to runtime_config for the worker. Environment values continue to override database values.
+            </MudText>
+
+            <MudGrid>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudTextField T="string" Value="@_persistedSelection.SlotId.ToString(CultureInfo.InvariantCulture)"
+                                  Label="Slot" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudTextField T="string" Value="@DisplayValue(_persistedSelection.CertificateLabel)"
+                                  Label="Certificate label" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudTextField T="string" Value="@DisplayValue(_persistedSelection.CertificateThumbprint)"
+                                  Label="Certificate thumbprint" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6" md="3">
+                    <MudTextField T="string" Value="@_persistedSelection.SourceLib"
+                                  Label="Source library" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                </MudItem>
+            </MudGrid>
+
+            @* The browser reads this input directly.
+               WebCrypto encrypts it before any .NET event is raised. *@
+            <div class="mt-4">
+                <label for="token-pin-input" class="mud-input-label mud-input-label-inputcontrol">
+                    Token PIN (optional)
+                </label>
+                <input id="token-pin-input"
+                       name="token-pin"
+                       type="password"
+                       autocomplete="off"
+                       class="mud-input-root mud-input mud-input-outlined w-100"
+                       aria-describedby="token-pin-help"
+                       data-testid="tokens-pin" />
+                <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
+                    The PIN is encrypted in the browser and is never written to runtime_config.
+                </MudText>
             </div>
 
-            @if (_operableTokens.Count > 1)
-            {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                    V1 supports one selected token. Choose the token that the worker must use for signing.
-                </MudAlert>
-            }
+            <div class="d-flex justify-end mt-4">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           OnClick="SaveSelectionAsync"
+                           Disabled="@_saving"
+                           data-testid="tokens-save">
+                    @(_saving ? "Saving..." : "Save selection")
+                </MudButton>
+            </div>
         </MudPaper>
-
-        @if (_response.Tokens.Count == 0)
-        {
-            <MudPaper Class="pa-4" Elevation="1" data-testid="tokens-empty">
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    No token-present slots were returned by the worker. Check the PKCS#11 module and token connection.
-                </MudText>
-            </MudPaper>
-        }
-        else
-        {
-            <MudPaper Elevation="1" data-testid="tokens-table">
-                <MudTable Items="@_response.Tokens" Hover="true" Striped="true" Dense="true">
-                    <HeaderContent>
-                        <MudTh>Slot</MudTh>
-                        <MudTh>Token label</MudTh>
-                        <MudTh>Serial</MudTh>
-                        <MudTh>Source library</MudTh>
-                        <MudTh>Certificate</MudTh>
-                        <MudTh>Status</MudTh>
-                        <MudTh>Action</MudTh>
-                    </HeaderContent>
-                    <RowTemplate>
-                        <MudTd DataLabel="Slot"><code>@context.SlotId</code></MudTd>
-                        <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
-                        <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
-                        <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
-                        <MudTd DataLabel="Certificate">
-                            <div>
-                                <MudText Typo="Typo.body2">@DisplayValue(context.CertificateLabel)</MudText>
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                    @DisplayValue(context.CertificateThumbprint)
-                                </MudText>
-                            </div>
-                        </MudTd>
-                        <MudTd DataLabel="Status">
-                            <MudChip T="string" Color="@GetStatusColor(context.Status)" Size="Size.Small">
-                                @GetStatusLabel(context)
-                            </MudChip>
-                        </MudTd>
-                        <MudTd DataLabel="Action">
-                            <MudButton Size="Size.Small"
-                                       Variant="Variant.Outlined"
-                                       Color="Color.Primary"
-                                       Disabled="@(context.Status != TokenSlotStatus.Operable || _saving)"
-                                       OnClick="@(() => SelectToken(context))"
-                                       data-testid="tokens-select">
-                                @(IsSelected(context) ? "Selected" : "Select")
-                            </MudButton>
-                        </MudTd>
-                    </RowTemplate>
-                    <PagerContent>
-                        <MudTablePager PageSizeOptions="new int[] { 10, 25, 50 }" />
-                    </PagerContent>
-                </MudTable>
-            </MudPaper>
-        }
+    }
+    else
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="1" data-testid="tokens-empty">
+            <MudText Typo="Typo.h6">No token configured</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                No signing token is configured yet. Use "Add Token" to connect, scan, and select the PKCS#11 token used by the signing worker.
+            </MudText>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       Class="mt-4"
+                       OnClick="AddTokenAsync"
+                       data-testid="tokens-empty-add">
+                Add Token
+            </MudButton>
+        </MudPaper>
     }
 
     @if (_keyStates is null)
@@ -181,7 +154,7 @@
             }
             else
             {
-                <MudTable Items="@_keyStates" Hover="true" Striped="true" Dense="true">
+                <MudTable Items="@_keyStates" Hover="true" Striped="true">
                     <HeaderContent>
                         <MudTh>Key Instance</MudTh>
                         <MudTh>Display Name</MudTh>
@@ -383,7 +356,7 @@
                         }
                         else
                         {
-                            <MudTable Items="@_response.Tokens" Hover="true" Striped="true" Dense="true" data-testid="tokens-wizard-detected-list">
+                            <MudTable Items="@_response.Tokens" Hover="true" Striped="true" data-testid="tokens-wizard-detected-list">
                                 <HeaderContent>
                                     <MudTh>Token label</MudTh>
                                     <MudTh>Serial</MudTh>
@@ -452,7 +425,7 @@
                         }
                         else
                         {
-                            <MudTable Items="@_operableTokens" Hover="true" Striped="true" Dense="true" data-testid="tokens-wizard-select-list">
+                            <MudTable Items="@_operableTokens" Hover="true" Striped="true" data-testid="tokens-wizard-select-list">
                                 <HeaderContent>
                                     <MudTh>Token label</MudTh>
                                     <MudTh>Serial</MudTh>
@@ -640,66 +613,6 @@
         </MudPaper>
     }
 
-    @if (_selectedToken is not null)
-    {
-        <MudPaper Class="pa-4 mt-4" Elevation="1" data-testid="tokens-selection-form">
-            <MudText Typo="Typo.h6">Selected token</MudText>
-            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                Selection is persisted to runtime_config for the worker. Environment values continue to override database values.
-            </MudText>
-
-            <MudGrid>
-                <MudItem xs="12" sm="6" md="3">
-                    <MudTextField T="string" Value="@_selectedToken.SlotId.ToString(CultureInfo.InvariantCulture)"
-                                  Label="Slot" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6" md="3">
-                    <MudTextField T="string" Value="@DisplayValue(_selectedToken.Label)"
-                                  Label="Token label" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6" md="3">
-                    <MudTextField T="string" Value="@DisplayValue(_selectedToken.CertificateLabel)"
-                                  Label="Certificate label" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6" md="3">
-                    <MudTextField T="string" Value="@DisplayValue(_selectedToken.CertificateThumbprint)"
-                                  Label="Certificate thumbprint" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
-                </MudItem>
-                <MudItem xs="12">
-                    <MudTextField T="string" Value="@_selectedToken.SourceLib"
-                                  Label="Source library" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
-                </MudItem>
-            </MudGrid>
-
-            @* The browser reads this input directly.
-               WebCrypto encrypts it before any .NET event is raised. *@
-            <div class="mt-4">
-                <label for="token-pin-input" class="mud-input-label mud-input-label-inputcontrol">
-                    Token PIN (optional)
-                </label>
-                <input id="token-pin-input"
-                       name="token-pin"
-                       type="password"
-                       autocomplete="off"
-                       class="mud-input-root mud-input mud-input-outlined w-100"
-                       aria-describedby="token-pin-help"
-                       data-testid="tokens-pin" />
-                <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
-                    The PIN is encrypted in the browser and is never written to runtime_config.
-                </MudText>
-            </div>
-
-            <div class="d-flex justify-end mt-4">
-                <MudButton Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           OnClick="SaveSelectionAsync"
-                           Disabled="@_saving"
-                           data-testid="tokens-save">
-                    @(_saving ? "Saving..." : "Save selection")
-                </MudButton>
-            </div>
-        </MudPaper>
-    }
 </div>
 
 <MfaReVerificationModal Visible="@_showMfaReVerification"
@@ -713,17 +626,14 @@
     private TokenSlotsResponse? _response;
     private List<KeyAccessState>? _keyStates;
     private KeyAccessState? _selectedKeyState;
-    private TokenSlotInfo? _selectedToken;
     private TokenSlotInfo? _wizardSelectedToken;
     private TokenSelection? _persistedSelection;
     private HardwareTokenStatusResponse? _wizardHealth;
-    private string? _error;
     private string? _message;
     private string? _wizardMessage;
     private bool _messageIsError;
     private bool _wizardMessageIsError;
     private bool _messageHasHardwareTokenLink;
-    private bool _loading;
     private bool _saving;
     private bool _showAddTokenWizard;
     private bool _wizardDetecting;
@@ -746,7 +656,7 @@
             .ToList()
         ?? Array.Empty<TokenSlotInfo>();
 
-    private bool HasConfiguredToken => _selectedToken is not null || _persistedSelection is not null;
+    private bool HasConfiguredToken => _persistedSelection is not null;
 
     private bool HasOperableTokens => _operableTokens.Count > 0;
 
@@ -772,7 +682,6 @@
         _keyAdminAuthorization = await AdminAuth.GetCurrentAsync();
         _isKeyMfaFresh = _keyAdminAuthorization.IsMfaFresh;
         await RefreshKeyAccessStatesAsync();
-        await RefreshAsync();
     }
 
     private async Task RefreshKeyAccessStatesAsync()
@@ -783,30 +692,6 @@
 
         if (_selectedKeyState is null && _keyStates.Any(s => s.IsLocked))
             _selectedKeyState = _keyStates.First(s => s.IsLocked);
-    }
-
-    private async Task RefreshAsync()
-    {
-        _loading = true;
-        _error = null;
-        _message = null;
-        _messageHasHardwareTokenLink = false;
-        try
-        {
-            var result = await WorkerTokenSlotsService.GetSlotsAsync();
-            if (!result.Succeeded || result.Response is null)
-            {
-                _error = result.Error ?? "Token inventory could not be loaded.";
-                return;
-            }
-
-            _response = result.Response;
-            _selectedToken = FindPersistedToken(_response.Tokens, _persistedSelection);
-        }
-        finally
-        {
-            _loading = false;
-        }
     }
 
     private void SelectLockedToken(KeyAccessState state)
@@ -1205,7 +1090,6 @@
                 token.CertificateLabel ?? token.Label,
                 token.CertificateThumbprint,
                 token.SourceLib);
-            _selectedToken = token;
             _message = pinProvisioned
                 ? "Token saved and PIN provisioned through the encrypted worker flow."
                 : "Token saved to runtime_config.";
@@ -1371,26 +1255,29 @@
             .ToArray();
     }
 
-    private void SelectToken(TokenSlotInfo token)
-    {
-        if (token.Status != TokenSlotStatus.Operable)
-            return;
-
-        _selectedToken = token;
-        _message = null;
-        _messageHasHardwareTokenLink = false;
-    }
-
     private async Task SaveSelectionAsync()
     {
-        if (_selectedToken is null || _saving)
+        if (_persistedSelection is null || _saving)
             return;
 
         _saving = true;
         _message = null;
         try
         {
-            var result = await TokenConfigurationService.SaveSelectionAsync(_selectedToken);
+            // Rebuild an operable slot from the persisted selection so the
+            // configuration service persists the same fields without a new scan.
+            var selection = _persistedSelection;
+            var token = new TokenSlotInfo(
+                selection.SlotId,
+                selection.TokenLabel,
+                Serial: null,
+                Manufacturer: null,
+                selection.SourceLib,
+                selection.CertificateThumbprint,
+                selection.CertificateLabel,
+                TokenSlotStatus.Operable);
+
+            var result = await TokenConfigurationService.SaveSelectionAsync(token);
             if (!result.Succeeded)
             {
                 _message = result.Error ?? "Token selection could not be saved.";
@@ -1458,11 +1345,11 @@
             }
 
             _persistedSelection = new TokenSelection(
-                _selectedToken.SlotId,
-                _selectedToken.Label,
-                _selectedToken.CertificateLabel ?? _selectedToken.Label,
-                _selectedToken.CertificateThumbprint,
-                _selectedToken.SourceLib);
+                token.SlotId,
+                token.Label,
+                token.CertificateLabel ?? token.Label,
+                token.CertificateThumbprint,
+                token.SourceLib);
             _message = pinProvisioned
                 ? "Token selection saved and PIN provisioned through the encrypted worker flow."
                 : "Token selection saved to runtime_config.";
@@ -1472,27 +1359,6 @@
         {
             _saving = false;
         }
-    }
-
-    private bool IsSelected(TokenSlotInfo token)
-        => _selectedToken is not null
-            && _selectedToken.SlotId == token.SlotId
-            && string.Equals(_selectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(_selectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
-
-    private static TokenSlotInfo? FindPersistedToken(
-        IReadOnlyList<TokenSlotInfo> tokens,
-        TokenSelection? selection)
-    {
-        if (selection is null)
-            return null;
-
-        return tokens.FirstOrDefault(token =>
-            token.Status == TokenSlotStatus.Operable &&
-            token.SlotId == selection.SlotId &&
-            string.Equals(token.SourceLib, selection.SourceLib, StringComparison.OrdinalIgnoreCase) &&
-            (string.IsNullOrWhiteSpace(selection.CertificateThumbprint) ||
-             string.Equals(token.CertificateThumbprint, selection.CertificateThumbprint, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static string DisplayValue(string? value)
