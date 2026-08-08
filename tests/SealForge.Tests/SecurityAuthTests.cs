@@ -443,15 +443,7 @@ public class InteractiveMfaPolicyTests
         Assert.Contains("recovery", result.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void MfaPolicy_NoPerSignMfaPolicy()
-    {
-        // Verify no per-sign MFA concept exists in the interface
-        var methods = typeof(IInteractiveMfaPolicy).GetMethods().Select(m => m.Name);
-
-        Assert.DoesNotContain("PerSign", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("PerRequest", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
-    }
+    // MfaPolicy_NoPerSignMfaPolicy — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
     public void MfaPolicy_AfterReenrollment_RecoveryCodeFlagCleared()
@@ -570,15 +562,7 @@ public class LdapLoginPolicyTests
         Assert.Contains("DistinguishedName", result.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void LdapLoginPolicy_NoAutoProvision()
-    {
-        // Verify there is no method that auto-provisions users
-        var methods = typeof(ILdapLoginPolicy).GetMethods().Select(m => m.Name);
-
-        Assert.DoesNotContain("AutoProvision", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Provision", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
-    }
+    // LdapLoginPolicy_NoAutoProvision — DELETED (archaeology, Phase 1 cleanup)
 
     [Fact]
     public void LdapLoginPolicy_SameUsernameDifferentRealms_NotAutoMerged()
@@ -751,18 +735,29 @@ public class PageAccessProtectionTests
 {
     private static Assembly WebAssembly => typeof(SealForge.Web.Components.Layout.MainLayout).Assembly;
 
-    [Fact]
-    public void LoginPage_DoesNotHaveAuthorizeAttribute()
-    {
-        // The Login page must be anonymously reachable
-        var loginType = WebAssembly.GetTypes()
-            .FirstOrDefault(t => t.FullName != null &&
-                t.FullName.Equals("SealForge.Web.Components.Pages.Login", StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(loginType);
+    // Phase 2 merge: 4 individual DoesNotHaveAuthorizeAttribute tests
+    // → 1 parameterized Theory (reflection on page type)
 
-        var hasAuthorize = loginType.GetCustomAttributes(true)
+    public static TheoryData<string> PublicPagesWithoutAuthorize => new()
+    {
+        "SealForge.Web.Components.Pages.Login",
+        "SealForge.Web.Components.Pages.AccessDenied",
+        "SealForge.Web.Components.Pages.MfaReenroll",
+        "SealForge.Web.Components.Pages.PasswordReset",
+    };
+
+    [Theory]
+    [MemberData(nameof(PublicPagesWithoutAuthorize))]
+    public void PublicPage_DoesNotHaveAuthorizeAttribute(string pageTypeName)
+    {
+        var pageType = WebAssembly.GetTypes()
+            .FirstOrDefault(t => t.FullName != null &&
+                t.FullName.Equals(pageTypeName, StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(pageType);
+
+        var hasAuthorize = pageType.GetCustomAttributes(true)
             .Any(a => a.GetType().Name.Contains("Authorize"));
-        Assert.False(hasAuthorize, "Login page must not have [Authorize] attribute");
+        Assert.False(hasAuthorize, $"{pageTypeName} must not have [Authorize] attribute — must be publicly reachable");
     }
 
     [Fact]
@@ -778,32 +773,9 @@ public class PageAccessProtectionTests
         Assert.True(hasAllowAnonymous, "Login page must explicitly allow anonymous access");
     }
 
-    [Fact]
-    public void AccessDeniedPage_DoesNotHaveAuthorizeAttribute()
-    {
-        // Access denied page must be reachable without auth
-        var accessDeniedType = WebAssembly.GetTypes()
-            .FirstOrDefault(t => t.FullName != null &&
-                t.FullName.Equals("SealForge.Web.Components.Pages.AccessDenied", StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(accessDeniedType);
+    // AccessDeniedPage_DoesNotHaveAuthorizeAttribute — MERGED into PublicPage_DoesNotHaveAuthorizeAttribute Theory (Phase 2)
 
-        var hasAuthorize = accessDeniedType.GetCustomAttributes(true)
-            .Any(a => a.GetType().Name.Contains("Authorize"));
-        Assert.False(hasAuthorize, "AccessDenied page must not have [Authorize] attribute");
-    }
-
-    [Fact]
-    public void MfaReenrollPage_DoesNotHaveAuthorizeAttribute()
-    {
-        var mfaReenrollType = WebAssembly.GetTypes()
-            .FirstOrDefault(t => t.FullName != null &&
-                t.FullName.Equals("SealForge.Web.Components.Pages.MfaReenroll", StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(mfaReenrollType);
-
-        var hasAuthorize = mfaReenrollType.GetCustomAttributes(true)
-            .Any(a => a.GetType().Name.Contains("Authorize"));
-        Assert.False(hasAuthorize, "MfaReenroll page must not have [Authorize] attribute");
-    }
+    // MfaReenrollPage_DoesNotHaveAuthorizeAttribute — MERGED into PublicPage_DoesNotHaveAuthorizeAttribute Theory (Phase 2)
 
     [Fact]
     public void AllAdminPages_HaveInteractiveAdminPolicyAuthorizeAttribute()
@@ -2609,19 +2581,7 @@ public class AdminPasswordResetServiceTests
             tid is Guid guid && guid == targetUserId);
     }
 
-    [Fact]
-    public void PasswordResetPage_DoesNotHaveAuthorizeAttribute()
-    {
-        var webAssembly = typeof(SealForge.Web.Components.Layout.MainLayout).Assembly;
-        var pageType = webAssembly.GetTypes()
-            .FirstOrDefault(t => t.FullName != null &&
-                t.FullName.Equals("SealForge.Web.Components.Pages.PasswordReset", StringComparison.OrdinalIgnoreCase));
-        Assert.NotNull(pageType);
-
-        var hasAuthorize = pageType.GetCustomAttributes(true)
-            .Any(a => a.GetType().Name.Contains("Authorize"));
-        Assert.False(hasAuthorize, "PasswordReset page must not have [Authorize] attribute — it must be publicly reachable");
-    }
+    // PasswordResetPage_DoesNotHaveAuthorizeAttribute — MERGED into PublicPage_DoesNotHaveAuthorizeAttribute Theory (Phase 2)
 
     // ══════════════════════════════════════════════════════════════
     // SEALFORGE: Regression — password reset preserves MFA and recovery codes

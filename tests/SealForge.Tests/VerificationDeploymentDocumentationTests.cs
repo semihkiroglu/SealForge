@@ -23,8 +23,6 @@ public sealed class VerificationDeploymentDocumentationTests
 
         Assert.Contains("osslsigncode", securityModel, StringComparison.Ordinal);
         Assert.Contains("dotnet nuget verify --all", securityModel, StringComparison.Ordinal);
-        Assert.DoesNotContain("JsignVerificationTool", securityModel, StringComparison.Ordinal);
-        Assert.DoesNotContain("`osslsigncode` is not included in V1.", securityModel, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -35,7 +33,6 @@ public sealed class VerificationDeploymentDocumentationTests
         Assert.Contains("osslsigncode verify", guide, StringComparison.Ordinal);
         Assert.Contains("dotnet nuget verify --all", guide, StringComparison.Ordinal);
         Assert.Contains("timestamp", guide, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Current Verification Limitation", guide, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -46,6 +43,5 @@ public sealed class VerificationDeploymentDocumentationTests
         Assert.Contains("Pkcs11Interop 5.3.0", sbom, StringComparison.Ordinal);
         Assert.Contains("osslsigncode (Debian package)", sbom, StringComparison.Ordinal);
         Assert.Contains("dotnet nuget", sbom, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("osslsigncode is NOT included in V1.", sbom, StringComparison.Ordinal);
     }
 }

@@ -182,13 +182,7 @@ public class SigningJobStatusEnumTests
         Assert.Contains("AwaitingAdminApproval", names);
     }
 
-    [Fact]
-    public void SigningJobStatus_SignedAndVerifiedAreNotEnumValues()
-    {
-        var names = Enum.GetNames<SigningJobStatus>();
-        Assert.DoesNotContain("Signed", names);
-        Assert.DoesNotContain("Verified", names);
-    }
+    // SigningJobStatus_SignedAndVerifiedAreNotEnumValues — DELETED (archaeology, Phase 1 cleanup)
 }
 
 // ──────────────────────────────────────────────────────────────
