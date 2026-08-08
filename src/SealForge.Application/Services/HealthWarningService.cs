@@ -258,13 +258,17 @@ public class HealthWarningService : IHealthWarningService
             }
 
             // ── PIN secret provider checks ──────────────────────
+            // PIN state is meaningful only when a token is actually
+            // configured; without a selected certificate there is no signing
+            // path, so PIN warnings would be misleading.
+            var tokenConfigured = snapshot.CertificateThumbprintConfigured == true;
             var pinRequiresReentry = snapshot.PinZeroized ||
                 string.Equals(snapshot.SigningReadiness?.ReasonCode, "PIN_REQUIRED_REENTRY", StringComparison.Ordinal) ||
                 !string.IsNullOrWhiteSpace(snapshot.PinLifecycleReason) &&
                 snapshot.PinLifecycleReason.Contains("re-entry", StringComparison.OrdinalIgnoreCase);
-            if (pinRequiresReentry ||
+            if (tokenConfigured && (pinRequiresReentry ||
                 (string.Equals(snapshot.PinStorageMode, "encrypted-blob", StringComparison.OrdinalIgnoreCase) &&
-                 !snapshot.EncryptedPinBlobPresent))
+                 !snapshot.EncryptedPinBlobPresent)))
             {
                 warnings.Add(new HealthWarning
                 {
@@ -274,8 +278,8 @@ public class HealthWarningService : IHealthWarningService
                     Severity = HealthWarningSeverity.Critical
                 });
             }
-            else if (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
-                || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent)
+            else if (tokenConfigured && (!snapshot.PinSecretFileConfigured || !snapshot.PinSecretFileExists
+                || !snapshot.PinSecretFileReadable || !snapshot.PinSecretFileHasContent))
             {
                 warnings.Add(new HealthWarning
                 {
@@ -284,7 +288,7 @@ public class HealthWarningService : IHealthWarningService
                     Severity = HealthWarningSeverity.Critical
                 });
             }
-            else if (snapshot.PinSecretFileExists && snapshot.PinSecretFileReadable
+            else if (tokenConfigured && snapshot.PinSecretFileExists && snapshot.PinSecretFileReadable
                      && !snapshot.PinSecretFileOwnerOnly)
             {
                 // PIN file exists and is readable, but permissions are too broad
