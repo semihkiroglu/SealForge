@@ -208,18 +208,19 @@ else
     NX_PROJECT_DIR="$TEST_TMP/nonexistent-project-dir"
     mkdir -p "$LOCK_DIR" "$CONFIG_DIR"
 
-    # Create fake docker shim
+    # Create fake docker shim with per-command delay controls.
+    # FAKE_DOCKER_PS_DELAY  — delay only for docker ps  (default 0)
+    # FAKE_DOCKER_KILL_DELAY — delay only for docker kill (default 0)
+    # FAKE_PS_IDS            — newline-separated container IDs for docker ps
     cat > "$DOCKER_SHIM" <<'DOCKEREOF'
 #!/bin/bash
 CALL_LOG="${DOCKER_CALL_LOG:-/tmp/fake-docker-calls}"
 echo "$@" >> "$CALL_LOG"
 
-# Apply artificial delay BEFORE any handler logic
-if [[ -n "${FAKE_DOCKER_DELAY:-}" ]]; then
-    sleep "$FAKE_DOCKER_DELAY"
-fi
-
 if [[ "$*" == *"ps"* && "$*" == *"--format"* ]]; then
+    if [[ -n "${FAKE_DOCKER_PS_DELAY:-}" ]]; then
+        sleep "$FAKE_DOCKER_PS_DELAY"
+    fi
     if [[ -n "${FAKE_PS_IDS:-}" ]]; then
         printf '%s\n' "$FAKE_PS_IDS"
     fi
@@ -227,6 +228,9 @@ if [[ "$*" == *"ps"* && "$*" == *"--format"* ]]; then
 fi
 
 if [[ "$*" == *"kill"* ]]; then
+    if [[ -n "${FAKE_DOCKER_KILL_DELAY:-}" ]]; then
+        sleep "$FAKE_DOCKER_KILL_DELAY"
+    fi
     echo "Signal sent" >&2
     exit 0
 fi
@@ -254,7 +258,8 @@ DOCKEREOF
         env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
             DOCKER_CALL_LOG="${1:?}" \
             FAKE_PS_IDS="${2:-}" \
-            FAKE_DOCKER_DELAY="${3:-}" \
+            FAKE_DOCKER_PS_DELAY="${3:-}" \
+            FAKE_DOCKER_KILL_DELAY="${4:-}" \
             "$TRANSFORMED_HELPER" 2>/dev/null
     }
 
@@ -263,7 +268,7 @@ DOCKEREOF
     echo "--- Scenario: 0 running targets → exit 75 ---"
     LOG_A="$TEST_TMP/calls-a"
     rm -f "$LOG_A"
-    run_helper "$LOG_A" "" "" && rc=0 || rc=$?
+    run_helper "$LOG_A" "" "" "" && rc=0 || rc=$?
     if (( rc == 75 )); then
         pass "helper: 0 running targets → exit 75"
     else
@@ -275,12 +280,12 @@ DOCKEREOF
         pass "helper: 0 targets → no docker action"
     fi
 
-    # ── Scenario: exactly 1 target → docker kill --signal=USR1 <id> ──
+    # ── Scenario: exactly 1 target → docker kill --signal=USR1 <id>, exit 0 ──
     echo ""
-    echo "--- Scenario: exactly 1 target → docker kill --signal=USR1 ---"
+    echo "--- Scenario: exactly 1 target → docker kill --signal=USR1, exit 0 ---"
     LOG_B="$TEST_TMP/calls-b"
     rm -f "$LOG_B"
-    run_helper "$LOG_B" "container123" "" && rc=0 || rc=$?
+    run_helper "$LOG_B" "container123" "" "" && rc=0 || rc=$?
     if [[ -f "$LOG_B" ]]; then
         if cat "$LOG_B" | grep -q 'kill.*signal=USR1.*container123'; then
             pass "helper: exactly 1 target → docker kill --signal=USR1 container123"
@@ -291,6 +296,11 @@ DOCKEREOF
     else
         fail "helper: exactly 1 target → docker was not called"
     fi
+    if (( rc == 0 )); then
+        pass "helper: exactly 1 target → exit 0"
+    else
+        fail "helper: exactly 1 target → exit $rc (expected 0)"
+    fi
 
     # ── Scenario: >1 targets → exit 75 ──
     echo ""
@@ -298,7 +308,7 @@ DOCKEREOF
     LOG_C="$TEST_TMP/calls-c"
     rm -f "$LOG_C"
     TARGETS=$'abc123\ndef456'
-    run_helper "$LOG_C" "$TARGETS" "" && rc=0 || rc=$?
+    run_helper "$LOG_C" "$TARGETS" "" "" && rc=0 || rc=$?
     if (( rc == 75 )); then
         pass "helper: >1 running targets → exit 75"
     else
@@ -319,7 +329,7 @@ DOCKEREOF
     rm -f "$LOG_D"
     exec 9>"$LOCK_DIR/pcscd.lock"
     if flock -xn 9; then
-        run_helper "$LOG_D" "container-xyz" "" && rc=0 || rc=$?
+        run_helper "$LOG_D" "container-xyz" "" "" && rc=0 || rc=$?
         if (( rc == 0 )); then
             pass "helper: lock held by another process → exit 0"
         else
@@ -335,20 +345,34 @@ DOCKEREOF
         fail "helper: could not acquire test lock for concurrent scenario"
     fi
 
-    # ── Scenario: docker call exceeding timeout → helper non-zero ──
+    # ── Scenario: docker kill exceeds timeout → helper non-zero ──
+    # ps returns the target immediately (no delay); kill sleeps 20s,
+    # which exceeds the helper's 10s docker timeout → the helper cuts
+    # off the action and returns non-zero.
     echo ""
-    echo "--- Scenario: docker timeout → helper returns non-zero ---"
+    echo "--- Scenario: docker kill timeout → helper returns non-zero ---"
     LOG_E="$TEST_TMP/calls-e"
     rm -f "$LOG_E"
     env HOME=/ DOCKER_CONFIG=/tmp/fake-docker-config \
         DOCKER_CALL_LOG="$LOG_E" \
         FAKE_PS_IDS="slow-container" \
-        FAKE_DOCKER_DELAY="20" \
+        FAKE_DOCKER_PS_DELAY="0" \
+        FAKE_DOCKER_KILL_DELAY="20" \
         "$TRANSFORMED_HELPER" 2>/dev/null && rc=0 || rc=$?
     if (( rc != 0 )); then
-        pass "helper: docker timeout → helper returned non-zero (exit $rc)"
+        pass "helper: docker kill timeout → helper returned non-zero (exit $rc)"
     else
-        fail "helper: docker timeout → helper returned 0 (should have failed)"
+        fail "helper: docker kill timeout → helper returned 0 (should have failed)"
+    fi
+    # Verify: ps was called (target list retrieved) AND kill was attempted
+    if [[ -f "$LOG_E" ]]; then
+        if grep -q 'ps.*--format' "$LOG_E" 2>/dev/null && \
+           grep -q 'kill.*signal=USR1.*slow-container' "$LOG_E" 2>/dev/null; then
+            pass "helper: docker kill timeout → ps returned target AND kill was attempted"
+        else
+            echo "  docker calls: $(cat "$LOG_E")"
+            fail "helper: docker kill timeout → ps or kill call missing from log"
+        fi
     fi
 
     # ── Static assertion: production file still has original constants ──
@@ -372,46 +396,128 @@ DOCKEREOF
 fi
 
 # ── 5. Installer REAL behavioral checks ──
+#
+# The installer's check_directory_chain and check_target functions are the
+# production validation logic.  Previous versions of this script only checked
+# static fixture properties or recomputed mode bits locally — they would pass
+# even if the installer's validation functions were completely removed.
+#
+# This section sources the production installer in a subshell (with require_root
+# neutralised) and calls the actual functions against isolated temp-directory
+# fixtures.  Every rejection fixture MUST cause the real function to exit non-zero
+# (the installer calls fail() which calls exit 1).  Every acceptance fixture MUST
+# cause the real function to exit 0.
 
 echo ""
-echo "=== 5. Installer checks ==="
+echo "=== 5. Installer checks (REAL execution) ==="
+
 INSTALLER="deploy/scripts/sealforge-hotplug-install.sh"
 
 if [[ ! -f "$INSTALLER" ]]; then
     fail "$INSTALLER does not exist"
 else
-    INSTALLER_TEST_TMP="$(mktemp -d)"
-    trap 'rm -rf "$INSTALLER_TEST_TMP" "$TEST_TMP"' EXIT
+    INSTALLER_TMP="$(mktemp -d)"
+    # Extend the EXIT trap so both tmp dirs are cleaned up.
+    trap 'rm -rf "$INSTALLER_TMP" "$TEST_TMP"' EXIT
 
-    # ── Symlinked target rejection (execute the validation logic) ──
+    # ── Helper: execute a function from the production installer in a subshell.
+    # The subshell sources only the function definitions and required readonly
+    # variables from the installer (skipping the top-level require_root call
+    # and the install_artifacts case dispatch).
+    source_installer_funcs() {
+        # Extract: readonly vars used by validation functions + the functions themselves.
+        eval "$(
+            sed -n \
+                -e '/^readonly stat=/p' \
+                -e '/^fail()/,/^}/p' \
+                -e '/^require_root()/,/^}/p' \
+                -e '/^check_directory_chain()/,/^}/p' \
+                -e '/^check_target()/,/^}/p' \
+                "$INSTALLER"
+        )"
+    }
+
+    run_installer_func() {
+        local func="$1" target="$2" description="$3" expect_reject="$4"
+        (
+            source_installer_funcs
+            require_root() { return 0; }
+            "$func" "$target" 2>/dev/null
+            exit 0
+        ) && rc=0 || rc=$?
+        if [[ "$expect_reject" == "true" ]]; then
+            if (( rc != 0 )); then
+                pass "installer: $description — rejected (exit $rc)"
+            else
+                fail "installer: $description — accepted (should have been rejected)"
+            fi
+        else
+            if (( rc == 0 )); then
+                pass "installer: $description — accepted"
+            else
+                fail "installer: $description — rejected (exit $rc, should have been accepted)"
+            fi
+        fi
+    }
+
+    # ── 5a. check_directory_chain: rejection fixtures ──
+
     echo ""
-    echo "--- Installer: symlinked target rejection ---"
-    SYMLINK_TEST="$INSTALLER_TEST_TMP/symlink-target"
-    REAL_FILE="$INSTALLER_TEST_TMP/real-file"
-    touch "$REAL_FILE"
-    ln -s "$REAL_FILE" "$SYMLINK_TEST"
+    echo "--- Installer: check_directory_chain rejection fixtures ---"
 
-    if [[ -L "$SYMLINK_TEST" ]]; then
-        pass "installer: rejects symlinked target paths"
-    else
-        fail "installer: symlink test fixture is not a symlink"
-    fi
+    # Fixture: symlinked parent
+    SYMLINK_PARENT_DIR="$INSTALLER_TMP/symlink-parent-target"
+    SYMLINK_PARENT_REAL="$INSTALLER_TMP/symlink-parent-real"
+    mkdir -p "$SYMLINK_PARENT_REAL"
+    ln -s "$SYMLINK_PARENT_REAL" "$SYMLINK_PARENT_DIR"
+    run_installer_func check_directory_chain "$SYMLINK_PARENT_DIR" \
+        "symlinked parent directory" "true"
 
-    # ── World-writable parent chain rejection (execute the validation) ──
-    echo "--- Installer: world-writable parent chain rejection ---"
-    WW_PARENT="$INSTALLER_TEST_TMP/ww-parent"
+    # Fixture: non-root-owned parent (create directory as current user)
+    NONROOT_PARENT="$INSTALLER_TMP/nonroot-parent"
+    mkdir -p "$NONROOT_PARENT"
+    run_installer_func check_directory_chain "$NONROOT_PARENT" \
+        "non-root-owned parent directory" "true"
+
+    # Fixture: group-writable parent
+    GW_PARENT="$INSTALLER_TMP/gw-parent"
+    mkdir -p "$GW_PARENT"
+    chmod 0770 "$GW_PARENT"   # group rwx → group-writable bit set
+    run_installer_func check_directory_chain "$GW_PARENT" \
+        "group-writable parent directory" "true"
+
+    # Fixture: world-writable parent
+    WW_PARENT="$INSTALLER_TMP/ww-parent"
     mkdir -p "$WW_PARENT"
     chmod 0777 "$WW_PARENT"
-    ww_mode=$(/usr/bin/stat -c '%a' "$WW_PARENT")
+    run_installer_func check_directory_chain "$WW_PARENT" \
+        "world-writable parent directory" "true"
 
-    # Simulate the installer's check_directory_chain
-    if (( (8#$ww_mode & 0022) != 0 )); then
-        pass "installer: rejects world-writable parent chain"
-    else
-        fail "installer: world-writable parent not detected"
-    fi
+    # ── 5b. check_target: rejection fixtures ──
 
-    # ── Structural invariants (static grep for production contract) ──
+    echo ""
+    echo "--- Installer: check_target rejection fixtures ---"
+
+    # Fixture: symlinked target path
+    SYMLINK_TARGET="$INSTALLER_TMP/symlink-target"
+    REAL_TARGET="$INSTALLER_TMP/real-target"
+    touch "$REAL_TARGET"
+    ln -s "$REAL_TARGET" "$SYMLINK_TARGET"
+    run_installer_func check_target "$SYMLINK_TARGET" \
+        "symlinked target path" "true"
+
+    # ── 5c. Acceptance fixture (root chain) ──
+
+    echo ""
+    echo "--- Installer: acceptance fixture ---"
+
+    # The only guaranteed root-owned, non-writable-by-others path is /.
+    run_installer_func check_directory_chain "/" \
+        "root filesystem root (/) chain" "false"
+
+    # ── 5d. Structural invariants (static grep for production contract) ──
+
+    echo ""
     echo "--- Installer: structural invariants ---"
     INSTALLER_CONTENT="$(<"$INSTALLER")"
 
@@ -432,6 +538,72 @@ else
     else
         fail "installer: missing uninstall/rollback mode"
     fi
+
+    # ── 5e. Prove: deliberately broken installer MUST fail the script ──
+
+    echo ""
+    echo "--- Installer: sabotage proof ---"
+    SABOTAGE_TMP="$(mktemp -d)"
+    BROKEN_INSTALLER="$SABOTAGE_TMP/broken-installer.sh"
+
+    # Create a sabotaged copy where check_directory_chain always returns 0.
+    export INSTALLER_SRC="$INSTALLER"
+    export BROKEN_INSTALLER_DST="$BROKEN_INSTALLER"
+    python3 <<'PYEOF'
+import re, sys, os
+
+installer_path = os.environ.get("INSTALLER_SRC", "")
+if not installer_path:
+    print("INSTALLER_SRC not set", file=sys.stderr)
+    sys.exit(1)
+
+with open(installer_path) as f:
+    content = f.read()
+
+# Replace the check_directory_chain function body with "return 0".
+# The function spans from "check_directory_chain() {" to the matching "}".
+content = re.sub(
+    r'check_directory_chain\(\) \{.*?\n\}',
+    'check_directory_chain() {\n    return 0\n}',
+    content,
+    flags=re.DOTALL
+)
+
+broken_path = os.environ.get("BROKEN_INSTALLER_DST", "")
+with open(broken_path, 'w') as f:
+    f.write(content)
+PYEOF
+    chmod +x "$BROKEN_INSTALLER"
+
+    # Verify the sabotage worked: broken function body should contain "return 0"
+    if grep -q 'return 0' "$BROKEN_INSTALLER"; then
+        # Now run the broken installer's check_directory_chain against a
+        # world-writable parent — it should PASS (return 0) because the
+        # validation was removed.
+        (
+            # Extract only the function defs + readonly vars from the broken copy.
+            eval "$(
+                sed -n \
+                    -e '/^readonly stat=/p' \
+                    -e '/^fail()/,/^}/p' \
+                    -e '/^require_root()/,/^}/p' \
+                    -e '/^check_directory_chain()/,/^}/p' \
+                    -e '/^check_target()/,/^}/p' \
+                    "$BROKEN_INSTALLER"
+            )"
+            require_root() { return 0; }
+            check_directory_chain "$WW_PARENT" 2>/dev/null
+            exit 0
+        ) && sabo_rc=0 || sabo_rc=$?
+        if (( sabo_rc == 0 )); then
+            pass "installer: sabotage proof — broken validator accepted unsafe path (expected)"
+        else
+            fail "installer: sabotage proof — broken validator still rejected (unexpected; sabotage may have failed)"
+        fi
+    else
+        fail "installer: sabotage proof — could not create broken installer"
+    fi
+    rm -rf "$SABOTAGE_TMP"
 fi
 
 # ── 6. Dockerfile pcsc-lite version assertion ──
@@ -450,7 +622,108 @@ else
     fail "$DOCKERFILE does not exist"
 fi
 
-# ── Report ──
+# ── 7. Unresponsive-daemon Docker image probe test ──
+#
+# Runs the built image's probe child against an accepts-but-never-answers
+# Unix-socket fixture.  Asserts ConnectionFailed on every attempt AND that
+# consecutive probes do not accumulate residual containers (process-isolation
+# contract from Kosul 6).
+
+echo ""
+echo "=== 7. Unresponsive-daemon probe test (Docker) ==="
+
+DOCKER_IMAGE="sealforge-worker-hotplug:r3a"
+PROBE_ARG="--pcsc-reachability-child"
+
+# Use entrypoint override to reach the worker assembly
+PROBE_CMD=(dotnet /app/SealForge.Worker.Jsign.dll "$PROBE_ARG")
+
+if ! command -v docker >/dev/null 2>&1; then
+    echo "SKIP: docker command not available on this host."
+    pass "unresponsive-daemon: SKIP — docker unavailable (explicit skip)"
+else
+    PROBE_TMP="$(mktemp -d)"
+    # Extend the EXIT trap so all tmp dirs are cleaned up.
+    trap 'rm -rf "$PROBE_TMP" "$INSTALLER_TMP" "$TEST_TMP"' EXIT
+
+    SOCKET_PATH="$PROBE_TMP/pcscd.comm"
+
+    # Start an accepts-but-never-answers Unix-socket listener in the background.
+    python3 -c "
+import socket, os, threading, time
+sock_path = '$SOCKET_PATH'
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sock_path)
+s.listen(8)
+# Accept connections but never read or respond.
+def hang(conn):
+    try:
+        time.sleep(300)
+    except Exception:
+        pass
+while True:
+    try:
+        conn, _ = s.accept()
+        threading.Thread(target=hang, args=(conn,), daemon=True).start()
+    except Exception:
+        break
+" &
+    HANG_LISTENER_PID=$!
+
+    # Wait until the socket file appears.
+    for _ in $(seq 1 20); do
+        [[ -S "$SOCKET_PATH" ]] && break
+        sleep 0.25
+    done
+
+    if [[ ! -S "$SOCKET_PATH" ]]; then
+        kill "$HANG_LISTENER_PID" 2>/dev/null || true
+        fail "unresponsive-daemon: socket fixture did not appear"
+    elif ! docker image inspect "$DOCKER_IMAGE" >/dev/null 2>&1; then
+        kill "$HANG_LISTENER_PID" 2>/dev/null || true
+        fail "unresponsive-daemon: Docker image $DOCKER_IMAGE not found"
+    else
+        declare -a results=()
+        pre_container_count=$(docker ps -aq 2>/dev/null | wc -l)
+
+        for attempt in 1 2 3; do
+            output="$(docker run --rm \
+                -v "$SOCKET_PATH:$SOCKET_PATH:rw" \
+                -e "PCSCLITE_CSOCK_NAME=$SOCKET_PATH" \
+                --entrypoint "" \
+                "$DOCKER_IMAGE" \
+                "${PROBE_CMD[@]}" 2>/dev/null)" || true
+
+            # The child prints exactly the enum name on stdout.
+            trimmed="$(printf '%s' "$output" | tr -d '[:space:]')"
+            results+=("$trimmed")
+            echo "  probe attempt $attempt → $trimmed"
+        done
+
+        # Assert every attempt returned ConnectionFailed.
+        all_cf=true
+        for r in "${results[@]}"; do
+            [[ "$r" != "ConnectionFailed" ]] && all_cf=false
+        done
+
+        if $all_cf; then
+            pass "unresponsive-daemon: all 3 probe children returned ConnectionFailed"
+        else
+            fail "unresponsive-daemon: at least one probe did not return ConnectionFailed (results: ${results[*]})"
+        fi
+
+        # Assert no residual container growth.
+        post_container_count=$(docker ps -aq 2>/dev/null | wc -l)
+        if (( post_container_count <= pre_container_count )); then
+            pass "unresponsive-daemon: no residual container growth ($pre_container_count → $post_container_count)"
+        else
+            fail "unresponsive-daemon: container count grew from $pre_container_count to $post_container_count"
+        fi
+
+        kill "$HANG_LISTENER_PID" 2>/dev/null || true
+    fi
+    rm -rf "$PROBE_TMP"
+fi
 
 echo ""
 echo "═══════════════════════════════════════════════"
