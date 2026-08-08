@@ -13,7 +13,7 @@ readonly default_project=sealforge
 readonly docker_timeout_grace=0.5s
 readonly docker_list_timeout=2s
 readonly docker_action_timeout=5s
-readonly docker_verify_timeout=3s
+readonly docker_verify_timeout=2s
 readonly verification_attempts=2
 readonly worker_binary=/app/SealForge.Worker.Jsign
 readonly pcsc_reachability_argument=--pcsc-reachability-child
@@ -74,16 +74,16 @@ if (( ${#ids[@]} != 1 )); then
     exit 75
 fi
 
-kill_rc=0
+restart_rc=0
 if "$timeout" --signal=TERM --kill-after="$docker_timeout_grace" "$docker_action_timeout" \
-    "$docker" --host "$docker_socket" kill --signal=USR1 "${ids[0]}" >/dev/null 2>&1; then
-    kill_rc=0
+    "$docker" --host "$docker_socket" restart "${ids[0]}" >/dev/null 2>&1; then
+    restart_rc=0
 else
-    kill_rc=$?
+    restart_rc=$?
 fi
 
-if (( kill_rc != 0 )); then
-    if (( kill_rc == 124 || kill_rc == 137 )); then
+if (( restart_rc != 0 )); then
+    if (( restart_rc == 124 || restart_rc == 137 )); then
         printf '%s\n' 'SEALFORGE_HOTPLUG_RESULT=timeout'
     else
         printf '%s\n' 'SEALFORGE_HOTPLUG_RESULT=failed'

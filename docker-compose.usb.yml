@@ -33,7 +33,10 @@
 # hot-plug minor-number changes. This mapping makes new device nodes visible to
 # the sidecar, but does not forward host udev netlink events into the sidecar.
 #
-# The host udev/systemd hotplug helper therefore performs the pcscd rescan.
+# The host udev/systemd hotplug helper therefore performs a bounded direct
+# restart of the pcscd sidecar. It selects exactly one running target and
+# verifies active PC/SC reachability after the restart. The signing worker is
+# intentionally left untouched.
 # Do not run `docker compose restart sealforge-pcscd`: dependency restart
 # propagation also restarts the signing worker. Use the installed helper or a
 # direct, explicitly no-dependency operator action instead.
