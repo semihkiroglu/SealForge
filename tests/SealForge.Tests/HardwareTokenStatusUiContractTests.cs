@@ -10,6 +10,8 @@ using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Components.Pages.Admin;
 using SealForge.Web.Components.Pages.Admin.Health;
 using SealForge.Web.Services;
+using System.Net;
+using System.Net.Http.Json;
 using TokensPage = SealForge.Web.Components.Pages.Admin.Tokens.Index;
 
 namespace SealForge.Tests;
@@ -480,4 +482,250 @@ public sealed class HardwareTokenStatusUiContractTests
             "..", "..", "..", "..", ".."));
         return Path.Combine(new[] { root }.Concat(parts).ToArray());
     }
+}
+
+/// <summary>
+/// Verifies the Tokens page wizard renders appropriate guidance
+/// for each PcscDiagnostic enum value in the zero-token case.
+/// </summary>
+public sealed class TokenWizardPcscDiagnosticGuidanceTests
+{
+    [Fact]
+    public async Task NotConfiguredOrSocketMissing_ShowsUsbOverrideGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: Array.Empty<Pkcs11LibraryInventory>(),
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.NotConfigured);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        Assert.Single(cut.FindAll("[data-testid='tokens-add']"));
+
+        // Open wizard
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-connect-guide", cut.Markup));
+
+        // Click Detect
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        // Wait for guidance
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("docker-compose.usb.yml", cut.Markup);
+            Assert.Contains("pcscd socket mount", cut.Markup);
+        });
+
+        // No raw enum values rendered
+        Assert.DoesNotContain("NotConfigured", cut.Markup);
+    }
+
+    [Fact]
+    public async Task SocketMissing_ShowsUsbOverrideGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: Array.Empty<Pkcs11LibraryInventory>(),
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.SocketMissing);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
+
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("docker-compose.usb.yml", cut.Markup);
+            Assert.Contains("pcscd socket mount", cut.Markup);
+        });
+
+        Assert.DoesNotContain("SocketMissing", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ConnectionFailed_ShowsPcscdDownGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: Array.Empty<Pkcs11LibraryInventory>(),
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.ConnectionFailed);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
+
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("pcscd may be down", cut.Markup, StringComparison.OrdinalIgnoreCase);
+        });
+
+        Assert.DoesNotContain("ConnectionFailed", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ReachableWithZeroTokens_ShowsSlotOrCertificateGuidance()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: new[]
+            {
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/opensc-pkcs11.so",
+                    Pkcs11LibraryLoadStatus.Loaded,
+                    null, null)
+            },
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
+
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("no usable token slot or certificate was found",
+                cut.Markup, StringComparison.OrdinalIgnoreCase);
+        });
+
+        Assert.DoesNotContain("Reachable", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ZeroTokenGuidance_NeverShowsRawEnumValuesOrPaths()
+    {
+        // For each guidance-producing diagnostic, verify the wizard
+        // message never contains raw enum names or socket paths.
+        await AssertGuidanceSanitized(PcscDiagnosticStatus.NotConfigured);
+        await AssertGuidanceSanitized(PcscDiagnosticStatus.SocketMissing);
+        await AssertGuidanceSanitized(PcscDiagnosticStatus.ConnectionFailed);
+        await AssertGuidanceSanitized(PcscDiagnosticStatus.Reachable);
+    }
+
+    private static async Task AssertGuidanceSanitized(PcscDiagnosticStatus diagnostic)
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        UiRenderTestHelpers.AddDatabase(context);
+        var adminAuth = new UiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(
+            new UiTokenConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(
+            new UiRuntimeConfigurationService()));
+
+        var slotsResponse = new TokenSlotsResponse(
+            Tokens: Array.Empty<TokenSlotInfo>(),
+            LoadedLibraries: Array.Empty<Pkcs11LibraryInventory>(),
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: diagnostic);
+
+        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(slotsResponse));
+        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(CreateClient())));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
+
+        var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
+        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+
+        // Wait for the guidance message to appear. Each diagnostic produces
+        // a distinct message; wait for any of them.
+        cut.WaitForAssertion(() =>
+        {
+            Assert.True(
+                cut.Markup.Contains("docker-compose.usb.yml") ||
+                cut.Markup.Contains("pcscd may be down") ||
+                cut.Markup.Contains("no usable token slot") ||
+                cut.Markup.Contains("not be loaded"));
+        }, timeout: TimeSpan.FromSeconds(5));
+
+        // No raw enum names anywhere in the rendered output
+        foreach (var name in Enum.GetNames<PcscDiagnosticStatus>())
+            Assert.DoesNotContain(name, cut.Markup);
+
+        // No raw socket paths
+        Assert.DoesNotContain("/run/pcscd", cut.Markup);
+        Assert.DoesNotContain("pcscd.comm", cut.Markup);
+    }
+
+    private static HttpClient CreateSlotsClient(TokenSlotsResponse response)
+    {
+        var handler = new UiHttpMessageHandler(_ =>
+        {
+            var content = JsonContent.Create(response);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = content
+            };
+        });
+        return new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+    }
+
+    private static HttpClient CreateClient(HttpMessageHandler? handler = null)
+        => new(handler ?? new UiHttpMessageHandler()) { BaseAddress = new Uri("http://localhost/") };
 }

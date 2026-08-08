@@ -53,7 +53,59 @@ hardware token untouched, and surfaces `PIN_REQUIRED_REENTRY` in the worker
 status/health warnings. The administrator must enter the PIN again in Token
 Review before signing can proceed.
 
-## Verification Without Printing Secrets
+## pcscd Restart Semantics
+
+The PC/SC daemon lifecycle affects PIN availability differently depending on
+whether the worker is idle or actively signing.
+
+### Idle worker, pcscd restarted
+
+When the worker has no active signing job and pcscd is restarted (either by the
+hotplug helper's `SIGUSR1` rescan or a direct container restart), the encrypted
+PIN blob and the worker's process-local RSA key survive. If the blob is
+unexpired and the keypair matches, PIN availability is preserved. The next
+signing job will open a fresh PC/SC context and authenticate normally.
+
+### Active signing, pcscd restarted
+
+If pcscd restarts while a signing operation is in progress:
+- the active PC/SC client context is invalidated
+- PKCS#11 preflight or Jsign signing fails
+- the pipeline soft-locks key access, zeroizes the encrypted PIN blob, and
+  surfaces `PIN_REQUIRED_REENTRY`
+- the administrator must re-enter the PIN in Token Review before signing can
+  proceed
+
+This is fail-closed behavior: no output is released without successful
+signing, timestamping, and verification.
+
+### Ephemeral worker-key (default, `token.pin_persist=false`)
+
+The RSA keypair that wraps the PIN AES key lives only in worker process memory.
+When the worker container restarts, the new process generates a new keypair.
+A previously valid encrypted blob is rejected because the old RSA private key
+no longer exists. PIN re-entry is required.
+
+The preferred hotplug rescan path (`SIGUSR1` to pcscd) does **not** restart the
+worker and therefore preserves the ephemeral keypair and PIN availability.
+
+### Persistent worker-key (`token.pin_persist=true`)
+
+When pin persistence is enabled, the RSA keypair is stored on the `pin-store`
+volume. A worker restart can decrypt existing blobs. However, an active-session
+restart still fails closed as described above.
+
+### Container restart ordering
+
+- **Correct:** restart only the pcscd sidecar directly, or use
+  `docker compose restart --no-deps sealforge-pcscd`.
+- **Never use:** plain `docker compose restart sealforge-pcscd`. The worker's
+  `depends_on.sealforge-pcscd.restart: true` causes Docker to cascade the
+  restart to the signing worker, discarding the ephemeral key and interrupting
+  any in-flight job.
+
+For additional context, see [Deployment Guide](deployment-docker-compose.md#hot-plug-behavior)
+and [Security Model](security-model.md).
 
 ```bash
 docker compose exec -u 1654 sealforge-worker-jsign \

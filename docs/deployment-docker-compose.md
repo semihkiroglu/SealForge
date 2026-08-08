@@ -536,17 +536,91 @@ merged security contract and confirm that production services contain no local
 ### Hot-plug behavior
 
 The directory-level device mapping and major-189 cgroup rule survive changing
-USB minor numbers. Reattach the token at the host/WSL layer first. pcscd should
-detect the reader automatically; if it does not, restart only the sidecar and
-rerun the smoke test:
+USB minor numbers. Reattach the token at the host/WSL layer first.
+
+**In-place rescan (preferred):** SealForge uses pcsc-lite 2.4.1 or later. The
+worker image source-builds this version because Ubuntu 24.04 ships pcscd 2.0.3,
+whose libudev `SIGUSR1` handler does not rescan USB. When the host udev/systemd
+hotplug installation is active (see below), a CCID reader add event sends
+`SIGUSR1` to the running pcscd sidecar, which discovers the newly attached
+reader without restarting the container. The worker's PC/SC session and PIN
+lease survive.
+
+**Manual rescan (without udev/systemd):** send `SIGUSR1` directly to the pcscd
+container:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.usb.yml restart sealforge-pcscd
-tests/ci/smoke-test-usb-token.sh
+docker kill --signal=USR1 sealforge-pcscd-1
 ```
 
-The worker reconnects through the persistent socket path; it does not need USB
-permissions.
+> **Do NOT use `docker compose restart sealforge-pcscd`.** The worker declares
+> `depends_on.sealforge-pcscd.restart: true`, so a plain Compose restart
+> propagates to the signing worker. In default ephemeral PIN mode, a worker
+> restart discards the process-local RSA key and requires PIN re-entry. If
+> manual restart is ever needed, target the container directly or use
+> `docker compose restart --no-deps sealforge-pcscd`.
+
+### udev/systemd hotplug installation
+
+SealForge ships a root-owned udev rule, systemd oneshot service, and a
+standalone helper script. Together they detect CCID USB-device add events
+and deliver `SIGUSR1` to the running pcscd sidecar. This eliminates the need
+for manual intervention after physical token reattachment.
+
+**What is installed:**
+
+| Artifact | Target path | Owner / Mode |
+|----------|-------------|-------------|
+| Hotplug helper | `/usr/local/libexec/sealforge/pcscd-hotplug-rescan` | `root:root 0750` |
+| udev rule | `/etc/udev/rules.d/99-sealforge-token.rules` | `root:root 0644` |
+| systemd unit | `/etc/systemd/system/sealforge-pcscd-hotplug.service` | `root:root 0644` |
+| Project file | `/etc/sealforge/pcscd-project` | `root:root 0644` |
+
+**Installation:**
+
+```bash
+sudo deploy/scripts/sealforge-hotplug-install.sh install
+```
+
+The installer:
+- requires root privileges
+- rejects symlinked target paths
+- rejects a parent chain that is world-writable or not root-owned
+- installs each artifact with the fixed ownership and mode shown above
+- runs `udevadm control --reload-rules` and `systemctl daemon-reload`
+- prints the installed paths and the initial service status
+
+**Verification:**
+
+```bash
+systemctl status sealforge-pcscd-hotplug.service
+journalctl -u sealforge-pcscd-hotplug.service --no-pager -n 20
+tests/ci/verify-hotplug-contracts.sh
+```
+
+**Uninstall / rollback:**
+
+```bash
+sudo deploy/scripts/sealforge-hotplug-install.sh uninstall
+```
+
+This removes all four artifacts and reloads udev and systemd.
+
+**Minimum pcsc-lite version:** 2.4.1 or later is required for in-place USB
+rescan. Ubuntu 24.04 (noble) ships pcsc-lite 2.0.3 whose `SIGUSR1` handler
+is a no-op. The SealForge worker image source-builds pcsc-lite 2.4.1+ from the
+upstream PCSC repository; the Dockerfile pins both the release tag and a SHA256
+hash. Verify the runtime version:
+
+```bash
+tests/ci/verify-pcscd-version.sh
+```
+
+**USB override requirement:** physical USB deployments REQUIRE the
+`docker-compose.usb.yml` override. The pcscd sidecar is profile-gated
+(`profiles: [usb]` in the base compose) — it is not started without
+the USB override. Always include `-f docker-compose.usb.yml` on every
+Compose command for physical-token deployments.
 
 ### USB troubleshooting
 

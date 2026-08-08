@@ -157,6 +157,44 @@ This document distinguishes security invariants from known implementation gaps. 
 - The worker mounts `ca-store` read-only. Imported regular files are root-owned mode `0644`; Docker has no portable per-mount `noexec` option for named volumes.
 - Read-only bind/volume mounts limit container writes, but they do not protect against a compromised host or Docker daemon.
 
+### udev / systemd / Docker Hotplug Trust Boundary
+
+The optional USB token hotplug automation introduces a host-root execution chain:
+`udev → systemd oneshot → helper → Docker socket → pcscd container (SIGUSR1)`.
+
+- **Boundary:** the udev rule adds only `TAG+="systemd"` and a fixed
+  `SYSTEMD_WANTS` unit name. No device properties (`%k`, `%p`, serial, model,
+  vendor, product) or user-derived arguments are passed into the command line.
+  The rule does not use `RUN+=`.
+- **Serialization and rate limiting:** the systemd unit uses
+  `StartLimitIntervalSec=30` and `StartLimitBurst=2`. The helper acquires a
+  non-blocking flock on a root-owned `/run` path and acts only on exactly one
+  already-running pcscd container identified by pinned Compose project/service
+  labels.
+- **Timeout and fail-closed:** the helper uses a bounded timeout
+  (`TimeoutStartSec=15`), the Docker command is wrapped with `timeout`, and the
+  helper refuses zero or multiple matching containers (exit 75).
+- **Installation:** all artifacts live under root-owned, non-world-writable
+  directories (`/usr/local/libexec/sealforge/`, `/etc/udev/rules.d/`,
+  `/etc/systemd/system/`). The installer rejects symlinked targets and
+  world-writable parent chains.
+- **Worker/Web isolation:** neither `sealforge-web` nor `sealforge-worker-jsign`
+  receive USB device mappings, Docker socket access, or udev event
+  subscriptions. The signing worker consumes only the read-only shared PC/SC
+  Unix socket; the Web service has no PC/SC, USB, or Docker access at all.
+- **Spoofed CCID device (DoS):** the udev match uses `ID_SMARTCARD_READER==1`
+  plus `DEVTYPE==usb_device`. This is a functional filter based on USB CCID
+  interface class advertising — it is NOT an authorization boundary. A
+  physically connected malicious USB device that advertises a CCID interface
+  can trigger the bounded helper action. Fixed arguments, no substitutions,
+  rate limiting, and the lock serialize the response. The helper cannot be
+  coerced into injecting a command, starting a new container, or creating a
+  Compose profile. This is a documented availability risk, not a
+  confidentiality or signing-authorization bypass.
+- **Docker daemon equivalence:** the helper's access to the Docker Unix socket
+  is host-root equivalent. The daemon and the helper installation paths are
+  part of the host-root trust boundary.
+
 ## Sensitive Worker, Trust, and USB Mounts
 
 Host-source overrides are defined in `docker-compose.yml`. The resources are
