@@ -24,8 +24,8 @@ internal static class Pkcs11TokenSlotChildProcess
         return 0;
     }
 
-    public static int RunPcscReachability()
-        => PcscReachabilityChildProcess.Run();
+    public static int RunPcscReachability(string? socketPath = null)
+        => PcscReachabilityChildProcess.Run(socketPath);
 
     private static Pkcs11ChildScanResponse Scan(string modulePath)
     {
