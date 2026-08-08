@@ -226,7 +226,7 @@ TRUST_DIR=./trust
 ```
 
 > **PIN entry:** the dev override is gone — the browser-encrypted blob
-> (Admin → Token Review) is the single PIN path in dev too. Enter the SoftHSM
+> (Admin → Tokens) is the single PIN path in dev too. Enter the SoftHSM
 > token PIN there once; it is never written to a file.
 
 Key overrides explained:
@@ -249,7 +249,7 @@ Key overrides explained:
 
 > **Start command for local dev:** no override file needed — `docker compose
 > up -d` runs the encrypted PIN store in dev too. Enter the SoftHSM token PIN
-> once in Admin → Token Review; the worker never reads a plaintext PIN file.
+> once in Admin → Tokens; the worker never reads a plaintext PIN file.
 
 > **Windows note:** If using WSL2 SoftHSM, set `PKCS11_MODULE`, `PKCS11_DIR`, and
 > `SOFTHSM2_CONF` to their WSL paths (e.g. `/usr/lib/softhsm/libsofthsm2.so`).
@@ -435,7 +435,7 @@ TRUST_DIR=./trust
 
 > Replace `<your-username>` with your WSL2 username (run `whoami` in WSL2).
 > The PIN is never a file — enter the SoftHSM token PIN once in Admin →
-> Token Review (browser-encrypted blob).
+> Tokens (browser-encrypted blob).
 
 ---
 
@@ -601,7 +601,7 @@ Use `--follow` to watch signing jobs being processed in real time.
 
 > **⚠️ Path note:** When running the worker natively on Windows (not in Docker),
 > the SoftHSM module path must be Windows-accessible. The PIN is never a
-> plaintext file — enter it in Admin → Token Review (browser-encrypted blob).
+> plaintext file — enter it in Admin → Tokens (browser-encrypted blob).
 > The PKCS#11 module path must point to a Windows SoftHSM DLL (vcpkg install).
 
 4. Press **F5** — the worker starts and connects to Docker-hosted PostgreSQL

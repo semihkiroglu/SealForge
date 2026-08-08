@@ -7,7 +7,7 @@ using SealForge.Application.Interfaces;
 namespace SealForge.Web.Services;
 
 /// <summary>
-/// Server-side bridge for the administrator token-review PIN panel. The
+/// Server-side bridge for the administrator token configuration PIN panel. The
 /// browser receives only the worker's public key and sends back an encrypted
 /// envelope; this service never accepts or exposes a plaintext PIN.
 /// </summary>

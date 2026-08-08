@@ -93,7 +93,7 @@ cp .env.example .env
 #    a) Install on the host: sudo apt-get install softhsm2 opensc
 #    b) Create a persistent test token (idempotent):
 #       eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
-#       # PIN is NOT stored in a file — enter it in Admin → Token Review once
+#       # PIN is NOT stored in a file — enter it in Admin → Tokens once
 docker compose -f docker-compose.yml up -d --build
 
 # 4. Verify
@@ -105,7 +105,7 @@ docker logs sealforge-web 2>&1 | grep "setup code"
 ```
 
 > **Note:** The PIN is never stored as a plaintext file. An administrator
-> enters the PIN on the Admin → Token Review page; WebCrypto encrypts it with
+> enters the PIN on the Admin → Tokens page; WebCrypto encrypts it with
 > the worker's public RSA key before any server request. The worker
 > materializes a short-lived owner-only lease under `/dev/shm` for
 > Jsign/PKCS#11 and deletes it after use.
