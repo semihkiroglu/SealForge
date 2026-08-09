@@ -3,7 +3,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-VERSION="${SEALFORGE_VERSION:-v1.0.0-beta.5}"
+VERSION=""
 OUTPUT_DIR=""
 SIGNING_KEY=""
 TAG_SIGNER_FINGERPRINT=""
@@ -15,7 +15,7 @@ usage() {
 Usage: tests/ci/build-release.sh [options]
 
 Options:
-  --version VERSION       Release tag/version (default: v1.0.0-beta.5).
+  --version VERSION       Release tag/version (required).
   --output-dir DIR       Destination directory (default: ./dist/release).
   --signing-key FILE     Minisign secret key (required for a signed release).
   --tag-signer-fingerprint FP
@@ -39,6 +39,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+[[ -n "$VERSION" ]] || { printf '%s\n' 'ERROR: --version is required (release version must be explicit, never inferred).' >&2; exit 1; }
 [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
     || { printf 'ERROR: invalid release version: %s\n' "$VERSION" >&2; exit 1; }
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/dist/release}"
@@ -218,7 +219,7 @@ for relative in sorted(member_records):
 Path(manifest_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 
-if [[ "$CHECK_ONLY" == true && -f "$ROOT/install-manifest.sha256" ]]; then
+if [[ -f "$ROOT/install-manifest.sha256" ]]; then
     cmp -s "$ROOT/install-manifest.sha256" "$manifest" \
         || { printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2; exit 1; }
 fi
