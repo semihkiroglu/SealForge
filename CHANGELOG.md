@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Removed
+- **Windows support claims (DEVOPS-003)**: SealForge is now documented as
+  Linux-only — runs on the Linux Docker Engine (x86_64 or arm64; the worker
+  image and any user-supplied PKCS#11 module must match the host
+  architecture; USB hotplug requires host systemd + udev). Removed Windows
+  Docker Desktop / WSL 2 / usbipd-win sections from README.md,
+  docs/deployment-docker-compose.md, docs/development.md,
+  docs/physical-token-smoke-test.md, and docs/security-model.md; deleted the
+  PowerShell wrapper `tests/ci/smoke-test-physical-token.ps1`; simplified the
+  `docker-compose.usb.yml` header comments. Docs/scripts only — no code
+  changes.
+
 ### Added
 - **USB token hotplug tests**: 12 new tests covering TokenSlotsResponse serialization backward compatibility (old JSON without `pcscDiagnostic` deserializes, null is omitted, only defined enum values are emitted), PC/SC diagnostic behavior through the scanner pipeline (SocketMissing/Reachable/ConnectionFailed/NotConfigured), and bUnit wizard guidance rendering (docker-compose.usb.yml requirement, pcscd-down messaging, zero-token slot guidance, no raw enum/path leakage). New CI scripts: `tests/ci/verify-hotplug-contracts.sh` (bash syntax, udev rule structure, systemd unit structure, helper behavioral tests with fake docker shim, installer checks, Dockerfile assertion — 24 checks) and `tests/ci/verify-pcscd-version.sh` (runtime pcsc-lite version assertion, skips when Docker is unavailable).
 - **Hotplug deployment documentation**: `docs/deployment-docker-compose.md` — replaced plain Compose restart guidance with the bounded direct pcscd container restart, documented the udev/systemd installation procedure (installer, artifacts, ownership/modes, verification, uninstall/rollback), retained the pcsc-lite 2.4.1+ pin, documented the docker-compose.usb.yml requirement, and clarified the `--no-deps`/direct-container restart rule.

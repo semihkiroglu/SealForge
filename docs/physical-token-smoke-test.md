@@ -2,11 +2,11 @@
 
 The owner-machine smoke test for a real USB security token with a
 **user-provided PKCS#11 module**. SealForge is PKCS#11-agnostic: the module
-(`.so` / `.dll`) is supplied by the operator through the `./pkcs11` mount and
+(`.so`) is supplied by the operator through the `./pkcs11` mount and
 `PKCS11_MODULE`, and no vendor name is hardcoded anywhere in the test.
 
-Run this **once per machine** (Linux Docker Engine and Windows Docker Desktop
-with WSL 2) with the production token attached, after the UI work wraps.
+Run this **once per machine** (Linux Docker Engine) with the production
+token attached, after the UI work wraps.
 Repository CI validates the Compose model and pcscd boundary without a
 token; this script is the physical acceptance gate.
 
@@ -20,9 +20,7 @@ token; this script is the physical acceptance gate.
 
 1. Verifies host prerequisites (Docker Engine, Compose 2.24.4+, `PKCS11_MODULE`,
    module file, PIN file, sample file).
-2. Verifies host USB visibility (`lsusb`; on Windows the usbipd-win
-   prerequisite is documented and the check skips gracefully when `lsusb`
-   is absent).
+2. Verifies host USB visibility (`lsusb`).
 3. Starts the stack with the USB override:
    `docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build`.
 4. Verifies the SEC-REVIEW hardening contract: the worker is non-privileged,
@@ -40,8 +38,7 @@ token; this script is the physical acceptance gate.
 ## Prerequisites
 
 - Docker 24+ and Docker Compose 2.24.4+ (`!reset` merge tags are used).
-- The physical USB token, attached to the host (Linux) or attached to WSL 2
-  (Windows, usbipd-win).
+- The physical USB token, attached to the Linux host.
 - The user's PKCS#11 module — a Linux `.so` matching the **worker container
   architecture** (see below).
 - `SMOKE_PIN` — the token PIN, supplied via the environment only. The script
@@ -103,61 +100,6 @@ add `--prod` (applies `docker-compose.prod.yml`). Use `--keep-running` to
 inspect the running stack afterwards, or `--no-build` to reuse existing
 images.
 
-## Windows (Docker Desktop, WSL 2 backend)
-
-Run everything inside the Docker-integrated WSL 2 distribution (ext4
-checkout — NTFS bind mounts do not preserve the UID/mode contract). Use the
-same Linux commands for `pkcs11/` and `.env`. The PIN is passed via the
-`SMOKE_PIN` environment variable (no PIN file).
-
-### One command (recommended)
-
-`tests/ci/smoke-test-physical-token.ps1` is a PowerShell wrapper that finds
-the token, attaches it to WSL 2, runs the bash script, and (optionally)
-returns the token to Windows:
-
-```powershell
-# One-time setup (elevated PowerShell):
-winget install --interactive --exact dorssel.usbipd-win
-usbipd list
-usbipd bind --busid <BUSID>          # one-time per device
-
-# Every run (no elevation needed):
-powershell -ExecutionPolicy Bypass -File tests\ci\smoke-test-physical-token.ps1 -DetachAfter
-
-# With explicit bus id and extra script arguments:
-powershell -ExecutionPolicy Bypass -File tests\ci\smoke-test-physical-token.ps1 -BusId 2-1 -ScriptArgs "--keep-running"
-```
-
-The wrapper auto-selects the single "Not attached" USB device; pass `-BusId`
-when several devices are present. `-SkipAttach` skips the attach step when
-the token is already attached to WSL; `-WslDistro` and `-RepoPath` override
-the defaults (`Ubuntu`, `~/Projects/SealForge`).
-
-### Manual flow (what the wrapper does step by step)
-
-```powershell
-# Elevated PowerShell — one-time install + bind:
-winget install --interactive --exact dorssel.usbipd-win
-usbipd list
-usbipd bind --busid <BUSID>          # one-time
-
-# PowerShell (no elevation) — after every reboot / physical detach:
-usbipd attach --wsl --busid <BUSID>
-usbipd list                          # should show "Attached"
-```
-
-```bash
-# Inside the WSL 2 distribution that has Docker Desktop integration:
-wsl -d Ubuntu
-cd /home/<user>/sealforge
-lsusb                              # the token must be visible here
-test -d /dev/bus/usb
-bash tests/ci/smoke-test-physical-token.sh
-```
-
-To return the token to Windows: `usbipd detach --busid <BUSID>`.
-
 ## What PASS looks like
 
 ```
@@ -188,11 +130,10 @@ not load the module or no token is present:
   check requires `/run/pcscd/pcscd.comm`.
 - Check the reader: `... exec sealforge-worker-jsign opensc-tool --list-readers`.
   If no reader is listed: `libccid` missing, host pcscd is holding the
-  reader (`LIBUSB_ERROR_BUSY`), or the token is not attached (`lsusb` /
-  `usbipd attach --wsl` again).
+  reader (`LIBUSB_ERROR_BUSY`), or the token is not attached (`lsusb`).
 - Check the module: `PKCS11_MODULE` path inside the container, **module
   architecture** (must match the worker's `uname -m`), and dependencies:
-  `ldd ./pkcs11/<name>.so`. A Windows `.dll` cannot be loaded by the Linux
+  `ldd ./pkcs11/<name>.so`. A `.dll` cannot be loaded by the Linux
   container. Do not copy the module into a wrong-named file — the container
   path must match `PKCS11_MODULE` exactly.
 

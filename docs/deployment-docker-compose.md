@@ -45,7 +45,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Docker** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides).
+1. **Linux Docker Engine** 24+ on an x86_64 or arm64 host, and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The worker image and any user-supplied PKCS#11 module must match the host architecture; physical USB-token hotplug requires host systemd and udev.
 2. **Physical USB security token** — required for production signing.
 3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
 4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
@@ -60,46 +60,6 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 > blob on the worker's `pin-store` volume. The plaintext
 > `token_pin` file flow was **removed** — there is no PIN file, no `secrets/`
 > mount, and no development fallback (see [PIN File Guide](pin-file-guide.md)).
-
-### Windows (Docker Desktop)
-
-SealForge runs on **Windows Docker Desktop** in **Linux container mode**, and the
-published application images target both `linux/amd64` and `linux/arm64`.
-Physical USB-token passthrough requires a separate, mandatory operator
-acceptance test; multi-architecture image execution alone does not establish
-this path.
-
-**Git line endings:**
-
-Clone the repo **before** any file operations:
-
-```bash
-git config core.autocrlf false
-git clone <repo> sealforge
-```
-
-The `.gitattributes` file in the repo root ensures shell scripts, YAML, and Markdown files keep LF line endings regardless of host platform.
-
-**Docker Desktop setup:**
-
-1. Install [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/) and enable Linux-container / WSL 2 mode.
-2. Enable Docker Desktop WSL integration for the distribution that owns the deployment checkout.
-3. Clone under that distribution's ext4 filesystem and start Compose from its WSL shell:
-
-```bash
-cd /home/<user>/sealforge
-docker compose up -d
-```
-
-> **Notes for Windows users:**
-> - Native Windows `chmod` does not apply to NTFS bind mounts. The worker still
->   runs as the configured non-root UID and rejects PIN files with group/other
->   read bits. Production and physical-token deployments must use a WSL 2 ext4
->   checkout so the documented Linux ownership/mode contract is enforceable.
-> - `tmpfs` mounts work in Linux container mode (used for `/run/nginx-certs`).
-> - Volume paths are translated automatically by Docker Desktop — Windows paths (`C:\...`) map correctly to Linux paths inside the container.
-> - Images are built as multi-arch (`linux/amd64`, `linux/arm64`) — Docker automatically selects the correct architecture for the host.
-> - If you encounter permission errors on bind-mounted files inside the container, ensure Docker Desktop has file sharing enabled for your project root.
 
 ## Directory Layout
 
@@ -259,11 +219,6 @@ nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector 
 #    app-secrets volume on first start. (The PIN is never a file: enter it in
 #    Admin → Tokens; the worker stores the browser-encrypted blob.)
 
-> **Windows (Docker Desktop):** Run these deployment commands from the WSL
-> ext4 checkout, not PowerShell or `/mnt/c`. No secret files need to be
-> created on the host — secrets are provisioned into the `app-secrets` named
-> volume by the one-shot init service (containers do not alter host files).
-
 # 4. Place PKCS#11 middleware
 cp /path/to/your-module.so pkcs11/   # your PKCS#11 module
 
@@ -359,7 +314,7 @@ read-only worker mount, root-owned `0644` certificate files, a read-only root
 filesystem, `cap_drop: ALL`, and `no-new-privileges:true`. On Linux hosts whose
 policy requires the kernel `MS_NOEXEC` flag, back `ca-store` with an
 operator-managed filesystem mounted `noexec,nodev,nosuid`; this host-specific
-mount cannot be made portable to Docker Desktop.
+mount is host-specific and must be configured by the operator on each host.
 
 See [Trust Store Guide](trust-store-guide.md) for import, refresh, and
 verification procedures.
@@ -406,8 +361,8 @@ The signing worker must never receive `/dev/bus/usb` directly.
 > **Physical acceptance gate:** repository CI validates the merged Compose model,
 > pcscd socket boundary, and non-root client without a token. It does not prove
 > compatibility with the operator's physical token or PKCS#11 module. Before
-> production, the operator must run the PIN-free smoke test below once on Linux
-> Engine and once on Docker Desktop / WSL 2 with the production token attached.
+> production, the operator must run the PIN-free smoke test below once on a
+> Linux Docker Engine host with the production token attached.
 
 ### Linux host procedure
 
@@ -452,67 +407,6 @@ The signing worker must never receive `/dev/bus/usb` directly.
    sudo systemctl start pcscd.socket pcscd.service
    ```
 
-### Windows Docker Desktop with usbipd-win
-
-Use Docker Desktop in Linux-container mode with the WSL 2 backend. Enable
-Docker Desktop's WSL integration for the Linux distribution from which Compose
-will be run. Run the Compose command **inside that WSL distribution**, so
-`/dev/bus/usb` is the Linux device tree seen by Docker. The repository
-checkout must also live on the WSL ext4 filesystem (e.g. `~/SealForge`), not
-on a Windows drive (`/mnt/c/...`) — the USB device mapping and Compose
-relative mounts are resolved from the Linux side.
-
-1. In an elevated PowerShell window, install `usbipd-win`, identify the token,
-   and bind it once:
-
-   ```powershell
-   winget install --interactive --exact dorssel.usbipd-win
-   usbipd list
-   usbipd bind --busid <BUSID>
-   ```
-
-2. Attach the bound device to WSL 2. This command does not require elevation
-   after the one-time bind. The attach targets the *default* WSL distribution;
-   if your Docker-integrated distro is not the default, name it explicitly:
-
-   ```powershell
-   usbipd attach --wsl --busid <BUSID>
-   usbipd attach --wsl --distro Ubuntu --busid <BUSID>   # non-default distro
-   usbipd list
-   ```
-
-   While attached, Windows cannot use the device. The bind is persistent, but
-   the attach must be repeated after reboot or a physical detach.
-
-3. Enter the Docker-integrated WSL distribution and verify the device. The
-   default PKCS#11 module is OpenSC (`opensc-pkcs11.so`), already installed
-   inside the worker image — leave `PKCS11_MODULE` **unset** in `.env`. Only a
-   vendor-specific module needs configuration: place the `.so` in `./pkcs11/`
-   and set `PKCS11_MODULE=/usr/lib/pkcs11/<vendor>.so` (see the Linux host
-   procedure, step 3). A Windows `.dll` is never usable here.
-
-   ```powershell
-   wsl -d Ubuntu
-   ```
-
-   ```bash
-   lsusb
-   test -d /dev/bus/usb
-   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
-   tests/ci/smoke-test-usb-token.sh
-   ```
-
-4. To return the token to Windows:
-
-   ```powershell
-   usbipd detach --busid <BUSID>
-   ```
-
-The official Microsoft procedure is documented at
-[Connect USB devices under WSL](https://learn.microsoft.com/windows/wsl/connect-usb).
-Docker Desktop's related USB/IP model is documented at
-[USB/IP support](https://docs.docker.com/desktop/features/usbip/).
-
 ### Production images
 
 Keep the USB override last so its explicit profile reset activates pcscd, while
@@ -536,7 +430,7 @@ merged security contract and confirm that production services contain no local
 ### Hot-plug behavior
 
 The directory-level device mapping and major-189 cgroup rule survive changing
-USB minor numbers. Reattach the token at the host/WSL layer first.
+USB minor numbers. Reattach the token at the host layer first.
 
 **Bounded direct pcscd restart (primary):** USB reader reattachment is recovered by
 restarting only the running `sealforge-pcscd` container. The host udev/systemd
@@ -643,9 +537,8 @@ Compose command for physical-token deployments.
 
 ### USB troubleshooting
 
-- **`/dev/bus/usb` does not exist:** on Windows, repeat `usbipd attach --wsl`
-  and verify with `lsusb` inside the same WSL distribution. On Linux, verify the
-  host detects the device before starting Compose.
+- **`/dev/bus/usb` does not exist:** verify the host detects the device
+  (`lsusb`) before starting Compose.
 - **pcscd sidecar is unhealthy:** inspect
   `docker compose -f docker-compose.yml -f docker-compose.usb.yml logs --tail 100 sealforge-pcscd`.
   The health check requires `/run/pcscd/pcscd.comm`.
@@ -666,7 +559,6 @@ Compose command for physical-token deployments.
 
 ### Upstream References
 
-- [Microsoft: Connect USB devices under WSL](https://learn.microsoft.com/windows/wsl/connect-usb)
 - [Docker Compose: `devices` and `device_cgroup_rules`](https://docs.docker.com/reference/compose-file/services/#devices)
 - [Docker Engine: runtime privilege and Linux devices](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
 - [pcsc-lite `pcscd(8)`](https://manpages.debian.org/bookworm/pcscd/pcscd.8.en.html)

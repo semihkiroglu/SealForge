@@ -14,8 +14,7 @@ set -euo pipefail
 #
 # Unlike tests/ci/smoke-test-usb-token.sh (PIN-free, stack must already be
 # running), this script:
-#   1. verifies host USB visibility (lsusb; usbipd-win prerequisite is
-#      documented, and the check skips gracefully when lsusb is absent),
+#   1. verifies host USB visibility (lsusb),
 #   2. starts the stack with docker compose (USB override),
 #   3. waits for the worker status API to report a detected token,
 #   4. verifies the worker hardening contract (non-privileged, UID 1654),
@@ -57,10 +56,7 @@ Environment (from .env or the shell):
                      certificate label discovered on the token.
 
 The script must be run from the repository/deployment root (where the
-docker-compose files live). On Windows, run it inside the Docker-integrated
-WSL 2 distribution after `usbipd attach --wsl` — or use the one-command
-PowerShell wrapper tests/ci/smoke-test-physical-token.ps1, which performs
-the attach, runs this script in WSL, and optionally detaches afterwards.
+docker-compose files live).
 EOF
 }
 
@@ -229,9 +225,6 @@ pass "sample file present: $test_file"
 printf '%s\n' "== Step 2: Host USB visibility =="
 
 if [ ! -d /dev/bus/usb ]; then
-    if uname -r | grep -qi microsoft; then
-        die "/dev/bus/usb is absent in this WSL 2 distribution. Attach the token first: 'usbipd attach --wsl --busid <BUSID>' (see docs/physical-token-smoke-test.md)."
-    fi
     die "/dev/bus/usb is absent; attach the physical token to the host first."
 fi
 pass "USB character-device tree present (/dev/bus/usb)"
@@ -249,9 +242,9 @@ if command -v lsusb >/dev/null 2>&1; then
         printf '%s\n' "  (set TOKEN_USB_MATCH to auto-verify the token in lsusb; the script is vendor-neutral by default)"
     fi
 else
-    # Windows/WSL hosts without usbutils: skip gracefully, the PKCS#11 probe
-    # below is the authoritative token check.
-    warn "lsusb is not installed — skipping host visibility auto-check (usbipd-win prerequisite documented in docs/physical-token-smoke-test.md)"
+    # Hosts without usbutils: skip gracefully, the PKCS#11 probe below is
+    # the authoritative token check.
+    warn "lsusb is not installed — skipping host visibility auto-check"
 fi
 
 # ── Step 3: Start the stack ────────────────────────────────────────────
