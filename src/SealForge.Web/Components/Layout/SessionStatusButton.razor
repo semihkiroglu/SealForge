@@ -125,6 +125,7 @@
     private IDialogReference? _activeDialog;
     private bool _idleDialogOpen;
     private bool _absoluteDialogOpen;
+    private bool _absoluteDialogDismissed;
     private DateTimeOffset _lastIdleDeadline;
 
     // ── MFA re-verification modal state (Part 3/3) ──
@@ -255,11 +256,19 @@
         // Already have a dialog open — don't open another
         if (_activeDialog is not null) return;
 
-        // ── Absolute warning: ≤ 5 min, no exception ──
+        // ── Absolute warning: ≤ 5 min, no exception — but the user may
+        // dismiss it once per session and keep working; the deadline is
+        // NOT extended and the automatic sign-out at 00:00 still runs. ──
         if (absoluteRemaining > 0 && absoluteRemaining <= AbsoluteWarningThresholdSeconds)
         {
-            await ShowAbsoluteDialogAsync(absoluteRemaining);
-            return;
+            if (!_absoluteDialogDismissed)
+            {
+                await ShowAbsoluteDialogAsync(absoluteRemaining);
+                return;
+            }
+
+            // Dismissed: fall through — the idle warning (if it ever applies)
+            // still works on its own schedule.
         }
 
         // ── Idle warning: ≤ 1 min, BUT only when absolute > 60s (no idle window below 60s) ──
@@ -313,6 +322,13 @@
         {
             [nameof(AbsoluteWarningDialog.InitialSeconds)] = absoluteSeconds,
             [nameof(AbsoluteWarningDialog.OnSignOut)] = () => SignOutAsync(),
+            [nameof(AbsoluteWarningDialog.OnDismiss)] = () =>
+            {
+                // User consciously dismissed the warning — never re-open it
+                // for this session (the absolute deadline cannot move).
+                _absoluteDialogDismissed = true;
+                return Task.CompletedTask;
+            },
         };
 
         var options = new DialogOptions
