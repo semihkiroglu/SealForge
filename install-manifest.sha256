@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-eda1d277c8256ba8b979d2d947c46057a724755cc617d0ac91f6f70e040b9e09  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+a94c666b5d5c22852952950c9767e4d81dc1003ac8b67e2889db6021c616ef5e  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -39,7 +39,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deplo
 81ff7b6612eddbd0a9d453489a2e3326dff115f995c2eb127484c2b8754f78d1  0640  f  deploy/scripts/pcscd-hotplug-rescan
 4600adf479afbacc48eaea651a45312a0c10ef8a3a72f9ac10e97680cd2c3669  0750  f  deploy/scripts/resolve-opensc-module.sh
 ed9fafbf4c29537b72ee64e828f71d48612a1542b9e63ceb253ff8c5e8ce0383  0750  f  deploy/scripts/sealforge-hotplug-install.sh
-ef27dfe50ddbc82c257a71fd7c7d7563ec1caa1417be12b4165f7b7d42dd796e  0750  f  deploy/scripts/verify-production-images.sh
+ea856a7dc00f2ed9ad4ccecae17bc0e3cd8cb176dd062aada3acd43f2b8bd9db  0750  f  deploy/scripts/verify-production-images.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/systemd
 33e960c5a905c5fe989e10cd7944a97f330ca37a946eebd371a9b0c752b8bb9f  0640  f  deploy/systemd/sealforge-pcscd-hotplug.service
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/udev
