@@ -112,6 +112,78 @@ public sealed class WorkerTokenHealthCheckTests
         Assert.DoesNotContain("signingReadiness", result.Data.Keys);
     }
 
+    [Fact]
+    public async Task CheckHealthAsync_TokenSlotsSuccess_PopulatesLoadedLibraries()
+    {
+        var status = UiTestData.DetectedToken();
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries:
+            [
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/opensc-pkcs11.so",
+                    Pkcs11LibraryLoadStatus.Loaded,
+                    null,
+                    null),
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/softhsm2.so",
+                    Pkcs11LibraryLoadStatus.Missing,
+                    Pkcs11ModuleFailureCode.FileNotFound,
+                    "PKCS#11 module not found.")
+            ],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable);
+        using var client = new HttpClient(new StatusAndSlotsHandler(status, slots));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        // Composite status is unaffected by the informational token-slots data.
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+
+        var libraries = Assert.IsType<List<Dictionary<string, object>>>(result.Data["loadedLibraries"]);
+        Assert.Equal(2, libraries.Count);
+
+        Assert.Equal("/usr/lib/pkcs11/opensc-pkcs11.so", libraries[0]["path"]);
+        Assert.Equal("Loaded", libraries[0]["status"]);
+        Assert.Equal(string.Empty, libraries[0]["failureCode"]);
+        Assert.Equal(string.Empty, libraries[0]["reason"]);
+
+        Assert.Equal("/usr/lib/pkcs11/softhsm2.so", libraries[1]["path"]);
+        Assert.Equal("Missing", libraries[1]["status"]);
+        Assert.Equal("FileNotFound", libraries[1]["failureCode"]);
+        Assert.Equal("PKCS#11 module not found.", libraries[1]["reason"]);
+
+        Assert.Equal("Reachable", result.Data["pcscDiagnostic"]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_TokenSlotsFailure_OmitsLoadedLibrariesAndKeepsStatus()
+    {
+        var status = UiTestData.DetectedToken();
+        using var client = new HttpClient(
+            new StatusAndSlotsHandler(status, slots: null, slotsStatus: HttpStatusCode.ServiceUnavailable));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.DoesNotContain("loadedLibraries", result.Data.Keys);
+        Assert.DoesNotContain("pcscDiagnostic", result.Data.Keys);
+    }
+
     private sealed class StubHttpClientFactory : IHttpClientFactory
     {
         private readonly HttpClient _client;
@@ -137,6 +209,12 @@ public sealed class WorkerTokenHealthCheckTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            // Token-slots is informational — old workers do not serve it.
+            if (request.RequestUri?.AbsolutePath == "/api/v1/token-slots")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+
             Assert.Equal("/api/v1/token-status", request.RequestUri?.AbsolutePath);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -158,10 +236,57 @@ public sealed class WorkerTokenHealthCheckTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            // Token-slots is informational — old workers do not serve it.
+            if (request.RequestUri?.AbsolutePath == "/api/v1/token-slots")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            }
+
             Assert.Equal("/api/v1/token-status", request.RequestUri?.AbsolutePath);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(_payload, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    private sealed class StatusAndSlotsHandler : HttpMessageHandler
+    {
+        private readonly HardwareTokenStatusResponse _status;
+        private readonly TokenSlotsResponse? _slots;
+        private readonly HttpStatusCode _slotsStatus;
+
+        public StatusAndSlotsHandler(
+            HardwareTokenStatusResponse status,
+            TokenSlotsResponse? slots,
+            HttpStatusCode slotsStatus = HttpStatusCode.OK)
+        {
+            _status = status;
+            _slots = slots;
+            _slotsStatus = slotsStatus;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/token-slots")
+            {
+                if (_slots is null)
+                {
+                    return Task.FromResult(new HttpResponseMessage(_slotsStatus));
+                }
+
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(_slots)
+                });
+            }
+
+            Assert.Equal("/api/v1/token-status", request.RequestUri?.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(_status)
             });
         }
     }

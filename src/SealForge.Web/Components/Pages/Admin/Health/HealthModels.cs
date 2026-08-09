@@ -1,4 +1,5 @@
 // Health page shared models — used by Index.razor and HealthCardDetailsDialog.razor
+using MudBlazor;
 
 namespace SealForge.Web.Components.Pages.Admin.Health;
 
@@ -12,8 +13,20 @@ public sealed record HealthVolumeMetric(
 public sealed record DetailItem(
     string Label,
     string Value,
-    string? SecondaryText = null);
+    string? SecondaryText = null,
+    bool ValueIsCode = false,
+    Color? ValueColor = null);
 
 public sealed record LockedInstanceDetail(
     string DisplayName,
     string LockedAt);
+
+/// <summary>
+/// One PKCS#11 library entry from the worker's token-slots inventory,
+/// surfaced on the Health page "PKCS#11 modules" card and details dialog.
+/// </summary>
+public sealed record ModuleLibraryDetail(
+    string Path,
+    string Status,
+    string FailureCode,
+    string Reason);

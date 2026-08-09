@@ -58,7 +58,11 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
                     workerStatusApiUrl);
             }
 
-            return DeriveStatus(status, workerStatusApiUrl);
+            // Token-slots is purely informational for the health page. A failure
+            // must never degrade the token entry status — it only omits the
+            // loadedLibraries key so the UI can render "Unavailable".
+            var slots = await TryFetchTokenSlotsAsync(client, workerStatusApiUrl, cancellationToken);
+            return DeriveStatus(status, workerStatusApiUrl, slots);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -72,9 +76,38 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
         }
     }
 
+    private static async Task<TokenSlotsResponse?> TryFetchTokenSlotsAsync(
+        HttpClient client,
+        string workerStatusApiUrl,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                new Uri(new Uri(workerStatusApiUrl), "api/v1/token-slots"));
+            using var response = await client.SendAsync(request, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            return await response.Content
+                .ReadFromJsonAsync<TokenSlotsResponse>(cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static HealthCheckResult DeriveStatus(
         HardwareTokenStatusResponse status,
-        string workerStatusApiUrl)
+        string workerStatusApiUrl,
+        TokenSlotsResponse? slots = null)
     {
         var issues = new List<string>();
         var data = new Dictionary<string, object>
@@ -197,6 +230,26 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
         {
             data["jsignAvailable"] = tools.JsignAvailable;
             data["verificationAvailable"] = tools.VerificationAvailable;
+        }
+
+        // Multi-library PKCS#11 inventory (informational only — never affects
+        // the composite status above).
+        if (slots is not null)
+        {
+            var libraries = new List<Dictionary<string, object>>();
+            foreach (var library in slots.LoadedLibraries)
+            {
+                libraries.Add(new Dictionary<string, object>
+                {
+                    ["path"] = library.SourceLib,
+                    ["status"] = library.Status.ToString(),
+                    ["failureCode"] = library.FailureCode?.ToString() ?? string.Empty,
+                    ["reason"] = library.Message ?? string.Empty
+                });
+            }
+
+            data["loadedLibraries"] = libraries;
+            data["pcscDiagnostic"] = slots.PcscDiagnostic?.ToString() ?? string.Empty;
         }
 
         if (issues.Count > 0)

@@ -35,7 +35,14 @@
                     {
                         <div>
                             <span>@item.Label</span>
-                            <strong>@(string.IsNullOrWhiteSpace(item.Value) ? "None" : item.Value)</strong>
+                            @if (item.ValueIsCode)
+                            {
+                                <code class="sf-health-detail-code">@(string.IsNullOrWhiteSpace(item.Value) ? "None" : item.Value)</code>
+                            }
+                            else
+                            {
+                                <strong class="@GetDetailValueClass(item.ValueColor)">@(string.IsNullOrWhiteSpace(item.Value) ? "None" : item.Value)</strong>
+                            }
                             @if (!string.IsNullOrWhiteSpace(item.SecondaryText))
                             {
                                 <small class="sf-health-detail-secondary">@item.SecondaryText</small>
@@ -148,4 +155,12 @@
             ? "sf-health-volume--warning"
             : "sf-health-volume--healthy";
     }
+
+    private static string GetDetailValueClass(Color? color) => color switch
+    {
+        Color.Success => "sf-health-detail-value--success",
+        Color.Warning => "sf-health-detail-value--warning",
+        Color.Error => "sf-health-detail-value--error",
+        _ => string.Empty
+    };
 }
