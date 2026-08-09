@@ -40,7 +40,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$VERSION" ]] || { printf '%s\n' 'ERROR: --version is required (release version must be explicit, never inferred).' >&2; exit 1; }
-[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
+[[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z-]*(\.[0-9A-Za-z][0-9A-Za-z-]*)*)?$ ]] \
     || { printf 'ERROR: invalid release version: %s\n' "$VERSION" >&2; exit 1; }
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/dist/release}"
 
@@ -54,6 +54,8 @@ if [[ "$CHECK_ONLY" != true ]]; then
     [[ -n "$SIGNING_KEY" && -f "$SIGNING_KEY" ]] \
         || { printf '%s\n' 'ERROR: --signing-key is required for a signed release.' >&2; exit 1; }
     command -v minisign >/dev/null 2>&1 || { printf '%s\n' 'ERROR: minisign is required for a signed release.' >&2; exit 1; }
+    [[ "$ALLOW_DIRTY" != true ]] \
+        || { printf '%s\n' 'ERROR: --allow-dirty is forbidden for a signed release; signing must happen on a clean verified tree.' >&2; exit 1; }
 fi
 
 verify_release_tag() {
@@ -66,8 +68,8 @@ verify_release_tag() {
         || { printf 'ERROR: release tag must be annotated and signed: %s\n' "$VERSION" >&2; exit 1; }
     tag_commit="$(git rev-parse "refs/tags/$VERSION^{commit}")"
     head_commit="$(git rev-parse HEAD)"
-    git merge-base --is-ancestor "$tag_commit" "$head_commit" \
-        || { printf 'ERROR: release tag %s is not an ancestor of HEAD %s\n' "$VERSION" "$head_commit" >&2; exit 1; }
+    [[ "$tag_commit" == "$head_commit" ]] \
+        || { printf 'ERROR: release tag %s must point exactly at HEAD %s (stale tags must not be signed)\n' "$VERSION" "$head_commit" >&2; exit 1; }
     status_output="$(git verify-tag --raw "$VERSION" 2>&1)" \
         || { printf 'ERROR: release tag signature verification failed: %s\n' "$VERSION" >&2; printf '%s\n' "$status_output" >&2; exit 1; }
     actual_fingerprint="$(printf '%s\n' "$status_output" | python3 -c '
@@ -222,6 +224,9 @@ PY
 if [[ -f "$ROOT/install-manifest.sha256" ]]; then
     cmp -s "$ROOT/install-manifest.sha256" "$manifest" \
         || { printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2; exit 1; }
+else
+    printf '%s\n' 'ERROR: checked-in install-manifest.sha256 is missing; a release cannot be bound to an absent manifest.' >&2
+    exit 1
 fi
 
 if [[ "$CHECK_ONLY" != true ]]; then
