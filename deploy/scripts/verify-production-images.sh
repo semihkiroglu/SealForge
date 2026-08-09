@@ -51,9 +51,9 @@ inspect_image() {
         fail "could not inspect $reference; run docker login docker.io and verify the protected release register"
     fi
     printf '%s\n' "$output"
-    printf '%s\n' "$output" | grep -F "Digest: sha256:${digest}" >/dev/null \
+    printf '%s\n' "$output" | tr -s ' ' | grep -F "Digest: sha256:${digest}" >/dev/null \
         || fail "registry digest does not match the protected release register for $reference"
-    printf '%s\n' "$output" | grep -F 'Platform: linux/arm64' >/dev/null \
+    printf '%s\n' "$output" | tr -s ' ' | grep -F 'Platform: linux/arm64' >/dev/null \
         || fail "$reference does not publish the registered linux/arm64 platform"
     pass "$component image index and linux/arm64 manifest verified"
 }
