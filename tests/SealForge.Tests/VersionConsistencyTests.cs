@@ -89,7 +89,7 @@ public class VersionConsistencyTests
         Assert.True(File.Exists(path), "docs/deployment-docker-compose.md must exist");
         var content = File.ReadAllText(path);
 
-        Assert.Contains("SEALFORGE_IMAGE_VERSION is mandatory in production mode", content);
+        Assert.Contains("`SEALFORGE_IMAGE_VERSION` is mandatory in production mode", content);
         Assert.Contains("SEALFORGE_WEB_IMAGE_DIGEST", content);
     }
 
