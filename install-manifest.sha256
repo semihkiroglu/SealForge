@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-8efd63878864966223c4035816e6fd2218405a0f26039552ac1d1850889e25ac  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+36d0847d74e49bd05a53b27a4ab23624fbb98e3ef1ffbdad5fcc363d071d7860  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -13,7 +13,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .gith
 af93c8e6f5a5a8c5e65d655316d35a0bcd0842d01201eee3afae79ac8d6c3230  0640  f  .github/workflows/release.yml
 c5db9a964b9777dfdbc38bd7c446b6af8dbbe4156df352667a5b6d22883fdd3f  0640  f  .github/workflows/test.yml
 1d1dfdf3aae7264cf47f21492f69356d785184a21b5df4b6b2b3166cb50c2d01  0640  f  .gitignore
-78cd631516767d988294ee5ab48b10732411d8fef50585fc108a4337a61edb7a  0640  f  CHANGELOG.md
+87635e61dfbde8092c5d2e7a1324254e6f15a51f7d2731484313b63a664adf9b  0640  f  CHANGELOG.md
 3561a5af2dd226b5713a3ed4245d4171d283c0dbe57d3736e2f4eaee5a797ccb  0640  f  Directory.Build.props
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  0640  f  LICENSE
 530e015d451a9ac9394a818695a12cd5cf67e310c39065e1130622396ad003c4  0640  f  NOTICE
@@ -259,9 +259,9 @@ f3f430b6d053482faac3c1e53407115d55b939f5369cd2943ef8a3e0d7e14b65  0640  f  src/S
 a7e0df07789cb9fd0cc8b5cc8aefbb1eff506b49b34eef13b7e91d7aaa427b0c  0640  f  src/SealForge.Web/Components/Layout/ReconnectModal.razor.css
 4f0a1d17f872a0807b19a5a63b6de45f8a1d5c4dfb422b83448ebabd67a7f7f3  0640  f  src/SealForge.Web/Components/Layout/ReconnectModal.razor.js
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Layout/SessionDialogs
-82f64b3eccf4bc13eb94c8133b6324e7328959993a44e52e44ebf26d71163931  0640  f  src/SealForge.Web/Components/Layout/SessionDialogs/AbsoluteWarningDialog.razor
+f2f598025b5f34b25baf690bba04b3848b556357f045ee9f409cad3000929220  0640  f  src/SealForge.Web/Components/Layout/SessionDialogs/AbsoluteWarningDialog.razor
 c43f4809b1737e7fc360eccdd64ce93e48d842d39e7f07f31ae87920805803fc  0640  f  src/SealForge.Web/Components/Layout/SessionDialogs/IdleWarningDialog.razor
-f8e6828f850683c188fcc5f7b3975059f6dc119266ddae1afd77bb665f125d5d  0640  f  src/SealForge.Web/Components/Layout/SessionStatusButton.razor
+0d732e177d41b24f5cbf5fa4ec89d63485fef5af58dbebdc07988f6edd2755c3  0640  f  src/SealForge.Web/Components/Layout/SessionStatusButton.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages
 541568600b8113b96aaaf41ae6f1570e8ec00abccc61060805c00a17aff17a28  0640  f  src/SealForge.Web/Components/Pages/AccessDenied.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin
