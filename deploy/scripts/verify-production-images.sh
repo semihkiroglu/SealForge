@@ -22,23 +22,20 @@ pass() {
 
 is_strict_semver() {
     local value="$1"
-    local build=""
     local prerelease=""
     local number
     local identifier
+    local docker_tag
 
     [[ "$value" == v* ]] || return 1
-    value="${value#v}"
 
-    if [[ "$value" == *+* ]]; then
-        [[ "$value" != *+*+* ]] || return 1
-        build="${value#*+}"
-        value="${value%%+*}"
-        [[ -n "$build" && "$build" != .* && "$build" != *. && "$build" != *..* ]] || return 1
-        while IFS= read -r identifier; do
-            [[ "$identifier" =~ ^[0-9A-Za-z-]+$ ]] || return 1
-        done < <(printf '%s\n' "$build" | tr '.' '\n')
-    fi
+    # Release tags are used verbatim in Docker references below. Accept only
+    # the intersection of official SemVer and Docker tag grammar: SemVer
+    # build metadata (+...) is valid SemVer but invalid in a Docker tag.
+    [[ "$value" != *+* ]] || return 1
+    docker_tag="worker-jsign-${value}"
+    [[ "$docker_tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || return 1
+    value="${value#v}"
 
     if [[ "$value" == *-* ]]; then
         prerelease="${value#*-}"
@@ -46,8 +43,7 @@ is_strict_semver() {
         [[ -n "$prerelease" && "$prerelease" != .* && "$prerelease" != *. && "$prerelease" != *..* ]] || return 1
         while IFS= read -r identifier; do
             [[ "$identifier" =~ ^[0-9A-Za-z-]+$ ]] || return 1
-            # Reject empty-looking hyphen-only identifiers and numeric leading zeros.
-            [[ "$identifier" =~ [0-9A-Za-z] ]] || return 1
+            # SemVer permits a lone hyphen as a non-numeric prerelease identifier.
             if [[ "$identifier" =~ ^[0-9]+$ && "$identifier" != 0 && "$identifier" == 0* ]]; then
                 return 1
             fi
@@ -76,8 +72,9 @@ inspect_image() {
     local digest_var="SEALFORGE_${component^^}_IMAGE_DIGEST"
     local digest="${!digest_var:-}"
     local tag_reference=""
-    local output
-    local actual_digest
+    local output=""
+    local formatted_digest=""
+    local actual_digest=""
     local platform_count=0
     local platform
 
@@ -91,24 +88,46 @@ inspect_image() {
         *) fail "unknown production image component: $component" ;;
     esac
 
-    if ! output="$(docker buildx imagetools inspect "$tag_reference" 2>&1)"; then
-        printf '%s\n' "$output" >&2
-        fail "could not inspect $tag_reference; run docker login docker.io and verify the protected release register"
+    if formatted_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$tag_reference" 2>/dev/null)"; then
+        [[ "$formatted_digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
+            || fail "registry inspection returned a non-canonical image index digest for $tag_reference"
+        actual_digest="${formatted_digest#sha256:}"
+    else
+        if ! output="$(docker buildx imagetools inspect "$tag_reference" 2>&1)"; then
+            printf '%s\n' "$output" >&2
+            fail "could not inspect $tag_reference; run docker login docker.io and verify the protected release register"
+        fi
+        if ! actual_digest="$(printf '%s\n' "$output" | awk '
+            BEGIN { count = 0; invalid = 0 }
+            /Digest:/ {
+                if ($0 ~ /^Digest:[[:space:]]+sha256:[0-9a-f]{64}[[:space:]]*$/) {
+                    count++
+                    value = $0
+                    sub(/^Digest:[[:space:]]+sha256:/, "", value)
+                    sub(/[[:space:]]*$/, "", value)
+                } else {
+                    invalid = 1
+                }
+            }
+            END {
+                if (count != 1 || invalid) exit 1
+                print value
+            }
+        ')"; then
+            fail "registry inspection did not return exactly one top-level sha256 image index digest for $tag_reference"
+        fi
+        [[ "$actual_digest" =~ ^[0-9a-f]{64}$ ]] \
+            || fail "registry inspection did not return a valid top-level image index digest for $tag_reference"
+    fi
+
+    if [[ -z "$output" ]]; then
+        if ! output="$(docker buildx imagetools inspect "$tag_reference" 2>&1)"; then
+            printf '%s\n' "$output" >&2
+            fail "could not inspect $tag_reference; run docker login docker.io and verify the protected release register"
+        fi
     fi
     printf '%s\n' "$output"
 
-    actual_digest="$(printf '%s\n' "$output" | awk '
-        $1 == "Digest:" {
-            value = $2
-            sub(/^sha256:/, "", value)
-            if (value ~ /^[0-9a-f]+$/ && length(value) == 64) {
-                print value
-                exit
-            }
-        }
-    ')"
-    [[ "$actual_digest" =~ ^[0-9a-f]{64}$ ]] \
-        || fail "registry inspection did not return a valid top-level image index digest for $tag_reference"
     [[ "$actual_digest" == "$digest" ]] \
         || fail "registry digest does not match the protected release register for $tag_reference"
 

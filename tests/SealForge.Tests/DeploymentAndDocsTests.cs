@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Reflection;
 using YamlDotNet.Serialization;
 
@@ -715,96 +716,142 @@ public class DockerHubWorkflowTests
     private string ReadAllWorkflows()
         => string.Join("\n", WorkflowPaths().Select(File.ReadAllText));
 
+    private static Dictionary<object, object> ParseWorkflow(string content)
+    {
+        var deserializer = new DeserializerBuilder().Build();
+        return deserializer.Deserialize<Dictionary<object, object>>(content)
+            ?? new Dictionary<object, object>();
+    }
+
+    private static bool IsYamlKey(object? key, string expected)
+    {
+        if (string.Equals(key?.ToString(), expected, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Some YAML 1.1 resolvers expose an unquoted `on` key as boolean true.
+        return expected.Equals("on", StringComparison.Ordinal) && key is bool booleanKey && booleanKey;
+    }
+
+    private static bool TryGetMappingValue(object? node, string key, out object? value)
+    {
+        value = null;
+        if (node is not IDictionary mapping)
+            return false;
+
+        foreach (DictionaryEntry entry in mapping)
+        {
+            if (IsYamlKey(entry.Key, key))
+            {
+                value = entry.Value;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasMappingKey(object? node, string key)
+        => TryGetMappingValue(node, key, out _);
+
+    private static bool IsTagCapablePushTrigger(object? triggerNode)
+    {
+        if (triggerNode is string scalar)
+            return scalar.Equals("push", StringComparison.OrdinalIgnoreCase);
+
+        if (triggerNode is IDictionary)
+        {
+            if (!TryGetMappingValue(triggerNode, "push", out var pushConfig))
+                return false;
+
+            // `push:` without filters, including an aliased/null value, fires for tags.
+            if (pushConfig is null)
+                return true;
+
+            var hasBranchFilter = HasMappingKey(pushConfig, "branches") ||
+                HasMappingKey(pushConfig, "branches-ignore");
+            var hasTagFilter = HasMappingKey(pushConfig, "tags") ||
+                HasMappingKey(pushConfig, "tags-ignore");
+
+            // A push trigger constrained only by branches cannot receive tag pushes.
+            return hasTagFilter || !hasBranchFilter;
+        }
+
+        if (triggerNode is IEnumerable sequence)
+        {
+            foreach (var item in sequence)
+            {
+                if (IsTagCapablePushTrigger(item))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool HasTagCapablePushTrigger(string content)
     {
-        var lines = content.Replace("\r\n", "\n").Split('\n');
-        for (var i = 0; i < lines.Length; i++)
+        var workflow = ParseWorkflow(content);
+        return TryGetMappingValue(workflow, "on", out var triggerNode) &&
+            IsTagCapablePushTrigger(triggerNode);
+    }
+
+    private static IEnumerable<string> EnumerateYamlText(object? node)
+    {
+        if (node is null)
+            yield break;
+
+        if (node is string scalar)
         {
-            if (lines[i].Length != lines[i].TrimStart().Length)
-                continue;
+            yield return scalar;
+            yield break;
+        }
 
-            var onMatch = System.Text.RegularExpressions.Regex.Match(
-                lines[i],
-                @"^on\s*:\s*(?<value>.*)$",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-            if (!onMatch.Success)
-                continue;
-
-            var onValue = onMatch.Groups["value"].Value.Trim();
-            if (onValue.Length > 0)
+        if (node is IDictionary mapping)
+        {
+            foreach (DictionaryEntry entry in mapping)
             {
-                if (onValue.Contains("push:", StringComparison.Ordinal))
-                {
-                    var inlinePush = System.Text.RegularExpressions.Regex.Match(
-                        onValue,
-                        @"push\s*:\s*\{(?<config>[^{}]*)\}",
-                        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-                    if (inlinePush.Success)
-                    {
-                        var config = inlinePush.Groups["config"].Value;
-                        if (config.Contains("tags-ignore:", StringComparison.Ordinal) ||
-                            config.Contains("tags:", StringComparison.Ordinal))
-                            return true;
-                        if (config.Contains("branches:", StringComparison.Ordinal))
-                            return false;
-                    }
-
-                    return true;
-                }
-
-                if (onValue.Equals("push", StringComparison.Ordinal) ||
-                    onValue.Contains("push", StringComparison.Ordinal))
-                    return true;
-
-                continue;
+                foreach (var text in EnumerateYamlText(entry.Key))
+                    yield return text;
+                foreach (var text in EnumerateYamlText(entry.Value))
+                    yield return text;
             }
 
-            for (var j = i + 1; j < lines.Length; j++)
+            yield break;
+        }
+
+        if (node is IEnumerable sequence)
+        {
+            foreach (var item in sequence)
             {
-                if (string.IsNullOrWhiteSpace(lines[j]) || lines[j].TrimStart().StartsWith("#", StringComparison.Ordinal))
-                    continue;
-
-                if (lines[j].Length == lines[j].TrimStart().Length)
-                    break;
-
-                var pushMatch = System.Text.RegularExpressions.Regex.Match(
-                    lines[j],
-                    @"^(?<indent>\s+)push\s*:\s*(?<value>.*)$",
-                    System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-                if (!pushMatch.Success)
-                    continue;
-
-                var pushValue = pushMatch.Groups["value"].Value.Trim();
-                var pushIndent = pushMatch.Groups["indent"].Value.Length;
-                var hasBranchesFilter = pushValue.Contains("branches:", StringComparison.Ordinal) ||
-                    pushValue.Contains("branches-ignore:", StringComparison.Ordinal);
-                var hasTagsFilter = pushValue.Contains("tags:", StringComparison.Ordinal);
-                var hasTagsIgnoreFilter = pushValue.Contains("tags-ignore:", StringComparison.Ordinal);
-
-                for (var k = j + 1; k < lines.Length; k++)
-                {
-                    if (string.IsNullOrWhiteSpace(lines[k]) || lines[k].TrimStart().StartsWith("#", StringComparison.Ordinal))
-                        continue;
-
-                    var childIndent = lines[k].Length - lines[k].TrimStart().Length;
-                    if (childIndent <= pushIndent)
-                        break;
-
-                    var child = lines[k].TrimStart();
-                    hasBranchesFilter |= child.StartsWith("branches:", StringComparison.Ordinal) ||
-                        child.StartsWith("branches-ignore:", StringComparison.Ordinal);
-                    hasTagsFilter |= child.StartsWith("tags:", StringComparison.Ordinal);
-                    hasTagsIgnoreFilter |= child.StartsWith("tags-ignore:", StringComparison.Ordinal);
-                }
-
-                if (hasTagsFilter)
-                    return true;
-                if (hasTagsIgnoreFilter)
-                    return true;
-                return !hasBranchesFilter;
+                foreach (var text in EnumerateYamlText(item))
+                    yield return text;
             }
 
-            return false;
+            yield break;
+        }
+
+        yield return node.ToString() ?? string.Empty;
+    }
+
+    private static bool ContainsYamlKey(object? node, string expected)
+    {
+        if (node is IDictionary mapping)
+        {
+            foreach (DictionaryEntry entry in mapping)
+            {
+                if (IsYamlKey(entry.Key, expected) || ContainsYamlKey(entry.Value, expected))
+                    return true;
+                if (ContainsYamlKey(entry.Key, expected))
+                    return true;
+            }
+        }
+        else if (node is IEnumerable sequence && node is not string)
+        {
+            foreach (var item in sequence)
+            {
+                if (ContainsYamlKey(item, expected))
+                    return true;
+            }
         }
 
         return false;
@@ -812,24 +859,40 @@ public class DockerHubWorkflowTests
 
     private static string[] TagControlledCredentialReferences(string content)
     {
-        if (!HasTagCapablePushTrigger(content))
+        var workflow = ParseWorkflow(content);
+        if (!TryGetMappingValue(workflow, "on", out var triggerNode) ||
+            !IsTagCapablePushTrigger(triggerNode))
             return Array.Empty<string>();
 
         var markers = new[]
         {
             "secrets.",
+            "secrets[",
             "github.token",
+            "github[",
             "actions/checkout@",
             "docker/login-action",
             "docker/build-push-action",
             "docker push",
             "DOCKERHUB_USERNAME",
             "DOCKERHUB_TOKEN",
+            "REGISTRY_USERNAME",
+            "REGISTRY_PASSWORD",
+            "REGISTRY_TOKEN",
+            "REGISTRY_USER",
+            "REGISTRY_PAT",
+            "CR_PAT",
+            "GHCR_TOKEN",
         };
+        var values = EnumerateYamlText(workflow).ToArray();
+        var references = markers
+            .Where(marker => values.Any(value => value.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
 
-        return markers
-            .Where(marker => content.Contains(marker, StringComparison.Ordinal))
-            .ToArray();
+        if (ContainsYamlKey(workflow, "secrets"))
+            references.Add("secrets");
+
+        return references.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     [Fact]
@@ -938,6 +1001,48 @@ public class DockerHubWorkflowTests
     }
 
     [Fact]
+    public void Workflow_ParsedYamlHandlesAdversarialTriggersAndCredentialExpressions()
+    {
+        const string anchorAliasFixture = """
+            name: fixture
+            push_events: &push_events
+              push: {}
+            "on": *push_events
+            jobs:
+              publish:
+                steps:
+                  - uses: docker/build-push-action@v7
+                    env:
+                      TOKEN: ${{ secrets['DOCKERHUB_TOKEN'] }}
+                      GH_TOKEN: ${{ github['token'] }}
+            """;
+        Assert.True(HasTagCapablePushTrigger(anchorAliasFixture));
+        var anchorReferences = TagControlledCredentialReferences(anchorAliasFixture);
+        Assert.Contains("secrets[", anchorReferences);
+        Assert.Contains("github[", anchorReferences);
+        Assert.Contains("docker/build-push-action", anchorReferences);
+
+        const string quotedOnFixture = """
+            name: fixture
+            "on": { push: { tags-ignore: ["v*"] } }
+            """;
+        Assert.True(HasTagCapablePushTrigger(quotedOnFixture));
+
+        const string branchOnlyFlowFixture = "on: {push: {branches: [main]}}";
+        Assert.False(HasTagCapablePushTrigger(branchOnlyFlowFixture));
+
+        const string multilineFlowFixture = """
+            name: fixture
+            on: {
+              push: {
+                tags-ignore: ["v*"]
+              }
+            }
+            """;
+        Assert.True(HasTagCapablePushTrigger(multilineFlowFixture));
+    }
+
+    [Fact]
     public void Workflow_DispatchInputCannotReachShellSyntax()
     {
         var content = ReadAllWorkflows();
@@ -1024,7 +1129,171 @@ public class DockerHubWorkflowTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 9. Admin recovery — docs presence, command file, Program.cs handler
+// 9. Release builder — signed-mode manifest binding regression
+// ══════════════════════════════════════════════════════════════
+
+public class ReleaseBuilderContractTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    private static void MakeExecutable(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+            throw new PlatformNotSupportedException("The release-builder fixture requires Linux executable modes.");
+
+        File.SetUnixFileMode(
+            path,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+            UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+    }
+
+    private static void RunGit(string workingDirectory, params string[] arguments)
+    {
+        using var process = new System.Diagnostics.Process();
+        process.StartInfo = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "/usr/bin/git",
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in arguments)
+            process.StartInfo.ArgumentList.Add(argument);
+
+        Assert.True(process.Start(), "Fixture git process must start");
+        var standardOutput = process.StandardOutput.ReadToEnd();
+        var standardError = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(
+            process.ExitCode == 0,
+            $"git {string.Join(' ', arguments)} failed:\n{standardOutput}\n{standardError}");
+    }
+
+    [Fact]
+    public void ReleaseBuilder_SignedModeRejectsCheckedInManifestDriftBeforeSigning()
+    {
+        var sourceRoot = FindRepoRoot();
+        var fixtureRoot = Path.Combine(Path.GetTempPath(), $"sealforge-release-fixture-{Guid.NewGuid():N}");
+        var fakeBin = Path.Combine(Path.GetTempPath(), $"sealforge-release-tools-{Guid.NewGuid():N}");
+        var markerPath = Path.Combine(Path.GetTempPath(), $"sealforge-minisign-called-{Guid.NewGuid():N}");
+        const string version = "v9.9.9";
+        const string fingerprint = "0123456789ABCDEF0123456789ABCDEF01234567";
+
+        try
+        {
+            var ciDirectory = Path.Combine(fixtureRoot, "tests", "ci");
+            Directory.CreateDirectory(ciDirectory);
+            Directory.CreateDirectory(fakeBin);
+
+            var builderPath = Path.Combine(ciDirectory, "build-release.sh");
+            File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"), builderPath);
+            File.Copy(Path.Combine(sourceRoot, "install.sh"), Path.Combine(fixtureRoot, "install.sh"));
+            File.Copy(Path.Combine(sourceRoot, "uninstall.sh"), Path.Combine(fixtureRoot, "uninstall.sh"));
+            File.WriteAllText(
+                Path.Combine(fixtureRoot, "install-manifest.sha256"),
+                "# deliberately wrong checked-in manifest\n");
+            MakeExecutable(builderPath);
+
+            RunGit(fixtureRoot, "init");
+            RunGit(fixtureRoot, "config", "user.name", "SealForge fixture");
+            RunGit(fixtureRoot, "config", "user.email", "fixture@example.invalid");
+            RunGit(
+                fixtureRoot,
+                "add",
+                "tests/ci/build-release.sh",
+                "install.sh",
+                "uninstall.sh",
+                "install-manifest.sha256");
+            RunGit(fixtureRoot, "commit", "-m", "fixture release tree");
+            RunGit(fixtureRoot, "tag", "-a", version, "-m", "fixture release tag");
+
+            var fakeGitScript = """
+                #!/usr/bin/env bash
+                set -Eeuo pipefail
+                if [[ "${1:-}" == verify-tag ]]; then
+                    printf '%s\n' '[GNUPG:] VALIDSIG __FINGERPRINT__ 1 10 00 0 0 0 0 0 0 0'
+                    exit 0
+                fi
+                exec /usr/bin/git "$@"
+                """.Replace("__FINGERPRINT__", fingerprint, StringComparison.Ordinal);
+            File.WriteAllText(Path.Combine(fakeBin, "git"), fakeGitScript);
+            File.WriteAllText(
+                Path.Combine(fakeBin, "minisign"),
+                """
+                #!/usr/bin/env bash
+                set -Eeuo pipefail
+                : > "${MINISIGN_MARKER:?}"
+                exit 99
+                """);
+            File.WriteAllText(Path.Combine(fakeBin, "fixture-signing.key"), "fixture-key\n");
+            MakeExecutable(Path.Combine(fakeBin, "git"));
+            MakeExecutable(Path.Combine(fakeBin, "minisign"));
+
+            var outputDirectory = Path.Combine(fixtureRoot, "dist");
+            using var process = new System.Diagnostics.Process();
+            process.StartInfo = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "/usr/bin/bash",
+                WorkingDirectory = fixtureRoot,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            process.StartInfo.ArgumentList.Add(builderPath);
+            process.StartInfo.ArgumentList.Add("--version");
+            process.StartInfo.ArgumentList.Add(version);
+            process.StartInfo.ArgumentList.Add("--output-dir");
+            process.StartInfo.ArgumentList.Add(outputDirectory);
+            process.StartInfo.ArgumentList.Add("--signing-key");
+            process.StartInfo.ArgumentList.Add(Path.Combine(fakeBin, "fixture-signing.key"));
+            process.StartInfo.ArgumentList.Add("--tag-signer-fingerprint");
+            process.StartInfo.ArgumentList.Add(fingerprint);
+            process.StartInfo.Environment["PATH"] =
+                fakeBin + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH") ?? string.Empty);
+            process.StartInfo.Environment["MINISIGN_MARKER"] = markerPath;
+
+            Assert.True(process.Start(), "Release builder fixture process must start");
+            var standardOutput = process.StandardOutput.ReadToEnd();
+            var standardError = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            var combinedOutput = standardOutput + Environment.NewLine + standardError;
+
+            Assert.NotEqual(0, process.ExitCode);
+            Assert.Contains("Release tag signature: PASS", combinedOutput, StringComparison.Ordinal);
+            Assert.Contains(
+                "checked-in install-manifest.sha256 differs from the canonical release content manifest.",
+                combinedOutput,
+                StringComparison.Ordinal);
+            Assert.False(
+                File.Exists(markerPath),
+                "Signed-mode manifest drift must fail before minisign is invoked.");
+        }
+        finally
+        {
+            if (Directory.Exists(fixtureRoot))
+                Directory.Delete(fixtureRoot, recursive: true);
+            if (Directory.Exists(fakeBin))
+                Directory.Delete(fakeBin, recursive: true);
+            if (File.Exists(markerPath))
+                File.Delete(markerPath);
+        }
+    }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 10. Admin recovery — docs presence, command file, Program.cs handler
 // ══════════════════════════════════════════════════════════════
 
 public class AdminRecoveryDocTests
