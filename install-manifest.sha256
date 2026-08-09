@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-ca977af9891f431dcd7847d4d4a1aa0516936b5dbc117f11240314dcfb975bb6  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+14b431f5e7df7e34be449e5ab4e7a652c971988e9ff27ebb5ed4615986831930  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -63,7 +63,7 @@ e4ad6d33913d42580f9c6ee663592701fc275e1500fdd0eb62192051e0ae3c2a  0640  f  docs/
 3254765d38e67d51179dfff78c1ee9fcbd7470af5b8658f48d41868a078f569f  0640  f  docs/testing.md
 6b485c597a09679c761eb3f95f0bcd672413d0118f01e458b0498b2f65524a87  0640  f  docs/tokens-page-design.md
 bfff9730f16f099ea8994c8fccc48cb880b754b6e9da13f3b2d7e9678d9ed1fc  0640  f  docs/trust-store-guide.md
-e00f9da36d0964365d12e6a17f3073d031b6a3597ee3f2bf92809b2323cd31a5  0750  f  install.sh
+8408d3a3e622abc0cc7f6354a696278afd2fcddef173fcbdfda0fb58bcc887e7  0750  f  install.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  jsign-poc
 64f56e35b6fd26082f39a3d9a0656fa7c7d7020bbf51a21df76e889a19a763b8  0640  f  jsign-poc/Dockerfile
 e7a741b9404346989cf600466d0f4dec27653561461c70f9e22752627f57a86e  0640  f  jsign-poc/docker-compose.yml
