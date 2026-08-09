@@ -1,8 +1,9 @@
 # SealForge physical USB security-token passthrough
 #
 # This override is required for physical USB-token signing on a Linux Docker
-# Engine host or when the token is attached to WSL 2 with usbipd-win. Requires
-# Docker Compose 2.24.4+ for the !reset merge tag.
+# Engine host (x86_64 or arm64 — the worker image and any user-supplied
+# PKCS#11 module must match the host architecture). Requires Docker Compose
+# 2.24.4+ for the !reset merge tag. USB hotplug requires host systemd + udev.
 #
 # Usage (Linux Docker Engine):
 #   lsusb
@@ -10,28 +11,15 @@
 #   docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
 #   tests/ci/smoke-test-usb-token.sh
 #
-# Usage (Windows Docker Desktop, WSL 2 backend):
-#   1. Elevated PowerShell, one-time bind:
-#        usbipd list
-#        usbipd bind --busid <BUSID>
-#   2. PowerShell, attach after every reboot/physical detach:
-#        usbipd attach --wsl --busid <BUSID>
-#   3. In the Docker-integrated WSL distro (checkout must be on WSL ext4 —
-#      NTFS bind mounts do not preserve the UID/mode contract):
-#        lsusb
-#        docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
-#        tests/ci/smoke-test-usb-token.sh
-#
 # Production images (override order is significant):
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.usb.yml up -d
 #   tests/ci/smoke-test-usb-token.sh --prod
 #
-# `usbipd list` supplies the Windows BUSID; `lsusb` verifies that the attached
-# device reached Linux. Inside Linux the USB nodes use character-device major
-# 189. The directory mapping and wildcard-minor cgroup rule below tolerate
-# hot-plug minor-number changes. This mapping makes new device nodes visible to
-# the sidecar, but does not forward host udev netlink events into the sidecar.
+# Inside Linux the USB nodes use character-device major 189. The directory
+# mapping and wildcard-minor cgroup rule below tolerate hot-plug minor-number
+# changes. This mapping makes new device nodes visible to the sidecar, but
+# does not forward host udev netlink events into the sidecar.
 #
 # The host udev/systemd hotplug helper therefore performs a bounded direct
 # restart of the pcscd sidecar. It selects exactly one running target and

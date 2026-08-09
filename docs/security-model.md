@@ -227,7 +227,7 @@ The trust input accepts only
 reviewed CA material. See [Trust Store Guide](trust-store-guide.md) for the
 one-shot `.crt` import contract, and
 [Deployment Guide](deployment-docker-compose.md#physical-usb-token-passthrough)
-for Linux and Windows USB procedures.
+for Linux USB procedures.
 
 ## Shared Artifact Storage
 

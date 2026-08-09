@@ -19,7 +19,6 @@ overridable via `.env`** so you can point them at SoftHSM for local dev.
 
 - [Architecture (debug view)](#architecture-debug-view)
 - [Prerequisites](#prerequisites)
-  - [Windows](#windows)
   - [Linux](#linux-ubuntu-2404--debian)
 - [Quick Start](#quick-start)
   - [Set up SoftHSM token](#1-set-up-softhsm-token)
@@ -38,7 +37,7 @@ overridable via `.env`** so you can point them at SoftHSM for local dev.
 
 ```
 ┌──────────────────────────────────────────────────┐
-│  Your machine (VS / dotnet run)                  │
+│  Your machine (VS Code / dotnet run)             │
 │  ┌──────────────────────┐                        │
 │  │  sealforge-web       │──► PostgreSQL (Docker) │
 │  │  http://localhost:5290  │   localhost:5432     │
@@ -63,76 +62,6 @@ Both read/write the same `jobs` table — no HTTP communication between them.
 ---
 
 ## Prerequisites
-
-### Windows
-
-#### Docker Desktop
-
-1. Download from [docker.com](https://www.docker.com/products/docker-desktop/)
-2. After install, right-click the Docker whale icon → **Switch to Linux containers** (if it shows "Switch to Windows containers", you're already in Linux mode)
-3. Go to **Settings → General** and verify **"Use WSL 2 based engine"** is checked
-4. Go to **Settings → Resources → WSL Integration** and enable your Linux distro (e.g. Ubuntu-24.04)
-5. Go to **Settings → Resources → Advanced** and allocate at least **4 GB RAM** and **2 CPUs**
-6. Apply & Restart
-
-Verify in PowerShell:
-
-```powershell
-docker version
-docker compose version
-```
-
-> If `docker compose` is not found, install Docker Compose plugin from Docker Desktop's Settings → Docker Engine or run:
-> ```powershell
-> dotnet tool install -g Docker.Compose
-> ```
-
-#### Visual Studio
-
-- **Visual Studio 2022** v17.12+ (or VS 2025 Preview) with these workloads:
-  - **ASP.NET and web development**
-  - **.NET desktop development** (for MSBuild tooling)
-- **.NET 10 SDK** — included with VS 2025; for VS 2022 install separately from [dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/10.0)
-
-Verify in PowerShell:
-
-```powershell
-dotnet --version   # Should show 10.0.x
-```
-
-#### SoftHSM2
-
-Two options — **WSL2 is strongly recommended**.
-
-**Option A: WSL2 (recommended)**
-```bash
-# Inside your WSL2 distro:
-sudo apt-get update
-sudo apt-get install -y softhsm2 opensc openssl
-softhsm2-util --version   # Verify
-```
-
-**IMPORTANT**: Create the token directory on a **Linux-native filesystem** (e.g. `/home/<user>/sealforge-tokens/`).
-Do NOT use `/mnt/c/...` — SoftHSM uses file locking that doesn't work on Windows drives (9p/drvfs).
-Docker Desktop with WSL2 backend can access WSL filesystem paths natively.
-
-**Option B: Native Windows (vcpkg)**
-```powershell
-vcpkg install softhsm2
-```
-> PKCS#11 interop with native Windows is more fragile. WSL2 is preferred. If you go this route,
-> paths in `.env` must use Windows-style paths (e.g. `C:\tools\softhsm2\libsofthsm2.dll`).
-
-#### Line endings (`.gitattributes`)
-
-The repo includes `.gitattributes` that enforces LF endings for `.sh`, `.yml`, `.yaml`, `.env`, and `.md` files.
-Clone with default Git settings (autocrlf=true is fine) — the `.gitattributes` rules override your global config.
-PowerShell / VS will respect the rules automatically.
-
-```powershell
-# Optional: verify after clone
-git check-attr eol docs/development.md   # Should show "text" and "eol=lf"
-```
 
 ### Linux (Ubuntu 24.04 / Debian)
 
@@ -161,7 +90,7 @@ docker compose version
 ### 1. Set up SoftHSM token
 
 ```bash
-# Linux / WSL2 — runs the full E2E smoke test script
+# Linux — runs the full E2E smoke test script
 bash tests/ci/smoke-test-softhsm.sh
 ```
 
@@ -251,10 +180,6 @@ Key overrides explained:
 > up -d` runs the encrypted PIN store in dev too. Enter the SoftHSM token PIN
 > once in Admin → Tokens; the worker never reads a plaintext PIN file.
 
-> **Windows note:** If using WSL2 SoftHSM, set `PKCS11_MODULE`, `PKCS11_DIR`, and
-> `SOFTHSM2_CONF` to their WSL paths (e.g. `/usr/lib/softhsm/libsofthsm2.so`).
-> Docker Desktop with WSL2 backend can access WSL filesystem paths.
-
 #### Fixed `pkcs11/` convention
 
 Keep vendor PKCS#11 modules in the repository's `./pkcs11/` directory. The
@@ -293,7 +218,7 @@ ldd ./pkcs11/vendor-module.so
 ```
 
 For x86_64 Docker use an x86_64 `.so`; for ARM64 Docker use an aarch64/arm64
-`.so`. A `.dll` from a Windows host is not usable by the Linux worker image.
+`.so`. A `.dll` is not usable by the Linux worker image.
 `file` identifies architecture mismatches and `ldd` identifies missing vendor
 runtime libraries before the worker scan is attempted.
 
@@ -326,304 +251,6 @@ errors about your PKCS#11 module not found, check that `.env` is being read —
 `docker compose` reads `.env` from the project directory by default.
 
 ### 4. Debug the web app
-
-#### Windows (Visual Studio) — Full Step-by-Step
-
-This guide walks you through debugging the SealForge web app from Visual Studio
-while PostgreSQL and the signing worker run in Docker containers.
-
----
-
-##### 1. Set up SoftHSM (WSL2)
-
-Open your WSL2 terminal and create a token on a **Linux-native** filesystem:
-
-```bash
-# Create token directory (NOT under /mnt/c/ — file locking doesn't work there)
-export TOKEN_DIR=/home/$(whoami)/sealforge-tokens
-export TOKEN_LABEL="SealForgeTest"
-export TOKEN_PIN="12345678"
-
-mkdir -p "$TOKEN_DIR"
-
-# SoftHSM config
-cat > "$TOKEN_DIR/softhsm2.conf" <<EOF
-directories.tokendir = $TOKEN_DIR
-objectstore.backend = file
-log.level = ERROR
-EOF
-export SOFTHSM2_CONF="$TOKEN_DIR/softhsm2.conf"
-
-# Initialize token
-softhsm2-util --init-token --free --label "$TOKEN_LABEL" \
-    --so-pin "$TOKEN_PIN" --pin "$TOKEN_PIN"
-
-# Generate RSA key
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
-    -out "$TOKEN_DIR/test-key.pem"
-
-# Create self-signed certificate
-openssl req -new -x509 -key "$TOKEN_DIR/test-key.pem" \
-    -out "$TOKEN_DIR/test-cert.pem" -days 3650 \
-    -subj "/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
-
-# Convert to PKCS#8 for softhsm2-util
-openssl pkcs8 -topk8 -nocrypt -in "$TOKEN_DIR/test-key.pem" \
-    -out "$TOKEN_DIR/test-key-pkcs8.pem"
-
-# Import key to token
-softhsm2-util --import "$TOKEN_DIR/test-key-pkcs8.pem" \
-    --token "$TOKEN_LABEL" --label "sealforge-test-key" \
-    --id A1B2 --pin "$TOKEN_PIN"
-
-# Import certificate to token
-pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
-    --pin "$TOKEN_PIN" --write-object "$TOKEN_DIR/test-cert.pem" \
-    --type cert --label "sealforge-test-cert" --id A1B2
-
-# Verify
-pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
-    --pin "$TOKEN_PIN" --list-objects
-```
-
-Save the PIN to a file and get the certificate thumbprint:
-
-```bash
-# Save PIN
-echo -n "$TOKEN_PIN" > "$TOKEN_DIR/softhsm-pin.txt"
-chmod 600 "$TOKEN_DIR/softhsm-pin.txt"
-
-# Get SHA-1 thumbprint (no colons, uppercase)
-openssl x509 -in "$TOKEN_DIR/test-cert.pem" -noout -fingerprint -sha1 | \
-    cut -d= -f2 | tr -d ':'
-# Example output: 85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
-
-# Cleanup key material
-rm -f "$TOKEN_DIR/test-key.pem" "$TOKEN_DIR/test-key-pkcs8.pem"
-```
-
-Keep the thumbprint — you'll need it in the `.env` file.
-
----
-
-##### 2. Configure `.env` for Windows + WSL2
-
-From the project root (on Windows), copy the example:
-
-```powershell
-copy .env.example .env
-```
-
-Edit `.env` with Notepad or VS Code and set the SoftHSM overrides. The paths
-refer to the WSL2 filesystem — Docker Desktop's WSL2 backend can reach them.
-
-```env
-# ── PostgreSQL (defaults are fine for local dev) ──
-# POSTGRES_USER=postgres
-# POSTGRES_PASSWORD=postgres
-
-# ── SoftHSM (local dev without hardware HSM) ────────
-PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so
-WORKER_CERT_THUMBPRINT=85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
-WORKER_TIMESTAMP_URL=
-SOFTHSM2_CONF=/home/<your-username>/sealforge-tokens/softhsm2.conf
-
-# ── Worker mounts (SoftHSM mode) ────────────────────
-PKCS11_DIR=/usr/lib/softhsm
-TRUST_DIR=./trust
-```
-
-> Replace `<your-username>` with your WSL2 username (run `whoami` in WSL2).
-> The PIN is never a file — enter the SoftHSM token PIN once in Admin →
-> Tokens (browser-encrypted blob).
-
----
-
-##### 3. Start Docker services
-
-Open PowerShell (or your WSL2 terminal) at the project root:
-
-```powershell
-# Start PostgreSQL + signing worker (web will run from VS)
-docker compose up -d postgres sealforge-worker-jsign
-
-# Wait a few seconds, then verify
-docker compose ps
-
-# Check worker logs for SoftHSM token initialization
-docker compose logs sealforge-worker-jsign --tail 30
-```
-
-You should see the worker finding the SoftHSM token. Look for lines matching
-`pkcs11`, `token`, or `thumbprint`. If you see PKCS#11 module errors, double-check
-your `.env` — the compose file reads it automatically from the project root.
-
----
-
-##### 4. Open the solution in Visual Studio
-
-1. Launch **Visual Studio 2022** (v17.12+) or **VS 2025 Preview**
-2. **File → Open → Project/Solution** → navigate to `SealForge.sln` in the repo root
-3. Wait for Solution Explorer to load. The solution has these projects:
-
-   ```
-   src\
-     SealForge.Domain          — Domain layer (entities, enums)
-     SealForge.Application     — Application logic (services, DTOs)
-     SealForge.Infrastructure  — Persistence, PKCS#11, signing infrastructure
-     SealForge.Web             — Blazor Server UI + REST API  ← debug this
-     SealForge.Worker.Jsign    — Background signing worker
-   tests\
-     SealForge.Tests           — Unit & integration tests
-   ```
-
----
-
-##### 5. Set the startup project
-
-In **Solution Explorer**:
-
-1. Right-click **`SealForge.Web`** → **Set as Startup Project** (name becomes bold)
-2. In the VS toolbar, find the green **Run** button dropdown — select **`https`**
-
-   The dropdown shows the launch profiles defined in
-   `src/SealForge.Web/Properties/launchSettings.json`:
-   - `http`  → `http://localhost:5290`
-   - `https` → `https://localhost:7291;http://localhost:5290`
-
----
-
-##### 6. Configure the database connection string
-
-The locally-running web app needs to reach PostgreSQL in Docker. Open
-`src/SealForge.Web/Properties/launchSettings.json` and add the connection string
-to the **`https`** profile's `environmentVariables`:
-
-```json
-"https": {
-  "commandName": "Project",
-  "dotnetRunMessages": true,
-  "launchBrowser": true,
-  "applicationUrl": "https://localhost:7291;http://localhost:5290",
-  "environmentVariables": {
-    "ASPNETCORE_ENVIRONMENT": "Development",
-    "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
-  }
-}
-```
-
-> **Why this works:** Docker Desktop (WSL2 mode) exposes container ports on
-> `localhost` of the Windows host. The PostgreSQL container listens on port
-> 5432 (no explicit `ports:` mapping in `docker-compose.yml`, but Docker Desktop's
-> host networking makes it reachable). The connection string `Host=localhost;...`
-> therefore connects from the Windows-hosted VS debugger to the Docker-hosted
-> PostgreSQL seamlessly.
-
-**Alternative — system environment variable (persistent):**
-```powershell
-# Run once in PowerShell (per-user scope — survives VS restarts)
-[Environment]::SetEnvironmentVariable(
-    "ConnectionStrings__SealForgeDb",
-    "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
-    "User"
-)
-```
-Restart Visual Studio after setting.
-
----
-
-##### 7. Press F5 and debug
-
-1. Ensure Docker services are still running: `docker compose ps`
-2. In Visual Studio, select the **`https`** profile from the toolbar dropdown
-3. Press **F5** (or **Debug → Start Debugging**)
-4. Visual Studio builds the solution, launches the Kestrel web server at
-   `https://localhost:7291`, and opens a browser
-5. You should see the SealForge login page
-
-**What happens behind the scenes:**
-
-| Component | Where it runs | How to reach it |
-|-----------|--------------|-----------------|
-| **sealforge-web** | Visual Studio (your Windows desktop) | Browser at `https://localhost:7291` |
-| **PostgreSQL** 16 | Docker container (`sealforge-postgres`) | `localhost:5432` (from Windows) |
-| **sealforge-worker-jsign** | Docker container | Picks up signing jobs from DB |
-| **nginx** | Docker container | `https://localhost` (port 443) |
-
-The web app connects to PostgreSQL directly via `localhost:5432`. The worker
-reads the same DB from inside Docker (via the `postgres` Docker network hostname).
-When you sign a document through the web UI:
-1. Web app inserts a signing job into the `jobs` table
-2. Worker picks it up, signs via SoftHSM, writes the result to the `artifacts`
-   volume
-3. Web app reads the signed artifact status from the DB
-
----
-
-##### 8. Debugging the worker (advanced)
-
-The signing worker normally runs in Docker. Most developers only need to debug
-the web app from Visual Studio — the worker handles signing in the background.
-
-**Option A: Worker in Docker (recommended for most work)**
-
-```powershell
-# Worker already running from step 3
-docker compose logs sealforge-worker-jsign --tail 20 --follow
-```
-Use `--follow` to watch signing jobs being processed in real time.
-
-**Option B: Worker from Visual Studio (need to step through signing code)**
-
-1. Install SoftHSM on WSL2 (already done in step 1)
-2. Right-click **`SealForge.Worker.Jsign`** → **Set as Startup Project**
-3. Edit `src/SealForge.Worker.Jsign/Properties/launchSettings.json`:
-
-   ```json
-   {
-     "profiles": {
-       "SealForge.Worker.Jsign": {
-         "commandName": "Project",
-         "dotnetRunMessages": true,
-         "environmentVariables": {
-           "DOTNET_ENVIRONMENT": "Development",
-           "ConnectionStrings__SealForgeDb": "Host=localhost;Database=sealforge;Username=postgres;Password=postgres",
-           "Worker__Pkcs11ModulePath": "/usr/lib/softhsm/libsofthsm2.so",
-           "Worker__CertificateThumbprint": "85AADC6657F7BE59F4462174EF50AAB4A4AE3F54",
-           "Worker__InternalApiSecret": "dev-internal-api-secret",
-           "Worker__TimestampUrl": "",
-           "Worker__ArtifactStoragePath": "C:\\tmp\\sealforge-artifacts"
-        }
-      }
-    }
-  }
-  ```
-
-> **⚠️ Path note:** When running the worker natively on Windows (not in Docker),
-> the SoftHSM module path must be Windows-accessible. The PIN is never a
-> plaintext file — enter it in Admin → Tokens (browser-encrypted blob).
-> The PKCS#11 module path must point to a Windows SoftHSM DLL (vcpkg install).
-
-4. Press **F5** — the worker starts and connects to Docker-hosted PostgreSQL
-
-**Option C: Multiple startup projects (VS)**
-
-Debug both web and worker simultaneously:
-
-1. Right-click the solution in Solution Explorer → **Set Startup Projects**
-2. Select **Multiple startup projects**
-3. Set both `SealForge.Web` and `SealForge.Worker.Jsign` to **Start**
-4. Click OK
-5. Press **F5** — both projects start in the same debug session
-6. Use the **Processes** window (Debug → Windows → Processes) to switch between them
-
-> Worker debugging natively on Windows with SoftHSM is complex. The WSL2 token
-> directory is on a Linux filesystem, and the native Windows .NET runtime can't
-> load `libsofthsm2.so` directly. For most scenarios, **Option A (worker in Docker)**
-> is sufficient — watch the logs to verify signing works. Only go through
-> Option B/C if you need to step through `SealForge.Worker.Jsign` code.
-
----
 
 #### Linux
 
@@ -1000,60 +627,6 @@ chmod 600 softhsm-pin.txt
 rm -f "$TOKEN_DIR/test-key.pem" "$TOKEN_DIR/test-key-pkcs8.pem"
 ```
 
-### Manual setup (Windows)
-
-SoftHSM on Windows has two options. **WSL2 is strongly recommended.**
-
-#### Option A: WSL2 (recommended)
-
-Run **all** of the Linux steps above inside your WSL2 distro
-(Ubuntu 24.04 LTS works well).
-
-```bash
-# Inside WSL2 terminal (not PowerShell)
-
-# Install packages
-sudo apt-get update && sudo apt-get install -y softhsm2 opensc openssl
-
-# Create a persistent token directory on Linux filesystem
-# IMPORTANT: Do NOT use /mnt/c/... — SoftHSM file locking won't work on
-# Windows drives (9p/drvfs).
-export TOKEN_DIR=~/sealforge-softhsm-tokens
-mkdir -p "$TOKEN_DIR"
-
-# Then follow steps 2-12 from the Linux section above
-```
-
-**Using the token from Docker Desktop:**
-Docker Desktop with WSL2 backend can reach WSL2 filesystem paths. In `.env`:
-
-```env
-PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so
-PKCS11_DIR=/usr/lib/softhsm
-SOFTHSM2_CONF=/home/<user>/sealforge-softhsm-tokens/softhsm2.conf
-```
-
-#### Option B: Native Windows via vcpkg
-
-```powershell
-# Install vcpkg if not already installed
-git clone https://github.com/Microsoft/vcpkg.git
-.\vcpkg\bootstrap-vcpkg.bat
-
-# Install SoftHSM2
-.\vcpkg\install softhsm2
-
-# The DLL is at: .\vcpkg\packages\softhsm2_x64-windows\bin\softhsm2.dll
-```
-
-**Caveats for native Windows SoftHSM:**
-- The PKCS#11 module path ends in `.dll`, not `.so`
-- File paths need Windows-style or forward-slash notation
-- Jsign's PKCS#11 interop with native Windows is less tested
-- The worker in Docker Desktop cannot access native Windows SoftHSM
-  (only WSL2 or Linux containers can)
-- WSL2 is preferred for all development scenarios
-
 ### Persistent token for development
 
 For a token that stays between sessions (unlike `mktemp`-based smoke tests):
@@ -1155,15 +728,6 @@ separate gate to validate the full sign+verify pipeline.
 
 ## Troubleshooting
 
-### "Docker Desktop not running" (Windows)
-
-```
-error during connect: Get "...": open //./pipe/docker_engine: The system cannot find the file specified.
-```
-
-→ Start Docker Desktop from the Start Menu. Wait for the whale icon to stop
-animating in the system tray.
-
 ### "PKCS#11 module: cannot open shared object file" (worker)
 
 The worker is looking for the production HSM driver. Set `.env`:
@@ -1256,14 +820,3 @@ openssl x509 -inform DER -in "$CERT_DER" -noout -fingerprint -sha1 | \
 ```
 
 Copy the result to `WORKER_CERT_THUMBPRINT` in `.env`.
-
-### VS hot reload not working
-
-Blazor Server hot reload (edit-and-continue) works with `dotnet watch` from
-CLI. In Visual Studio:
-
-- Ensure "Hot Reload on File Save" is enabled (Tools → Options →
-  Debugging → .NET / C++ Hot Reload)
-- Methods with lambdas, async iterators, and some LINQ patterns won't
-  hot-reload — the IDE shows a "Rude Edit" warning
-- For full rebuild: **Ctrl+Shift+B** then refresh the browser

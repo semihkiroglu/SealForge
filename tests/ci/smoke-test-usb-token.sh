@@ -75,7 +75,7 @@ command -v docker >/dev/null 2>&1 || fail "docker CLI is not installed"
 docker info >/dev/null 2>&1 || fail "Docker Engine is not reachable"
 "${compose[@]}" config --quiet || fail "effective Compose configuration is invalid"
 
-[ -d /dev/bus/usb ] || fail "/dev/bus/usb is absent; attach the token to Linux/WSL 2 first"
+[ -d /dev/bus/usb ] || fail "/dev/bus/usb is absent; attach the token to Linux first"
 usb_node="$(find /dev/bus/usb -type c -print -quit 2>/dev/null || true)"
 [ -n "$usb_node" ] || fail "/dev/bus/usb contains no character devices"
 pass "host USB character-device tree is present ($usb_node)"

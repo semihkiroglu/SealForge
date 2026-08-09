@@ -71,7 +71,7 @@ The signing device and its private keys remain under the operator's control.
 SealForge does not generate, export, or store private signing keys outside the
 configured PKCS#11 provider.
 
-> **Platform Support:** SealForge runs on Linux (native) and **Windows (Docker Desktop, Linux container mode)**. See [Docker Compose Deployment](docs/deployment-docker-compose.md#windows-docker-desktop) for Windows setup instructions.
+> **Platform Support:** SealForge runs on the **Linux Docker Engine** (x86_64 or arm64 host — the worker image and any user-supplied PKCS#11 module must match the host architecture). Physical USB-token hotplug requires a Linux host with systemd and udev. See [Docker Compose Deployment](docs/deployment-docker-compose.md).
 
 ---
 
@@ -121,7 +121,7 @@ network-isolated `sealforge-pcscd` sidecar receives USB character devices
 (Linux major 189) and exposes only its Unix socket to the worker.
 
 ```bash
-# Linux, or WSL 2 after attaching the token with usbipd-win
+# Linux
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
 
 # Token detection and hardening smoke test (does not request the PIN)
@@ -131,13 +131,10 @@ tests/ci/smoke-test-usb-token.sh
 For a full owner-machine smoke test that starts the stack, performs a real
 signing operation with your PKCS#11 module, verifies the signature, and
 tears down, run `tests/ci/smoke-test-physical-token.sh` — see
-[Physical Token Smoke Test](docs/physical-token-smoke-test.md). On Windows
-(Docker Desktop + WSL 2), the one-command PowerShell wrapper
-`tests/ci/smoke-test-physical-token.ps1` performs the usbipd attach, runs
-the script in WSL, and optionally detaches the token afterwards.
+[Physical Token Smoke Test](docs/physical-token-smoke-test.md).
 
-For Linux host preparation, Windows Docker Desktop + `usbipd-win` commands,
-production override order, hot-plug behavior, and troubleshooting, see
+For Linux host preparation, production override order, hot-plug behavior,
+and troubleshooting, see
 [Physical USB Token Passthrough](docs/deployment-docker-compose.md#physical-usb-token-passthrough).
 
 ### PKCS#11 module (user-provided)
@@ -162,15 +159,13 @@ For a vendor module, place the Linux `.so` in `./pkcs11/` and set
 - **Commercial middleware:** compatibility depends on the operator-supplied
   module; SealForge does not bundle, name, or endorse any vendor module.
 
-> **Windows note:** even when SealForge runs on Windows (Docker Desktop), the
-> worker is a **Linux container**, so a **user-supplied** module must be a
-> Linux shared object (`.so`, not a Windows `.dll`). The module must also
-> match the **architecture of the Docker Engine** (x86_64 host → x86_64 `.so`;
-> arm64 host → arm64 `.so`; Windows Docker Desktop's WSL2 backend is x86_64 on
-> typical x64 machines). The default OpenSC module ships in the image, so its
-> architecture always matches. A mismatched module is detected and shown on
-> the Health page as a module load failure with its cause (e.g. *wrong
-> architecture*, *not a valid shared library*) — see the token card details.
+> **Module architecture:** a user-supplied module must be a Linux shared
+> object (`.so`, not a Windows `.dll`) that matches the **architecture of
+> the Docker Engine** (x86_64 host → x86_64 `.so`; arm64 host → arm64 `.so`).
+> The default OpenSC module ships in the image, so its architecture always
+> matches. A mismatched module is detected and shown on the Health page as a
+> module load failure with its cause (e.g. *wrong architecture*, *not a valid
+> shared library*) — see the token card details.
 
 ---
 
