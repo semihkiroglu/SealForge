@@ -157,10 +157,12 @@ public sealed class HardwareTokenStatusUiContractTests
             Assert.Contains(step, cut.Markup);
         Assert.Contains("Scanning for tokens...", cut.Markup);
         Assert.Contains("Last scan:", cut.Markup);
-        Assert.Contains("PKCS#11", cut.Markup);
-        Assert.Contains("PKCS11_EXTRA_LIBS", cut.Markup);
-        Assert.Contains("./pkcs11/", cut.Markup);
-        Assert.Contains("pcscd", cut.Markup);
+        // Decluttered wizard (2026-08-10): module details and the physical
+        // connection checklist belong on the Health page, not in the flow.
+        Assert.DoesNotContain("tokens-wizard-connect-guide", cut.Markup);
+        Assert.DoesNotContain("tokens-wizard-module-warning", cut.Markup);
+        Assert.DoesNotContain("tokens-wizard-module-status", cut.Markup);
+        Assert.DoesNotContain("tokens-wizard-loaded-libraries", cut.Markup);
         Assert.DoesNotContain("tokens-wizard-detect", cut.Markup);
         Assert.DoesNotContain("Detect tokens", cut.Markup);
         Assert.DoesNotContain("CanRenderAddTokenButton", cut.Markup);

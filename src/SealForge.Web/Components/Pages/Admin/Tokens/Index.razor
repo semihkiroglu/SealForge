@@ -179,45 +179,6 @@
                             </MudText>
                         </div>
 
-                        <MudPaper Class="pa-4 mb-4" Outlined="true" data-testid="tokens-wizard-connect-guide">
-                            <MudText Typo="Typo.subtitle2">Physical connection checklist</MudText>
-                            <ul class="mt-2 mb-0">
-                                <li>Plug the token into the USB host that runs the signing worker.</li>
-                                <li>On a remote VM host, check the token device is attached to the host that runs the signing worker.</li>
-                                <li>On Linux, verify <code>pcscd</code> and <code>libpcsclite</code> are installed and running.</li>
-                            </ul>
-                        </MudPaper>
-
-                        @if (_wizardHealth is null)
-                        {
-                            <MudProgressLinear Indeterminate="true" Class="mb-3" />
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Reading token health...</MudText>
-                        }
-                        else if (!IsModuleConfigured(_wizardHealth))
-                        {
-                            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-module-warning">
-                                PKCS#11 module is unavailable. Check the OpenSC installation in the worker image.
-                                Use the mounted <code>./pkcs11/</code> volume convention and set <code>PKCS11_EXTRA_LIBS</code> for additional modules.
-                                <a href="/admin/health" class="d-block mt-2">Open Health to review the module path</a>
-                            </MudAlert>
-                        }
-                        else
-                        {
-                            <MudAlert Severity="@(_wizardHealth.ModuleAvailable ? Severity.Success : Severity.Warning)"
-                                      Dense="true"
-                                      data-testid="tokens-wizard-module-status">
-                                <MudText Typo="Typo.subtitle2">PKCS#11 module: @GetModuleStatusLabel(_wizardHealth)</MudText>
-                                <MudText Typo="Typo.body2">
-                                    Path: <code>@DisplayValue(_wizardHealth.Pkcs11ModulePath)</code>
-                                </MudText>
-                                @if (!string.IsNullOrWhiteSpace(_wizardHealth.Pkcs11Module?.Reason))
-                                {
-                                    <MudText Typo="Typo.caption">@_wizardHealth.Pkcs11Module.Reason</MudText>
-                                }
-                                <a href="/admin/health" class="d-block mt-2">Open Health for module details</a>
-                            </MudAlert>
-                        }
-
                         @if (_wizardMessage is not null)
                         {
                             <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Warning)"
@@ -246,14 +207,14 @@
                                     <HeaderContent>
                                         <MudTh>Token label</MudTh>
                                         <MudTh>Serial</MudTh>
-                                        <MudTh>Source library</MudTh>
+                                        <MudTh>Module</MudTh>
                                         <MudTh>Status</MudTh>
                                         <MudTh>Action</MudTh>
                                     </HeaderContent>
                                     <RowTemplate>
                                         <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
                                         <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
-                                        <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
+                                        <MudTd DataLabel="Module"><code>@Path.GetFileName(context.SourceLib)</code></MudTd>
                                         <MudTd DataLabel="Status">
                                             <MudChip T="string" Color="@GetStatusColor(context.Status)" Size="Size.Small">
                                                 @GetStatusLabel(context)
@@ -272,19 +233,6 @@
                                     </RowTemplate>
                                 </MudTable>
                             </div>
-                        }
-
-                        @if (_response?.LoadedLibraries.Count > 0)
-                        {
-                            <MudPaper Class="pa-3 mt-4" Outlined="true" data-testid="tokens-wizard-loaded-libraries">
-                                <MudText Typo="Typo.subtitle2">Loaded library inventory</MudText>
-                                <ul class="mt-2 mb-0">
-                                    @foreach (var library in _response.LoadedLibraries)
-                                    {
-                                        <li><code>@library.SourceLib</code> — @GetLibraryStatusLabel(library)</li>
-                                    }
-                                </ul>
-                            </MudPaper>
                         }
 
                         @if (_wizardSelectedToken is not null)
@@ -1761,17 +1709,6 @@
         => status.ModuleConfigured &&
            status.Pkcs11Module?.State != Pkcs11ModuleState.NotConfigured;
 
-    private static string GetModuleStatusLabel(HardwareTokenStatusResponse status)
-        => status.Pkcs11Module?.State switch
-        {
-            Pkcs11ModuleState.Loaded => "Loaded",
-            Pkcs11ModuleState.Missing => "Missing",
-            Pkcs11ModuleState.PresentButNotLoadable => "Present but not loadable",
-            Pkcs11ModuleState.NotConfigured => "Not configured",
-            _ when status.ModuleAvailable => "Available",
-            _ => "Unavailable"
-        };
-
     private string GetNoTokenGuidance(
         TokenSlotsResponse? response = null,
         HardwareTokenStatusResponse? health = null)
@@ -1802,16 +1739,6 @@
 
         return "No token was detected. Verify the PKCS#11 module path, token reader connection, and pcscd status.";
     }
-
-    private static string GetLibraryStatusLabel(Pkcs11LibraryInventory library)
-        => library.Status switch
-        {
-            Pkcs11LibraryLoadStatus.Loaded => "Loaded",
-            Pkcs11LibraryLoadStatus.LoadFailed => "Load failed",
-            Pkcs11LibraryLoadStatus.ArchitectureMismatch => "Architecture mismatch",
-            Pkcs11LibraryLoadStatus.Missing => "Missing",
-            _ => "Unknown"
-        };
 
     private (string State, Color Color, int LockedCount) GetKeyAccessState()
     {
