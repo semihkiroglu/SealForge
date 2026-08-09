@@ -87,6 +87,10 @@ The current `v1.0.0-beta.5` image contract supports **linux/arm64 only**. Do
 not publish or document `linux/amd64` support until an amd64 manifest has been
 built, pushed, and independently verified.
 
+The checked-in installer manifest and the next source release validation flow
+target `v1.0.0-beta.6`; the beta.5 references above describe the currently
+published production image contract only.
+
 ```bash
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
@@ -148,7 +152,7 @@ or placed in a GitHub secret:
 
 ```bash
 bash tests/ci/build-release.sh \
-  --version v1.0.0-beta.5 \
+  --version v1.0.0-beta.6 \
   --signing-key /path/to/offline/sealforge-minisign.key \
   --tag-signer-fingerprint "$TAG_SIGNER_FINGERPRINT" \
   --output-dir ./dist/release
@@ -163,7 +167,7 @@ machine:
 - `uninstall.sh`
 - `install-manifest.sha256`
 - `install-manifest.sha256.minisig`
-- `sealforge-v1.0.0-beta.5.tar.gz`
+- `sealforge-v1.0.0-beta.6.tar.gz`
 
 Use the GitHub Release UI or `gh release create` only from that controlled
 machine, after the local build and full test suite pass. Verify the published

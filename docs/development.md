@@ -503,9 +503,11 @@ local test runners to override defaults without modifying source.
 ### G. CI/CD publication boundary
 
 Docker Hub credentials are not stored in GitHub Actions and are not referenced
-by any repository workflow. The release operator authenticates on a separately
-controlled machine, publishes images offline, records the image index digests
-in the protected release register, and supplies those digests to the production
+by any repository workflow. The full test workflow's push trigger is restricted
+to `main`; any workflow that can run on a tag must remain free of `secrets.`
+references. The release operator authenticates on a separately controlled
+machine, publishes images offline, records the image index digests in the
+protected release register, and supplies those digests to the production
 preflight.
 
 ## SoftHSM Setup Details
