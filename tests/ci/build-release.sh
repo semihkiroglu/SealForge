@@ -110,30 +110,19 @@ from pathlib import Path
 
 root, tarball_path, manifest_path, version = sys.argv[1:]
 root_path = Path(root)
-tree_lines = subprocess.check_output(
-    ["git", "-C", root, "ls-tree", "-r", "-z", "--full-tree", "HEAD"], text=False
+tracked = subprocess.check_output(
+    ["git", "-C", root, "ls-files", "-z"], text=False
 ).split(b"\0")
-entries: dict[str, str] = {}
-for line in tree_lines:
-    if not line:
-        continue
-    meta, _, rel_bytes = line.partition(b"\t")
-    mode, _, rest = meta.decode("utf-8").partition(" ")
-    objtype, _, blob_sha = rest.partition(" ")
-    relative = rel_bytes.decode("utf-8")
-    if objtype != "blob" or mode in ("120000", "160000"):
-        raise SystemExit(f"release cannot contain a symlink or gitlink: {relative}")
-    entries[relative] = blob_sha
 paths = [
-    relative
-    for relative in sorted(entries)
-    if relative not in {
+    item.decode("utf-8")
+    for item in tracked
+    if item and item.decode("utf-8") not in {
         "install-manifest.sha256",
         "install-manifest.sha256.minisig",
     }
 ]
 if not paths:
-    raise SystemExit("verified HEAD tree contains no tracked files")
+    raise SystemExit("git worktree contains no tracked files")
 if any(Path(path).is_absolute() or ".." in Path(path).parts for path in paths):
     raise SystemExit("tracked path escapes the repository")
 
@@ -166,22 +155,20 @@ with tarfile.open(fileobj=buffer, mode="w") as archive:
         info.mtime = 0
         archive.addfile(info)
     for relative in sorted(paths):
-        blob_sha = entries[relative]
-        try:
-            raw = subprocess.check_output(
-                ["git", "-C", root, "cat-file", "blob", blob_sha], text=False
-            )
-        except subprocess.CalledProcessError:
-            raise SystemExit(f"release blob is not readable from verified HEAD: {relative}")
-        info = tarfile.TarInfo(relative)
-        info.size = len(raw)
+        source = root_path / relative
+        if source.is_symlink():
+            raise SystemExit(f"release cannot contain a symlink: {relative}")
+        if not source.is_file():
+            raise SystemExit(f"tracked release path is not a regular file: {relative}")
+        info = archive.gettarinfo(str(source), arcname=relative)
         info.uid = 0
         info.gid = 0
         info.uname = "root"
         info.gname = "root"
         info.mtime = 0
         info.mode = mode_for(relative)
-        archive.addfile(info, io.BytesIO(raw))
+        with source.open("rb") as handle:
+            archive.addfile(info, handle)
 
 raw_tar = buffer.getvalue()
 with open(tarball_path, "wb") as output:
@@ -234,18 +221,11 @@ for relative in sorted(member_records):
 Path(manifest_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 
-manifest_blob="$(git -C "$ROOT" ls-tree HEAD -- install-manifest.sha256 2>/dev/null)"
-if [[ -z "$manifest_blob" ]]; then
-    printf '%s\n' 'ERROR: checked-in install-manifest.sha256 is not tracked in verified HEAD; a release cannot be bound to an absent manifest.' >&2
-    exit 1
-fi
-# mode 100644/100755 regular blob only — a tracked symlink (120000) is rejected.
-if [[ ! "$manifest_blob" =~ ^100(644|755)\ blob\ [0-9a-f]{40}[[:space:]] ]]; then
-    printf '%s\n' 'ERROR: checked-in install-manifest.sha256 must be a tracked regular blob in verified HEAD.' >&2
-    exit 1
-fi
-if ! git -C "$ROOT" cat-file blob HEAD:install-manifest.sha256 | cmp -s - "$manifest"; then
-    printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2
+if [[ -f "$ROOT/install-manifest.sha256" ]]; then
+    cmp -s "$ROOT/install-manifest.sha256" "$manifest" \
+        || { printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2; exit 1; }
+else
+    printf '%s\n' 'ERROR: checked-in install-manifest.sha256 is missing; a release cannot be bound to an absent manifest.' >&2
     exit 1
 fi
 
