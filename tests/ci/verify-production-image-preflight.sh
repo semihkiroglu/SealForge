@@ -43,15 +43,26 @@ fi
 case "${FAKE_DOCKER_MODE:-match}" in
     match|platform-mismatch|format-fallback-match|no-prefix|nested-only|duplicate-mismatch)
         digest="$FAKE_REGISTER_DIGEST" ;;
-    digest-mismatch) digest="$FAKE_REGISTER_OTHER_DIGEST" ;;
+    digest-mismatch|format-digest-mismatch)
+        digest="$FAKE_REGISTER_OTHER_DIGEST" ;;
     *) printf 'unknown fake docker mode: %s\n' "${FAKE_DOCKER_MODE}" >&2; exit 1 ;;
 esac
+
+# --format-digest-mismatch: --format returns register digest, plain returns other.
+# This exercises the cross-check that both --format and plain inspect must agree.
+format_digest_val="$FAKE_REGISTER_DIGEST"
+if [[ "${FAKE_DOCKER_MODE:-match}" == format-digest-mismatch ]]; then
+    format_digest_val="$FAKE_REGISTER_DIGEST"
+    digest="$FAKE_REGISTER_OTHER_DIGEST"
+fi
 
 if [[ "$format_requested" == true ]]; then
     case "${FAKE_DOCKER_MODE:-match}" in
         no-prefix|nested-only|duplicate-mismatch|format-fallback-match)
             printf 'fake docker does not support structured digest output\n' >&2
             exit 2 ;;
+        format-digest-mismatch)
+            printf 'sha256:%s\n' "$format_digest_val"; exit 0 ;;
         *) printf 'sha256:%s\n' "$digest"; exit 0 ;;
     esac
 fi
@@ -122,6 +133,45 @@ run_expect_rc() {
     printf 'PASS: %s (rc=%s)\n' "$label" "$actual"
 }
 
+# ---------------------------------------------------------------------------
+# Cross-contract version grammar: builder and preflight accept/reject the
+# IDENTICAL set.  Asserted here because the preflight sources
+# tests/ci/version-grammar.sh (shared with build-release.sh).
+# ---------------------------------------------------------------------------
+source "$ROOT/tests/ci/version-grammar.sh"
+
+cross_contract_report=""
+for version in \
+    v1.2.3 \
+    v1.2.3-alpha.1 \
+    v1.2.3-- \
+    v1.2.3-alpha.-; do
+    if is_strict_semver "$version"; then
+        cross_contract_report+="ACCEPT: $version"$'\n'
+    else
+        printf 'FAIL: cross-contract — shared validator rejected %s (expected ACCEPT)\n' "$version" >&2
+        exit 1
+    fi
+done
+for version in \
+    v1.2.3+build.5 \
+    v1.2.3.4 \
+    v1.2.3..x \
+    v01.2.3 \
+    v1.2.3-01; do
+    if ! is_strict_semver "$version"; then
+        cross_contract_report+="REJECT: $version"$'\n'
+    else
+        printf 'FAIL: cross-contract — shared validator accepted %s (expected REJECT)\n' "$version" >&2
+        exit 1
+    fi
+done
+printf 'Cross-contract version grammar matrix (shared tests/ci/version-grammar.sh):\n%s' "$cross_contract_report"
+
+# ---------------------------------------------------------------------------
+# Preflight regression matrix
+# ---------------------------------------------------------------------------
+
 for version in \
     v1.2.3 \
     v1.2.3-alpha.1 \
@@ -156,6 +206,17 @@ run_expect_rc 1 \
     run_preflight v1.2.3 digest-mismatch
 [[ "$LAST_OUTPUT" == *"does not match the protected release register"* ]] || {
     printf 'FAIL: digest mismatch did not report the register comparison failure\n%s\n' "$LAST_OUTPUT" >&2
+    exit 1
+}
+
+# R9-F2: format-digest-A / plain-digest-B cross-check.
+# --format returns register digest; plain inspect returns a different digest.
+# The cross-check in verify-production-images.sh must hard-fail.
+run_expect_rc 1 \
+    "format digest A / plain digest B cross-check rejected" \
+    run_preflight v1.2.3 format-digest-mismatch
+[[ "$LAST_OUTPUT" == *"immutable tag resolution violated"* ]] || {
+    printf 'FAIL: format-digest-mismatch did not report the cross-check violation\n%s\n' "$LAST_OUTPUT" >&2
     exit 1
 }
 
