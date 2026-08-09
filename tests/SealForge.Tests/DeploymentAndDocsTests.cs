@@ -864,12 +864,19 @@ public class DockerHubWorkflowTests
             !IsTagCapablePushTrigger(triggerNode))
             return Array.Empty<string>();
 
+        // KNOWN LIMITS (R9-F3): GITHUB_TOKEN auto-access, reusable-workflow call
+        // graphs, and full toJSON/fromJSON operand analysis are not modeled.
+        // Current repo has no tag-fireable workflow; impact is limited.
         var markers = new[]
         {
             "secrets.",
             "secrets[",
+            "secrets [",
             "github.token",
             "github[",
+            "github [",
+            "toJSON(",
+            "fromJSON(",
             "actions/checkout@",
             "docker/login-action",
             "docker/build-push-action",
@@ -1043,6 +1050,18 @@ public class DockerHubWorkflowTests
     }
 
     [Fact]
+    public void Workflow_CredentialWalkerCatchesWhitespaceBracketAndJsonIndirection()
+    {
+        // R9-F3: whitespace before [ and toJSON/fromJSON must be flagged.
+        var content = "on: push\njobs:\n  test:\n    steps:\n      - env:\n          TOKEN: ${{ secrets ['X'] }}\n          GH: ${{ github ['token'] }}\n          J: ${{ toJSON(secrets) }}";
+        Assert.True(HasTagCapablePushTrigger(content));
+        var refs = TagControlledCredentialReferences(content);
+        Assert.Contains("secrets [", refs);
+        Assert.Contains("github [", refs);
+        Assert.Contains("toJSON(", refs);
+    }
+
+    [Fact]
     public void Workflow_DispatchInputCannotReachShellSyntax()
     {
         var content = ReadAllWorkflows();
@@ -1199,6 +1218,8 @@ public class ReleaseBuilderContractTests
 
             var builderPath = Path.Combine(ciDirectory, "build-release.sh");
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"), builderPath);
+            File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
+                      Path.Combine(ciDirectory, "version-grammar.sh"));
             File.Copy(Path.Combine(sourceRoot, "install.sh"), Path.Combine(fixtureRoot, "install.sh"));
             File.Copy(Path.Combine(sourceRoot, "uninstall.sh"), Path.Combine(fixtureRoot, "uninstall.sh"));
             File.WriteAllText(
@@ -1213,6 +1234,7 @@ public class ReleaseBuilderContractTests
                 fixtureRoot,
                 "add",
                 "tests/ci/build-release.sh",
+                "tests/ci/version-grammar.sh",
                 "install.sh",
                 "uninstall.sh",
                 "install-manifest.sha256");
