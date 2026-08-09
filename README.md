@@ -100,6 +100,8 @@ gh release download v1.0.0-beta.4 \
   --dir .
 
 chmod 0755 install.sh uninstall.sh
+# Before execution, compare both bootstrap SHA-256 values with the protected
+# out-of-band release record (see docs/release-signing.md).
 # Review install.sh, then run the authenticated installer:
 GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh
 
@@ -146,6 +148,11 @@ gh release download v1.0.0-beta.4 \
   --dir .
 chmod 0755 uninstall.sh
 bash ./uninstall.sh
+
+# By default, the root-owned deployment .env backup is retained outside the
+# release root at /etc/sealforge/env-backups/<artifact-sha256>.env.bak.
+# Remove that backup explicitly only when it is no longer needed:
+bash ./uninstall.sh --remove-env-bak
 
 # Remove all data volumes (destructive; requires confirmation unless --yes):
 bash ./uninstall.sh --remove-all-data
@@ -255,6 +262,7 @@ For a vendor module, place the Linux `.so` in `./pkcs11/` and set
 - [PIN File Guide](docs/pin-file-guide.md)
 - [Trust Store Guide](docs/trust-store-guide.md)
 - [Physical Token Smoke Test](docs/physical-token-smoke-test.md)
+- [Release Signing and Bootstrap Trust](docs/release-signing.md)
 - [Changelog](CHANGELOG.md)
 
 ---

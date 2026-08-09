@@ -15,8 +15,6 @@ IFS=$'\n\t'
 #   GITHUB_TOKEN=... bash install.sh
 #   bash install.sh --local PATH --expected-commit <full-sha>
 
-readonly SCRIPT_NAME="${0##*/}"
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly PROJECT_NAME="sealforge"
 readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
 readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
@@ -25,6 +23,11 @@ readonly RELEASE_VERSION_DEFAULT="v1.0.0-beta.4"
 readonly RELEASE_VERSION="${SEALFORGE_VERSION:-$RELEASE_VERSION_DEFAULT}"
 readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
 readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$'untrusted comment: minisign public key EF432FBF3EE5F45E\nRWRe9OU+vy9D7/nfLYY2mwYnzVUCNYxgc774EjSRlXbnp0rTndS+8IPr'
+
+# Set only after the staged .env has been edited. The user-facing success
+# message is emitted after that file is atomically synchronized to the real
+# deployment root.
+TOKEN_CONFIGURATION_PENDING=false
 
 # --- helpers -----------------------------------------------------------
 
@@ -160,7 +163,8 @@ VERIFY_SIGNATURE() {
 # Verify the signed manifest BEFORE downloading the release tarball.
 verify_manifest_signature() {
     local manifest_file="$1"
-    local key_file="$(dirname "$manifest_file")/.sealforge-release.pub"
+    local key_file
+    key_file="$(dirname "$manifest_file")/.sealforge-release.pub"
 
     umask 077
     printf '%s\n' "$EMBEDDED_MINISIGN_PUBLIC_KEY" > "$key_file"
@@ -192,21 +196,29 @@ manifest_entry_digest() {
     [[ "$found" == true ]] || return 1
 }
 
-validate_release_tarball() {
+# Compute the release digest from the canonical content set rather than from
+# gzip/tar bytes.  Compression metadata and zlib versions may legitimately
+# differ between builders; the signed manifest binds the sorted path/digest
+# set, which is the content the installer actually extracts.
+canonical_release_digest() {
     local manifest_file="$1"
     local tarball_file="$2"
-    local tarball_name="$(basename "$tarball_file")"
+    local tarball_name
+    tarball_name="${3:-$(basename "$tarball_file")}"
 
     python3 - "$manifest_file" "$tarball_file" "$tarball_name" <<'PY'
+import hashlib
 import posixpath
 import re
 import sys
 import tarfile
 
 manifest_path, tarball_path, tarball_name = sys.argv[1:]
-expected = set()
+entry_re = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$")
+manifest_entries = {}
+tarball_digest = None
+
 with open(manifest_path, encoding="utf-8") as handle:
-    entry_re = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$")
     for raw in handle:
         line = raw.rstrip("\n")
         if not line.strip() or line.startswith("#"):
@@ -215,45 +227,79 @@ with open(manifest_path, encoding="utf-8") as handle:
         if match is None:
             raise SystemExit(f"invalid manifest entry: {line}")
         digest, path = match.groups()
+        if path in manifest_entries or path == tarball_name and tarball_digest is not None:
+            raise SystemExit(f"duplicate manifest entry: {path}")
         if (path.startswith("/") or path in {".", ".."}
                 or path.startswith("./") or path.startswith("../")
                 or "/../" in path or path.endswith("/..")
                 or "/./" in path or path.endswith("/.")
                 or "//" in path or path.endswith("/")):
             raise SystemExit(f"unsafe manifest path: {path}")
-        if path in expected:
-            raise SystemExit(f"duplicate manifest entry: {path}")
-        expected.add(path)
+        if path == tarball_name:
+            tarball_digest = digest
+        else:
+            manifest_entries[path] = digest
 
-if tarball_name not in expected:
+if tarball_digest is None:
     raise SystemExit(f"signed manifest does not contain the release tarball: {tarball_name}")
-expected.remove(tarball_name)
 
-actual = set()
+def canonical_digest(entries):
+    result = hashlib.sha256()
+    for path in sorted(entries):
+        result.update(path.encode("utf-8"))
+        result.update(b"\0")
+        result.update(entries[path].encode("ascii"))
+        result.update(b"\n")
+    return result.hexdigest()
+
+manifest_content_digest = canonical_digest(manifest_entries)
+if tarball_digest != manifest_content_digest:
+    raise SystemExit(
+        "signed manifest tarball digest does not match its canonical content set"
+    )
+
+actual_entries = {}
 with tarfile.open(tarball_path, mode="r:gz") as archive:
     for member in archive.getmembers():
         name = member.name
         normalized = posixpath.normpath(name.rstrip("/"))
-        if (not name or name.startswith("/") or normalized in ("", ".", "..")
+        if (not name or name.endswith("/") or name.startswith("/")
+                or normalized in ("", ".", "..")
                 or normalized.startswith("../") or "\x00" in name
                 or "\\" in name or normalized != name.rstrip("/")):
             raise SystemExit(f"unsafe release tar path: {name!r}")
-        if member.issym() or member.islnk() or member.isdev():
-            raise SystemExit(f"release tar contains a non-regular link/device: {name}")
-        if member.isfile():
-            actual.add(normalized)
+        if member.issym() or member.islnk() or member.isdev() or not member.isfile():
+            raise SystemExit(f"release tar contains a non-regular member: {name}")
+        if normalized in actual_entries:
+            raise SystemExit(f"duplicate release tar member: {normalized}")
+        data = archive.extractfile(member).read()
+        actual_entries[normalized] = hashlib.sha256(data).hexdigest()
 
-missing = sorted(expected - actual)
-extra = sorted(actual - expected)
+missing = sorted(set(manifest_entries) - set(actual_entries))
+extra = sorted(set(actual_entries) - set(manifest_entries))
 if missing or extra:
     if missing:
         print("manifest files missing from tarball: " + ", ".join(missing), file=sys.stderr)
     if extra:
         print("tarball files absent from signed manifest: " + ", ".join(extra), file=sys.stderr)
     raise SystemExit(1)
-if not actual:
-    raise SystemExit("release tarball contains no regular files")
+
+actual_content_digest = canonical_digest(actual_entries)
+if actual_content_digest != tarball_digest:
+    raise SystemExit(
+        "release tarball content digest does not match the signed manifest"
+    )
+print(actual_content_digest)
 PY
+}
+
+validate_release_tarball() {
+    local manifest_file="$1"
+    local tarball_file="$2"
+    local tarball_name
+    tarball_name="$(basename "$tarball_file")"
+
+    canonical_release_digest "$manifest_file" "$tarball_file" "$tarball_name" >/dev/null
 }
 
 verify_manifest() {
@@ -262,10 +308,25 @@ verify_manifest() {
     local line digest filepath target actual
     local failures=0
     local entries=0
+    local manifest_input="$manifest_file"
+    local manifest_tmp=""
     declare -A seen_paths=()
 
     info "Verifying bundle integrity (SHA-256 manifest) ..."
-    [[ -f "$manifest_file" ]] || err "Manifest file not found: $manifest_file"
+    if (( EUID == 0 )); then
+        [[ -f "$manifest_file" && ! -L "$manifest_file" ]] \
+            || err "Manifest file not found or symlinked: $manifest_file"
+    else
+        if ! sudo test -f "$manifest_file" || ! sudo test ! -L "$manifest_file"; then
+            err "Manifest file not found or symlinked: $manifest_file"
+        fi
+        if [[ ! -r "$manifest_file" ]]; then
+            manifest_tmp="$(mktemp)"
+            sudo cat -- "$manifest_file" | tee "$manifest_tmp" >/dev/null \
+                || err "Could not read protected manifest: $manifest_file"
+            manifest_input="$manifest_tmp"
+        fi
+    fi
 
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -z "$line" || "$line" == \#* ]] && continue
@@ -284,21 +345,31 @@ verify_manifest() {
         seen_paths["$filepath"]=$digest
         entries=$((entries + 1))
 
+        # The tarball entry is a canonical content digest, not a byte hash.
+        # The archive itself is verified by canonical_release_digest() before
+        # extraction and is intentionally absent from persistent release roots.
+        [[ "$filepath" == sealforge-*.tar.gz ]] && continue
+
         target="$staging_dir/$filepath"
-        if [[ ! -f "$target" ]]; then
+        if ! persistent_test -f "$target" || persistent_test -L "$target"; then
             warn "Manifest entry not found in bundle: $filepath"
             failures=$((failures + 1))
             continue
         fi
-        actual="$(sha256sum "$target" | awk '{print $1}')"
+        if (( EUID == 0 )); then
+            actual="$(sha256sum -- "$target" | awk '{print $1}')"
+        else
+            actual="$(sudo sha256sum -- "$target" | awk '{print $1}')"
+        fi
         if [[ "$actual" != "$digest" ]]; then
             warn "Digest mismatch: $filepath"
             dim "  expected: $digest"
             dim "  actual:   $actual"
             failures=$((failures + 1))
         fi
-    done < "$manifest_file"
+    done < "$manifest_input"
 
+    [[ -z "$manifest_tmp" ]] || rm -f -- "$manifest_tmp"
     (( entries > 0 )) || err "Manifest contains no artifact entries."
     (( failures == 0 )) || err "Bundle verification FAILED — $failures file(s) did not match the manifest."
     ok "All $entries manifest entries verified against the release bundle."
@@ -369,11 +440,12 @@ download_bundle() {
     download_release_asset "$version" "$tarball_name" "$tarball_file"
 
     expected_hash="$(manifest_entry_digest "$manifest_file" "$tarball_name" || true)"
-    [[ "$expected_hash" =~ ^[0-9a-f]{64}$ ]] || err "Tarball hash not found in the signed manifest for $tarball_name"
+    [[ "$expected_hash" =~ ^[0-9a-f]{64}$ ]] || err "Canonical release digest not found in the signed manifest for $tarball_name"
 
-    actual_hash="$(sha256sum "$tarball_file" | awk '{print $1}')"
-    [[ "$actual_hash" == "$expected_hash" ]] || err "Tarball hash mismatch:\n  expected: $expected_hash\n  actual:   $actual_hash\n  The release tarball may have been tampered with or corrupted."
-    ok "Tarball hash verified: ${actual_hash:0:16}..."
+    actual_hash="$(canonical_release_digest "$manifest_file" "$tarball_file" "$tarball_name")" \
+        || err "Release tarball content validation failed."
+    [[ "$actual_hash" == "$expected_hash" ]] || err "Release content digest mismatch:\n  expected: $expected_hash\n  actual:   $actual_hash\n  The release tarball content may have been tampered with or corrupted."
+    ok "Canonical release content verified: ${actual_hash:0:16}..."
     BUNDLE_ARTIFACT_SHA256="$actual_hash"
 
     validate_release_tarball "$manifest_file" "$tarball_file"
@@ -454,7 +526,8 @@ verify_effective_compose_value() {
     local env_file="$1"
     local key="$2"
     local expected="$3"
-    local project_dir="$(dirname "$env_file")"
+    local project_dir
+    project_dir="$(dirname "$env_file")"
     local compose_file="$project_dir/docker-compose.yml"
     local compose_key
     compose_key="$(python3 - "$compose_file" "$key" <<'PY'
@@ -550,10 +623,17 @@ safe_env_write() {
     count_after="$(count_matching_lines "^${key}=" "$env_file")"
     (( count_after == 1 )) || err "Post-write verification FAILED: expected 1 active '$key=' line, found $count_after"
     verify_effective_compose_value "$env_file" "$key" "$value"
+    TOKEN_CONFIGURATION_PENDING=true
     return 0
 }
 
-# --- env config (interactive) -----------------------------------------
+# Redirect stdin to the controlling terminal without relying on `[[ -t
+# /dev/tty ]]`, which tests a numeric file descriptor and is always false for
+# a device path. The caller decides whether failure is advisory or fatal.
+redirect_stdin_to_tty() {
+    [[ -r /dev/tty ]] || return 1
+    exec </dev/tty
+}
 
 prompt_env_config() {
     local staging_dir="$1"
@@ -563,12 +643,10 @@ prompt_env_config() {
         return 0
     fi
 
-    # Must have a TTY for interactive input (use /dev/tty explicitly)
+    # Must have a TTY for interactive input (use /dev/tty explicitly).
     if [[ ! -t 0 ]]; then
-        if [[ -t /dev/tty ]]; then
-            exec </dev/tty
-        else
-            warn "No TTY available — skipping interactive prompts."
+        if ! redirect_stdin_to_tty; then
+            warn "No readable controlling TTY available — skipping interactive prompts."
             dim "  Use --yes for non-interactive mode, or run with a terminal."
             return 0
         fi
@@ -600,7 +678,8 @@ prompt_env_config() {
         [[ -n "$extra_libs" ]]    && safe_env_write "$env_file" "PKCS11_EXTRA_LIBS" "$extra_libs"
         [[ -n "$vendor_module" ]] && safe_env_write "$env_file" "PKCS11_MODULE" "$vendor_module"
 
-        ok "Token configuration written."
+        TOKEN_CONFIGURATION_PENDING=true
+        info "Token configuration prepared in the verified bundle staging area."
     else
         info "All token fields skipped — you can configure a token later in the Admin UI."
     fi
@@ -635,15 +714,40 @@ setup_env_file() {
     dim "  INTERNAL_API_SECRET is auto-provisioned by sealforge-secret-init — no manual setup needed."
 }
 
+# Persistent release roots are intentionally root-owned and may not be
+# traversable by the invoking operator until the docker group ACL is applied.
+# Use a privileged read-only probe for those paths; never weaken the ownership
+# or mode checks merely to make them visible to the caller.
+persistent_test() {
+    if (( EUID == 0 )); then
+        test "$@"
+    else
+        sudo test "$@"
+    fi
+}
+
+persistent_stat() {
+    if (( EUID == 0 )); then
+        stat "$@"
+    else
+        sudo stat "$@"
+    fi
+}
+
 # Verify a regular release file before it becomes an input to sudo.
 verify_persistent_file() {
     local file="$1"
     local label="$2"
     local owner mode
 
-    [[ -f "$file" && ! -L "$file" ]] || err "$label is missing, not regular, or is a symlink: $file"
-    owner="$(stat -c '%u:%g' "$file" 2>/dev/null || true)"
-    mode="$(stat -c '%a' "$file" 2>/dev/null || true)"
+    if ! persistent_test -f "$file"; then
+        err "$label is missing, not regular, or is a symlink: $file"
+    fi
+    if persistent_test -L "$file"; then
+        err "$label is missing, not regular, or is a symlink: $file"
+    fi
+    owner="$(persistent_stat -c '%u:%g' "$file" 2>/dev/null || true)"
+    mode="$(persistent_stat -c '%a' "$file" 2>/dev/null || true)"
     [[ "${owner%%:*}" == "0" ]] || err "$label is not root-owned: $file (owner=$owner)"
     [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read mode for $label: $file"
     (( (8#$mode & 0022) == 0 )) || err "$label is writable by group or other: $file (mode=$mode)"
@@ -659,12 +763,16 @@ verify_persistent_release_root() {
 
     [[ "$root" == "$RELEASE_ROOT_BASE"/* ]] || err "Install root is outside the configured release root: $root"
     [[ "$root" != /tmp/* && "$root" != /var/tmp/* ]] || err "Install root must never be under a temporary directory: $root"
-    [[ ! -L "$root" && -d "$root" ]] || err "Install root is missing or symlinked: $root"
+    if persistent_test -L "$root" || ! persistent_test -d "$root"; then
+        err "Install root is missing or symlinked: $root"
+    fi
 
     while :; do
-        [[ ! -L "$current" && -d "$current" ]] || err "Install root path chain is missing or symlinked: $current"
-        owner="$(stat -c '%u:%g' "$current" 2>/dev/null || true)"
-        mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
+        if persistent_test -L "$current" || ! persistent_test -d "$current"; then
+            err "Install root path chain is missing or symlinked: $current"
+        fi
+        owner="$(persistent_stat -c '%u:%g' "$current" 2>/dev/null || true)"
+        mode="$(persistent_stat -c '%a' "$current" 2>/dev/null || true)"
         [[ "${owner%%:*}" == "0" ]] || err "Install root path is not root-owned: $current (owner=$owner)"
         [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read install-root mode: $current"
         (( (8#$mode & 0022) == 0 )) || err "Install root path is writable by group or other: $current (mode=$mode)"
@@ -676,6 +784,111 @@ verify_persistent_release_root() {
     verify_persistent_file "$root/docker-compose.yml" "release Compose file"
 }
 
+# Re-check every immutable file listed by the signed bundle manifest before an
+# existing artifact root is reused. `.env` is intentionally not in that
+# manifest: it is mutable deployment configuration handled transactionally by
+# sync_deployment_env().
+verify_persistent_release_integrity() {
+    local root="$1"
+    local manifest="$root/install-manifest.sha256"
+
+    verify_persistent_release_root "$root"
+    if persistent_test -f "$manifest"; then
+        verify_persistent_file "$manifest" "release manifest"
+        verify_manifest "$manifest" "$root"
+    else
+        info "No signed bundle manifest in $root; immutable local checkout checks remain active."
+    fi
+}
+
+# Apply only operator-managed token keys from the verified staging .env to an
+# existing deployment config. The replacement is assembled in the target
+# directory and committed with os.replace(), preserving the existing owner,
+# group, and mode while retaining database/TLS values that are not part of the
+# installer token prompts.
+sync_deployment_env() {
+    local source_env="$1"
+    local target_root="$2"
+    local target_env="$target_root/.env"
+
+    [[ -f "$source_env" ]] || return 0
+    if ! persistent_test -e "$target_env"; then
+        local new_mode=0600
+        local new_group=0
+        local new_tmp="$target_root/.env.sync.$$"
+        run_sudo_cmd install -o 0 -g "$new_group" -m "$new_mode" "$source_env" "$new_tmp"
+        run_sudo_cmd mv -f -- "$new_tmp" "$target_env"
+    else
+        verify_persistent_file "$target_env" "deployment .env"
+    fi
+
+    if [[ "${TOKEN_CONFIGURATION_PENDING:-false}" == "true" ]]; then
+        sudo python3 - "$source_env" "$target_env" <<'PY'
+import os
+import re
+import stat
+import sys
+import tempfile
+from pathlib import Path
+
+source_path, target_path = map(Path, sys.argv[1:])
+keys = {
+    "PKCS11_SLOT",
+    "WORKER_CERT_LABEL",
+    "WORKER_CERT_THUMBPRINT",
+    "PKCS11_EXTRA_LIBS",
+    "PKCS11_MODULE",
+}
+key_pattern = re.compile(r"^\s*(?:#\s*)?([A-Za-z_][A-Za-z0-9_]*)=")
+active_pattern = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)=")
+
+source_values = {}
+for raw in source_path.read_text(encoding="utf-8").splitlines():
+    match = active_pattern.match(raw)
+    if match and match.group(1) in keys:
+        source_values[match.group(1)] = raw
+
+if not source_values:
+    raise SystemExit("staged .env contains no installer-managed token values")
+
+original = Path(target_path).read_text(encoding="utf-8").splitlines()
+merged = []
+seen = set()
+for raw in original:
+    match = key_pattern.match(raw)
+    key = match.group(1) if match else None
+    if key in source_values:
+        if key not in seen:
+            merged.append(source_values[key])
+            seen.add(key)
+        elif raw.lstrip().startswith("#"):
+            merged.append(raw)
+        else:
+            merged.append("# " + raw.lstrip())
+    else:
+        merged.append(raw)
+
+for key, raw in source_values.items():
+    if key not in seen:
+        merged.append(raw)
+
+st = os.stat(target_path)
+mode = stat.S_IMODE(st.st_mode)
+parent = Path(target_path).parent
+with tempfile.NamedTemporaryFile(
+    mode="w", encoding="utf-8", dir=parent, prefix=".env.sync.", delete=False
+) as handle:
+    temporary = Path(handle.name)
+    handle.write("\n".join(merged) + "\n")
+os.chown(temporary, st.st_uid, st.st_gid)
+os.chmod(temporary, mode)
+os.replace(temporary, target_path)
+PY
+        verify_persistent_file "$target_env" "deployment .env"
+        ok "Deployment .env updated atomically in the persistent release root."
+    fi
+}
+
 verify_persistent_parent_chain() {
     local path="$1"
     local current="$path"
@@ -683,17 +896,19 @@ verify_persistent_parent_chain() {
 
     [[ "$path" == /* && "$path" != / ]] || err "Release-root parent must be an absolute non-root path: $path"
     [[ "$path" != /tmp/* && "$path" != /var/tmp/* ]] || err "Release-root parent must never be temporary: $path"
-    [[ ! -L "$path" ]] || err "Release-root parent is symlinked: $path"
+    persistent_test ! -L "$path" || err "Release-root parent is symlinked: $path"
 
-    while [[ ! -e "$current" ]]; do
+    while ! persistent_test -e "$current"; do
         [[ "$current" != / ]] || break
         current="${current%/*}"
         [[ -n "$current" ]] || current=/
     done
     while :; do
-        [[ ! -L "$current" && -d "$current" ]] || err "Release-root parent is missing or symlinked: $current"
-        owner="$(stat -c '%u:%g' "$current" 2>/dev/null || true)"
-        mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
+        if persistent_test -L "$current" || ! persistent_test -d "$current"; then
+            err "Release-root parent is missing or symlinked: $current"
+        fi
+        owner="$(persistent_stat -c '%u:%g' "$current" 2>/dev/null || true)"
+        mode="$(persistent_stat -c '%a' "$current" 2>/dev/null || true)"
         [[ "${owner%%:*}" == "0" ]] || err "Release-root parent is not root-owned: $current (owner=$owner)"
         [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read release-root parent mode: $current"
         (( (8#$mode & 0022) == 0 )) || err "Release-root parent is writable by group or other: $current (mode=$mode)"
@@ -725,26 +940,37 @@ promote_to_persistent_root() {
         run_sudo_cmd chmod 0750 "$RELEASE_ROOT_BASE"
     fi
     target="$RELEASE_ROOT_BASE/$artifact_sha256"
-    if [[ ! -e "$target" ]]; then
-        [[ ! -L "$target" ]] || err "Refusing symlinked release target: $target"
+    if ! persistent_test -e "$target"; then
+        persistent_test ! -L "$target" || err "Refusing symlinked release target: $target"
         run_sudo_cmd install -d -o 0 -g 0 -m 0750 "$target"
         run_sudo_cmd cp -a "$source_dir/." "$target/"
         run_sudo_cmd chown -R 0:0 "$target"
         run_sudo_cmd chmod -R go-w "$target"
         run_sudo_cmd chmod 0750 "$target"
+    else
+        if ! persistent_test -d "$target" || persistent_test -L "$target"; then
+            err "Existing release target is not a regular directory: $target"
+        fi
+        verify_persistent_release_integrity "$target"
     fi
+
+    # `.env` is mutable deployment configuration. On an existing artifact
+    # root, only installer-managed token keys are merged from staging and the
+    # whole file is committed with an atomic replacement. This preserves other
+    # operator settings while ensuring a reinstall reaches the real target.
+    sync_deployment_env "$source_dir/.env" "$target"
 
     # Docker-group operators need read/execute access to the immutable bundle
     # and read access to .env, but never write access to release files.
     if getent group docker >/dev/null 2>&1; then
         run_sudo_cmd chgrp -R docker "$target"
         run_sudo_cmd chmod 0750 "$target"
-        if [[ -f "$target/.env" ]]; then
+        if persistent_test -f "$target/.env"; then
             run_sudo_cmd chmod 0640 "$target/.env"
         fi
     fi
 
-    verify_persistent_release_root "$target"
+    verify_persistent_release_integrity "$target"
     DEPLOYMENT_ROOT="$target"
     ARTIFACT_SHA256="$artifact_sha256"
     ok "Verified bundle promoted to immutable release root: $target"
@@ -753,7 +979,10 @@ promote_to_persistent_root() {
 # --- openSC path discovery ---------------------------------------------
 
 discover_opensc_path() {
-    local resolver="$SCRIPT_DIR/deploy/scripts/resolve-opensc-module.sh"
+    local verified_bundle_root="$1"
+    local resolver="$verified_bundle_root/deploy/scripts/resolve-opensc-module.sh"
+    [[ -n "$verified_bundle_root" && -d "$verified_bundle_root" && ! -L "$verified_bundle_root" ]] \
+        || err "Verified bundle root is missing or symlinked."
     [[ -r "$resolver" && ! -L "$resolver" ]] || err "Shared OpenSC resolver is missing from the verified bundle."
     # shellcheck source=/dev/null
     source "$resolver"
@@ -761,7 +990,29 @@ discover_opensc_path() {
         || err "Unsupported architecture for OpenSC module resolution."
 }
 
-# --- USB hotplug chain -------------------------------------------------
+# Calculate and validate the digests that the uninstaller needs before any
+# privileged USB side effect. Persisting these values first makes a later
+# compose/hotplug/smoke failure safely recoverable.
+prepare_hotplug_metadata() {
+    local staging_dir="$1"
+    local repo_installer="$staging_dir/deploy/scripts/sealforge-hotplug-install.sh"
+    local helper_source="$staging_dir/deploy/scripts/pcscd-hotplug-rescan"
+
+    verify_persistent_release_root "$staging_dir"
+    verify_persistent_file "$repo_installer" "release helper installer"
+    verify_persistent_file "$helper_source" "release hotplug helper"
+    HOTPLUG_HELPER_SHA256="$(sha256sum "$helper_source" | awk '{print $1}')"
+    HOTPLUG_INSTALLER_SHA256="$(sha256sum "$repo_installer" | awk '{print $1}')"
+    if [[ -f "$staging_dir/install-manifest.sha256" ]]; then
+        local expected_helper_digest expected_installer_digest
+        expected_helper_digest="$(manifest_entry_digest "$staging_dir/install-manifest.sha256" "deploy/scripts/pcscd-hotplug-rescan" || true)"
+        expected_installer_digest="$(manifest_entry_digest "$staging_dir/install-manifest.sha256" "deploy/scripts/sealforge-hotplug-install.sh" || true)"
+        [[ "$HOTPLUG_HELPER_SHA256" == "$expected_helper_digest" ]] \
+            || err "Verified release hotplug helper digest does not match the signed manifest."
+        [[ "$HOTPLUG_INSTALLER_SHA256" == "$expected_installer_digest" ]] \
+            || err "Verified release hotplug installer digest does not match the signed manifest."
+    fi
+}
 
 install_usb_hotplug() {
     local staging_dir="$1"
@@ -788,22 +1039,8 @@ install_usb_hotplug() {
     # Only execute the helper installer from the immutable, root-owned release
     # root. The helper installer repeats source ownership checks before copying
     # anything into a privileged host path.
-    verify_persistent_release_root "$staging_dir"
+    prepare_hotplug_metadata "$staging_dir"
     local repo_installer="$staging_dir/deploy/scripts/sealforge-hotplug-install.sh"
-    local helper_source="$staging_dir/deploy/scripts/pcscd-hotplug-rescan"
-    verify_persistent_file "$repo_installer" "release helper installer"
-    verify_persistent_file "$helper_source" "release hotplug helper"
-    HOTPLUG_HELPER_SHA256="$(sha256sum "$helper_source" | awk '{print $1}')"
-    HOTPLUG_INSTALLER_SHA256="$(sha256sum "$repo_installer" | awk '{print $1}')"
-    if [[ -f "$staging_dir/install-manifest.sha256" ]]; then
-        local expected_helper_digest expected_installer_digest
-        expected_helper_digest="$(manifest_entry_digest "$staging_dir/install-manifest.sha256" "deploy/scripts/pcscd-hotplug-rescan" || true)"
-        expected_installer_digest="$(manifest_entry_digest "$staging_dir/install-manifest.sha256" "deploy/scripts/sealforge-hotplug-install.sh" || true)"
-        [[ "$HOTPLUG_HELPER_SHA256" == "$expected_helper_digest" ]] \
-            || err "Verified release hotplug helper digest does not match the signed manifest."
-        [[ "$HOTPLUG_INSTALLER_SHA256" == "$expected_installer_digest" ]] \
-            || err "Verified release hotplug installer digest does not match the signed manifest."
-    fi
     run_sudo_cmd bash "$repo_installer" install
 
     # Write project name — always pinned to PROJECT_NAME
@@ -834,9 +1071,10 @@ run_usb_verification() {
 
     info "Verifying USB token detection ..."
 
-    # Resolve architecture-aware OpenSC path for context (F7 fix)
+    # Resolve architecture-aware OpenSC path from the verified deployment root,
+    # never from the standalone bootstrap script directory.
     local opensc_path
-    opensc_path="$(discover_opensc_path)"
+    opensc_path="$(discover_opensc_path "$staging_dir")"
     info "Architecture-aware OpenSC candidate: $opensc_path"
 
     local smoke_script="$staging_dir/tests/ci/smoke-test-usb-token.sh"
@@ -1058,8 +1296,9 @@ main() {
         info "Non-interactive mode — USB token support disabled by default."
     else
         echo ""
-        [[ -t 0 || -t /dev/tty ]] || err "Interactive USB selection requires a TTY; use --yes or --no-usb."
-        [[ -t 0 ]] || exec </dev/tty
+        if [[ ! -t 0 ]] && ! redirect_stdin_to_tty; then
+            err "Interactive USB selection requires a readable controlling TTY; use --yes or --no-usb."
+        fi
         read -r -p "  Enable USB token hotplug support? [y/N]: " usb_choice
         case "$usb_choice" in
             [yY]|[yY][eE][sS]) usb_enabled=true ;;
@@ -1071,6 +1310,28 @@ main() {
 
     promote_to_persistent_root "$source_dir" "$ARTIFACT_SHA256"
     deployment_root="$DEPLOYMENT_ROOT"
+
+    # Prepare recovery state before Compose, host hotplug installation, or USB
+    # verification. A failure after any of those privileged side effects can
+    # therefore be safely handled by the state-aware uninstaller.
+    if [[ "$usb_enabled" == "true" ]]; then
+        if dry_run; then
+            HOTPLUG_HELPER_SHA256=none
+            HOTPLUG_INSTALLER_SHA256=none
+            dim "[DRY-RUN] Would validate and persist USB hotplug helper digests before side effects."
+        else
+            prepare_hotplug_metadata "$deployment_root"
+        fi
+    else
+        HOTPLUG_HELPER_SHA256=none
+        HOTPLUG_INSTALLER_SHA256=none
+    fi
+    persist_install_state "$deployment_root" "$usb_enabled"
+    if [[ "${TOKEN_CONFIGURATION_PENDING:-false}" == "true" ]]; then
+        ok "Token configuration written to the real deployment config: $deployment_root/.env"
+        TOKEN_CONFIGURATION_PENDING=false
+    fi
+
     detect_existing "$deployment_root"
 
     echo ""

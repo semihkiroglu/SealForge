@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2329
 set -Eeuo pipefail
 IFS=$'\n\t'
 
@@ -149,16 +150,16 @@ if [[ -f "$UNIT_FILE" ]]; then
         fail "systemd unit missing RestrictAddressFamilies=AF_UNIX"
     fi
 
-    if echo "$unit_content" | grep -q 'StartLimitIntervalSec=30'; then
-        pass "systemd unit StartLimitIntervalSec=30"
+    if echo "$unit_content" | grep -q 'StartLimitIntervalSec=0'; then
+        pass "systemd unit disables StartLimitIntervalSec rate limiting"
     else
-        fail "systemd unit missing StartLimitIntervalSec=30"
+        fail "systemd unit must set StartLimitIntervalSec=0 to avoid dropped udev events"
     fi
 
-    if echo "$unit_content" | grep -q 'StartLimitBurst=2'; then
-        pass "systemd unit StartLimitBurst=2"
+    if echo "$unit_content" | grep -q 'StartLimitBurst='; then
+        fail "systemd unit must not retain a StartLimitBurst event drop limit"
     else
-        fail "systemd unit missing StartLimitBurst=2"
+        pass "systemd unit has no StartLimitBurst event drop limit"
     fi
 
     # systemd-analyze: MUST NOT filter Unknown-key warnings.

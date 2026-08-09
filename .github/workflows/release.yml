@@ -3,12 +3,6 @@
 name: Publish signed release bundle
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (vMAJOR.MINOR.PATCH[-suffix])"
-        required: true
-        type: string
   push:
     tags:
       - "v*.*.*"
@@ -31,7 +25,7 @@ jobs:
       - name: Checkout exact release ref
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
 
       - name: Derive release tag
@@ -39,12 +33,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="${{ inputs.tag || github.ref_name }}"
+          tag="$GITHUB_REF_NAME"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || {
             echo "::error::invalid release tag: $tag"
             exit 1
           }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Verify release tag is an annotated main ancestor
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --force origin main:refs/remotes/origin/main
+          tag_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+          main_tip="$(git rev-parse refs/remotes/origin/main^{commit})"
+          git merge-base --is-ancestor "$tag_commit" "$main_tip" || {
+            echo "::error::release tag $RELEASE_TAG is not an ancestor of origin/main"
+            exit 1
+          }
+          [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" == tag ]] || {
+            echo "::error::release tag $RELEASE_TAG must be annotated, not lightweight"
+            exit 1
+          }
+          if git tag -v "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Annotated tag signature: verified"
+          else
+            echo "::warning::tag $RELEASE_TAG is annotated but not GPG-signed; configure signed protected v* tags"
+          fi
+          echo "Release tag ancestry: PASS ($RELEASE_TAG -> $tag_commit -> origin/main@$main_tip)"
 
       - name: Install minisign
         run: |
