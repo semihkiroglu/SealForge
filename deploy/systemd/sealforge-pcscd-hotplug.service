@@ -2,8 +2,9 @@
 Description=SealForge PC/SC hotplug rescan
 After=docker.service
 ConditionPathExists=/run/docker.sock
-StartLimitIntervalSec=30
-StartLimitBurst=2
+# flock in the helper serializes concurrent udev events. Disable systemd's
+# start-rate limit so a burst of genuine reader events is never dropped.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

@@ -108,25 +108,34 @@ with open(tarball_path, "wb") as output:
     with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
         compressed.write(raw_tar)
 
-tar_digest = hashlib.sha256(Path(tarball_path).read_bytes()).hexdigest()
-lines = [
-    f"# SealForge {version} release manifest",
-    "# Generated from the tracked release worktree; every regular tar member is listed.",
-    f"{tar_digest}  sealforge-{version}.tar.gz",
-]
+member_digests = {}
 with tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:") as archive:
     for member in sorted(archive.getmembers(), key=lambda item: item.name):
         if not member.isfile():
             raise SystemExit(f"release tar member is not a regular file: {member.name}")
         data = archive.extractfile(member).read()
-        digest = hashlib.sha256(data).hexdigest()
-        lines.append(f"{digest}  {member.name}")
+        member_digests[member.name] = hashlib.sha256(data).hexdigest()
+
+canonical = hashlib.sha256()
+for relative in sorted(member_digests):
+    canonical.update(relative.encode("utf-8"))
+    canonical.update(b"\0")
+    canonical.update(member_digests[relative].encode("ascii"))
+    canonical.update(b"\n")
+content_digest = canonical.hexdigest()
+lines = [
+    f"# SealForge {version} release manifest",
+    "# Canonical content digest; gzip/tar container bytes may vary by builder runtime.",
+    f"{content_digest}  sealforge-{version}.tar.gz",
+]
+for relative in sorted(member_digests):
+    lines.append(f"{member_digests[relative]}  {relative}")
 Path(manifest_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 
 if [[ "$CHECK_ONLY" == true && -f "$ROOT/install-manifest.sha256" ]]; then
     cmp -s "$ROOT/install-manifest.sha256" "$manifest" \
-        || { printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the deterministic release manifest.' >&2; exit 1; }
+        || { printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2; exit 1; }
 fi
 
 if [[ "$CHECK_ONLY" != true ]]; then

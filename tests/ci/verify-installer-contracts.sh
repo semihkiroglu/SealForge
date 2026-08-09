@@ -49,6 +49,7 @@ printf '%s\n' \
 mkdir -p "$SOURCE_DIR/deploy/scripts"
 cp "$ROOT/deploy/scripts/sealforge-hotplug-install.sh" "$SOURCE_DIR/deploy/scripts/"
 cp "$ROOT/deploy/scripts/pcscd-hotplug-rescan" "$SOURCE_DIR/deploy/scripts/"
+cp "$ROOT/deploy/scripts/resolve-opensc-module.sh" "$SOURCE_DIR/deploy/scripts/"
 printf 'signed payload\n' > "$SOURCE_DIR/payload.txt"
 payload_hash="$(sha256sum "$SOURCE_DIR/payload.txt" | awk '{print $1}')"
 printf '%s  payload.txt\n' "$payload_hash" > "$SOURCE_DIR/contract-manifest.sha256"
@@ -101,6 +102,37 @@ BASH
     [[ "$invalid_rc" == 1 ]] || fail "invalid manifest syntax was accepted: $invalid_line"
 done
 printf 'PASS: manifest exact two-space/lowercase-hex parser matrix\n'
+
+# Canonical release-content proof: verify the tarball by path/content digest,
+# then verify the extracted root while deliberately skipping the archive entry.
+canonical_fixture="$SOURCE_DIR/canonical-fixture"
+mkdir -p "$canonical_fixture/payload" "$canonical_fixture/extracted"
+printf 'canonical payload\n' > "$canonical_fixture/payload/payload.txt"
+tar -czf "$canonical_fixture/sealforge-vtest.tar.gz" -C "$canonical_fixture/payload" payload.txt
+SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$canonical_fixture" <<'BASH'
+set -Eeuo pipefail
+source "$1/install.sh"
+fixture="$2"
+member_digest="$(sha256sum "$fixture/payload/payload.txt" | awk '{print $1}')"
+canonical_digest="$(python3 - "$member_digest" <<'PY'
+import hashlib
+import sys
+h = hashlib.sha256()
+h.update(b"payload.txt" + bytes([0]))
+h.update(sys.argv[1].encode("ascii"))
+h.update(bytes([10]))
+print(h.hexdigest())
+PY
+)"
+printf '# canonical fixture\n%s  sealforge-vtest.tar.gz\n%s  payload.txt\n' \
+    "$canonical_digest" "$member_digest" > "$fixture/install-manifest.sha256"
+actual_digest="$(canonical_release_digest "$fixture/install-manifest.sha256" \
+    "$fixture/sealforge-vtest.tar.gz" sealforge-vtest.tar.gz)"
+[[ "$actual_digest" == "$canonical_digest" ]] || exit 1
+tar -xzf "$fixture/sealforge-vtest.tar.gz" -C "$fixture/extracted"
+verify_manifest "$fixture/install-manifest.sha256" "$fixture/extracted"
+BASH
+pass "canonical tarball content digest and extracted manifest verification"
 
 # Authenticated GitHub Release asset lookup proof. The fake endpoint returns a
 # release asset only when the production curl path is exercised.
@@ -167,6 +199,18 @@ linked_commit="$(git -C "$linked_tree" rev-parse HEAD)"
 bash "$ROOT/install.sh" --dry-run --yes --no-usb --local "$linked_tree" --expected-commit "$linked_commit" >/dev/null
 [[ -f "$linked_tree/.git" ]] || fail "linked worktree fixture did not use a .git file"
 pass "linked worktree accepted with exact commit pin"
+
+# A dry-run with an explicit USB=yes answer must remain non-destructive and
+# must not validate the temporary staging path as a persistent root.
+dryrun_usb_log="$SOURCE_DIR/dryrun-usb.log"
+set +e
+printf 'y\n\n\n\n\n\n\n' | script -qec "bash \"$ROOT/install.sh\" --dry-run --local \"$linked_tree\" --expected-commit \"$linked_commit\"" "$dryrun_usb_log" >/dev/null 2>&1
+dryrun_usb_rc=$?
+set -e
+[[ "$dryrun_usb_rc" == 0 ]] || fail "dry-run USB=yes path failed (rc=$dryrun_usb_rc)"
+grep -q 'Would validate and persist USB hotplug helper digests' "$dryrun_usb_log" \
+    || fail "dry-run USB=yes path did not reach the guarded digest step"
+pass "dry-run USB=yes path stays non-destructive"
 
 # A clean but stale checkout must be rejected even when SEALFORGE_VERSION is
 # unset. An untracked file must also fail before any deployment side effect.
@@ -238,13 +282,23 @@ empty_env="$source_dir/empty.env"
 [[ "$(count_matching_lines '^PKCS11_SLOT=' "$empty_env")" == 0 ]] \
     || fail "empty env count did not normalize to zero"
 printf 'PASS: dotenv five-key matrix, duplicate cleanup, missing-key insertion, and effective Compose round-trip\n'
+# First install carries slot 7 into the persistent root.
+safe_env_write "$source_dir/.env" PKCS11_SLOT "7"
 HOTPLUG_HELPER_SHA256="$(sha256sum "$source_dir/deploy/scripts/pcscd-hotplug-rescan" | awk '{print $1}')"
 HOTPLUG_INSTALLER_SHA256="$(sha256sum "$source_dir/deploy/scripts/sealforge-hotplug-install.sh" | awk '{print $1}')"
 promote_to_persistent_root "$source_dir" "$artifact"
 [[ "$DEPLOYMENT_ROOT" == "$RELEASE_ROOT_BASE/$artifact" ]]
 persist_install_state "$DEPLOYMENT_ROOT" true
 verify_persistent_release_root "$DEPLOYMENT_ROOT"
+# Same artifact reinstall edits staging to slot 8 and must update the real
+# target, not only the temporary bundle directory.
+safe_env_write "$source_dir/.env" PKCS11_SLOT "8"
+promote_to_persistent_root "$source_dir" "$artifact"
+target_slot="$(sudo awk -F= '/^PKCS11_SLOT=/{print $2; exit}' "$DEPLOYMENT_ROOT/.env")"
+printf 'REINSTALL_BEFORE=7 STAGING_AFTER_EDIT=8 TARGET_AFTER_SECOND_PROMOTE=%s\n' "$target_slot"
+[[ "$target_slot" == "'8'" ]] || fail "same-artifact reinstall left target .env at the old slot"
 pass() { :; }
+pass "same-artifact reinstall atomically carries new .env token value to target"
 printf 'production installer functions passed: root=%s\n' "$DEPLOYMENT_ROOT"
 BASH
 
@@ -463,6 +517,39 @@ BASH
     pass "installer smoke rc=$smoke_rc contract (function rc=$actual)"
 done
 
+# Real bundle-mode USB proof: the standalone bootstrap lives in a directory
+# without deploy/, while the extracted verified bundle contains the resolver
+# and smoke script. This catches accidental SCRIPT_DIR coupling.
+standalone_bootstrap="$SOURCE_DIR/standalone-bootstrap"
+bundle_fixture="$SOURCE_DIR/bundle-fixture"
+bundle_extract="$SOURCE_DIR/extracted-verified-bundle"
+mkdir -p "$standalone_bootstrap" "$bundle_fixture/deploy/scripts" "$bundle_fixture/tests/ci" "$bundle_extract"
+cp "$ROOT/install.sh" "$standalone_bootstrap/install.sh"
+cp "$ROOT/deploy/scripts/resolve-opensc-module.sh" "$bundle_fixture/deploy/scripts/"
+cat > "$bundle_fixture/tests/ci/smoke-test-usb-token.sh" <<'SMOKE'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "${SEALFORGE_OPENSC_MODULE_PATH:-}" == /usr/lib/aarch64-linux-gnu/opensc-pkcs11.so ]] || exit 1
+exit 2
+SMOKE
+chmod 0755 "$bundle_fixture/tests/ci/smoke-test-usb-token.sh"
+tar -czf "$SOURCE_DIR/verified-release-bundle.tar.gz" -C "$bundle_fixture" .
+tar -xzf "$SOURCE_DIR/verified-release-bundle.tar.gz" -C "$bundle_extract"
+set +e
+SEALFORGE_SOURCE_ONLY=true SEALFORGE_TEST_ARCH=aarch64 \
+SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true \
+bash -s -- "$standalone_bootstrap/install.sh" "$bundle_extract" <<'BASH'
+set -Eeuo pipefail
+source "$1"
+DRY_RUN=false
+run_usb_verification "$2"
+BASH
+bundle_usb_rc=$?
+set -e
+printf 'BUNDLE_USB_RC=%s\n' "$bundle_usb_rc"
+[[ "$bundle_usb_rc" == 0 ]] || fail "standalone bootstrap could not run USB verification from extracted bundle"
+pass "bundle-mode USB smoke uses the extracted verified bundle (rc=0)"
+
 # Architecture matrix uses the shared resolver, not an amd64-only fallback.
 for arch in x86_64 aarch64 arm64; do
     resolved="$(SEALFORGE_TEST_ARCH="$arch" SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true \
@@ -491,5 +578,37 @@ signature_rc=$?
 set -e
 [[ "$signature_rc" -ne 0 ]] || fail "VERIFY_SIGNATURE accepted a missing configured public key"
 pass "VERIFY_SIGNATURE missing-key rejection (rc=$signature_rc)"
+
+# Real uninstall lifecycle proof: the backup survives removal of the release
+# root and is removed only by --remove-env-bak.
+SEALFORGE_SOURCE_ONLY=true \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
+SEALFORGE_INSTALL_STATE_FILE="$state_file" \
+bash -s -- "$ROOT" <<'BASH'
+set -Eeuo pipefail
+root="$1"
+source "$root/uninstall.sh"
+DRY_RUN=false
+REMOVE_ENV_BAK=false
+load_install_state
+verify_env_backup_boundary
+backup_env
+remove_env
+backup_file="$(env_backup_file)"
+sudo test -f "$backup_file"
+printf 'ENVBAK_BEFORE_ROOT_REMOVE=PRESENT\n'
+remove_release_root_and_state
+[[ ! -d "$INSTALL_ROOT" ]] || { printf 'release root still exists\n' >&2; exit 1; }
+sudo test -f "$backup_file"
+printf 'ENVBAK_AFTER_ROOT_REMOVE=PRESENT ROOT_AFTER_REMOVE=GONE\n'
+REMOVE_ENV_BAK=true
+remove_env
+if sudo test -f "$backup_file"; then
+    printf 'explicit backup removal failed\n' >&2
+    exit 1
+fi
+printf 'ENVBAK_AFTER_EXPLICIT_REMOVE=GONE\n'
+BASH
 
 printf 'Installer contract harness passed.\n'

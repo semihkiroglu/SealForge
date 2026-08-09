@@ -8,7 +8,6 @@ IFS=$'\n\t'
 # and volume selection. Volumes are selected by Docker Compose labels,
 # not unanchored name regex.
 
-readonly SCRIPT_NAME="${0##*/}"
 readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
 readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
 readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
@@ -36,7 +35,8 @@ Options:
   --remove-all-data    Remove ALL SealForge volumes (pgdata, artifacts, app-secrets,
                        pin-store, ca-store, pcscd-socket, nginx-local-certs).
                        CAUTION: destroys all persistent data.
-  --remove-env-bak     Also remove .env.bak (kept by default).
+  --remove-env-bak     Also remove the root-owned .env backup kept outside the
+                       release root (under /etc/sealforge/env-backups).
   --help, -h           Show this help.
 EOF
 }
@@ -171,6 +171,69 @@ load_install_state() {
     err "No install state found at $INSTALL_STATE_FILE.
   The installation state file is required for safe uninstall.
   If the installation was done manually, remove containers and volumes by hand."
+}
+
+# `.env` backups live under the state directory, not inside the release root,
+# because remove_release_root_and_state() deletes the artifact tree.
+env_backup_dir() {
+    printf '%s/env-backups\n' "$INSTALL_STATE_DIR"
+}
+
+env_backup_file() {
+    [[ "${ARTIFACT_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || err "Cannot derive .env backup path without a valid artifact digest."
+    printf '%s/%s.env.bak\n' "$(env_backup_dir)" "$ARTIFACT_SHA256"
+}
+
+protected_test() {
+    if (( EUID == 0 )); then
+        test "$@"
+    else
+        sudo test "$@"
+    fi
+}
+
+protected_stat() {
+    if (( EUID == 0 )); then
+        stat "$@"
+    else
+        sudo stat "$@"
+    fi
+}
+
+verify_env_backup_boundary() {
+    local dir="$INSTALL_STATE_DIR"
+    [[ "$dir" == /* && "$dir" != / ]] || err "Install state directory must be an absolute non-root path: $dir"
+    [[ "$dir" != /tmp/* && "$dir" != /var/tmp/* ]] || err "Install state directory must never be temporary: $dir"
+    [[ "$dir" != "$INSTALL_ROOT"/* ]] || err ".env backup location must be outside the release root."
+    if protected_test -L "$dir" || ! protected_test -d "$dir"; then
+        err "Install state directory is missing or symlinked: $dir"
+    fi
+    local owner mode
+    owner="$(protected_stat -c '%u:%g' "$dir" 2>/dev/null || true)"
+    mode="$(protected_stat -c '%a' "$dir" 2>/dev/null || true)"
+    [[ "${owner%%:*}" == 0 ]] || err "Install state directory is not root-owned: $dir"
+    [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read install state directory mode: $dir"
+    (( (8#$mode & 0022) == 0 )) || err "Install state directory is group/other writable: $dir"
+}
+
+backup_file_exists() {
+    local file
+    file="$(env_backup_file)"
+    protected_test -f "$file" && ! protected_test -L "$file"
+}
+
+verify_env_backup_directory() {
+    local dir
+    dir="$(env_backup_dir)"
+    if protected_test -L "$dir" || ! protected_test -d "$dir"; then
+        err "Environment backup directory is missing or symlinked: $dir"
+    fi
+    local owner mode
+    owner="$(protected_stat -c '%u:%g' "$dir" 2>/dev/null || true)"
+    mode="$(protected_stat -c '%a' "$dir" 2>/dev/null || true)"
+    [[ "${owner%%:*}" == 0 ]] || err "Environment backup directory is not root-owned: $dir"
+    [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read environment backup directory mode: $dir"
+    (( (8#$mode & 0022) == 0 )) || err "Environment backup directory is group/other writable: $dir"
 }
 
 # --- compose down ------------------------------------------------------
@@ -402,12 +465,22 @@ remove_usb_hotplug() {
 
 backup_env() {
     local env_file="$INSTALL_ROOT/.env"
-    if [[ -f "$env_file" ]]; then
+    local backup_dir backup_file temp_file
+
+    verify_env_backup_boundary
+    backup_dir="$(env_backup_dir)"
+    backup_file="$(env_backup_file)"
+    if protected_test -f "$env_file" && ! protected_test -L "$env_file"; then
         if dry_run; then
-            dim "[DRY-RUN] Would back up $env_file → $env_file.bak (permissions: 600)"
+            dim "[DRY-RUN] Would atomically move $env_file → $backup_file (root:root, mode 600)"
         else
-            run_sudo_cmd install -m 600 "$env_file" "$env_file.bak"
-            ok "Backed up $env_file → $env_file.bak (permissions: 600)"
+            run_sudo_cmd install -d -o 0 -g 0 -m 0700 "$backup_dir"
+            verify_env_backup_directory
+            temp_file="$backup_dir/.env.bak.$$"
+            run_sudo_cmd install -o 0 -g 0 -m 0600 "$env_file" "$temp_file"
+            run_sudo_cmd mv -f -- "$temp_file" "$backup_file"
+            verify_env_backup_directory
+            ok "Backed up $env_file → $backup_file (root:root, mode 600)"
         fi
     else
         dim ".env not found at $INSTALL_ROOT — nothing to back up."
@@ -416,19 +489,25 @@ backup_env() {
 
 remove_env() {
     local env_file="$INSTALL_ROOT/.env"
-    if [[ -f "$env_file" ]]; then
+    local backup_dir backup_file
+    backup_dir="$(env_backup_dir)"
+    backup_file="$(env_backup_file)"
+
+    if protected_test -f "$env_file" && ! protected_test -L "$env_file"; then
         run_sudo_cmd rm -f "$env_file"
         ok "Removed $env_file"
-        if [[ "${REMOVE_ENV_BAK:-false}" == "true" ]]; then
-            if [[ -f "$env_file.bak" ]]; then
-                run_sudo_cmd rm -f "$env_file.bak"
-                ok "Removed $env_file.bak"
-            fi
-        else
-            if [[ -f "$env_file.bak" ]]; then
-                info "Kept $env_file.bak (use --remove-env-bak to delete it)."
-            fi
+    fi
+
+    if [[ "${REMOVE_ENV_BAK:-false}" == "true" ]]; then
+        if backup_file_exists; then
+            run_sudo_cmd rm -f -- "$backup_file"
+            ok "Removed environment backup: $backup_file"
         fi
+        if ! dry_run; then
+            run_sudo_cmd rmdir --ignore-fail-on-non-empty "$backup_dir" 2>/dev/null || true
+        fi
+    elif backup_file_exists; then
+        info "Kept environment backup at $backup_file (use --remove-env-bak to delete it)."
     fi
 }
 
@@ -471,9 +550,14 @@ removal_report() {
         echo "  │  Volumes:          all removed                   │"
     fi
 
-    # .env
-    if [[ -f "$INSTALL_ROOT/.env.bak" ]]; then
-        echo "  │  .env.bak:         kept for reference            │"
+    # .env backup — report the actual surviving location, outside the removed
+    # release root, rather than checking a path that was just deleted.
+    local backup_file
+    backup_file="$(env_backup_file)"
+    if backup_file_exists; then
+        echo "  │  .env backup:       kept at $backup_file       │"
+    else
+        echo "  │  .env backup:       not present                 │"
     fi
 
     # Remaining surfaces
@@ -510,6 +594,7 @@ main() {
 
     # 0. Load install state
     load_install_state
+    verify_env_backup_boundary
 
     # 1. Stop containers
     echo ""

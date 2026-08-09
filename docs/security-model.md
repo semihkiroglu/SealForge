@@ -166,12 +166,13 @@ The optional USB token hotplug automation introduces a host-root execution chain
   `SYSTEMD_WANTS` unit name. No device properties (`%k`, `%p`, serial, model,
   vendor, product) or user-derived arguments are passed into the command line.
   The rule does not use `RUN+=`.
-- **Serialization and rate limiting:** the systemd unit uses
-  `StartLimitIntervalSec=30` and `StartLimitBurst=2`. The helper acquires a
-  non-blocking flock on a root-owned `/run` path and acts only on exactly one
-  already-running pcscd container identified by pinned Compose project/service
-  labels. It invokes `docker restart` directly, so Compose dependency restart
-  propagation cannot restart the signing worker.
+- **Serialization without event loss:** the systemd unit sets
+  `StartLimitIntervalSec=0`; the helper acquires a non-blocking flock on a
+  root-owned `/run` path and acts only on exactly one already-running pcscd
+  container identified by pinned Compose project/service labels. A burst of
+  udev events is therefore serialized by the helper instead of being dropped
+  by a systemd start-rate limit. It invokes `docker restart` directly, so
+  Compose dependency restart propagation cannot restart the signing worker.
 - **Timeout and fail-closed:** the helper uses a bounded timeout
   (`TimeoutStartSec=15`), with 2 seconds for target discovery, 5 seconds for
   the direct restart, and two 2-second active PC/SC probe attempts plus 0.5
