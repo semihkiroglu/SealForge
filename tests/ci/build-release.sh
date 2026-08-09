@@ -3,9 +3,10 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-VERSION="${SEALFORGE_VERSION:-v1.0.0-beta.4}"
+VERSION="${SEALFORGE_VERSION:-v1.0.0-beta.5}"
 OUTPUT_DIR=""
-SIGNING_KEY="${MINISIGN_SECRET_KEY:-}"
+SIGNING_KEY=""
+TAG_SIGNER_FINGERPRINT=""
 ALLOW_DIRTY=false
 CHECK_ONLY=false
 
@@ -14,9 +15,11 @@ usage() {
 Usage: tests/ci/build-release.sh [options]
 
 Options:
-  --version VERSION       Release tag/version (default: v1.0.0-beta.4).
+  --version VERSION       Release tag/version (default: v1.0.0-beta.5).
   --output-dir DIR       Destination directory (default: ./dist/release).
   --signing-key FILE     Minisign secret key (required for a signed release).
+  --tag-signer-fingerprint FP
+                         Pinned GPG fingerprint required for an annotated signed tag.
   --allow-dirty          Allow a dirty worktree (local inspection only).
   --check                Build and verify hashes without producing a signature.
   --help                 Show this help.
@@ -28,6 +31,7 @@ while [[ $# -gt 0 ]]; do
         --version) VERSION="$2"; shift 2 ;;
         --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
         --signing-key) SIGNING_KEY="$2"; shift 2 ;;
+        --tag-signer-fingerprint) TAG_SIGNER_FINGERPRINT="$2"; shift 2 ;;
         --allow-dirty) ALLOW_DIRTY=true; shift ;;
         --check) CHECK_ONLY=true; shift ;;
         --help|-h) usage; exit 0 ;;
@@ -47,8 +51,38 @@ fi
 command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'ERROR: python3 is required.' >&2; exit 1; }
 if [[ "$CHECK_ONLY" != true ]]; then
     [[ -n "$SIGNING_KEY" && -f "$SIGNING_KEY" ]] \
-        || { printf '%s\n' 'ERROR: --signing-key (or MINISIGN_SECRET_KEY) is required for a signed release.' >&2; exit 1; }
+        || { printf '%s\n' 'ERROR: --signing-key is required for a signed release.' >&2; exit 1; }
     command -v minisign >/dev/null 2>&1 || { printf '%s\n' 'ERROR: minisign is required for a signed release.' >&2; exit 1; }
+fi
+
+verify_release_tag() {
+    [[ "$TAG_SIGNER_FINGERPRINT" =~ ^[0-9A-Fa-f]{16,64}$ ]] \
+        || { printf '%s\n' 'ERROR: --tag-signer-fingerprint is required and must be a GPG fingerprint.' >&2; exit 1; }
+    local tag_commit head_commit status_output actual_fingerprint
+    git show-ref --verify --quiet "refs/tags/$VERSION" \
+        || { printf 'ERROR: signed release tag is missing locally: %s\n' "$VERSION" >&2; exit 1; }
+    [[ "$(git cat-file -t "refs/tags/$VERSION")" == tag ]] \
+        || { printf 'ERROR: release tag must be annotated and signed: %s\n' "$VERSION" >&2; exit 1; }
+    tag_commit="$(git rev-parse "refs/tags/$VERSION^{commit}")"
+    head_commit="$(git rev-parse HEAD)"
+    git merge-base --is-ancestor "$tag_commit" "$head_commit" \
+        || { printf 'ERROR: release tag %s is not an ancestor of HEAD %s\n' "$VERSION" "$head_commit" >&2; exit 1; }
+    status_output="$(git verify-tag --raw "$VERSION" 2>&1)" \
+        || { printf 'ERROR: release tag signature verification failed: %s\n' "$VERSION" >&2; printf '%s\n' "$status_output" >&2; exit 1; }
+    actual_fingerprint="$(printf '%s\n' "$status_output" | python3 -c '
+import sys
+for line in sys.stdin:
+    if line.startswith("[GNUPG:] VALIDSIG "):
+        print(line.split()[2].upper())
+        break
+')"
+    [[ "$actual_fingerprint" == "${TAG_SIGNER_FINGERPRINT^^}" ]] \
+        || { printf 'ERROR: release tag signer fingerprint mismatch (expected pinned %s, got %s)\n' "$TAG_SIGNER_FINGERPRINT" "${actual_fingerprint:-none}" >&2; exit 1; }
+    printf 'Release tag signature: PASS (%s, signer %s)\n' "$VERSION" "$actual_fingerprint"
+}
+
+if [[ "$CHECK_ONLY" != true ]]; then
+    verify_release_tag
 fi
 
 rm -rf -- "$OUTPUT_DIR"
@@ -63,6 +97,7 @@ signature="$manifest.minisig"
 python3 - "$ROOT" "$tarball" "$manifest" "$VERSION" <<'PY'
 from __future__ import annotations
 
+import gzip
 import hashlib
 import io
 import subprocess
@@ -78,15 +113,44 @@ tracked = subprocess.check_output(
 paths = [
     item.decode("utf-8")
     for item in tracked
-    if item and item.decode("utf-8") not in {"install-manifest.sha256", "install-manifest.sha256.minisig"}
+    if item and item.decode("utf-8") not in {
+        "install-manifest.sha256",
+        "install-manifest.sha256.minisig",
+    }
 ]
 if not paths:
     raise SystemExit("git worktree contains no tracked files")
 if any(Path(path).is_absolute() or ".." in Path(path).parts for path in paths):
     raise SystemExit("tracked path escapes the repository")
 
+
+def mode_for(relative: str) -> int:
+    """Return the only modes permitted in a release bundle."""
+    if relative in {"install.sh", "uninstall.sh"} or relative.endswith(".sh"):
+        return 0o750
+    return 0o640
+
+
+empty_digest = hashlib.sha256(b"").hexdigest()
+directories: set[str] = set()
+for relative in paths:
+    parent = Path(relative).parent
+    while parent != Path("."):
+        directories.add(parent.as_posix())
+        parent = parent.parent
+
 buffer = io.BytesIO()
 with tarfile.open(fileobj=buffer, mode="w") as archive:
+    for relative in sorted(directories):
+        info = tarfile.TarInfo(relative + "/")
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o750
+        info.uid = 0
+        info.gid = 0
+        info.uname = "root"
+        info.gname = "root"
+        info.mtime = 0
+        archive.addfile(info)
     for relative in sorted(paths):
         source = root_path / relative
         if source.is_symlink():
@@ -99,37 +163,58 @@ with tarfile.open(fileobj=buffer, mode="w") as archive:
         info.uname = "root"
         info.gname = "root"
         info.mtime = 0
+        info.mode = mode_for(relative)
         with source.open("rb") as handle:
             archive.addfile(info, handle)
 
 raw_tar = buffer.getvalue()
-import gzip
 with open(tarball_path, "wb") as output:
     with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
         compressed.write(raw_tar)
 
-member_digests = {}
+member_records: dict[str, tuple[str, str, str]] = {}
 with tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:") as archive:
-    for member in sorted(archive.getmembers(), key=lambda item: item.name):
-        if not member.isfile():
-            raise SystemExit(f"release tar member is not a regular file: {member.name}")
-        data = archive.extractfile(member).read()
-        member_digests[member.name] = hashlib.sha256(data).hexdigest()
+    for member in archive.getmembers():
+        relative = member.name.rstrip("/") if member.isdir() else member.name
+        if member.isdir():
+            member_type = "d"
+            digest = empty_digest
+        elif member.isfile():
+            member_type = "f"
+            handle = archive.extractfile(member)
+            if handle is None:
+                raise SystemExit(f"release tar member has no content: {relative}")
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        else:
+            raise SystemExit(f"release tar member is not a regular file or directory: {relative}")
+        if relative in member_records:
+            raise SystemExit(f"duplicate release tar member: {relative}")
+        member_records[relative] = (
+            digest,
+            f"{member.mode & 0o7777:04o}",
+            member_type,
+        )
 
 canonical = hashlib.sha256()
-for relative in sorted(member_digests):
+for relative in sorted(member_records):
+    digest, mode, member_type = member_records[relative]
     canonical.update(relative.encode("utf-8"))
     canonical.update(b"\0")
-    canonical.update(member_digests[relative].encode("ascii"))
+    canonical.update(member_type.encode("ascii"))
+    canonical.update(b"\0")
+    canonical.update(mode.encode("ascii"))
+    canonical.update(b"\0")
+    canonical.update(digest.encode("ascii"))
     canonical.update(b"\n")
 content_digest = canonical.hexdigest()
 lines = [
     f"# SealForge {version} release manifest",
-    "# Canonical content digest; gzip/tar container bytes may vary by builder runtime.",
-    f"{content_digest}  sealforge-{version}.tar.gz",
+    "# Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.",
+    f"{content_digest}  0640  a  sealforge-{version}.tar.gz",
 ]
-for relative in sorted(member_digests):
-    lines.append(f"{member_digests[relative]}  {relative}")
+for relative in sorted(member_records):
+    digest, mode, member_type = member_records[relative]
+    lines.append(f"{digest}  {mode}  {member_type}  {relative}")
 Path(manifest_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 
@@ -145,6 +230,26 @@ if [[ "$CHECK_ONLY" != true ]]; then
     trap 'rm -rf "$work_dir" "$public_key"' EXIT
     minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
     minisign -V -q -x "$signature" -p "$public_key" -m "$manifest"
+    python3 - "$ROOT/install.sh" "$public_key" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+installer, derived = map(Path, sys.argv[1:])
+pattern = re.compile(r"^RW[A-Za-z0-9+/=]+$")
+
+def read_public(path: Path) -> str:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if pattern.fullmatch(line):
+            return line
+    raise SystemExit(f"minisign public key not found in {path}")
+
+embedded = read_public(installer)
+actual = read_public(derived)
+if embedded != actual:
+    raise SystemExit("embedded installer minisign public key does not match the offline signing key")
+print("Embedded minisign public key: PASS (pinned signer match)")
+PY
 fi
 
 cp -- "$ROOT/install.sh" "$OUTPUT_DIR/install.sh"

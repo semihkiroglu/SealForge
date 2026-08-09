@@ -19,7 +19,7 @@ readonly PROJECT_NAME="sealforge"
 readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
 readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
 readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-semihkiroglu/SealForge}"
-readonly RELEASE_VERSION_DEFAULT="v1.0.0-beta.4"
+readonly RELEASE_VERSION_DEFAULT="v1.0.0-beta.5"
 readonly RELEASE_VERSION="${SEALFORGE_VERSION:-$RELEASE_VERSION_DEFAULT}"
 readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
 readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$'untrusted comment: minisign public key EF432FBF3EE5F45E\nRWRe9OU+vy9D7/nfLYY2mwYnzVUCNYxgc774EjSRlXbnp0rTndS+8IPr'
@@ -28,6 +28,7 @@ readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$'untrusted comment: minisign public key E
 # message is emitted after that file is atomically synchronized to the real
 # deployment root.
 TOKEN_CONFIGURATION_PENDING=false
+RELEASE_BUNDLE_MODE=false
 
 # --- helpers -----------------------------------------------------------
 
@@ -177,14 +178,16 @@ verify_manifest_signature() {
 manifest_entry_digest() {
     local manifest_file="$1"
     local wanted_path="$2"
-    local line digest filepath
+    local line digest filepath entry_mode entry_type
     local found=false
 
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -z "$line" || "$line" == \#* ]] && continue
-        [[ "$line" =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9._/-]+)$ ]] || continue
+        [[ "$line" =~ ^([0-9a-f]{64})\ \ ([0-7]{4})\ \ ([fda])\ \ ([A-Za-z0-9._/-]+)$ ]] || continue
         digest="${BASH_REMATCH[1]}"
-        filepath="${BASH_REMATCH[2]}"
+        entry_mode="${BASH_REMATCH[2]}"
+        entry_type="${BASH_REMATCH[3]}"
+        filepath="${BASH_REMATCH[4]}"
         filepath="${filepath#./}"
         if [[ "$filepath" == "$wanted_path" ]]; then
             [[ "$found" == false ]] || err "Manifest contains duplicate entry: $wanted_path"
@@ -196,10 +199,9 @@ manifest_entry_digest() {
     [[ "$found" == true ]] || return 1
 }
 
-# Compute the release digest from the canonical content set rather than from
-# gzip/tar bytes.  Compression metadata and zlib versions may legitimately
-# differ between builders; the signed manifest binds the sorted path/digest
-# set, which is the content the installer actually extracts.
+# Compute the release digest from the canonical path/content/type/mode set.
+# The signed manifest binds the exact metadata the installer will apply after
+# extraction; gzip and tar container bytes may vary between builders.
 canonical_release_digest() {
     local manifest_file="$1"
     local tarball_file="$2"
@@ -214,9 +216,10 @@ import sys
 import tarfile
 
 manifest_path, tarball_path, tarball_name = sys.argv[1:]
-entry_re = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$")
+entry_re = re.compile(r"^([0-9a-f]{64})  ([0-7]{4})  ([fda])  ([A-Za-z0-9._/-]+)$")
 manifest_entries = {}
 tarball_digest = None
+empty_digest = hashlib.sha256(b"").hexdigest()
 
 with open(manifest_path, encoding="utf-8") as handle:
     for raw in handle:
@@ -225,9 +228,9 @@ with open(manifest_path, encoding="utf-8") as handle:
             continue
         match = entry_re.fullmatch(line)
         if match is None:
-            raise SystemExit(f"invalid manifest entry: {line}")
-        digest, path = match.groups()
-        if path in manifest_entries or path == tarball_name and tarball_digest is not None:
+            raise SystemExit(f"invalid canonical manifest entry: {line}")
+        digest, mode, member_type, path = match.groups()
+        if path in manifest_entries or (member_type == "a" and tarball_digest is not None):
             raise SystemExit(f"duplicate manifest entry: {path}")
         if (path.startswith("/") or path in {".", ".."}
                 or path.startswith("./") or path.startswith("../")
@@ -235,45 +238,73 @@ with open(manifest_path, encoding="utf-8") as handle:
                 or "/./" in path or path.endswith("/.")
                 or "//" in path or path.endswith("/")):
             raise SystemExit(f"unsafe manifest path: {path}")
-        if path == tarball_name:
+        if member_type == "a":
+            if path != tarball_name:
+                raise SystemExit(f"manifest archive entry does not match downloaded tarball: {path}")
             tarball_digest = digest
         else:
-            manifest_entries[path] = digest
+            manifest_entries[path] = (digest, mode, member_type)
 
 if tarball_digest is None:
     raise SystemExit(f"signed manifest does not contain the release tarball: {tarball_name}")
+if not manifest_entries:
+    raise SystemExit("signed manifest contains no release entries")
+
 
 def canonical_digest(entries):
     result = hashlib.sha256()
     for path in sorted(entries):
+        digest, mode, member_type = entries[path]
         result.update(path.encode("utf-8"))
         result.update(b"\0")
-        result.update(entries[path].encode("ascii"))
+        result.update(member_type.encode("ascii"))
+        result.update(b"\0")
+        result.update(mode.encode("ascii"))
+        result.update(b"\0")
+        result.update(digest.encode("ascii"))
         result.update(b"\n")
     return result.hexdigest()
 
 manifest_content_digest = canonical_digest(manifest_entries)
 if tarball_digest != manifest_content_digest:
     raise SystemExit(
-        "signed manifest tarball digest does not match its canonical content set"
+        "signed manifest tarball digest does not match its canonical content/type/mode set"
     )
 
 actual_entries = {}
 with tarfile.open(tarball_path, mode="r:gz") as archive:
     for member in archive.getmembers():
-        name = member.name
-        normalized = posixpath.normpath(name.rstrip("/"))
-        if (not name or name.endswith("/") or name.startswith("/")
-                or normalized in ("", ".", "..")
+        raw_name = member.name
+        if member.isdir():
+            name = raw_name.rstrip("/")
+            if raw_name not in {name, name + "/"}:
+                raise SystemExit(f"unsafe release tar directory path: {raw_name!r}")
+            member_type = "d"
+            digest = empty_digest
+        elif member.isfile():
+            name = raw_name
+            if name.endswith("/"):
+                raise SystemExit(f"unsafe release tar file path: {raw_name!r}")
+            member_type = "f"
+            handle = archive.extractfile(member)
+            if handle is None:
+                raise SystemExit(f"release tar member has no content: {name}")
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        else:
+            raise SystemExit(f"release tar contains a non-regular member: {raw_name}")
+
+        normalized = posixpath.normpath(name)
+        if (not name or name.startswith("/") or normalized in ("", ".", "..")
                 or normalized.startswith("../") or "\x00" in name
-                or "\\" in name or normalized != name.rstrip("/")):
-            raise SystemExit(f"unsafe release tar path: {name!r}")
-        if member.issym() or member.islnk() or member.isdev() or not member.isfile():
-            raise SystemExit(f"release tar contains a non-regular member: {name}")
+                or "\\" in name or normalized != name):
+            raise SystemExit(f"unsafe release tar path: {raw_name!r}")
         if normalized in actual_entries:
             raise SystemExit(f"duplicate release tar member: {normalized}")
-        data = archive.extractfile(member).read()
-        actual_entries[normalized] = hashlib.sha256(data).hexdigest()
+        actual_entries[normalized] = (
+            digest,
+            f"{member.mode & 0o7777:04o}",
+            member_type,
+        )
 
 missing = sorted(set(manifest_entries) - set(actual_entries))
 extra = sorted(set(actual_entries) - set(manifest_entries))
@@ -287,7 +318,7 @@ if missing or extra:
 actual_content_digest = canonical_digest(actual_entries)
 if actual_content_digest != tarball_digest:
     raise SystemExit(
-        "release tarball content digest does not match the signed manifest"
+        "release tarball content/type/mode digest does not match the signed manifest"
     )
 print(actual_content_digest)
 PY
@@ -305,14 +336,14 @@ validate_release_tarball() {
 verify_manifest() {
     local manifest_file="$1"
     local staging_dir="$2"
-    local line digest filepath target actual
+    local line digest filepath entry_mode entry_type target actual
     local failures=0
     local entries=0
     local manifest_input="$manifest_file"
     local manifest_tmp=""
     declare -A seen_paths=()
 
-    info "Verifying bundle integrity (SHA-256 manifest) ..."
+    info "Verifying bundle integrity (canonical SHA-256 manifest) ..."
     if (( EUID == 0 )); then
         [[ -f "$manifest_file" && ! -L "$manifest_file" ]] \
             || err "Manifest file not found or symlinked: $manifest_file"
@@ -330,12 +361,14 @@ verify_manifest() {
 
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -z "$line" || "$line" == \#* ]] && continue
-        if [[ ! "$line" =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9._/-]+)$ ]]; then
-            err "Invalid manifest line (expected 64 lowercase hex + safe relative path): $line"
+        if [[ ! "$line" =~ ^([0-9a-f]{64})\ \ ([0-7]{4})\ \ ([fda])\ \ ([A-Za-z0-9._/-]+)$ ]]; then
+            err "Invalid canonical manifest line (expected digest, mode, type, path): $line"
         fi
 
         digest="${BASH_REMATCH[1]}"
-        filepath="${BASH_REMATCH[2]}"
+        entry_mode="${BASH_REMATCH[2]}"
+        entry_type="${BASH_REMATCH[3]}"
+        filepath="${BASH_REMATCH[4]}"
         case "$filepath" in
             /*|.|..|./*|../*|*/../*|*/..|*'/./'*|*/.|*//*/|*//*|*/)
                 err "Unsafe manifest path rejected: $filepath"
@@ -345,34 +378,166 @@ verify_manifest() {
         seen_paths["$filepath"]=$digest
         entries=$((entries + 1))
 
-        # The tarball entry is a canonical content digest, not a byte hash.
-        # The archive itself is verified by canonical_release_digest() before
-        # extraction and is intentionally absent from persistent release roots.
-        [[ "$filepath" == sealforge-*.tar.gz ]] && continue
-
-        target="$staging_dir/$filepath"
-        if ! persistent_test -f "$target" || persistent_test -L "$target"; then
-            warn "Manifest entry not found in bundle: $filepath"
-            failures=$((failures + 1))
+        if [[ "$entry_type" == "a" ]]; then
+            [[ "$filepath" == sealforge-*.tar.gz ]] \
+                || err "Invalid archive entry in signed manifest: $filepath"
             continue
         fi
-        if (( EUID == 0 )); then
-            actual="$(sha256sum -- "$target" | awk '{print $1}')"
-        else
-            actual="$(sudo sha256sum -- "$target" | awk '{print $1}')"
-        fi
-        if [[ "$actual" != "$digest" ]]; then
-            warn "Digest mismatch: $filepath"
-            dim "  expected: $digest"
-            dim "  actual:   $actual"
-            failures=$((failures + 1))
-        fi
+
+        target="$staging_dir/$filepath"
+        case "$entry_type" in
+            d)
+                if ! persistent_test -d "$target" || persistent_test -L "$target"; then
+                    warn "Manifest directory not found in bundle: $filepath"
+                    failures=$((failures + 1))
+                fi
+                ;;
+            f)
+                if ! persistent_test -f "$target" || persistent_test -L "$target"; then
+                    warn "Manifest file not found in bundle: $filepath"
+                    failures=$((failures + 1))
+                    continue
+                fi
+                if (( EUID == 0 )); then
+                    actual="$(sha256sum -- "$target" | awk '{print $1}')"
+                else
+                    actual="$(sudo sha256sum -- "$target" | awk '{print $1}')"
+                fi
+                if [[ "$actual" != "$digest" ]]; then
+                    warn "Digest mismatch: $filepath"
+                    dim "  expected: $digest"
+                    dim "  actual:   $actual"
+                    failures=$((failures + 1))
+                fi
+                ;;
+            *)
+                err "Unsupported manifest entry type: $entry_type ($filepath)"
+                ;;
+        esac
     done < "$manifest_input"
 
     [[ -z "$manifest_tmp" ]] || rm -f -- "$manifest_tmp"
     (( entries > 0 )) || err "Manifest contains no artifact entries."
     (( failures == 0 )) || err "Bundle verification FAILED — $failures file(s) did not match the manifest."
-    ok "All $entries manifest entries verified against the release bundle."
+    ok "All $entries canonical manifest entries verified against the release bundle."
+}
+
+# Release modes are a signed policy, not inherited from the caller's umask or
+# tar implementation. Directories are traversable by the docker group, normal
+# files are group-readable, and only shell entrypoints receive execute bits.
+normalize_release_modes() {
+    local root="$1"
+    local group_id=0
+
+    if dry_run; then
+        dim "[DRY-RUN] Would normalize signed release modes under $root"
+        return 0
+    fi
+    if getent group docker >/dev/null 2>&1; then
+        group_id="$(getent group docker | cut -d: -f3)"
+    fi
+
+    run_sudo_cmd python3 - "$root" "$group_id" <<'PY'
+import os
+import stat
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+group_id = int(sys.argv[2])
+if root.is_symlink() or not root.is_dir():
+    raise SystemExit(f"release root is not a real directory: {root}")
+
+
+def expected_mode(relative: str, is_directory: bool) -> int:
+    if is_directory:
+        return 0o750
+    if relative in {"install.sh", "uninstall.sh"} or relative.endswith(".sh"):
+        return 0o750
+    return 0o640
+
+for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+    current_path = Path(current)
+    for name in list(directories) + list(files):
+        path = current_path / name
+        relative = path.relative_to(root).as_posix()
+        metadata = os.lstat(path)
+        if stat.S_ISLNK(metadata.st_mode):
+            raise SystemExit(f"release tree contains a symlink: {relative}")
+        is_directory = stat.S_ISDIR(metadata.st_mode)
+        if not is_directory and not stat.S_ISREG(metadata.st_mode):
+            raise SystemExit(f"release tree contains an unsupported type: {relative}")
+        os.chown(path, 0, group_id)
+        os.chmod(path, expected_mode(relative, is_directory))
+
+os.chown(root, 0, group_id)
+os.chmod(root, 0o750)
+PY
+}
+
+# Verify the normalized modes and the complete path allowlist after promotion.
+# The allowlist comes from the signed canonical manifest; only the mutable .env
+# and the manifest itself may exist outside its entries.
+verify_release_mode_contract() {
+    local root="$1"
+    local manifest="$root/install-manifest.sha256"
+
+    [[ -f "$manifest" ]] || return 0
+    run_sudo_cmd python3 - "$root" "$manifest" <<'PY'
+import os
+import re
+import stat
+import sys
+from pathlib import Path
+
+root, manifest = map(Path, sys.argv[1:])
+entry_re = re.compile(r"^([0-9a-f]{64})  ([0-7]{4})  ([fda])  ([A-Za-z0-9._/-]+)$")
+entries = {}
+with manifest.open(encoding="utf-8") as handle:
+    for raw in handle:
+        line = raw.rstrip("\n")
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = entry_re.fullmatch(line)
+        if match is None:
+            raise SystemExit(f"invalid canonical manifest entry: {line}")
+        _, mode, member_type, relative = match.groups()
+        if member_type == "a":
+            continue
+        if relative in entries:
+            raise SystemExit(f"duplicate canonical manifest path: {relative}")
+        entries[relative] = (member_type, int(mode, 8))
+
+for relative, (member_type, expected_mode) in entries.items():
+    path = root / relative
+    try:
+        metadata = os.lstat(path)
+    except FileNotFoundError as exc:
+        raise SystemExit(f"manifest path is missing after promotion: {relative}") from exc
+    if stat.S_ISLNK(metadata.st_mode):
+        raise SystemExit(f"manifest path is symlinked after promotion: {relative}")
+    if member_type == "d" and not stat.S_ISDIR(metadata.st_mode):
+        raise SystemExit(f"manifest directory changed type: {relative}")
+    if member_type == "f" and not stat.S_ISREG(metadata.st_mode):
+        raise SystemExit(f"manifest file changed type: {relative}")
+    actual_mode = stat.S_IMODE(metadata.st_mode)
+    if actual_mode != expected_mode:
+        raise SystemExit(
+            f"release mode mismatch for {relative}: expected {expected_mode:04o}, got {actual_mode:04o}"
+        )
+    policy_mode = 0o750 if member_type == "d" or relative.endswith(".sh") else 0o640
+    if actual_mode != policy_mode:
+        raise SystemExit(f"manifest mode is outside the release allowlist: {relative}")
+
+for current, directories, files in os.walk(root, topdown=True, followlinks=False):
+    current_path = Path(current)
+    for name in list(directories) + list(files):
+        path = current_path / name
+        relative = path.relative_to(root).as_posix()
+        if relative in entries or relative in {".env", "install-manifest.sha256"}:
+            continue
+        raise SystemExit(f"unlisted path in promoted release root: {relative}")
+PY
 }
 
 # --- bundle download ---------------------------------------------------
@@ -429,6 +594,7 @@ download_bundle() {
 
     [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
         || err "Bundle release version is not a pinned semantic version: $version"
+    RELEASE_BUNDLE_MODE=true
     info "Downloading SealForge release bundle (version: $version) ..."
 
     info "Downloading signed release manifest ..."
@@ -453,7 +619,10 @@ download_bundle() {
     tar --no-same-owner --no-same-permissions -xzf "$tarball_file" -C "$staging_dir" \
         || err "Failed to extract release tarball."
     verify_manifest "$manifest_file" "$staging_dir"
-    ok "Bundle downloaded and verified in $staging_dir"
+    rm -f -- "$tarball_file" "${manifest_file}.minisig"
+    normalize_release_modes "$staging_dir"
+    verify_release_mode_contract "$staging_dir"
+    ok "Bundle downloaded, verified, and mode-normalized in $staging_dir"
 }
 
 
@@ -945,8 +1114,6 @@ promote_to_persistent_root() {
         run_sudo_cmd install -d -o 0 -g 0 -m 0750 "$target"
         run_sudo_cmd cp -a "$source_dir/." "$target/"
         run_sudo_cmd chown -R 0:0 "$target"
-        run_sudo_cmd chmod -R go-w "$target"
-        run_sudo_cmd chmod 0750 "$target"
     else
         if ! persistent_test -d "$target" || persistent_test -L "$target"; then
             err "Existing release target is not a regular directory: $target"
@@ -959,15 +1126,9 @@ promote_to_persistent_root() {
     # whole file is committed with an atomic replacement. This preserves other
     # operator settings while ensuring a reinstall reaches the real target.
     sync_deployment_env "$source_dir/.env" "$target"
-
-    # Docker-group operators need read/execute access to the immutable bundle
-    # and read access to .env, but never write access to release files.
-    if getent group docker >/dev/null 2>&1; then
-        run_sudo_cmd chgrp -R docker "$target"
-        run_sudo_cmd chmod 0750 "$target"
-        if persistent_test -f "$target/.env"; then
-            run_sudo_cmd chmod 0640 "$target/.env"
-        fi
+    normalize_release_modes "$target"
+    if [[ "$RELEASE_BUNDLE_MODE" == "true" ]]; then
+        verify_release_mode_contract "$target"
     fi
 
     verify_persistent_release_integrity "$target"

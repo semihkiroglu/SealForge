@@ -200,14 +200,56 @@ protected_stat() {
     fi
 }
 
+protected_realpath() {
+    if (( EUID == 0 )); then
+        realpath -e -- "$1"
+    else
+        sudo realpath -e -- "$1"
+    fi
+}
+
+verify_state_directory_chain() {
+    local path="$1"
+    local current="$path"
+    local owner mode
+
+    while :; do
+        if protected_test -L "$current" || ! protected_test -d "$current"; then
+            err "Install state path is missing or symlinked: $current"
+        fi
+        owner="$(protected_stat -c '%u:%g' "$current" 2>/dev/null || true)"
+        mode="$(protected_stat -c '%a' "$current" 2>/dev/null || true)"
+        [[ "${owner%%:*}" == 0 ]] || err "Install state path is not root-owned: $current"
+        [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read install state path mode: $current"
+        (( (8#$mode & 0022) == 0 )) || err "Install state path is group/other writable: $current"
+        [[ "$current" == / ]] && break
+        current="${current%/*}"
+        [[ -n "$current" ]] || current=/
+    done
+}
+
 verify_env_backup_boundary() {
     local dir="$INSTALL_STATE_DIR"
+    local root="$INSTALL_ROOT"
     [[ "$dir" == /* && "$dir" != / ]] || err "Install state directory must be an absolute non-root path: $dir"
     [[ "$dir" != /tmp/* && "$dir" != /var/tmp/* ]] || err "Install state directory must never be temporary: $dir"
-    [[ "$dir" != "$INSTALL_ROOT"/* ]] || err ".env backup location must be outside the release root."
+    [[ "$root" == /* && "$root" != / ]] || err "Install root must be an absolute non-root path: $root"
     if protected_test -L "$dir" || ! protected_test -d "$dir"; then
         err "Install state directory is missing or symlinked: $dir"
     fi
+    if protected_test -L "$root" || ! protected_test -d "$root"; then
+        err "Install root is missing or symlinked: $root"
+    fi
+
+    local canonical_dir canonical_root
+    canonical_dir="$(protected_realpath "$dir")" || err "Could not resolve install state directory: $dir"
+    canonical_root="$(protected_realpath "$root")" || err "Could not resolve install root: $root"
+    [[ "$canonical_dir" != "$canonical_root" ]] \
+        || err ".env backup location must not equal the release root."
+    [[ "$canonical_dir" != "$canonical_root"/* ]] \
+        || err ".env backup location must be outside the release root."
+
+    verify_state_directory_chain "$dir"
     local owner mode
     owner="$(protected_stat -c '%u:%g' "$dir" 2>/dev/null || true)"
     mode="$(protected_stat -c '%a' "$dir" 2>/dev/null || true)"
