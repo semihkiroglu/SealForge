@@ -77,6 +77,36 @@ configured PKCS#11 provider.
 
 ## Quick Start
 
+### One-command installer
+
+```bash
+# Download and install — asks about USB token support and optional env config
+curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh | bash
+
+# Non-interactive (CI/automation):
+curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh | bash -s -- --yes
+
+# With USB token hotplug:
+curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh | bash
+# Answer 'y' at the USB token support prompt.
+
+# Uninstall:
+curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/uninstall.sh | bash
+```
+
+The installer handles:
+- Preflight checks (Docker, Linux, arch)
+- `.env.example` → `.env` copy
+- Interactive USB hotplug chain setup (udev + systemd + helper)
+- Optional env-based token configuration (slot, cert label, thumbprint)
+- Docker Compose startup and health verification
+
+No PIN, no password, no secret is ever collected or written to disk.
+`INTERNAL_API_SECRET` and the SecretProtector key are provisioned automatically
+by the one-shot `sealforge-secret-init` service on first start.
+
+### Manual (step-by-step)
+
 > **Zero manual secrets:** `INTERNAL_API_SECRET` (Web→worker internal API)
 > and the SecretProtector key are **provisioned automatically** by
 > the one-shot `sealforge-secret-init` service on first start. No `openssl`,
