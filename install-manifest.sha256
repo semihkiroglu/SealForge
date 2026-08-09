@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-90162efd1d8ab30adc2498ea26693d7481524056574b3b3cbe8a6f27aec2d076  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+5fe772b77a4ee09f5c285847089a1953dd6f031e572240d90547c18e748ca68a  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -39,7 +39,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deplo
 81ff7b6612eddbd0a9d453489a2e3326dff115f995c2eb127484c2b8754f78d1  0640  f  deploy/scripts/pcscd-hotplug-rescan
 4600adf479afbacc48eaea651a45312a0c10ef8a3a72f9ac10e97680cd2c3669  0750  f  deploy/scripts/resolve-opensc-module.sh
 ed9fafbf4c29537b72ee64e828f71d48612a1542b9e63ceb253ff8c5e8ce0383  0750  f  deploy/scripts/sealforge-hotplug-install.sh
-f6d06ddf543a3b6b9012982d4786be51258dbf077f589c84797707c54ded337c  0750  f  deploy/scripts/verify-production-images.sh
+ef27dfe50ddbc82c257a71fd7c7d7563ec1caa1417be12b4165f7b7d42dd796e  0750  f  deploy/scripts/verify-production-images.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/systemd
 33e960c5a905c5fe989e10cd7944a97f330ca37a946eebd371a9b0c752b8bb9f  0640  f  deploy/systemd/sealforge-pcscd-hotplug.service
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/udev
@@ -57,7 +57,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
 805c43857f334f1a77d36b076540a38e8e9a81636f39f3b4a571419b0a9e9d47  0640  f  docs/operations.md
 dae69018612e18f11e5dbd095233829b4ba632cc6bae257404f2d180247b9f70  0640  f  docs/physical-token-smoke-test.md
 77e6c6325056c18de037bf4a92c40eaa854df002424d6af450992e071bf43c08  0640  f  docs/pin-file-guide.md
-dd41c84b29dd0fed81524549ae828ca6dac274773a2976e878275e332098e8c3  0640  f  docs/release-signing.md
+2d013163757ce524d348ebf6335ad2a4aafecada288d43f6fa3f66f2fe78e563  0640  f  docs/release-signing.md
 e4ad6d33913d42580f9c6ee663592701fc275e1500fdd0eb62192051e0ae3c2a  0640  f  docs/security-model.md
 703de44da08e606f5a7c38c55859f4b65ad08cbf33aedc1823af9b41868204c2  0640  f  docs/test-audit-report.md
 70bfd8bee4ebd6368b162d0539135ec80967b444995a665171abb3023c770826  0640  f  docs/testing.md
@@ -422,7 +422,7 @@ d45b40d2f3b830d0b1e11a480a622b1a7caa8a405a6bc0aaa7ac2ccee575ff61  0640  f  tests
 45df4048f2179f7346011ca4595a76f4b42442a61659bf14b1b493f2896512ff  0640  f  tests/SealForge.Tests/AuditLogExportTests.cs
 ad658a89fe3b6825a62f50bfcaf67082eeee42b25de94327704cbb3b9259e4a2  0640  f  tests/SealForge.Tests/AuthenticodeVerificationToolTests.cs
 a389a19286f4501d07643f317702e26486e11f89aa268d8216213be7f146cfcc  0640  f  tests/SealForge.Tests/DashboardPerUserStatisticsTests.cs
-62303d548cbd7fe2137fbba5c3967bd172f885bdb88881eb58157658c25352f8  0640  f  tests/SealForge.Tests/DeploymentAndDocsTests.cs
+f34ccf5de0b669a20428acd0d4bbd75216478f75cd2dbf876298cd5152c41312  0640  f  tests/SealForge.Tests/DeploymentAndDocsTests.cs
 e8c223c4b94468ec2da5fe8d3c202b5b059bf1d517cec2a0575f825154520f50  0640  f  tests/SealForge.Tests/DetailedHealthCheckTests.cs
 d21dcff2f47bb950465cdb8e543728607585efca4a2436ba95bcc99d8e038249  0640  f  tests/SealForge.Tests/EncryptedPinStoreTests.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/SealForge.Tests/Fixtures
@@ -504,7 +504,7 @@ a13884f44dbb8482ec2a786f741a33f950604de86305af0dbe65175530cb4378  0640  f  tests
 b1d870323c9bc2d07ea6984a5a32b3dced3632afb08718e306b7b28bb3364e82  0640  f  tests/SealForge.Tests/WorkerTokenHealthCheckTests.cs
 b11a850e398a488b37af453bf5baeeae1ef7cb7433cf89a09d409bdf92b0e70e  0640  f  tests/SealForge.Tests/WorkerTokenStatusServiceTests.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/ci
-febddf79199a36b1bfdaffa3dd8e200cd09bd01d3de3ebcd182e749e744a3153  0750  f  tests/ci/build-release.sh
+349f138aebad109ddd3e2be33ec41112d1feeb6f2dc840e52603f166c50e439b  0750  f  tests/ci/build-release.sh
 4042e9ce782aa2e38036fa75b03c5791411447a7143c8de6492716f9a15c8453  0750  f  tests/ci/jsign-wrapper.sh
 19b6811a865285b70f909e0c2d0fcb0923d9dde197fdd1788c6ae09b7026e078  0750  f  tests/ci/smoke-test-physical-token.sh
 52aaf29eb8e480e2bee8af8f2e7abe9fc02c32c8bf5fe0d8c39442d4a6726bd6  0750  f  tests/ci/smoke-test-softhsm.sh
@@ -515,7 +515,8 @@ dc1c99e87de497fcda7c8ecd447413a2e09675571db1f405dcf357db1ee140e9  0750  f  tests
 37b17dd0310a69d2a31e2bd4ce90a18663cb9f333875ed48f3c4231f32274aaf  0750  f  tests/ci/verify-installer-contracts.sh
 5eca24b76558c34149d3f303d5e5a64cbf6a561d47fc6c77e99d396c667a26f9  0750  f  tests/ci/verify-pcscd-sidecar.sh
 04d21f73f5db17675e33dffb0e6b8eca102b26392b92429f0e8335e8ebd5fe2f  0750  f  tests/ci/verify-pcscd-version.sh
-54b542f0281e6135f90856d6fb1334b227e814aee63fe38c8c8afb3522213b5b  0750  f  tests/ci/verify-production-image-preflight.sh
+2a9fadd893f9389f7c571357246284b3e35ce06c2b000f567b93e21a3e70094a  0750  f  tests/ci/verify-production-image-preflight.sh
 83bf084112dae44d1854e92b120bf218947d69850d01928aaf0436d8d98d3236  0750  f  tests/ci/verify-release-download.sh
 e105731abed5f936bd5d54f1b3decbdaecc8c5643590011449b380ac2bee0b7c  0750  f  tests/ci/verify-usb-contracts.sh
+b21b532e83d1c99f1358beab459c8ddf7669e85f4766f53909028ade677d8e32  0750  f  tests/ci/version-grammar.sh
 4a6e1742ca56090d4a470538e2c51855236035dd179b7224c1d2120e6238d116  0750  f  uninstall.sh
