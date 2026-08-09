@@ -144,15 +144,6 @@
                                    aria-label="Close add token wizard"
                                    data-testid="tokens-wizard-close" />
                 </div>
-                @if (_wizardMessage is not null)
-            {
-                <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Info)"
-                          Dense="true"
-                          Class="mb-4"
-                          data-testid="tokens-wizard-message">
-                    @_wizardMessage
-                </MudAlert>
-            }
 
             <MudStepper @ref="_tokenWizard"
                         ActiveIndex="@_wizardStep"
@@ -348,6 +339,16 @@
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                             Confirm the token metadata and PIN persistence choice before writing the runtime configuration.
                         </MudText>
+
+                        @if (_wizardMessage is not null)
+                        {
+                            <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Warning)"
+                                      Dense="true"
+                                      Class="mb-4"
+                                      data-testid="tokens-wizard-save-message">
+                                @_wizardMessage
+                            </MudAlert>
+                        }
 
                         @if (_wizardSelectedToken is null)
                         {
