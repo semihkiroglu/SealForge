@@ -1,132 +1,23 @@
-# SealForge — signed private release bundle
-# A release is published only after the reusable full Docker-backed test workflow.
-name: Publish signed release bundle
+# SealForge release publication is intentionally offline.
+# The repository must never receive a signing-key secret or publish from a tag
+# ref that can select arbitrary workflow code. Operators run the documented
+# local release procedure with the signing key held outside GitHub.
+name: Release publication (offline operator process)
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  test:
-    name: Run full tests
-    uses: ./.github/workflows/test.yml
-
-  release:
-    name: Build and publish signed release bundle
-    needs: test
+  notice:
+    name: Confirm offline release boundary
     runs-on: ubuntu-latest
-    if: github.repository_owner == 'semihkiroglu'
-    timeout-minutes: 15
     steps:
-      - name: Checkout exact release ref
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.ref_name }}
-          fetch-depth: 0
-
-      - name: Derive release tag
-        id: tag
-        shell: bash
+      - name: Explain release boundary
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || {
-            echo "::error::invalid release tag: $tag"
-            exit 1
-          }
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-      - name: Verify release tag is an annotated main ancestor
-        env:
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --force origin main:refs/remotes/origin/main
-          tag_commit="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
-          main_tip="$(git rev-parse refs/remotes/origin/main^{commit})"
-          git merge-base --is-ancestor "$tag_commit" "$main_tip" || {
-            echo "::error::release tag $RELEASE_TAG is not an ancestor of origin/main"
-            exit 1
-          }
-          [[ "$(git cat-file -t "refs/tags/$RELEASE_TAG")" == tag ]] || {
-            echo "::error::release tag $RELEASE_TAG must be annotated, not lightweight"
-            exit 1
-          }
-          if git tag -v "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Annotated tag signature: verified"
-          else
-            echo "::warning::tag $RELEASE_TAG is annotated but not GPG-signed; configure signed protected v* tags"
-          fi
-          echo "Release tag ancestry: PASS ($RELEASE_TAG -> $tag_commit -> origin/main@$main_tip)"
-
-      - name: Install minisign
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq minisign
-          minisign -h >/dev/null
-
-      - name: Materialize signing key without logging it
-        env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
-        run: |
-          set -euo pipefail
-          [[ -n "$MINISIGN_SECRET_KEY" ]] || {
-            echo "::error::MINISIGN_SECRET_KEY repository secret is not configured"
-            exit 1
-          }
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          path = Path(os.environ["RUNNER_TEMP"]) / "sealforge-minisign.key"
-          path.write_text(os.environ["MINISIGN_SECRET_KEY"], encoding="utf-8")
-          path.chmod(0o600)
-          PY
-
-      - name: Build and verify signed release artifacts
-        run: |
-          set -euo pipefail
-          bash tests/ci/build-release.sh \
-            --version "${{ steps.tag.outputs.tag }}" \
-            --signing-key "$RUNNER_TEMP/sealforge-minisign.key" \
-            --output-dir "$RUNNER_TEMP/sealforge-release"
-
-      - name: Verify embedded installer public key matches signing key
-        run: |
-          set -euo pipefail
-          minisign -R -s "$RUNNER_TEMP/sealforge-minisign.key" \
-            -p "$RUNNER_TEMP/sealforge-minisign.pub" >/dev/null
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          runner = Path(os.environ["RUNNER_TEMP"])
-          public = (runner / "sealforge-minisign.pub").read_text(encoding="utf-8").splitlines()[-1]
-          installer = (runner / "sealforge-release" / "install.sh").read_text(encoding="utf-8")
-          import re
-          match = re.search(r"RW[A-Za-z0-9+/=]{40,}", installer)
-          embedded = match.group(0) if match else ""
-          if embedded != public:
-              raise SystemExit("embedded installer public key does not match release signing key")
-          print("Embedded public key: PASS")
-          PY
-
-      - name: Publish GitHub Release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release create "${{ steps.tag.outputs.tag }}" \
-            "$RUNNER_TEMP/sealforge-release/install.sh" \
-            "$RUNNER_TEMP/sealforge-release/uninstall.sh" \
-            "$RUNNER_TEMP/sealforge-release/install-manifest.sha256" \
-            "$RUNNER_TEMP/sealforge-release/install-manifest.sha256.minisig" \
-            "$RUNNER_TEMP/sealforge-release/sealforge-${{ steps.tag.outputs.tag }}.tar.gz" \
-            --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
-            --generate-notes \
-            --title "SealForge ${{ steps.tag.outputs.tag }}"
+          echo "Signed release publication is an offline operator action."
+          echo "Run tests/ci/build-release.sh locally with --signing-key."
+          echo "Do not add a signing secret to repository workflows."

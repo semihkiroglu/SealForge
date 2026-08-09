@@ -8,9 +8,10 @@ RELEASE_ROOT="/opt/sealforge-ci-${TEST_ID}"
 STATE_DIR="/etc/sealforge-ci-${TEST_ID}"
 SOURCE_DIR="$(mktemp -d "/tmp/sealforge-installer-harness.XXXXXX")"
 ARTIFACT_SHA256="$(printf '%064d' 7)"
+umask 077
 
 cleanup() {
-    rm -rf "$SOURCE_DIR"
+    sudo rm -rf -- "$SOURCE_DIR"
     sudo rm -rf -- "$RELEASE_ROOT" "$STATE_DIR"
 }
 trap cleanup EXIT
@@ -103,36 +104,98 @@ BASH
 done
 printf 'PASS: manifest exact two-space/lowercase-hex parser matrix\n'
 
-# Canonical release-content proof: verify the tarball by path/content digest,
-# then verify the extracted root while deliberately skipping the archive entry.
+# Canonical release proof: the signed entry binds path, content, type, and mode;
+# then the extracted root is normalized under a restrictive umask.
 canonical_fixture="$SOURCE_DIR/canonical-fixture"
 mkdir -p "$canonical_fixture/payload" "$canonical_fixture/extracted"
 printf 'canonical payload\n' > "$canonical_fixture/payload/payload.txt"
-tar -czf "$canonical_fixture/sealforge-vtest.tar.gz" -C "$canonical_fixture/payload" payload.txt
-SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$canonical_fixture" <<'BASH'
-set -Eeuo pipefail
-source "$1/install.sh"
-fixture="$2"
-member_digest="$(sha256sum "$fixture/payload/payload.txt" | awk '{print $1}')"
+python3 - "$canonical_fixture" <<'PY'
+import gzip
+import io
+import sys
+import tarfile
+from pathlib import Path
+
+fixture = Path(sys.argv[1])
+source = fixture / "payload.txt"
+source.write_bytes((fixture / "payload" / "payload.txt").read_bytes())
+buffer = io.BytesIO()
+with tarfile.open(fileobj=buffer, mode="w") as archive:
+    info = tarfile.TarInfo("payload.txt")
+    info.mode = 0o640
+    info.uid = info.gid = 0
+    info.mtime = 0
+    info.size = source.stat().st_size
+    archive.addfile(info, source.open("rb"))
+with (fixture / "sealforge-vtest.tar.gz").open("wb") as output:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
+        compressed.write(buffer.getvalue())
+PY
+member_digest="$(sha256sum "$canonical_fixture/payload.txt" | awk '{print $1}')"
 canonical_digest="$(python3 - "$member_digest" <<'PY'
 import hashlib
 import sys
 h = hashlib.sha256()
-h.update(b"payload.txt" + bytes([0]))
+h.update(b"payload.txt\0f\0")
+h.update(b"0640\0")
 h.update(sys.argv[1].encode("ascii"))
-h.update(bytes([10]))
+h.update(b"\n")
 print(h.hexdigest())
 PY
 )"
-printf '# canonical fixture\n%s  sealforge-vtest.tar.gz\n%s  payload.txt\n' \
-    "$canonical_digest" "$member_digest" > "$fixture/install-manifest.sha256"
+printf '# canonical fixture v2\n%s  0640  a  sealforge-vtest.tar.gz\n%s  0640  f  payload.txt\n' \
+    "$canonical_digest" "$member_digest" > "$canonical_fixture/install-manifest.sha256"
+cp "$canonical_fixture/install-manifest.sha256" "$canonical_fixture/extracted/install-manifest.sha256"
+SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$canonical_fixture" <<'BASH'
+set -Eeuo pipefail
+source "$1/install.sh"
+fixture="$2"
+mkdir -p "$fixture/extracted"
+umask 077
+tar --no-same-owner --no-same-permissions -xzf "$fixture/sealforge-vtest.tar.gz" -C "$fixture/extracted"
 actual_digest="$(canonical_release_digest "$fixture/install-manifest.sha256" \
     "$fixture/sealforge-vtest.tar.gz" sealforge-vtest.tar.gz)"
-[[ "$actual_digest" == "$canonical_digest" ]] || exit 1
-tar -xzf "$fixture/sealforge-vtest.tar.gz" -C "$fixture/extracted"
+[[ "$actual_digest" == "$(sed -n '2p' "$fixture/install-manifest.sha256" | cut -d' ' -f1)" ]] || exit 1
 verify_manifest "$fixture/install-manifest.sha256" "$fixture/extracted"
+normalize_release_modes "$fixture/extracted"
+verify_release_mode_contract "$fixture/extracted"
+[[ "$(stat -c '%a' "$fixture/extracted/payload.txt")" == 640 ]] || exit 1
 BASH
-pass "canonical tarball content digest and extracted manifest verification"
+pass "canonical tarball content/type/mode digest and extracted manifest verification"
+
+# Same bytes with a different tar mode must not validate against the signed
+# canonical digest.
+python3 - "$canonical_fixture" <<'PY'
+import gzip
+import io
+import sys
+import tarfile
+from pathlib import Path
+
+fixture = Path(sys.argv[1])
+data = (fixture / "payload.txt").read_bytes()
+buffer = io.BytesIO()
+with tarfile.open(fileobj=buffer, mode="w") as archive:
+    info = tarfile.TarInfo("payload.txt")
+    info.mode = 0o750
+    info.uid = info.gid = 0
+    info.mtime = 0
+    info.size = len(data)
+    archive.addfile(info, io.BytesIO(data))
+with (fixture / "mode-tampered.tar.gz").open("wb") as output:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
+        compressed.write(buffer.getvalue())
+PY
+set +e
+SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$canonical_fixture" <<'BASH'
+set -Eeuo pipefail
+source "$1/install.sh"
+canonical_release_digest "$2/install-manifest.sha256" "$2/mode-tampered.tar.gz" sealforge-vtest.tar.gz >/dev/null
+BASH
+mode_rc=$?
+set -e
+[[ "$mode_rc" == 1 ]] || fail "mode metadata tampering was accepted (rc=$mode_rc)"
+pass "mode-metadata negative test rejected same bytes with altered mode (rc=$mode_rc)"
 
 # Authenticated GitHub Release asset lookup proof. The fake endpoint returns a
 # release asset only when the production curl path is exercised.
@@ -166,7 +229,7 @@ PATH="$api_fake_dir:$PATH" FAKE_CURL_CAPTURE="$api_capture" GITHUB_TOKEN=SENTINE
 SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$api_destination" <<'BASH'
 set -Eeuo pipefail
 source "$1/install.sh"
-download_release_asset v1.0.0-beta.4 fixture.tar.gz "$2"
+download_release_asset v1.0.0-beta.5 fixture.tar.gz "$2"
 BASH
 python3 - "$api_capture" <<'PY'
 import sys
@@ -288,6 +351,24 @@ HOTPLUG_HELPER_SHA256="$(sha256sum "$source_dir/deploy/scripts/pcscd-hotplug-res
 HOTPLUG_INSTALLER_SHA256="$(sha256sum "$source_dir/deploy/scripts/sealforge-hotplug-install.sh" | awk '{print $1}')"
 promote_to_persistent_root "$source_dir" "$artifact"
 [[ "$DEPLOYMENT_ROOT" == "$RELEASE_ROOT_BASE/$artifact" ]]
+printf 'STAGING_COMPOSE_MODE=%s TARGET_COMPOSE_MODE=%s TARGET_ENV_MODE=%s\n' \
+    "$(stat -c '%u:%g:%a' "$source_dir/docker-compose.yml")" \
+    "$(sudo stat -c '%u:%g:%a' "$DEPLOYMENT_ROOT/docker-compose.yml")" \
+    "$(sudo stat -c '%u:%g:%a' "$DEPLOYMENT_ROOT/.env")"
+[[ "$(sudo stat -c '%a' "$DEPLOYMENT_ROOT/docker-compose.yml")" == 640 ]] \
+    || fail "promoted Compose file did not receive the normal-file mode"
+[[ "$(sudo stat -c '%a' "$DEPLOYMENT_ROOT/.env")" == 640 ]] \
+    || fail "promoted .env did not receive the docker-group read mode"
+if (( EUID == 0 )); then
+    sudo -u nobody docker compose \
+        --project-directory "$DEPLOYMENT_ROOT" \
+        -f "$DEPLOYMENT_ROOT/docker-compose.yml" config --quiet
+else
+    docker compose \
+        --project-directory "$DEPLOYMENT_ROOT" \
+        -f "$DEPLOYMENT_ROOT/docker-compose.yml" config --quiet
+fi
+printf 'NON_ROOT_COMPOSE_CONFIG_RC=0\n'
 persist_install_state "$DEPLOYMENT_ROOT" true
 verify_persistent_release_root "$DEPLOYMENT_ROOT"
 # Same artifact reinstall edits staging to slot 8 and must update the real
@@ -578,6 +659,27 @@ signature_rc=$?
 set -e
 [[ "$signature_rc" -ne 0 ]] || fail "VERIFY_SIGNATURE accepted a missing configured public key"
 pass "VERIFY_SIGNATURE missing-key rejection (rc=$signature_rc)"
+
+# The state directory must not equal the release root; otherwise the backup is
+# deleted together with the release tree. This is a separate equality fixture,
+# not merely a descendant-path check.
+set +e
+SEALFORGE_SOURCE_ONLY=true \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_INSTALL_STATE_DIR="$root_dir" \
+SEALFORGE_INSTALL_STATE_FILE="$state_file" \
+bash -s -- "$ROOT" "$root_dir" <<'BASH'
+set -Eeuo pipefail
+root="$1"
+source "$root/uninstall.sh"
+INSTALL_ROOT="$2"
+verify_env_backup_boundary
+BASH
+equality_rc=$?
+set -e
+[[ "$equality_rc" == 1 ]] || fail "state-dir equality boundary was accepted (rc=$equality_rc)"
+printf 'STATE_DIR_EQUALITY_RC=%s\n' "$equality_rc"
+pass "state-dir equality boundary rejected before backup creation (rc=$equality_rc)"
 
 # Real uninstall lifecycle proof: the backup survives removal of the release
 # root and is removed only by --remove-env-bak.

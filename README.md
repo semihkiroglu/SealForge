@@ -93,7 +93,7 @@ committed file.
 
 ```bash
 # Download the exact release assets with GitHub CLI (review before running).
-gh release download v1.0.0-beta.4 \
+gh release download v1.0.0-beta.5 \
   --repo semihkiroglu/SealForge \
   --pattern install.sh \
   --pattern uninstall.sh \
@@ -142,7 +142,7 @@ will not execute a tampered hotplug installer.
 
 ```bash
 # Download the matching uninstaller from the same release.
-gh release download v1.0.0-beta.4 \
+gh release download v1.0.0-beta.5 \
   --repo semihkiroglu/SealForge \
   --pattern uninstall.sh \
   --dir .

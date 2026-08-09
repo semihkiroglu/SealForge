@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+IFS=$'\n\t'
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-production-download.XXXXXX")"
+trap 'rm -rf -- "$STAGING_DIR"' EXIT
+
+command -v docker >/dev/null 2>&1 || { printf '%s\n' 'ERROR: docker CLI is required.' >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'ERROR: python3 is required.' >&2; exit 1; }
+command -v minisign >/dev/null 2>&1 || { printf '%s\n' 'ERROR: minisign is required.' >&2; exit 1; }
+[[ -n "${GITHUB_TOKEN:-}" ]] || { printf '%s\n' 'ERROR: GITHUB_TOKEN is required.' >&2; exit 1; }
+
+# Do not override SEALFORGE_VERSION: this intentionally exercises the current
+# installer's RELEASE_VERSION_DEFAULT against the real published release.
+SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$STAGING_DIR" <<'BASH'
+set -Eeuo pipefail
+root="$1"
+staging="$2"
+source "$root/install.sh"
+DRY_RUN=false
+download_bundle "$staging"
+[[ "$RELEASE_BUNDLE_MODE" == "true" ]] || { printf '%s\n' 'bundle mode was not enabled' >&2; exit 1; }
+docker compose --project-directory "$staging" config --quiet
+printf 'PRODUCTION_DOWNLOAD_BUNDLE_RC=0\n'
+BASH

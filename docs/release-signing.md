@@ -75,10 +75,58 @@ A suspected bootstrap or signing-key compromise is fail-closed: stop release
 publication, revoke the affected fingerprint in the external register, publish
 an incident record, and issue a new release with a newly generated key.
 
-## Release workflow boundary
+## Local/offline release publication
 
-`.github/workflows/release.yml` runs only for pushed `v*.*.*` tags. It rejects
-lightweight tags and rejects any tag whose commit is not an ancestor of
-`origin/main` before materializing `MINISIGN_SECRET_KEY`. Repository tag
-protection for `v*` and signed annotated tags remain required operator-side
-controls; the workflow's ancestry check is not a substitute for those rules.
+Release signing and publication are deliberately outside GitHub Actions. No
+repository workflow receives a signing-key secret, checks out a tag-controlled
+release workflow, or publishes signed assets. The operator keeps the minisign
+private key and the tag-signing key in an offline or separately controlled
+environment.
+
+Before building, import the tag signer's public key into a temporary GPG
+home from the protected release register and record its pinned fingerprint:
+
+```bash
+export GNUPGHOME="$(mktemp -d)"
+chmod 0700 "$GNUPGHOME"
+gpg --import /path/to/protected/tag-signer-public-key.asc
+TAG_SIGNER_FINGERPRINT='<full fingerprint from the protected release register>'
+git fetch --tags origin
+```
+
+The release tag must be an annotated, signed tag whose commit is an ancestor
+of the clean checkout. `build-release.sh` hard-fails if the tag is missing,
+lightweight, unsigned, or signed by any fingerprint other than the pinned
+fingerprint. Build and sign locally; the private key path is never committed
+or placed in a GitHub secret:
+
+```bash
+bash tests/ci/build-release.sh \
+  --version v1.0.0-beta.5 \
+  --signing-key /path/to/offline/sealforge-minisign.key \
+  --tag-signer-fingerprint "$TAG_SIGNER_FINGERPRINT" \
+  --output-dir ./dist/release
+```
+
+The command also hard-fails unless the generated minisign public key matches
+the public key pinned in `install.sh`. Review the output asset list and
+checksums, then publish the five generated assets from the controlled release
+machine:
+
+- `install.sh`
+- `uninstall.sh`
+- `install-manifest.sha256`
+- `install-manifest.sha256.minisig`
+- `sealforge-v1.0.0-beta.5.tar.gz`
+
+Use the GitHub Release UI or `gh release create` only from that controlled
+machine, after the local build and full test suite pass. Verify the published
+assets with the same public key and retain the release register entry for
+rollback. Never copy the private key into the repository, CI variables, shell
+history, command arguments, or release assets.
+
+The installer accepts only the canonical manifest v2 format. Its digest binds
+path, file type, normalized mode, and content SHA-256; extraction is followed
+by explicit mode normalization and a signed path/mode allowlist check. This
+prevents a tarball with altered mode metadata from changing Compose or script
+semantics.
