@@ -138,6 +138,10 @@ inspect_image() {
 
     while IFS= read -r platform; do
         [[ -n "$platform" ]] || continue
+        # Attestation manifests (buildx provenance/SBOM) surface as
+        # unknown/unknown in the index — they are not runnable platforms and
+        # must not fail the arm64-only gate.
+        [[ "$platform" == "unknown/unknown" ]] && continue
         platform_count=$((platform_count + 1))
         [[ "$platform" == "linux/arm64" ]] \
             || fail "$tag_reference publishes unsupported platform: $platform (linux/arm64 only)"
