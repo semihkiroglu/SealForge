@@ -11,6 +11,9 @@ IFS=$'\n\t'
 VERSION="${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}"
 REGISTRY="docker.io/semihkiroglu/sealforge"
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+source "$ROOT/tests/ci/version-grammar.sh"
+
 fail() {
     printf 'ERROR: %s\n' "$*" >&2
     exit 1
@@ -18,42 +21,6 @@ fail() {
 
 pass() {
     printf 'PASS: %s\n' "$*"
-}
-
-is_strict_semver() {
-    local value="$1"
-    local prerelease=""
-    local number
-    local identifier
-    local docker_tag
-
-    [[ "$value" == v* ]] || return 1
-
-    # Release tags are used verbatim in Docker references below. Accept only
-    # the intersection of official SemVer and Docker tag grammar: SemVer
-    # build metadata (+...) is valid SemVer but invalid in a Docker tag.
-    [[ "$value" != *+* ]] || return 1
-    docker_tag="worker-jsign-${value}"
-    [[ "$docker_tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || return 1
-    value="${value#v}"
-
-    if [[ "$value" == *-* ]]; then
-        prerelease="${value#*-}"
-        value="${value%%-*}"
-        [[ -n "$prerelease" && "$prerelease" != .* && "$prerelease" != *. && "$prerelease" != *..* ]] || return 1
-        while IFS= read -r identifier; do
-            [[ "$identifier" =~ ^[0-9A-Za-z-]+$ ]] || return 1
-            # SemVer permits a lone hyphen as a non-numeric prerelease identifier.
-            if [[ "$identifier" =~ ^[0-9]+$ && "$identifier" != 0 && "$identifier" == 0* ]]; then
-                return 1
-            fi
-        done < <(printf '%s\n' "$prerelease" | tr '.' '\n')
-    fi
-
-    [[ "$value" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
-    for number in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; do
-        [[ "$number" == 0 || "$number" != 0* ]] || return 1
-    done
 }
 
 is_strict_semver "$VERSION" \
@@ -75,6 +42,7 @@ inspect_image() {
     local output=""
     local formatted_digest=""
     local actual_digest=""
+    local plain_digest=""
     local platform_count=0
     local platform
 
@@ -88,11 +56,13 @@ inspect_image() {
         *) fail "unknown production image component: $component" ;;
     esac
 
+    # Step 1 — structured digest via --format (canonical path).
     if formatted_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$tag_reference" 2>/dev/null)"; then
         [[ "$formatted_digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
             || fail "registry inspection returned a non-canonical image index digest for $tag_reference"
         actual_digest="${formatted_digest#sha256:}"
     else
+        # Fallback — plain inspect with canonical awk parser.
         if ! output="$(docker buildx imagetools inspect "$tag_reference" 2>&1)"; then
             printf '%s\n' "$output" >&2
             fail "could not inspect $tag_reference; run docker login docker.io and verify the protected release register"
@@ -120,12 +90,47 @@ inspect_image() {
             || fail "registry inspection did not return a valid top-level image index digest for $tag_reference"
     fi
 
-    if [[ -z "$output" ]]; then
-        if ! output="$(docker buildx imagetools inspect "$tag_reference" 2>&1)"; then
-            printf '%s\n' "$output" >&2
-            fail "could not inspect $tag_reference; run docker login docker.io and verify the protected release register"
-        fi
+    # Step 2 — plain inspect for platform info AND cross-check digest.
+    # Always fetch plain output so platform attestation and the cross-check
+    # digest come from the SAME single inspect call.
+    if ! output="$(docker buildx imagetools inspect "$tag_reference" 2>&1)"; then
+        printf '%s\n' "$output" >&2
+        fail "could not inspect $tag_reference; run docker login docker.io and verify the protected release register"
     fi
+
+    # Extract digest from the plain output and cross-check it against the
+    # --format digest.  If they differ the mutable tag resolved to two
+    # different descriptors across two independent lookups — hard-fail.
+    if plain_digest="$(printf '%s\n' "$output" | awk '
+        BEGIN { count = 0; invalid = 0 }
+        /Digest:/ {
+            if ($0 ~ /^Digest:[[:space:]]+sha256:[0-9a-f]{64}[[:space:]]*$/) {
+                count++
+                value = $0
+                sub(/^Digest:[[:space:]]+sha256:/, "", value)
+                sub(/[[:space:]]*$/, "", value)
+            } else {
+                invalid = 1
+            }
+        }
+        END {
+            if (count != 1 || invalid) exit 1
+            print value
+        }
+    ')"; then
+        [[ "$plain_digest" =~ ^[0-9a-f]{64}$ ]] \
+            || fail "plain inspect did not return a valid top-level image index digest for $tag_reference"
+        [[ "$plain_digest" == "$actual_digest" ]] \
+            || fail "registry digest mismatch between plain inspect ($plain_digest) and --format ($actual_digest) for $tag_reference; immutable tag resolution violated"
+    else
+        # If plain inspect could not produce a canonical digest, at minimum
+        # the --format digest must still match the register (already checked
+        # above when --format succeeded, or the fallback already validated
+        # plain_digest against the register).  A poisoned --format that
+        # returns A while plain returns non-canonical output is a fail.
+        fail "plain inspect did not return exactly one top-level sha256 image index digest for $tag_reference"
+    fi
+
     printf '%s\n' "$output"
 
     [[ "$actual_digest" == "$digest" ]] \

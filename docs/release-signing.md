@@ -149,10 +149,10 @@ TAG_SIGNER_FINGERPRINT='<full fingerprint from the protected release register>'
 git fetch --tags origin
 ```
 
-The release tag must be an annotated, signed tag whose commit is an ancestor
-of the clean checkout. `build-release.sh` hard-fails if the tag is missing,
-lightweight, unsigned, or signed by any fingerprint other than the pinned
-fingerprint. Build and sign locally; the private key path is never committed
+The release tag must point exactly at HEAD (the checked-out commit);
+stale tags that point at an ancestor are rejected. `build-release.sh`
+hard-fails if the tag is missing, lightweight, unsigned, or signed by
+any fingerprint other than the pinned fingerprint. Build and sign locally; the private key path is never committed
 or placed in a GitHub secret:
 
 ```bash
