@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-59a50226f5821f5f078f541d88c3449e4cc2d0e323158275a4fd143ff7604987  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+9a19a07f608d7d83858a0a9037785ce98b8ce24d987c20212e20be195fa95e69  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -275,7 +275,7 @@ fd92b26e9c821f4bcf83977c4ff960423a5a2f0fd564657106e1749aee8ad05e  0640  f  src/S
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Health
 45b9e747b6dd6026809abda264e4156c2fe9dadb72bbeaa998190b3fb89530f5  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/HealthCardDetailsDialog.razor
 22f5a67fa62858458958269a188bd988f617e9b1b04360c7b142b2af132771cb  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/HealthModels.cs
-f8ea245c4adf8ac7a93d22e3b14f4707784d594a13aa148d02d2dec0b151477e  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/Index.razor
+019cb33a30180b335f8370a895f08ac97851d66344df62f56a115fc053c5adea  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/Index.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Jobs
 b4e0c7493ad5b71d94c4c98022d43e6756e05df3a38255cab750aa107b818b01  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/Index.razor
 f02085e158ddf16341dde538857f85c073d3b507985c7e288c6274a3b3508fb5  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/SigningJobDetailsDialog.razor
