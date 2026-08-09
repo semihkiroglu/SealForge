@@ -23,6 +23,10 @@ EOF
 }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+resolver="$ROOT/deploy/scripts/resolve-opensc-module.sh"
+[[ -r "$resolver" && ! -L "$resolver" ]] || { printf '%s\n' "FAIL: shared OpenSC resolver is missing" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$resolver"
 production=false
 project_name=""
 
@@ -67,6 +71,11 @@ fail() {
     exit 1
 }
 
+advisory() {
+    printf 'ADVISORY: %s\n' "$1"
+    exit 2
+}
+
 pass() {
     printf 'PASS: %s\n' "$1"
 }
@@ -75,9 +84,10 @@ command -v docker >/dev/null 2>&1 || fail "docker CLI is not installed"
 docker info >/dev/null 2>&1 || fail "Docker Engine is not reachable"
 "${compose[@]}" config --quiet || fail "effective Compose configuration is invalid"
 
-[ -d /dev/bus/usb ] || fail "/dev/bus/usb is absent; attach the token to Linux first"
-usb_node="$(find /dev/bus/usb -type c -print -quit 2>/dev/null || true)"
-[ -n "$usb_node" ] || fail "/dev/bus/usb contains no character devices"
+usb_device_root="${SEALFORGE_USB_DEVICE_ROOT:-/dev/bus/usb}"
+[ -d "$usb_device_root" ] || advisory "$usb_device_root is absent; no physical token is attached"
+usb_node="$(find "$usb_device_root" -type c -print -quit 2>/dev/null || true)"
+[ -n "$usb_node" ] || advisory "$usb_device_root contains no character devices; no physical token is attached"
 pass "host USB character-device tree is present ($usb_node)"
 
 if command -v lsusb >/dev/null 2>&1; then
@@ -155,14 +165,16 @@ libccid_version="$("${compose[@]}" exec -T sealforge-pcscd dpkg-query -W -f='${V
 [ -n "$libccid_version" ] || fail "libccid is not installed in the pcscd sidecar image"
 pass "libccid is installed ($libccid_version)"
 
-readers_output="$("${compose[@]}" exec -T sealforge-worker-jsign opensc-tool --list-readers 2>&1)" \
-    || { printf '%s\n' "$readers_output" >&2; fail "opensc-tool could not query pcscd"; }
+readers_rc=0
+readers_output="$("${compose[@]}" exec -T sealforge-worker-jsign opensc-tool --list-readers 2>&1)" || readers_rc=$?
 printf '%s\n' "PC/SC readers:" "$readers_output"
-case "$readers_output" in
-    *"No smart card readers found"*|*"No readers found"*|*"0 readers"*)
-        fail "pcscd did not discover a CCID reader"
+readers_lower="${readers_output,,}"
+case "$readers_lower" in
+    *"no smart card readers found"*|*"no readers found"*|*"0 readers"*)
+        advisory "pcscd has no CCID reader; no physical token is attached"
         ;;
 esac
+(( readers_rc == 0 )) || { printf '%s\n' "$readers_output" >&2; fail "opensc-tool could not query pcscd"; }
 pass "worker sees at least one PC/SC reader through the sidecar"
 
 # Resolve the module path the same way the worker does: explicit env
@@ -171,7 +183,12 @@ pass "worker sees at least one PC/SC reader through the sidecar"
 # scanner falls back to OpenSC.
 module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv Worker__Pkcs11ModulePath 2>/dev/null || true)"
 [ -n "$module_path" ] || module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv PKCS11_MODULE 2>/dev/null || true)"
-[ -n "$module_path" ] || module_path="/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
+if [ -z "$module_path" ]; then
+    container_arch="$("${compose[@]}" exec -T sealforge-worker-jsign uname -m 2>/dev/null || true)"
+    module_path="$(SEALFORGE_TEST_ARCH="$container_arch" \
+        SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true resolve_opensc_module)" \
+        || fail "unsupported worker architecture for OpenSC module resolution"
+fi
 "${compose[@]}" exec -T sealforge-worker-jsign test -r "$module_path" \
     || fail "PKCS#11 module is not readable at $module_path"
 
@@ -185,16 +202,18 @@ case "$ldd_output" in
 esac
 pass "vendor PKCS#11 module is readable and all shared libraries resolve"
 
-slots_output="$("${compose[@]}" exec -T sealforge-worker-jsign pkcs11-tool --module "$module_path" --list-slots 2>&1)" \
-    || { printf '%s\n' "$slots_output" >&2; fail "PKCS#11 slot enumeration failed"; }
+slots_rc=0
+slots_output="$("${compose[@]}" exec -T sealforge-worker-jsign pkcs11-tool --module "$module_path" --list-slots 2>&1)" || slots_rc=$?
 printf '%s\n' "PKCS#11 slots:" "$slots_output"
-case "$slots_output" in
-    *"No slots"*|*"No slot"*|*"token not present"*)
-        fail "PKCS#11 module did not report a present token"
+slots_lower="${slots_output,,}"
+case "$slots_lower" in
+    *"no slots"*|*"no slot"*|*"token not present"*|*"no token"*)
+        advisory "PKCS#11 module is reachable but no token is present"
         ;;
 esac
-case "$slots_output" in
-    *"token label"*|*"token present"*|*"Token info"*) ;;
+(( slots_rc == 0 )) || { printf '%s\n' "$slots_output" >&2; fail "PKCS#11 slot enumeration failed"; }
+case "$slots_lower" in
+    *"token label"*|*"token present"*|*"token info"*) ;;
     *) fail "PKCS#11 output did not contain evidence of a present token" ;;
 esac
 

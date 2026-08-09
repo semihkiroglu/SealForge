@@ -159,210 +159,100 @@ jobs:
         env:
           SEALFORGE_WORKER_IMAGE: sf-worker
 
-  # DEVOPS-004-R1: installer/uninstaller bash syntax + dry-run smoke test.
-  # Runs on ubuntu-latest with Docker (dry-run runs docker info + docker compose version).
-  # Tests: syntax check, dry-run, temp-dir bundle simulation, env payload safety.
-  installer-dry-run:
-    name: Installer dry-run + bash syntax check
+  # DEVOPS-004-R3: installer/uninstaller production-function contract harness.
+  # The harness sources the real functions with only the CLI dispatcher disabled;
+  # it does not copy or reimplement installer logic.
+  installer-contracts:
+    name: Installer + uninstaller release contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Install minisign for signed-manifest contract tests
+        run: |
+          set -euo pipefail
+          if ! command -v minisign >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y minisign
+          fi
+
       - name: bash -n syntax check
         run: |
-          set -e
+          set -euo pipefail
           bash -n install.sh
           bash -n uninstall.sh
-          echo "Both scripts: bash -n PASS"
+          bash -n deploy/scripts/resolve-opensc-module.sh
+          bash -n tests/ci/smoke-test-usb-token.sh
+          bash -n tests/ci/verify-installer-contracts.sh
+          bash -n tests/ci/verify-usb-contracts.sh
+          bash -n tests/ci/build-release.sh
+          echo "Installer, uninstaller, resolver, smoke, and harness syntax: PASS"
 
-      - name: Installer dry-run (local mode)
-        run: bash "$GITHUB_WORKSPACE/install.sh" --dry-run --yes --local "$GITHUB_WORKSPACE"
-
-      - name: Uninstaller dry-run
-        run: bash "$GITHUB_WORKSPACE/uninstall.sh" --dry-run --yes
-
-      - name: Env updater safety — sed-injection payload must NOT execute
+      - name: Installer local dry-run with exact commit pin
         run: |
-          set -e
-          # Create isolated test env
-          TESTDIR="$(mktemp -d)"
-          cp .env.example "$TESTDIR/.env"
-          cd "$TESTDIR"
+          set -euo pipefail
+          commit_sha="$(git rev-parse HEAD)"
+          bash "$GITHUB_WORKSPACE/install.sh" \
+            --dry-run --yes --no-usb --local "$GITHUB_WORKSPACE" \
+            --expected-commit "$commit_sha"
 
-          # Simulate safe_env_write with a malicious payload
-          # The payload that exploited GNU sed: safe|;e touch /tmp/pwned;#
-          # In the new safe updater this must be rejected (control chars)
-          # or safely handled without command execution.
-          echo "Verifying env updater rejects sed-injection payload ..."
+      - name: Hermetic production-function harness
+        run: bash tests/ci/verify-installer-contracts.sh
 
-          # The new safe_env_write uses field validation + temp file + atomic rename.
-          # Test: value with newline must be rejected.
-          if printf 'PKCS11_SLOT=0\n' > /dev/null; then
-            echo "Validation infrastructure ready."
+      - name: Shared resolver architecture matrix
+        run: |
+          set -euo pipefail
+          x86="$(SEALFORGE_TEST_ARCH=x86_64 SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true bash deploy/scripts/resolve-opensc-module.sh)"
+          arm="$(SEALFORGE_TEST_ARCH=aarch64 SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true bash deploy/scripts/resolve-opensc-module.sh)"
+          test "$x86" = /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so
+          test "$arm" = /usr/lib/aarch64-linux-gnu/opensc-pkcs11.so
+          echo "OpenSC resolver matrix: PASS"
+
+      - name: USB smoke rc matrix (advisory vs hardening)
+        run: bash tests/ci/verify-usb-contracts.sh
+
+      - name: Release artifact hash and manifest check
+        run: |
+          set -euo pipefail
+          bash tests/ci/build-release.sh --version v1.0.0-beta.4 --check --output-dir "$RUNNER_TEMP/sealforge-release"
+          test -s "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.4.tar.gz"
+          test -s "$RUNNER_TEMP/sealforge-release/install-manifest.sha256"
+          echo "Release artifact hash/manifest check: PASS"
+
+      - name: Release bundle Compose config and Docker build
+        run: |
+          set -euo pipefail
+          staging="$RUNNER_TEMP/release-staging"
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          tar -xzf "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.4.tar.gz" -C "$staging"
+          docker compose --project-directory "$staging" config --quiet
+          docker compose --project-directory "$staging" build --pull=false
+          echo "Release bundle Compose config and Docker build: PASS"
+
+      - name: README authenticated release download flow
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          destination="$RUNNER_TEMP/readme-release-download"
+          rm -rf "$destination"
+          mkdir -p "$destination"
+          release_tag=v1.0.0-beta.4
+          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '[.assets[] | select(.name == "install.sh")] | length' \
+              | grep -q '^1$'; then
+            gh release download "$release_tag" \
+              --repo "$GITHUB_REPOSITORY" \
+              --pattern install.sh \
+              --dir "$destination"
+          else
+            # Bootstrap the authenticated API path before beta.4 is published.
+            gh api "repos/$GITHUB_REPOSITORY/contents/install.sh?ref=$GITHUB_SHA" \
+              --jq .content | base64 --decode > "$destination/install.sh"
           fi
-
-          # Verify the new install.sh does NOT use sed for env writes
-          if grep -n 'sed -i.*PKCS11\|sed -i.*WORKER_CERT\|sed -i.*WORKER_CERT' ../install.sh >/dev/null 2>&1; then
-            echo "::error ::install.sh still contains sed-based env writes (injection surface)"
-            exit 1
-          fi
-          echo "Env updater: no sed-based env writes found — PASS"
-
-          # Verify safe_env_write function exists
-          if ! grep -q 'safe_env_write' ../install.sh; then
-            echo "::error ::safe_env_write function not found in install.sh"
-            exit 1
-          fi
-          echo "Env updater: safe_env_write function found — PASS"
-
-          # Verify validate_env_value rejects control characters
-          if ! grep -q 'control character' ../install.sh; then
-            echo "::warn ::validate_env_value may not check for control characters"
-          fi
-          echo "Env validation: control character check present — PASS"
-
-          cd ..
-          rm -rf "$TESTDIR"
-
-      - name: Volume selection — label-scoped verification
-        run: |
-          set -e
-          # Verify uninstall.sh uses Docker label filters, not unanchored regex
-          if grep -n 'grep.*-E.*sealforge_' uninstall.sh >/dev/null 2>&1; then
-            echo "::error ::uninstall.sh still uses unanchored volume name regex"
-            exit 1
-          fi
-          echo "Volume selection: no unanchored regex found — PASS"
-
-          # Verify label-based filtering is used
-          if ! grep -q 'com.docker.compose.project' uninstall.sh; then
-            echo "::error ::uninstall.sh does not use Docker Compose project labels"
-            exit 1
-          fi
-          echo "Volume selection: label-scoped filtering found — PASS"
-
-      - name: Empty-dir installer error message check
-        run: |
-          set -e
-          TESTDIR="$(mktemp -d)"
-          cd "$TESTDIR"
-
-          # Empty dir, non-interactive, non-local should fail with clear error
-          # (not segfault or obscure failure)
-          set +e
-          bash "$OLDPWD/install.sh" --dry-run --yes 2>&1
-          rc=$?
-          set -e
-          # With --local not passed, should try to download bundle (will fail without network
-          # in CI, but should not crash with ".env.example not found")
-          # Best effort — just verify script doesn't crash
-          echo "Empty-dir installer exit code: $rc (expected: non-zero in CI without network)"
-          # Non-zero exit is acceptable in CI (no network for bundle download)
-
-          cd ..
-          rm -rf "$TESTDIR"
-
-      - name: README commands — download-verify-then-run flow
-        run: |
-          set -e
-          # Verify the README documents download-then-run, not curl|bash
-          if grep -q 'curl.*|.*bash' README.md && ! grep -q 'curl.*-o.*install.sh' README.md; then
-            echo "::error ::README still documents curl|bash one-command flow without download step"
-            exit 1
-          fi
-          echo "README: documents download-verify-then-run flow — PASS"
-
-          # Verify README no longer suggests explicit PKCS11_MODULE for OpenSC
-          if grep -q 'PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so' README.md; then
-            echo "::error ::README still suggests explicit OpenSC PKCS11_MODULE path"
-            exit 1
-          fi
-          echo "README: no explicit OpenSC PKCS11_MODULE suggestion — PASS"
-
-      - name: VERIFY_SIGNATURE — missing pubkey must exit nonzero (F3)
-        run: |
-          set -e
-          bash -c '
-            eval "$(sed -n "/^VERIFY_SIGNATURE/,/^}/p" install.sh)"
-            set +e; SEALFORGE_PUBKEY=/nonexistent/minisign.pub VERIFY_SIGNATURE /dev/null 2>&1; rc=$?; set -e
-            [ $rc -ne 0 ] || { echo "FAIL: VERIFY_SIGNATURE returned 0 with missing pubkey"; exit 1; }
-            echo "VERIFY_SIGNATURE missing-pubkey nonzero: PASS"
-          ' || { echo "::error ::VERIFY_SIGNATURE fail-open (F3)"; exit 1; }
-          bash -c '
-            eval "$(sed -n "/^VERIFY_SIGNATURE/,/^}/p" install.sh)"
-            unset SEALFORGE_PUBKEY; VERIFY_SIGNATURE /dev/null || { echo "FAIL: no-pubkey should return 0"; exit 1; }
-            echo "VERIFY_SIGNATURE no-pubkey returns 0: PASS"
-          ' || { echo "::error ::VERIFY_SIGNATURE regression (F3)"; exit 1; }
-
-      - name: Env updater — key validation mapping (F4)
-        run: |
-          set -e
-          bash -c '
-            eval "$(sed -n "/^validate_env_value/,/^}/p" install.sh)"
-            validate_env_value "PKCS11_SLOT" "0" || exit 1
-            validate_env_value "WORKER_CERT_THUMBPRINT" "85AADC6657F7BE59F4462174EF50AAB4A4AE3F54" || exit 1
-            echo "Key mapping: PASS"
-          ' || { echo "::error ::Key validation mapping (F4)"; exit 1; }
-
-      - name: --local untracked files must be rejected (F5)
-        run: |
-          set -e
-          TESTDIR="$(mktemp -d)"
-          cd "$TESTDIR"
-          git init --initial-branch=main
-          git config user.email "ci@test"
-          git config user.name "CI"
-          echo "test" > README.md
-          git add README.md && git commit -m "init"
-          echo "injected" > Directory.Build.targets
-          set +e; bash "$GITHUB_WORKSPACE/install.sh" --dry-run --yes --local . 2>&1; rc=$?; set -e
-          [ "$rc" -ne 0 ] || { echo "::error ::--local accepted untracked files (F5)"; exit 1; }
-          echo "--local untracked rejection rc=$rc: PASS"
-          cd / && rm -rf "$TESTDIR"
-
-      - name: State file permissions 0640 (F6)
-        run: |
-          set -e
-          grep -q 'chmod 0640.*INSTALL_STATE_FILE' install.sh || { echo "::error ::state file mode not 0640 (F6)"; exit 1; }
-          echo "State file 0640: PASS"
-
-      - name: SEALFORGE_VERSION pinned tag (F3)
-        run: |
-          set -e
-          ! grep -q 'SEALFORGE_VERSION:-main' install.sh || { echo "::error ::default is main (F3)"; exit 1; }
-          grep -q 'SEALFORGE_VERSION:-v1.0.0-beta' install.sh || { echo "::error ::not pinned to tag (F3)"; exit 1; }
-          echo "SEALFORGE_VERSION pinned: PASS"
-
-      - name: README env 0644 fix — install -m 600 (F9)
-        run: |
-          set -e
-          ! grep -q 'cp .env.example .env' README.md || { echo "::error ::README still uses cp (F9)"; exit 1; }
-          grep -q 'install -m 600 .env.example .env' README.md || { echo "::error ::README missing install -m 600 (F9)"; exit 1; }
-          echo "README env 0644 fix: PASS"
-
-      - name: Uninstaller CWD-independent — no CWD compose paths (F1)
-        run: |
-          set -e
-          # Verify compose_down uses INSTALL_ROOT, not CWD-relative paths
-          if grep -n 'compose_files=.*-f.*docker-compose.yml' uninstall.sh | grep -v INSTALL_ROOT | grep -v '#' | grep -q .; then
-            echo "::error ::uninstall.sh still has CWD-relative compose paths (F1)"
-            exit 1
-          fi
-          echo "Uninstaller CWD-independent: PASS"
-
-      - name: Manifest-only build — tarball generation and build verify (F2)
-        run: |
-          set -e
-          TARBALL="sealforge-v1.0.0-beta.3.tar.gz"
-          tar -czf "$TARBALL" --exclude='.git' --exclude='node_modules' --exclude='bin' --exclude='obj' --exclude='graphify-out' --exclude='*.tar.gz' .
-          STAGING="$(mktemp -d)"
-          tar -xzf "$TARBALL" -C "$STAGING"
-          for f in SealForge.sln Directory.Build.props docker-compose.yml .env.example deploy/docker/web/Dockerfile deploy/docker/worker/Dockerfile src/SealForge.Web/SealForge.Web.csproj src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj LICENSE NOTICE; do
-            [ -f "$STAGING/$f" ] || { echo "::error ::Tarball missing $f (F2)"; exit 1; }
-          done
-          cd "$STAGING"
-          dotnet restore 2>&1 && dotnet build --no-restore 2>&1 || { echo "::error ::Build from tarball failed (F2)"; exit 1; }
-          echo "Manifest-only build from tarball: PASS"
-          cd / && rm -rf "$STAGING" "$GITHUB_WORKSPACE/$TARBALL"
+          test -s "$destination/install.sh"
+          printf 'README authenticated release download flow: PASS\n'
