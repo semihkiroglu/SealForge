@@ -4,7 +4,9 @@ IFS=$'\n\t'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-production-download.XXXXXX")"
-trap 'rm -rf -- "$STAGING_DIR"' EXIT
+# download_bundle() mode-normalizes the tree to root:docker, so the staging
+# dir is no longer removable by the invoking user — clean it up as root.
+trap 'sudo rm -rf -- "$STAGING_DIR"' EXIT
 
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'ERROR: docker CLI is required.' >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'ERROR: python3 is required.' >&2; exit 1; }
