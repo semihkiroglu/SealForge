@@ -486,7 +486,7 @@ public class WorkerDockerfileJsignChecksumTests
 
 // ══════════════════════════════════════════════════════════════
 // 7. Production compose (docker-compose.prod.yml) overrides
-//    web and worker with Docker Hub images
+//    web and worker with immutable release-register image digests
 // ══════════════════════════════════════════════════════════════
 
 public class DockerComposeProdTests
@@ -556,11 +556,42 @@ public class DockerComposeProdTests
     }
 
     [Fact]
-    public void ProdCompose_UsesConfigurableTag()
+    public void ProdCompose_UsesImmutableReleaseDigestInputs()
+    {
+        var compose = File.ReadAllText(ProdComposePath);
+        var imageLines = compose.Split('\n')
+            .Where(line => line.TrimStart().StartsWith("image:", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.NotEmpty(imageLines);
+        Assert.All(imageLines, line =>
+        {
+            Assert.Contains("@sha256:", line, StringComparison.Ordinal);
+            Assert.Contains(":?", line, StringComparison.Ordinal);
+        });
+        Assert.Contains("SEALFORGE_WEB_IMAGE_DIGEST", compose, StringComparison.Ordinal);
+        Assert.Contains("SEALFORGE_WORKER_IMAGE_DIGEST", compose, StringComparison.Ordinal);
+        Assert.Contains("SEALFORGE_NGINX_IMAGE_DIGEST", compose, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ProdCompose_UsesConfigurableReleaseVersion()
     {
         var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
         var image = web["image"]!.ToString()!;
-        Assert.Contains("SEALFORGE_IMAGE_TAG", image);
+        Assert.Contains("SEALFORGE_IMAGE_VERSION", image);
+        Assert.Contains("v1.0.0-beta.5", image);
+    }
+
+    [Fact]
+    public void ProdCompose_RequiresArm64Preflight()
+    {
+        var preflight = Path.Combine(RepoRoot, "deploy", "scripts", "verify-production-images.sh");
+        Assert.True(File.Exists(preflight), "production image preflight must exist");
+        var content = File.ReadAllText(preflight);
+        Assert.Contains("linux/arm64", content, StringComparison.Ordinal);
+        Assert.Contains("docker buildx imagetools inspect", content, StringComparison.Ordinal);
+        Assert.Contains("docker login docker.io", content, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -652,7 +683,7 @@ public class DockerComposeProdTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 8. Docker Hub publish workflow — uses secrets, not plaintext
+// 8. Docker Hub publication — secret-free offline operator boundary
 // ══════════════════════════════════════════════════════════════
 
 public class DockerHubWorkflowTests
@@ -671,145 +702,151 @@ public class DockerHubWorkflowTests
     }
 
     private string RepoRoot => FindRepoRoot();
-    private string WorkflowPath => Path.Combine(RepoRoot, ".github", "workflows", "docker-hub-publish.yml");
+    private string WorkflowDirectory => Path.Combine(RepoRoot, ".github", "workflows");
+    private string WorkflowPath => Path.Combine(WorkflowDirectory, "docker-hub-publish.yml");
+
+    private string[] WorkflowPaths()
+        => Directory.GetFiles(WorkflowDirectory, "*.yml")
+            .Concat(Directory.GetFiles(WorkflowDirectory, "*.yaml"))
+            .ToArray();
 
     private string ReadWorkflow() => File.ReadAllText(WorkflowPath);
+
+    private string ReadAllWorkflows()
+        => string.Join("\n", WorkflowPaths().Select(File.ReadAllText));
 
     [Fact]
     public void WorkflowFile_Exists()
     {
         Assert.True(File.Exists(WorkflowPath),
-            ".github/workflows/docker-hub-publish.yml must exist");
+            ".github/workflows/docker-hub-publish.yml must remain as a secret-free offline notice");
     }
 
     [Fact]
-    public void Workflow_UsesDockerhubUsernameSecret()
+    public void Workflow_IsOfflineSecretFreeNotice()
     {
         var content = ReadWorkflow();
-        Assert.Contains("DOCKERHUB_USERNAME", content);
-        // The workflow does reference semihkiroglu as namespace default;
-        // what matters is that auth uses secrets, not plaintext
+        Assert.Contains("offline", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("workflow_dispatch", content, StringComparison.Ordinal);
+        Assert.Contains("contents: read", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("DOCKERHUB_USERNAME", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("DOCKERHUB_TOKEN", content, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Workflow_UsesDockerhubTokenSecret()
+    public void Workflow_HasNoDockerHubCredentialsOrLoginAction()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("DOCKERHUB_TOKEN", content);
-    }
-
-    [Fact]
-    public void Workflow_NoPlaintextCredentials()
-    {
-        var content = ReadWorkflow();
-        // The workflow correctly uses docker/login-action with a secret reference:
-        //   password: ${{ secrets.DOCKERHUB_TOKEN }}
-        // This is secure. We verify that the secret expression is used and that
-        // no line with "password:" carries a literal (non-secret) value.
-
-        // ✔ Must use a secrets-based expression for the Docker Hub password
-        Assert.Contains("password: ${{ secrets.DOCKERHUB_TOKEN }}", content);
-
-        // ✗ Must NOT contain a plaintext Docker Hub PAT token
-        Assert.DoesNotContain("dckr_pat_", content, StringComparison.OrdinalIgnoreCase);
-
-        // ✗ Must NOT contain a plaintext DOCKER_PASSWORD environment variable
-        Assert.DoesNotContain("DOCKER_PASSWORD=", content);
-
-        // ✗ Every "password:" line must use a ${{ secrets.* }} reference, never a literal value
-        var lines = content.Split('\n');
-        foreach (var line in lines)
+        foreach (var path in WorkflowPaths())
         {
-            var trimmed = line.Trim();
-            if (!trimmed.StartsWith("password:", StringComparison.OrdinalIgnoreCase))
-                continue;
-            var val = trimmed.Substring("password:".Length).Trim();
-            Assert.True(
-                val.StartsWith("${{ secrets.") && val.Contains("}}"),
-                $"Found password: with a literal (non-secret) value: \"{trimmed}\"");
+            var content = File.ReadAllText(path);
+            Assert.DoesNotContain("DOCKERHUB_USERNAME", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("DOCKERHUB_TOKEN", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("docker/login-action", content, StringComparison.OrdinalIgnoreCase);
         }
     }
 
     [Fact]
-    public void Workflow_UsesDockerLoginAction()
+    public void Workflow_HasNoImagePublishAction()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("docker/login-action", content);
+        var content = ReadAllWorkflows();
+        Assert.DoesNotContain("docker/build-push-action", content, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("docker push", content, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Workflow_UsesBuildPushAction()
+    public void Workflow_HasWorkflowDispatchWithoutInputs()
     {
         var content = ReadWorkflow();
-        Assert.Contains("docker/build-push-action", content);
+        Assert.Contains("workflow_dispatch:", content, StringComparison.Ordinal);
+        Assert.False(
+            System.Text.RegularExpressions.Regex.IsMatch(
+                content,
+                @"(?ms)workflow_dispatch\s*:\s*\n\s+inputs\s*:",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+            "The notice workflow must not accept a release tag or any other dispatch input.");
     }
 
     [Fact]
-    public void Workflow_HasWorkflowDispatch()
+    public void Workflow_HasNoTagPushTrigger()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("workflow_dispatch", content);
+        var content = ReadAllWorkflows();
+        Assert.False(
+            System.Text.RegularExpressions.Regex.IsMatch(
+                content,
+                @"(?ms)^\s*push\s*:\s*\n(?:\s+[^\n]*\n)*?\s*tags\s*:",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+            "No workflow may publish credentials or images from a tag-controlled ref.");
     }
 
     [Fact]
-    public void Workflow_HasTagTrigger()
+    public void Workflow_DispatchInputCannotReachShellSyntax()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("v*.*.*", content);
+        var content = ReadAllWorkflows();
+        Assert.False(
+            System.Text.RegularExpressions.Regex.IsMatch(
+                content,
+                @"\$\{\{\s*inputs\.[^}]+\}\}",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+            "A workflow_dispatch input must never be interpolated into workflow source or a shell block.");
     }
 
     [Fact]
-    public void Workflow_UsesSecretsNotPlaintext()
+    public void Workflow_NoTagControlledWorkflowReceivesCredentials()
     {
-        var content = ReadWorkflow();
-        // Must reference secrets, not hardcoded values for auth
-        Assert.Contains("secrets.", content);
-        // Must not contain a plaintext Docker Hub token pattern
+        foreach (var path in WorkflowPaths())
+        {
+            var content = File.ReadAllText(path);
+            var hasTagTrigger = System.Text.RegularExpressions.Regex.IsMatch(
+                content,
+                @"(?ms)^\s*push\s*:\s*\n(?:\s+[^\n]*\n)*?\s*tags\s*:",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (!hasTagTrigger)
+                continue;
+
+            Assert.DoesNotContain("DOCKERHUB_USERNAME", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("DOCKERHUB_TOKEN", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("secrets.", content, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Workflow_UsesNoSecretsOrPlaintextCredentials()
+    {
+        var content = ReadAllWorkflows();
+        Assert.DoesNotContain("secrets.", content, StringComparison.Ordinal);
         Assert.DoesNotContain("dckr_pat_", content, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Workflow_MatrixHasWebImage()
+    public void Workflow_DoesNotBuildWebImage()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("sealforge-web", content);
+        Assert.DoesNotContain("sealforge-web", ReadWorkflow(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Workflow_MatrixHasWorkerImage()
+    public void Workflow_DoesNotBuildWorkerImage()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("sealforge-worker-jsign", content);
+        Assert.DoesNotContain("sealforge-worker-jsign", ReadWorkflow(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Workflow_MatrixHasNginxImage()
+    public void Workflow_DoesNotBuildNginxImage()
     {
-        var content = ReadWorkflow();
-        Assert.Contains("deploy/nginx/Dockerfile", content);
-        Assert.Contains("name: nginx", content);
+        Assert.DoesNotContain("deploy/nginx/Dockerfile", ReadWorkflow(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Workflow_UsesFixedRepository()
+    public void Workflow_DoesNotDeclareRegistryRepository()
     {
-        var content = ReadWorkflow();
-        // DOCKERHUB_NAMESPACE variable should be removed
-        Assert.DoesNotContain("DOCKERHUB_NAMESPACE", content);
-        // Fixed repository should be declared
-        Assert.Contains("DOCKERHUB_REPOSITORY: semihkiroglu/sealforge", content);
+        Assert.DoesNotContain("DOCKERHUB_REPOSITORY", ReadWorkflow(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Workflow_UsesUpdatedActionVersions()
+    public void Workflow_DoesNotUseThirdPartyPublishActions()
     {
         var content = ReadWorkflow();
-        // Actions addressing Node runtime deprecations — low-risk major upgrades
-        Assert.Contains("actions/checkout@v7", content);
-        Assert.Contains("docker/setup-qemu-action@v4", content);
-        Assert.Contains("docker/setup-buildx-action@v4", content);
-        Assert.Contains("docker/login-action@v4", content);
-        Assert.Contains("docker/build-push-action@v7", content);
+        Assert.DoesNotContain("uses:", content, StringComparison.Ordinal);
+        Assert.Contains("separately controlled machine", content, StringComparison.Ordinal);
     }
 }
 
@@ -1683,10 +1720,11 @@ public class NginxComposeIntegrationTests
     }
 
     [Fact]
-    public void ProdCompose_DefaultTagIsBeta3()
+    public void ProdCompose_DefaultTagIsBeta5()
     {
         var content = ReadProdCompose();
-        Assert.Contains("v1.0.0-beta.3", content);
+        Assert.Contains("v1.0.0-beta.5", content);
+        Assert.DoesNotContain("SEALFORGE_IMAGE_TAG", content);
     }
 
     [Fact]

@@ -10,6 +10,7 @@ public class VersionConsistencyTests
 {
     private const string ExpectedVersion = "1.0.0-beta.3";
     private const string ExpectedTag = "v1.0.0-beta.3";
+    private const string ExpectedProductionTag = "v1.0.0-beta.5";
 
     private static string FindRepoRoot()
     {
@@ -65,7 +66,7 @@ public class VersionConsistencyTests
         var path = Path.Combine(RepoRoot, "docker-compose.prod.yml");
         var content = File.ReadAllText(path);
 
-        Assert.Contains($"SEALFORGE_IMAGE_TAG:-{ExpectedTag}", content);
+        Assert.Contains($"SEALFORGE_IMAGE_VERSION:-{ExpectedProductionTag}", content);
     }
 
     [Fact]
@@ -74,7 +75,7 @@ public class VersionConsistencyTests
         var path = Path.Combine(RepoRoot, "docker-compose.prod.yml");
         var content = File.ReadAllText(path);
 
-        Assert.Contains($"default: {ExpectedTag}", content);
+        Assert.Contains($"default: {ExpectedProductionTag}", content);
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -88,8 +89,8 @@ public class VersionConsistencyTests
         Assert.True(File.Exists(path), "docs/deployment-docker-compose.md must exist");
         var content = File.ReadAllText(path);
 
-        Assert.Contains($"defaults to {ExpectedTag}", content);
-        Assert.Contains($"(default: `{ExpectedTag}`)", content);
+        Assert.Contains($"defaults to `{ExpectedProductionTag}`", content);
+        Assert.Contains("SEALFORGE_WEB_IMAGE_DIGEST", content);
     }
 
 }

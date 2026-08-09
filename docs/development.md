@@ -369,11 +369,20 @@ keys (see §B).
 | `SEALFORGE_TLS_KEY_FILE` | No | `/etc/nginx/certs/key.pem` | TLS private key file path (container path) |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Max upload size in MiB. Nginx computes `client_max_body_size = this + 5`. Hard cap: `4096` |
 
-#### Docker Image Tag
+#### Production Image Release Contract
 
-| Variable | Required | Compose default | Description |
+| Variable | Required | Default | Description |
 |---|---|---|---|
-| `SEALFORGE_IMAGE_TAG` | No | `v1.0.0-beta.3` | Image tag used by `docker-compose.prod.yml`. Format: `web-{tag}`, `worker-jsign-{tag}`, `nginx-{tag}` |
+| `SEALFORGE_IMAGE_VERSION` | No | `v1.0.0-beta.5` | Signed release version selected by the production override |
+| `SEALFORGE_WEB_IMAGE_DIGEST` | Yes for production override | — | Exact web image index digest from the protected release register |
+| `SEALFORGE_WORKER_IMAGE_DIGEST` | Yes for production override | — | Exact worker image index digest from the protected release register |
+| `SEALFORGE_NGINX_IMAGE_DIGEST` | Yes for production override | — | Exact nginx image index digest from the protected release register |
+
+The production override composes each image as `tag@sha256:<digest>` and
+fails closed when a digest is missing. The beta.5 register supports
+linux/arm64 only; use the signed local-build base Compose path for local
+x86_64 development until an amd64 production manifest is independently
+published and registered.
 
 #### SoftHSM (local development)
 
@@ -491,16 +500,13 @@ local test runners to override defaults without modifying source.
 
 ---
 
-### G. CI/CD Secrets (GitHub Actions)
+### G. CI/CD publication boundary
 
-These are stored as GitHub repository secrets, not `.env` variables.
-
-| Secret | Used by | Description |
-|---|---|---|
-| `DOCKERHUB_USERNAME` | `docker-hub-publish.yml` | Docker Hub username (e.g. `semihkiroglu`) |
-| `DOCKERHUB_TOKEN` | `docker-hub-publish.yml` | Docker Hub access token (classic PAT or fine-grained) |
-
----
+Docker Hub credentials are not stored in GitHub Actions and are not referenced
+by any repository workflow. The release operator authenticates on a separately
+controlled machine, publishes images offline, records the image index digests
+in the protected release register, and supplies those digests to the production
+preflight.
 
 ## SoftHSM Setup Details
 

@@ -1067,7 +1067,7 @@ verify_persistent_parent_chain() {
     local current="$path"
     local owner mode
 
-    [[ "$path" == /* && "$path" != / ]] || err "Release-root parent must be an absolute non-root path: $path"
+    [[ "$path" == /* ]] || err "Release-root parent must be an absolute path: $path"
     [[ "$path" != /tmp/* && "$path" != /var/tmp/* ]] || err "Release-root parent must never be temporary: $path"
     persistent_test ! -L "$path" || err "Release-root parent is symlinked: $path"
 
@@ -1091,6 +1091,39 @@ verify_persistent_parent_chain() {
     done
 }
 
+# Create every missing release-root component separately. A single `install -d`
+# on a deep path applies its mode only to the leaf and leaves intermediate
+# parents at the caller's umask-derived 0755. Each new component is therefore
+# explicitly root-owned and non-world-traversable before the final chain check.
+create_persistent_parent_chain() {
+    local path="$1"
+    local current="$path"
+    local index
+    local parent_group=0
+    local -a missing=()
+
+    [[ "$path" == /* && "$path" != / ]] || err "Release-root parent must be an absolute non-root path: $path"
+    [[ "$path" != /tmp/* && "$path" != /var/tmp/* ]] || err "Release-root parent must never be temporary: $path"
+    persistent_test ! -L "$path" || err "Release-root parent is symlinked: $path"
+
+    if getent group docker >/dev/null 2>&1; then
+        parent_group=docker
+    fi
+
+    while ! persistent_test -e "$current"; do
+        missing+=("$current")
+        [[ "$current" != / ]] || err "Release-root parent chain cannot reach an existing root: $path"
+        current="${current%/*}"
+        [[ -n "$current" ]] || current=/
+    done
+
+    verify_persistent_parent_chain "$current"
+    for ((index=${#missing[@]} - 1; index >= 0; index--)); do
+        run_sudo_cmd install -d -o 0 -g "$parent_group" -m 0750 "${missing[index]}"
+    done
+    verify_persistent_parent_chain "$path"
+}
+
 promote_to_persistent_root() {
     local source_dir="$1"
     local artifact_sha256="$2"
@@ -1106,8 +1139,7 @@ promote_to_persistent_root() {
         return 0
     fi
 
-    verify_persistent_parent_chain "$RELEASE_ROOT_BASE"
-    run_sudo_cmd install -d -o 0 -g 0 -m 0750 "$RELEASE_ROOT_BASE"
+    create_persistent_parent_chain "$RELEASE_ROOT_BASE"
     if getent group docker >/dev/null 2>&1; then
         run_sudo_cmd chgrp docker "$RELEASE_ROOT_BASE"
         run_sudo_cmd chmod 0750 "$RELEASE_ROOT_BASE"

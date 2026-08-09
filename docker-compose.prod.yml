@@ -5,11 +5,22 @@
 # Requires Docker Compose 2.24.4+ for the !reset merge tag.
 #
 # Usage (physical USB-token production path):
+#   docker login docker.io
+#   bash deploy/scripts/verify-production-images.sh
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     -f docker-compose.usb.yml up -d
 #
-# Environment variables (set in .env or shell):
-#   SEALFORGE_IMAGE_TAG        — Image tag (default: v1.0.0-beta.3)
+# Image release contract (fail-closed):
+#   SEALFORGE_IMAGE_VERSION       — signed release version (default: v1.0.0-beta.5)
+#   SEALFORGE_WEB_IMAGE_DIGEST    — web image index digest from the protected register
+#   SEALFORGE_WORKER_IMAGE_DIGEST — worker image index digest from the protected register
+#   SEALFORGE_NGINX_IMAGE_DIGEST  — nginx image index digest from the protected register
+#
+# The digest variables are mandatory and must contain the exact lowercase
+# SHA-256 index values recorded for the selected release. A tag-only reference
+# is never accepted. The current beta.5 register supports linux/arm64 only;
+# do not use this production path on amd64 until an amd64 manifest is published
+# and the protected register is updated.
 #
 # REQUIRED secrets (fail-closed):
 #   POSTGRES_USER              — PostgreSQL superuser name (no dev default)
@@ -21,26 +32,21 @@
 # app-secrets named volume — no operator input required.
 #
 # The `${VAR:?error}` syntax below makes `docker compose config` fail when any
-# of these is unset or empty, so production can never start with the known
-# development defaults (postgres / sealforge_worker_pw) from docker-compose.yml.
+# required value is unset or empty, so production can never start with the
+# known development defaults from docker-compose.yml.
 #
 # Image naming:
-#   docker.io/semihkiroglu/sealforge:web-${TAG}
-#   docker.io/semihkiroglu/sealforge:worker-jsign-${TAG}
-#   docker.io/semihkiroglu/sealforge:nginx-${TAG}
-#
-# Example:
-#   SEALFORGE_IMAGE_TAG=v1.0.0 \
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-#     -f docker-compose.usb.yml up -d
+#   docker.io/semihkiroglu/sealforge:web-${VERSION}@sha256:${WEB_DIGEST}
+#   docker.io/semihkiroglu/sealforge:worker-jsign-${VERSION}@sha256:${WORKER_DIGEST}
+#   docker.io/semihkiroglu/sealforge:nginx-${VERSION}@sha256:${NGINX_DIGEST}
 
 services:
   nginx:
-    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}@sha256:${SEALFORGE_NGINX_IMAGE_DIGEST:?SEALFORGE_NGINX_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   sealforge-web:
-    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}@sha256:${SEALFORGE_WEB_IMAGE_DIGEST:?SEALFORGE_WEB_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:?POSTGRES_USER is required in production};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
@@ -51,7 +57,7 @@ services:
       - app-secrets:/run/sealforge-secrets:ro
 
   sealforge-worker-jsign:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
@@ -60,15 +66,15 @@ services:
   # sidecar intentionally reuse the exact published worker image so production
   # never falls back to a local source build.
   sealforge-worker-ca-init:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   sealforge-secret-init:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   sealforge-pcscd:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_TAG:-v1.0.0-beta.3}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   # Fail-closed secrets: production refuses to start unless the

@@ -92,30 +92,28 @@ Currently: **0 warnings, 0 errors** on clean build.
 directories. They are excluded from validation via `.graphifyignore` and must
 not be treated as alarming by test or CI pipelines.
 
-## Docker Hub Publish
+## Docker Hub image publication
 
-Docker images are published via `.github/workflows/docker-hub-publish.yml`.
+Docker Hub publication is intentionally **offline and operator-controlled**.
+`.github/workflows/docker-hub-publish.yml` is a secret-free notice workflow
+only: it has no tag trigger, no dispatch inputs, no registry login, and no image
+build/push step. This prevents a tag-controlled workflow ref or shell input from
+reaching registry credentials.
 
-Publish triggers:
-- `workflow_dispatch` (manual via GitHub UI/CLI)
-- `push tags v*.*.*` (version tags)
-
-The publish job depends on test success via `needs: test` — images are not
-pushed unless full tests pass.
-
-Required secrets:
-- `DOCKERHUB_USERNAME`
-- `DOCKERHUB_TOKEN`
-
-Secrets are scoped only to the publish job — no other workflow has access.
+The operator builds and pushes images from a separately controlled machine after
+local verification, records the exact image index digests and platform set in
+the protected release register, and runs
+`deploy/scripts/verify-production-images.sh` before production Compose. The
+current beta.5 register supports linux/arm64 only. GitHub Actions billing or
+quota status is not treated as local verification evidence; remote run
+failures must be reported honestly until the operator restores the service.
 
 ## CI Status
 
 Full test validation runs via `.github/workflows/test.yml`:
 - **Name:** `Test (full Docker-backed validation)` — use this as a required
   status check in branch protection rules.
-- **Triggers:** `push`, `pull_request`, and `workflow_call` (reused by
-  publish).
+- **Triggers:** `push`, `pull_request`, and `workflow_call`.
 
-Docker Hub publish (`.github/workflows/docker-hub-publish.yml`) **depends on
-test success** via `needs: test`. Images are not pushed unless full tests pass.
+The image publication notice workflow is not a release gate and does not receive
+Docker Hub secrets.
