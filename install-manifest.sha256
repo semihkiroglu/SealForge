@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.5 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-ec53fb1070dc08d23f7ce9a143d2820eb671eb3881fd682bfd2548b8bd157e89  0640  a  sealforge-v1.0.0-beta.5.tar.gz
+f0e78bf587ad2146e38f747f5456accdb52623c1e8528f5fdb875ad062d0f084  0640  a  sealforge-v1.0.0-beta.5.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -62,7 +62,7 @@ e4ad6d33913d42580f9c6ee663592701fc275e1500fdd0eb62192051e0ae3c2a  0640  f  docs/
 92d8e976c9725f2cf4e7dee82f03ef6b3607a5127c85620420ec421fc3346909  0640  f  docs/testing.md
 6b485c597a09679c761eb3f95f0bcd672413d0118f01e458b0498b2f65524a87  0640  f  docs/tokens-page-design.md
 bfff9730f16f099ea8994c8fccc48cb880b754b6e9da13f3b2d7e9678d9ed1fc  0640  f  docs/trust-store-guide.md
-674c77412e7490c76194a22ae497e79fe9e972f19a8b9f4f30feddf30d5bd2ad  0750  f  install.sh
+d0a8915849c17f184aa25616f985f8ac19c65b5104faf5f3868caad8647feb16  0750  f  install.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  jsign-poc
 64f56e35b6fd26082f39a3d9a0656fa7c7d7020bbf51a21df76e889a19a763b8  0640  f  jsign-poc/Dockerfile
 e7a741b9404346989cf600466d0f4dec27653561461c70f9e22752627f57a86e  0640  f  jsign-poc/docker-compose.yml
@@ -514,6 +514,6 @@ dc1c99e87de497fcda7c8ecd447413a2e09675571db1f405dcf357db1ee140e9  0750  f  tests
 02cc180615bc4a627f7f5ee4045dd3649bd158b991daaf79115a957b0d63afe4  0750  f  tests/ci/verify-installer-contracts.sh
 5eca24b76558c34149d3f303d5e5a64cbf6a561d47fc6c77e99d396c667a26f9  0750  f  tests/ci/verify-pcscd-sidecar.sh
 04d21f73f5db17675e33dffb0e6b8eca102b26392b92429f0e8335e8ebd5fe2f  0750  f  tests/ci/verify-pcscd-version.sh
-ede065db89f406bc0437ce874a23d0245af188d93f8159de2beb2d4ba4ba1da2  0750  f  tests/ci/verify-release-download.sh
+83bf084112dae44d1854e92b120bf218947d69850d01928aaf0436d8d98d3236  0750  f  tests/ci/verify-release-download.sh
 e105731abed5f936bd5d54f1b3decbdaecc8c5643590011449b380ac2bee0b7c  0750  f  tests/ci/verify-usb-contracts.sh
 4a6e1742ca56090d4a470538e2c51855236035dd179b7224c1d2120e6238d116  0750  f  uninstall.sh
