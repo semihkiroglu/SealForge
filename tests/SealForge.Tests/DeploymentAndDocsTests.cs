@@ -715,6 +715,123 @@ public class DockerHubWorkflowTests
     private string ReadAllWorkflows()
         => string.Join("\n", WorkflowPaths().Select(File.ReadAllText));
 
+    private static bool HasTagCapablePushTrigger(string content)
+    {
+        var lines = content.Replace("\r\n", "\n").Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].Length != lines[i].TrimStart().Length)
+                continue;
+
+            var onMatch = System.Text.RegularExpressions.Regex.Match(
+                lines[i],
+                @"^on\s*:\s*(?<value>.*)$",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (!onMatch.Success)
+                continue;
+
+            var onValue = onMatch.Groups["value"].Value.Trim();
+            if (onValue.Length > 0)
+            {
+                if (onValue.Contains("push:", StringComparison.Ordinal))
+                {
+                    var inlinePush = System.Text.RegularExpressions.Regex.Match(
+                        onValue,
+                        @"push\s*:\s*\{(?<config>[^{}]*)\}",
+                        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                    if (inlinePush.Success)
+                    {
+                        var config = inlinePush.Groups["config"].Value;
+                        if (config.Contains("tags-ignore:", StringComparison.Ordinal) ||
+                            config.Contains("tags:", StringComparison.Ordinal))
+                            return true;
+                        if (config.Contains("branches:", StringComparison.Ordinal))
+                            return false;
+                    }
+
+                    return true;
+                }
+
+                if (onValue.Equals("push", StringComparison.Ordinal) ||
+                    onValue.Contains("push", StringComparison.Ordinal))
+                    return true;
+
+                continue;
+            }
+
+            for (var j = i + 1; j < lines.Length; j++)
+            {
+                if (string.IsNullOrWhiteSpace(lines[j]) || lines[j].TrimStart().StartsWith("#", StringComparison.Ordinal))
+                    continue;
+
+                if (lines[j].Length == lines[j].TrimStart().Length)
+                    break;
+
+                var pushMatch = System.Text.RegularExpressions.Regex.Match(
+                    lines[j],
+                    @"^(?<indent>\s+)push\s*:\s*(?<value>.*)$",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                if (!pushMatch.Success)
+                    continue;
+
+                var pushValue = pushMatch.Groups["value"].Value.Trim();
+                var pushIndent = pushMatch.Groups["indent"].Value.Length;
+                var hasBranchesFilter = pushValue.Contains("branches:", StringComparison.Ordinal) ||
+                    pushValue.Contains("branches-ignore:", StringComparison.Ordinal);
+                var hasTagsFilter = pushValue.Contains("tags:", StringComparison.Ordinal);
+                var hasTagsIgnoreFilter = pushValue.Contains("tags-ignore:", StringComparison.Ordinal);
+
+                for (var k = j + 1; k < lines.Length; k++)
+                {
+                    if (string.IsNullOrWhiteSpace(lines[k]) || lines[k].TrimStart().StartsWith("#", StringComparison.Ordinal))
+                        continue;
+
+                    var childIndent = lines[k].Length - lines[k].TrimStart().Length;
+                    if (childIndent <= pushIndent)
+                        break;
+
+                    var child = lines[k].TrimStart();
+                    hasBranchesFilter |= child.StartsWith("branches:", StringComparison.Ordinal) ||
+                        child.StartsWith("branches-ignore:", StringComparison.Ordinal);
+                    hasTagsFilter |= child.StartsWith("tags:", StringComparison.Ordinal);
+                    hasTagsIgnoreFilter |= child.StartsWith("tags-ignore:", StringComparison.Ordinal);
+                }
+
+                if (hasTagsFilter)
+                    return true;
+                if (hasTagsIgnoreFilter)
+                    return true;
+                return !hasBranchesFilter;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    private static string[] TagControlledCredentialReferences(string content)
+    {
+        if (!HasTagCapablePushTrigger(content))
+            return Array.Empty<string>();
+
+        var markers = new[]
+        {
+            "secrets.",
+            "github.token",
+            "actions/checkout@",
+            "docker/login-action",
+            "docker/build-push-action",
+            "docker push",
+            "DOCKERHUB_USERNAME",
+            "DOCKERHUB_TOKEN",
+        };
+
+        return markers
+            .Where(marker => content.Contains(marker, StringComparison.Ordinal))
+            .ToArray();
+    }
+
     [Fact]
     public void WorkflowFile_Exists()
     {
@@ -769,13 +886,55 @@ public class DockerHubWorkflowTests
     [Fact]
     public void Workflow_HasNoTagPushTrigger()
     {
-        var content = ReadAllWorkflows();
-        Assert.False(
-            System.Text.RegularExpressions.Regex.IsMatch(
-                content,
-                @"(?ms)^\s*push\s*:\s*\n(?:\s+[^\n]*\n)*?\s*tags\s*:",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant),
-            "No workflow may publish credentials or images from a tag-controlled ref.");
+        foreach (var path in WorkflowPaths())
+        {
+            var content = File.ReadAllText(path);
+            Assert.False(
+                HasTagCapablePushTrigger(content),
+                $"Workflow {Path.GetFileName(path)} must not run on tag pushes.");
+        }
+    }
+
+    [Fact]
+    public void Workflow_BarePushWithoutBranchesIsTagControlled()
+    {
+        const string fixture = """
+            name: fixture
+            on:
+              push:
+            jobs:
+              test:
+                steps:
+                  - uses: actions/checkout@v7
+                    env:
+                      TOKEN: ${{ secrets.EXAMPLE_TOKEN }}
+            """;
+
+        Assert.True(HasTagCapablePushTrigger(fixture));
+        Assert.Contains("secrets.", TagControlledCredentialReferences(fixture));
+        Assert.Contains("actions/checkout@", TagControlledCredentialReferences(fixture));
+    }
+
+    [Fact]
+    public void Workflow_TagIgnoreAndFlowStyleTriggersAreClassifiedCorrectly()
+    {
+        const string tagIgnoreFixture = """
+            on:
+              push:
+                tags-ignore:
+                  - v*
+            """;
+        const string branchIgnoreFixture = """
+            on:
+              push:
+                branches-ignore:
+                  - docs/**
+            """;
+        const string flowStyleBranchFixture = "on: { push: { branches: [main] } }";
+
+        Assert.True(HasTagCapablePushTrigger(tagIgnoreFixture));
+        Assert.False(HasTagCapablePushTrigger(branchIgnoreFixture));
+        Assert.False(HasTagCapablePushTrigger(flowStyleBranchFixture));
     }
 
     [Fact]
@@ -791,21 +950,35 @@ public class DockerHubWorkflowTests
     }
 
     [Fact]
+    public void Workflow_ReleaseChecksMatchCheckedInBeta6Manifest()
+    {
+        var path = Path.Combine(WorkflowDirectory, "test.yml");
+        var content = File.ReadAllText(path);
+        Assert.Contains("build-release.sh --version v1.0.0-beta.6 --check", content, StringComparison.Ordinal);
+        Assert.Contains("sealforge-v1.0.0-beta.6.tar.gz", content, StringComparison.Ordinal);
+        Assert.Contains("release_tag=v1.0.0-beta.6", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("v1.0.0-beta.5", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReleaseSigning_OfflineBuildMatchesCheckedInBeta6Manifest()
+    {
+        var path = Path.Combine(RepoRoot, "docs", "release-signing.md");
+        var content = File.ReadAllText(path);
+        Assert.Contains("--version v1.0.0-beta.6", content, StringComparison.Ordinal);
+        Assert.Contains("sealforge-v1.0.0-beta.6.tar.gz", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("--version v1.0.0-beta.5", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Workflow_NoTagControlledWorkflowReceivesCredentials()
     {
         foreach (var path in WorkflowPaths())
         {
             var content = File.ReadAllText(path);
-            var hasTagTrigger = System.Text.RegularExpressions.Regex.IsMatch(
-                content,
-                @"(?ms)^\s*push\s*:\s*\n(?:\s+[^\n]*\n)*?\s*tags\s*:",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-            if (!hasTagTrigger)
-                continue;
-
-            Assert.DoesNotContain("DOCKERHUB_USERNAME", content, StringComparison.Ordinal);
-            Assert.DoesNotContain("DOCKERHUB_TOKEN", content, StringComparison.Ordinal);
-            Assert.DoesNotContain("secrets.", content, StringComparison.Ordinal);
+            var credentialReferences = TagControlledCredentialReferences(content);
+            Assert.Empty(
+                credentialReferences);
         }
     }
 
