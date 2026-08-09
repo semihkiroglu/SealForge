@@ -77,47 +77,33 @@ configured PKCS#11 provider.
 
 ## Quick Start
 
-SealForge uses an authenticated, signed-release deployment model. The installer
-resolves release assets through the private GitHub Releases API, verifies the
-minisign signature of `install-manifest.sha256` before downloading the tarball,
-then verifies the tarball and every regular file against that manifest. The
-verified bundle is promoted to a root-owned, non-group-writable path:
-`/opt/sealforge/releases/<tarball-sha256>` by default. No files from the current
-working directory are trusted in release mode.
+SealForge uses a signed-release deployment model. The installer resolves
+release assets from the GitHub Releases (no token required for public
+releases; set `GITHUB_TOKEN` only for private forks/mirrors), verifies the
+minisign signature of `install-manifest.sha256` before downloading the
+tarball, then verifies the tarball and every regular file against that
+manifest. The verified bundle is promoted to a root-owned, non-group-writable
+path: `/opt/sealforge/releases/<tarball-sha256>` by default. No files from
+the current working directory are trusted in release mode.
 
 ### Verified installer
 
-A GitHub token with private-release read access is required. Keep the token in
-the environment; never put it in a script, `.env`, command-line argument, or
-committed file.
-
 ```bash
-# Download the exact release assets with GitHub CLI (review before running).
-gh release download v1.0.0-beta.5 \
-  --repo semihkiroglu/SealForge \
-  --pattern install.sh \
-  --pattern uninstall.sh \
-  --dir .
-
-chmod 0755 install.sh uninstall.sh
-# Before execution, compare both bootstrap SHA-256 values with the protected
-# out-of-band release record (see docs/release-signing.md).
-# Review install.sh, then run the authenticated installer:
-GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh
+# Download and run the installer (single command, no token required).
+curl -fsSL https://github.com/semihkiroglu/SealForge/releases/latest/download/install.sh | bash
 
 # Non-interactive (CI/automation; USB support is disabled by default):
-GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh --yes
+curl -fsSL https://github.com/semihkiroglu/SealForge/releases/latest/download/install.sh | bash -s -- --yes
 
 # Local checkout mode (development only): clean tree, expected origin and
 # exact commit are mandatory.
 COMMIT_SHA="$(git -C /path/to/cloned/repo rev-parse HEAD)"
-GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh \
-  --local /path/to/cloned/repo \
-  --expected-commit "$COMMIT_SHA"
+bash ./install.sh --local /path/to/cloned/repo --expected-commit "$COMMIT_SHA"
 ```
 
 The installer handles:
-- Authenticated GitHub Release asset lookup (no unauthenticated raw URL fallback)
+- GitHub Release asset download via official release URLs (no raw
+  `raw.githubusercontent.com` fallback; public releases need no token)
 - Minisign verification of the manifest before tarball download
 - SHA-256 verification of the tarball and complete regular-file set
 - Path/link/device rejection before tar extraction
@@ -141,13 +127,7 @@ SHA-pinned release root. It does not trust the current working directory and
 will not execute a tampered hotplug installer.
 
 ```bash
-# Download the matching uninstaller from the same release.
-gh release download v1.0.0-beta.5 \
-  --repo semihkiroglu/SealForge \
-  --pattern uninstall.sh \
-  --dir .
-chmod 0755 uninstall.sh
-bash ./uninstall.sh
+curl -fsSL https://github.com/semihkiroglu/SealForge/releases/latest/download/uninstall.sh | bash
 
 # By default, the root-owned deployment .env backup is retained outside the
 # release root at /etc/sealforge/env-backups/<artifact-sha256>.env.bak.
