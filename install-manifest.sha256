@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-31c94cdb90f027071687a4ff8cb45beec10a0f21436108da4d88ae68768491c0  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+7fb8329f32b3a715cb8622e2938be4fca24ba37a29d3803af66a2876e6165ceb  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -273,9 +273,9 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/S
 1c2702a13421777368c0ffa7b96d75b8638c84809cec0645da0c16640b24f7c8  0640  f  src/SealForge.Web/Components/Pages/Admin/Backup/Index.razor
 fd92b26e9c821f4bcf83977c4ff960423a5a2f0fd564657106e1749aee8ad05e  0640  f  src/SealForge.Web/Components/Pages/Admin/HardwareTokenStatusCard.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Health
-140578f61dbaacd2ff5cc16a6b1c0a4685dcdaf49f6f0513da50a83a2b0332dd  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/HealthCardDetailsDialog.razor
-ab47dbb37f077f663b5148a3edd5eca73307c310d0d7c265abd438f77f95b2a1  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/HealthModels.cs
-fb386c93fd7e605e20a1dabe58598ba4892dfb7d13be45c0119f3bbf1f062dfb  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/Index.razor
+65ad0d587a4953f5bbcea60067a6f7b2d688125062d5f2b8650fa921d6af9a5c  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/HealthCardDetailsDialog.razor
+cc4c5a109aca874930611265d561997b079269dcee3f4ab3e5112cd261b09832  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/HealthModels.cs
+ed4be4562fdb27bd9325e759f0760f4aecaaa20364f9bd5a5b416b9e6feaf049  0640  f  src/SealForge.Web/Components/Pages/Admin/Health/Index.razor
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/Components/Pages/Admin/Jobs
 b4e0c7493ad5b71d94c4c98022d43e6756e05df3a38255cab750aa107b818b01  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/Index.razor
 f02085e158ddf16341dde538857f85c073d3b507985c7e288c6274a3b3508fb5  0640  f  src/SealForge.Web/Components/Pages/Admin/Jobs/SigningJobDetailsDialog.razor
@@ -369,7 +369,7 @@ f10cc8e812da17c4741a25923b2bd87970076f72ccaefc7e8d9cc21210087f51  0640  f  src/S
 6fd654331b0897b59527403af4e26a713bfa768423aae1b9cb222f6eb3560ee4  0640  f  src/SealForge.Web/appsettings.Development.json
 27d60e4a3bb66849ba072c81fa9d46cde083b076b538fd64f67ec09bceba1648  0640  f  src/SealForge.Web/appsettings.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Web/wwwroot
-b071b2d52b023e48a2592f410c7b8609ce3f8f6d47d3f5a0ec868fe68a2273e7  0640  f  src/SealForge.Web/wwwroot/app.css
+fa0f9d99d40c13f43dd922b2f042f2b41d69e9aec79e3bfdf396433d8940c4ca  0640  f  src/SealForge.Web/wwwroot/app.css
 0d6090c1c2562e700c932deb1e9e20b52ae886018103a9eb9f4dca2e8ff52cc8  0640  f  src/SealForge.Web/wwwroot/app.js
 e265ac0f2dda1e5dfa65b1adf330722bb3ef7789115283604d8cd19f098f1f08  0640  f  src/SealForge.Web/wwwroot/favicon.png
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  src/SealForge.Worker.Jsign
@@ -430,7 +430,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests
 d6193bde1b43cc2aa7747c1baa290ce893f1741a390f59b043aab920e86301bc  0640  f  tests/SealForge.Tests/Fixtures/hardware-token-status-not-configured.json
 3d3cc692e9b9f6695295e93424a16a34b8181eebe5483b3b9eac371fc9f4dda4  0640  f  tests/SealForge.Tests/FoundationTests.cs
 ad6030a584b3d1fe8861c0438361ff8c497bc89097ccb273cd08d91aabf7bb55  0640  f  tests/SealForge.Tests/HardwareTokenStatusProbeTests.cs
-91a856d43f203b398cead5304ee02b3a5a059d0a78c566bff0e12f010994a2bf  0640  f  tests/SealForge.Tests/HardwareTokenStatusUiContractTests.cs
+e556ec0aa0569b933ad13f6e46ff7cc777896ebb20ce4e4325ce37e8c7e14162  0640  f  tests/SealForge.Tests/HardwareTokenStatusUiContractTests.cs
 b7a651322ffc06d34feebf9994dd450d64854337376aa55099a7d96b335914ce  0640  f  tests/SealForge.Tests/HealthEndpointIntegrationTests.cs
 7c7d80d6ef9b72c8900035083c3162702d14c5665c6e2c773c0c161b83217eb5  0640  f  tests/SealForge.Tests/HealthPkcs11ModulesUiContractTests.cs
 b0764895ec6fb2e84995e88411d87047aaccedab55dd14d5d20c807201d43c13  0640  f  tests/SealForge.Tests/HealthWarningServiceTokenTests.cs
