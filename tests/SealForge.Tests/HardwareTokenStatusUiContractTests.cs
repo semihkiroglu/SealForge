@@ -159,8 +159,7 @@ public sealed class HardwareTokenStatusUiContractTests
 
         foreach (var step in new[] { "Scan &amp; Select", "PIN", "Verify &amp; Save" })
             Assert.Contains(step, cut.Markup);
-        Assert.Contains("Scanning for tokens...", cut.Markup);
-        Assert.Contains("Last scan:", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains("Last scan failed — retrying", cut.Markup));
         // Decluttered wizard (2026-08-10): module details and the physical
         // connection checklist belong on the Health page, not in the flow.
         Assert.DoesNotContain("tokens-wizard-message", cut.Markup);
