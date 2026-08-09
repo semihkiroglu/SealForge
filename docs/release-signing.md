@@ -83,13 +83,13 @@ image. The operator uses a controlled machine, after the local verification
 suite passes, and keeps the registry credential outside the repository and
 GitHub Actions.
 
-The current `v1.0.0-beta.6` image contract supports **linux/arm64 only**. Do
+The current image contract supports **linux/arm64 only**. Do
 not publish or document `linux/amd64` support until an amd64 manifest has been
 built, pushed, and independently verified.
 
 The checked-in installer manifest and the next source release validation flow
-target `v1.0.0-beta.6`; the beta.5 references above describe the currently
-published production image contract only.
+target the current release tag (see the top of this document); older beta.5
+references describe the previously published production image contract only.
 
 `SEALFORGE_IMAGE_VERSION` must satisfy both official SemVer and Docker tag
 grammar because it is interpolated into every image reference above. SemVer
@@ -100,7 +100,7 @@ prerelease identifiers may be a lone hyphen (for example, `v1.2.3--`), but
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
 
-VERSION=v1.0.0-beta.6
+VERSION=<current-release-tag>
 REPOSITORY=docker.io/semihkiroglu/sealforge
 
 # Build and publish the three components from the clean, verified release tree.
@@ -157,7 +157,7 @@ or placed in a GitHub secret:
 
 ```bash
 bash tests/ci/build-release.sh \
-  --version v1.0.0-beta.6 \
+  --version <current-release-tag> \
   --signing-key /path/to/offline/sealforge-minisign.key \
   --tag-signer-fingerprint "$TAG_SIGNER_FINGERPRINT" \
   --output-dir ./dist/release
@@ -172,7 +172,7 @@ machine:
 - `uninstall.sh`
 - `install-manifest.sha256`
 - `install-manifest.sha256.minisig`
-- `sealforge-v1.0.0-beta.6.tar.gz`
+- `sealforge-<current-release-tag>.tar.gz`
 
 Use the GitHub Release UI or `gh release create` only from that controlled
 machine, after the local build and full test suite pass. Verify the published

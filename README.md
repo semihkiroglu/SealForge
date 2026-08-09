@@ -247,7 +247,7 @@ For a vendor module, place the Linux `.so` in `./pkcs11/` and set
 
 ---
 
-## V1 Scope
+## Current Scope
 
 | Area | Capability |
 |------|-----------|
@@ -259,9 +259,9 @@ For a vendor module, place the Linux `.so` in `./pkcs11/` and set
 | Auth | Password + TOTP MFA, LDAP realms, API keys |
 | Admin UI | Users, MFA reset, LDAP realms, API clients, signing assignments, jobs, audit, token review, health |
 
-### Known V1 Limitations
+### Current Limitations
 
-SealForge V1 is **single-worker, single-host** and intentionally keeps scope narrow:
+SealForge is **single-worker, single-host** and intentionally keeps scope narrow:
 
 | Area | Limitation |
 |------|-----------|
@@ -274,6 +274,15 @@ SealForge V1 is **single-worker, single-host** and intentionally keeps scope nar
 | NuGet | No unpack/inner-sign/repack for `.nupkg` contents |
 | CI plugins | No Jenkins/GitLab/TeamCity-specific endpoints or plugins |
 | SignTool | Microsoft SignTool excluded (Windows-only tooling; worker is Linux) |
+
+### Planned
+
+| Area | Direction |
+|------|-----------|
+| Malware scanning | Real AV integration behind the existing scanner interface |
+| Storage | S3/Azure Blob artifact backends |
+| Auth | FIDO2/WebAuthn/passkey support |
+| Tokens | Multi-token and multi-key signing assignments |
 
 ---
 

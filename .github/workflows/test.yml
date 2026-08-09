@@ -223,23 +223,26 @@ jobs:
       - name: Release artifact hash and manifest check
         run: |
           set -euo pipefail
-          bash tests/ci/build-release.sh --version v1.0.0-beta.6 --check --output-dir "$RUNNER_TEMP/sealforge-release"
-          test -s "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.6.tar.gz"
+          VERSION="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' install-manifest.sha256 | sed 's/^sealforge-//; s/\.tar\.gz$//')"
+          [[ -n "$VERSION" ]] || { echo "::error ::could not resolve release version from checked-in manifest"; exit 1; }
+          bash tests/ci/build-release.sh --version "$VERSION" --check --output-dir "$RUNNER_TEMP/sealforge-release"
+          test -s "$RUNNER_TEMP/sealforge-release/sealforge-${VERSION}.tar.gz"
           test -s "$RUNNER_TEMP/sealforge-release/install-manifest.sha256"
           echo "Release artifact hash/manifest check: PASS"
 
       - name: Release bundle Compose config and Docker build
         run: |
           set -euo pipefail
+          VERSION="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' install-manifest.sha256 | sed 's/^sealforge-//; s/\.tar\.gz$//')"
           staging="$RUNNER_TEMP/release-staging"
           rm -rf "$staging"
           mkdir -p "$staging"
-          tar -xzf "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.6.tar.gz" -C "$staging"
+          tar -xzf "$RUNNER_TEMP/sealforge-release/sealforge-${VERSION}.tar.gz" -C "$staging"
           docker compose --project-directory "$staging" config --quiet
           docker compose --project-directory "$staging" build --pull=false
           echo "Release bundle Compose config and Docker build: PASS"
 
-      - name: README authenticated release download flow
+      - name: README release download flow
         if: github.ref_type != 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -248,7 +251,8 @@ jobs:
           destination="$RUNNER_TEMP/readme-release-download"
           rm -rf "$destination"
           mkdir -p "$destination"
-          release_tag=v1.0.0-beta.6
+          VERSION="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' install-manifest.sha256 | sed 's/^sealforge-//; s/\.tar\.gz$//')"
+          release_tag="$VERSION"
           if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" \
               --json assets --jq '[.assets[] | select(.name == "install.sh")] | length' \
               | grep -q '^1$'; then
@@ -257,9 +261,9 @@ jobs:
               --pattern install.sh \
               --dir "$destination"
           else
-            # Bootstrap the authenticated API path before beta.6 is published.
+            # Bootstrap the release download path before the release is published.
             gh api "repos/$GITHUB_REPOSITORY/contents/install.sh?ref=$GITHUB_SHA" \
               --jq .content | base64 --decode > "$destination/install.sh"
           fi
           test -s "$destination/install.sh"
-          printf 'README authenticated release download flow: PASS\n'
+          printf 'README release download flow: PASS\n'
