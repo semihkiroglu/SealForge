@@ -37,7 +37,7 @@ Tasarım, mevcut davranışı kaybetmeden aşağıdaki kaynakları yeniden düze
   - Satır 65-137: mevcut `Selected token` formu; slot, certificate label, thumbprint, source library, PIN input, Save ve Remove akışları.
   - Satır 139-155: `No token configured` empty state.
   - Satır 157-266: sayfadan ayrık `KeyAccessState` tablosu, re-enable card ve `Locked Tokens` düğme listesi.
-  - Satır 268-632: beş adımlı Add Token wizard'ı (`Connect -> Detect -> Select -> PIN -> Verify & Save`).
+  - Satır 268-632: üç adımlı Add Token wizard'ı (`Scan & Select -> PIN -> Verify & Save`; token açıkken otomatik taranır, Detect düğmesi yok).
   - Satır 636-640: ortak `MfaReVerificationModal`.
   - Satır 698-715: persisted selection, runtime configuration, admin authorization ve key-state yükleme.
   - Satır 737-820: fresh MFA + confirmation phrase + audit ile key re-enable.
@@ -522,7 +522,7 @@ Mevcut `tokens-remove`, `tokens-remove-cancel`, `tokens-save` ve `tokens-reenabl
 - Bu görevde `src/` veya `tests/` dosyası değiştirilmez.
 - Bu görevde yeni domain entity, EF migration veya API endpoint tasarlanmaz; V2 veri gereksinimleri yalnızca ön koşul olarak listelenmiştir.
 - Health page'in ayrıntılı module/tool/certificate kartları Tokens page'e kopyalanmaz.
-- Add Token wizard'ın Connect/Detect/Select/PIN/Verify & Save adımlarının ürün davranışı yeniden tasarlanmaz; yalnızca yeni details/table yüzeyiyle entegrasyonu tanımlanır.
+- Add Token wizard'ın Scan & Select/PIN/Verify & Save adımlarının ürün davranışı yeniden tasarlanmaz; yalnızca yeni details/table yüzeyiyle entegrasyonu tanımlanır.
 - CSS theme token'ları, color palette veya global MudBlazor theme değişmez. Gerekirse yalnızca token details genişliği ve tab spacing için semantik sınıflar eklenir.
 
 ## 11. Owner inceleme kararları

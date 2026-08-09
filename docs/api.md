@@ -424,9 +424,9 @@ The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 
 | Page | Route | Purpose |
 |------|-------|---------|
-| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Connect → Detect → Select → PIN → Verify & Save; encrypted PIN entry, runtime_config token selection, `token.pin_persist` toggle, and key re-enable after soft-lock |
+| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save (tokens appear automatically while the wizard is open; no manual Detect step); encrypted PIN entry, runtime_config token selection, `token.pin_persist` toggle, and key re-enable after soft-lock |
 | Admin Settings | `/admin/settings` | Runtime configuration: Retention & Session Security thresholds with recommended defaults |
-| Health | `/admin/health` | Health snapshot + security warnings (30s background refresh) |
+| Health | `/admin/health` | Health snapshot + security warnings (25s background refresh) |
 | Users / API Clients / Jobs / Audit / LDAP Realms / Signing Assignments / Backup / Rate Limits | `/admin/*` | Standard administration pages |
 
 ### Audit Log Export
