@@ -49,13 +49,14 @@
                         <span class="sf-session-row-value @GetRowValueClass(AbsoluteSeverity)">@FormatCountdown(_absoluteRemaining)</span>
                     </div>
 
-                    @* Row 2: Idle timeout *@
+                    @* Row 2: Idle timeout — effective budget = min(idle, absolute);
+                       idle can never extend past the absolute session limit. *@
                     <div class="sf-session-row @GetRowClass(IdleSeverity)">
                         <MudIcon Icon="@Icons.Material.Filled.Bedtime"
                                  Size="Size.Small"
                                  Class="sf-session-row-icon" />
                         <span class="sf-session-row-label">Idle timeout</span>
-                        <span class="sf-session-row-value @GetRowValueClass(IdleSeverity)">@FormatCountdown(_idleRemaining)</span>
+                        <span class="sf-session-row-value @GetRowValueClass(IdleSeverity)">@FormatCountdown(EffectiveIdleRemaining)</span>
                     </div>
 
                     @* Row 3: MFA freshness — clickable for TOTP re-verification (Part 3/3) *@
@@ -133,8 +134,18 @@
 
     // Severity per row
     private Severity AbsoluteSeverity => ComputeSeverity(_absoluteRemaining, isAbsolute: true);
-    private Severity IdleSeverity => ComputeSeverity(_idleRemaining, isAbsolute: false);
+    private Severity IdleSeverity => ComputeSeverity(EffectiveIdleRemaining, isAbsolute: false);
     private Severity MfaSeverity => _mfaExpired ? Severity.Error : ComputeSeverity(_mfaRemaining, isAbsolute: false);
+
+    /// <summary>
+    /// Effective idle budget: the idle clock is capped by the absolute session
+    /// limit — once absolute remaining is smaller, idle can no longer be
+    /// extended and the row must show the absolute value (same min rule as the
+    /// header's effective deadline).
+    /// </summary>
+    private double EffectiveIdleRemaining => Math.Min(
+        Math.Max(0, _idleRemaining),
+        Math.Max(0, _absoluteRemaining));
 
     protected override async Task OnInitializedAsync()
     {
