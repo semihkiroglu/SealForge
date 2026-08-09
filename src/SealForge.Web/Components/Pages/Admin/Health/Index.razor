@@ -1014,6 +1014,14 @@
 
     private string GetTokenValue()
     {
+        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
+        // An unconfigured token (no signing certificate selected in the wizard)
+        // must never be reported from the hardware scan — the wizard selection
+        // is the source of truth for what counts as "configured". A broken
+        // module is separate (Status=Unavailable) and still surfaces below.
+        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
+            return "Not configured";
+
         var moduleState = GetDataString(GetNestedData(TokenEntry, "pkcs11Module"), "state");
         switch (moduleState)
         {
@@ -1248,6 +1256,12 @@
 
     private string GetSigningCertValue()
     {
+        // Unconfigured signing certificate: never surface the scanned token's
+        // certificate — the wizard selection is the source of truth.
+        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
+        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
+            return "Not configured";
+
         var valid = GetDataBoolean(TokenEntry?.Data, "signingCertificateValid");
         var days = (int?)GetDataLong(TokenEntry, "signingCertificateDaysRemaining");
 
@@ -1370,6 +1384,18 @@
 
     private async Task OpenSigningCertDialogAsync()
     {
+        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
+        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
+        {
+            await ShowCardDetailsDialogAsync(
+                "Signing certificate", "signing-cert", TokenEntry,
+                new List<DetailItem>
+                {
+                    new("Configuration", "Not configured — select a signing certificate in the token wizard.")
+                });
+            return;
+        }
+
         var details = new List<DetailItem>
         {
             new("Valid until",
