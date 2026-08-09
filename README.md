@@ -77,33 +77,52 @@ configured PKCS#11 provider.
 
 ## Quick Start
 
-### One-command installer
+SealForge uses a verified-bundle deployment model. The installer downloads
+a version-pinned, SHA-256-manifest-verified release bundle into a secure
+staging directory — no files from the current working directory are trusted.
+
+### Verified installer
 
 ```bash
-# Download and install — asks about USB token support and optional env config
-curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh | bash
+# Download the installer
+curl -fsSL -o install.sh https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh
+
+# Review the script, then run:
+bash install.sh
 
 # Non-interactive (CI/automation):
-curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh | bash -s -- --yes
+bash install.sh --yes
 
-# With USB token hotplug:
-curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh | bash
-# Answer 'y' at the USB token support prompt.
-
-# Uninstall:
-curl -fsSL https://raw.githubusercontent.com/semihkiroglu/SealForge/main/uninstall.sh | bash
+# Local checkout mode (development only):
+bash install.sh --local /path/to/cloned/repo
 ```
 
 The installer handles:
+- SHA-256 manifest verification of all release artifacts
+- Download into a secure `mktemp` staging directory (no CWD trust)
 - Preflight checks (Docker, Linux, arch)
-- `.env.example` → `.env` copy
+- `.env.example` → `.env` copy (permissions: 600)
 - Interactive USB hotplug chain setup (udev + systemd + helper)
 - Optional env-based token configuration (slot, cert label, thumbprint)
-- Docker Compose startup and health verification
+- Docker Compose startup (`--project-directory` + pinned project name)
+- Health verification (fail-closed; use `--allow-unhealthy` to bypass)
 
 No PIN, no password, no secret is ever collected or written to disk.
 `INTERNAL_API_SECRET` and the SecretProtector key are provisioned automatically
 by the one-shot `sealforge-secret-init` service on first start.
+
+### Uninstall
+
+```bash
+# Download the uninstaller
+curl -fsSL -o uninstall.sh https://raw.githubusercontent.com/semihkiroglu/SealForge/main/uninstall.sh
+
+# Run:
+bash uninstall.sh
+
+# Remove all data volumes:
+bash uninstall.sh --remove-all-data
+```
 
 ### Manual (step-by-step)
 
@@ -180,10 +199,9 @@ For a vendor module, place the Linux `.so` in `./pkcs11/` and set
   signature).
 - **Open-source option:** [OpenSC](https://github.com/OpenSC/OpenSC) provides a
   PKCS#11 module (`opensc-pkcs11.so`) that supports many smart cards and USB
-  tokens. The worker image already ships the `opensc-pkcs11` package, so on
-  Docker-based deployments no host installation is needed — set
-  `PKCS11_MODULE=/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so` (or copy it into
-  `./pkcs11/` and use `/usr/lib/pkcs11/opensc-pkcs11.so`). We point to it as a
+  tokens. The worker image already ships the `opensc-pkcs11` package — leave
+  `PKCS11_MODULE` unset for default OpenSC. Set `PKCS11_MODULE` only when
+  you need a vendor-supplied module override. We point to it as a
   convenience only and take **no responsibility** for third-party modules or
   their vendors.
 - **Commercial middleware:** compatibility depends on the operator-supplied
