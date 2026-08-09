@@ -142,6 +142,9 @@ builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMeta
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
 builder.Services.AddHostedService(sp => (ArtifactRetentionService)sp.GetRequiredService<IArtifactRetentionService>());
 
+// Page-scoped polling uses real timers in production and manual timers in bUnit.
+builder.Services.AddSingleton<IPagePollingTimerFactory, PeriodicPagePollingTimerFactory>();
+
 // Health snapshot: periodic background collection + cache for /health and Health page
 builder.Services.AddSingleton<HealthSnapshotService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<HealthSnapshotService>());

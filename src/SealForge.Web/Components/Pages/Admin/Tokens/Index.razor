@@ -11,6 +11,7 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@implements IAsyncDisposable
 @inject WorkerTokenSlotsService WorkerTokenSlotsService
 @inject WorkerTokenStatusService WorkerTokenStatusService
 @inject WorkerPinSecretService WorkerPinSecretService
@@ -20,6 +21,7 @@
 @inject SealForgeDbContext Db
 @inject IAuditService AuditService
 @inject IJSRuntime JSRuntime
+@inject IPagePollingTimerFactory PagePollingTimerFactory
 
 <PageTitle>Tokens — SealForge</PageTitle>
 
@@ -163,11 +165,19 @@
                         ShowSkip="false">
                 <ActionContent />
                 <ChildContent>
-                    <MudStep Title="Connect">
-                        <MudText Typo="Typo.h6" GutterBottom="true">Connect the hardware token</MudText>
+                    <MudStep Title="Scan &amp; Select">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Scan for a token</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Connect the token before scanning. SealForge needs the host driver and a loadable PKCS#11 module.
+                            Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
                         </MudText>
+
+                        <div class="d-flex align-center flex-wrap gap-2 mb-4" data-testid="tokens-wizard-scan-status">
+                            <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
+                            <MudText Typo="Typo.body2">Scanning for tokens...</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Last scan: @(_lastWizardScanAt?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "Waiting")
+                            </MudText>
+                        </div>
 
                         <MudPaper Class="pa-4 mb-4" Outlined="true" data-testid="tokens-wizard-connect-guide">
                             <MudText Typo="Typo.subtitle2">Physical connection checklist</MudText>
@@ -208,64 +218,60 @@
                             </MudAlert>
                         }
 
-                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text"
-                                       Color="Color.Default"
-                                       OnClick="CloseAddTokenWizardAsync">
-                                Cancel
-                            </MudButton>
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       OnClick="DetectTokensAsync"
-                                       Disabled="@_wizardDetecting"
-                                       data-testid="tokens-wizard-detect">
-                                @(_wizardDetecting ? "Scanning..." : "Detect tokens")
-                            </MudButton>
-                        </div>
-                    </MudStep>
-
-                    <MudStep Title="Detect">
-                        <MudText Typo="Typo.h6" GutterBottom="true">Detect tokens</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            SealForge scans the worker's loaded PKCS#11 libraries and reports each token with its label, serial, and source library.
-                        </MudText>
-
-                        @if (_wizardDetecting)
+                        @if (_wizardMessage is not null)
                         {
-                            <MudProgressLinear Indeterminate="true" Class="mb-4" />
+                            <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Warning)"
+                                      Dense="true"
+                                      Class="mt-4"
+                                      data-testid="tokens-wizard-scan-message">
+                                @_wizardMessage
+                            </MudAlert>
                         }
                         else if (_response is null)
                         {
-                            <MudAlert Severity="Severity.Info" Dense="true">
-                                Start detection to read the worker token inventory.
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+                                Waiting for the first token scan.
                             </MudAlert>
                         }
                         else if (_response.Tokens.Count == 0)
                         {
-                            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-no-token">
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4" data-testid="tokens-wizard-no-token">
                                 @GetNoTokenGuidance()
                             </MudAlert>
                         }
                         else
                         {
-                            <MudTable Items="@_response.Tokens" Hover="true" Striped="true" data-testid="tokens-wizard-detected-list">
-                                <HeaderContent>
-                                    <MudTh>Token label</MudTh>
-                                    <MudTh>Serial</MudTh>
-                                    <MudTh>Source library</MudTh>
-                                    <MudTh>Status</MudTh>
-                                </HeaderContent>
-                                <RowTemplate>
-                                    <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
-                                    <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
-                                    <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
-                                    <MudTd DataLabel="Status">
-                                        <MudChip T="string" Color="@GetStatusColor(context.Status)" Size="Size.Small">
-                                            @GetStatusLabel(context)
-                                        </MudChip>
-                                    </MudTd>
-                                </RowTemplate>
-                            </MudTable>
+                            <div data-testid="tokens-wizard-scan-list">
+                                <MudTable Items="@_response.Tokens" Hover="true" Striped="true" data-testid="tokens-wizard-detected-list">
+                                    <HeaderContent>
+                                        <MudTh>Token label</MudTh>
+                                        <MudTh>Serial</MudTh>
+                                        <MudTh>Source library</MudTh>
+                                        <MudTh>Status</MudTh>
+                                        <MudTh>Action</MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
+                                        <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
+                                        <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
+                                        <MudTd DataLabel="Status">
+                                            <MudChip T="string" Color="@GetStatusColor(context.Status)" Size="Size.Small">
+                                                @GetStatusLabel(context)
+                                            </MudChip>
+                                        </MudTd>
+                                        <MudTd DataLabel="Action">
+                                            <MudButton Size="Size.Small"
+                                                       Variant="Variant.Outlined"
+                                                       Color="Color.Primary"
+                                                       OnClick="@(() => SelectWizardToken(context))"
+                                                       Disabled="@(context.Status != TokenSlotStatus.Operable)"
+                                                       data-testid="tokens-wizard-select">
+                                                @(IsWizardSelected(context) ? "Selected" : "Select")
+                                            </MudButton>
+                                        </MudTd>
+                                    </RowTemplate>
+                                </MudTable>
+                            </div>
                         }
 
                         @if (_response?.LoadedLibraries.Count > 0)
@@ -279,68 +285,6 @@
                                     }
                                 </ul>
                             </MudPaper>
-                        }
-
-                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(0))">
-                                Back to Connect
-                            </MudButton>
-                            <div class="d-flex flex-wrap gap-2">
-                                <MudButton Variant="Variant.Outlined"
-                                           Color="Color.Primary"
-                                           OnClick="DetectTokensAsync"
-                                           Disabled="@_wizardDetecting">
-                                    Rescan
-                                </MudButton>
-                                <MudButton Variant="Variant.Filled"
-                                           Color="Color.Primary"
-                                           OnClick="@(() => GoToWizardStep(2))"
-                                           Disabled="@(!HasOperableTokens)"
-                                           data-testid="tokens-wizard-detect-next">
-                                    Continue to Select
-                                </MudButton>
-                            </div>
-                        </div>
-                    </MudStep>
-
-                    <MudStep Title="Select">
-                        <MudText Typo="Typo.h6" GutterBottom="true">Select a token</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Choose an operable token. Its label and certificate thumbprint will be carried into the configuration summary.
-                        </MudText>
-
-                        @if (!HasOperableTokens)
-                        {
-                            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="tokens-wizard-no-operable-token">
-                                No operable token is available. Return to Connect and check the module, driver, USB connection, and token PIN state.
-                            </MudAlert>
-                        }
-                        else
-                        {
-                            <MudTable Items="@_operableTokens" Hover="true" Striped="true" data-testid="tokens-wizard-select-list">
-                                <HeaderContent>
-                                    <MudTh>Token label</MudTh>
-                                    <MudTh>Serial</MudTh>
-                                    <MudTh>Certificate thumbprint</MudTh>
-                                    <MudTh>Source library</MudTh>
-                                    <MudTh>Action</MudTh>
-                                </HeaderContent>
-                                <RowTemplate>
-                                    <MudTd DataLabel="Token label">@DisplayValue(context.Label)</MudTd>
-                                    <MudTd DataLabel="Serial"><code>@DisplayValue(context.Serial)</code></MudTd>
-                                    <MudTd DataLabel="Certificate thumbprint"><code>@GetThumbprintSummary(context)</code></MudTd>
-                                    <MudTd DataLabel="Source library"><code>@context.SourceLib</code></MudTd>
-                                    <MudTd DataLabel="Action">
-                                        <MudButton Size="Size.Small"
-                                                   Variant="Variant.Outlined"
-                                                   Color="Color.Primary"
-                                                   OnClick="@(() => SelectWizardToken(context))"
-                                                   data-testid="tokens-wizard-select">
-                                            @(IsWizardSelected(context) ? "Selected" : "Select")
-                                        </MudButton>
-                                    </MudTd>
-                                </RowTemplate>
-                            </MudTable>
                         }
 
                         @if (_wizardSelectedToken is not null)
@@ -372,14 +316,16 @@
                         }
 
                         <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(1))">
-                                Back to Detect
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Default"
+                                       OnClick="CloseAddTokenWizardAsync">
+                                Cancel
                             </MudButton>
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Primary"
-                                       OnClick="@(() => GoToWizardStep(3))"
-                                       Disabled="@(_wizardSelectedToken is null)"
-                                       data-testid="tokens-wizard-select-next">
+                                       OnClick="@(() => GoToWizardStep(1))"
+                                       Disabled="@(_wizardSelectedToken is null || _wizardScanning)"
+                                       data-testid="tokens-wizard-scan-next">
                                 Continue to PIN
                             </MudButton>
                         </div>
@@ -436,12 +382,12 @@
                         }
 
                         <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(2))">
-                                Back to Select
+                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(0))">
+                                Back to Scan
                             </MudButton>
                             <MudButton Variant="Variant.Filled"
                                        Color="Color.Primary"
-                                       OnClick="@(() => GoToWizardStep(4))"
+                                       OnClick="@(() => GoToWizardStep(2))"
                                        Disabled="@(_wizardSelectedToken is null)"
                                        data-testid="tokens-wizard-pin-next">
                                 Continue to Verify
@@ -488,7 +434,7 @@
                         }
 
                         <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(3))">
+                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(1))">
                                 Back to PIN
                             </MudButton>
                             <MudButton Variant="Variant.Filled"
@@ -858,10 +804,17 @@
     private bool _removing;
     private bool _showAddTokenWizard;
     private bool _showTokenDetails;
-    private bool _wizardDetecting;
+    private bool _wizardScanning;
     private bool _wizardSaving;
     private bool _wizardPinPersist;
     private int _wizardStep;
+    private DateTimeOffset? _lastWizardScanAt;
+    private CancellationTokenSource? _wizardPollingCts;
+    private Task? _wizardPollingTask;
+    private CancellationTokenSource? _healthPollingCts;
+    private Task? _healthPollingTask;
+    private readonly SemaphoreSlim _wizardScanGate = new(1, 1);
+    private bool _disposed;
     private int _detailsTabIndex;
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "saving the token configuration";
@@ -917,6 +870,7 @@
         await RefreshKeyAccessStatesAsync();
         await LoadTokenStatusAsync();
         RefreshTokenRows();
+        StartHealthPolling();
     }
 
     private async Task RefreshKeyAccessStatesAsync()
@@ -927,19 +881,95 @@
         RefreshTokenRows();
     }
 
-    private async Task LoadTokenStatusAsync()
+    private async Task<bool> RefreshKeyAccessStatesIfChangedAsync(CancellationToken cancellationToken)
     {
+        var next = await Db.KeyAccessStates
+            .OrderBy(k => k.DisplayName)
+            .ToListAsync(cancellationToken);
+        if (KeyAccessStatesEqual(_keyStates, next))
+            return false;
+
+        _keyStates = next;
+        RefreshTokenRows();
+        return true;
+    }
+
+    private async Task<bool> LoadTokenStatusAsync(CancellationToken cancellationToken = default)
+    {
+        HardwareTokenStatusResponse nextStatus;
         try
         {
-            _tokenStatus = await WorkerTokenStatusService.GetStatusAsync();
+            nextStatus = await WorkerTokenStatusService.GetStatusAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {
-            _tokenStatus = HardwareTokenStatusResponse.TransportUnavailable(
+            nextStatus = HardwareTokenStatusResponse.TransportUnavailable(
                 "Worker status endpoint is unavailable.");
         }
 
+        if (PagePollingSemanticComparer.HardwareTokenStatusEqual(_tokenStatus, nextStatus))
+            return false;
+
+        _tokenStatus = nextStatus;
         RefreshTokenRows();
+        return true;
+    }
+
+    private void StartHealthPolling()
+    {
+        if (_healthPollingTask is not null)
+            return;
+
+        _healthPollingCts = new CancellationTokenSource();
+        _healthPollingTask = RunHealthPollingAsync(_healthPollingCts.Token);
+    }
+
+    private async Task RunHealthPollingAsync(CancellationToken cancellationToken)
+    {
+        await using var timer = PagePollingTimerFactory.Create(
+            TimeSpan.FromSeconds(TokenPollingIntervals.TokensHealthRefreshInterval));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var statusChanged = await LoadTokenStatusAsync(cancellationToken);
+                var keyStateChanged = await RefreshKeyAccessStatesIfChangedAsync(cancellationToken);
+                if ((statusChanged || keyStateChanged) && !_disposed)
+                    await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal page-lifecycle shutdown.
+        }
+        catch
+        {
+            // The next scheduled tick retries; status calls fail closed.
+        }
+    }
+
+    private static bool KeyAccessStatesEqual(
+        IReadOnlyList<KeyAccessState>? left,
+        IReadOnlyList<KeyAccessState> right)
+    {
+        if (left is null || left.Count != right.Count)
+            return false;
+
+        return left.OrderBy(state => state.KeyInstanceId, StringComparer.Ordinal)
+            .Zip(right.OrderBy(state => state.KeyInstanceId, StringComparer.Ordinal))
+            .All(pair =>
+                pair.First.Id == pair.Second.Id &&
+                pair.First.IsLocked == pair.Second.IsLocked &&
+                pair.First.CanSign == pair.Second.CanSign &&
+                pair.First.KeyInstanceId == pair.Second.KeyInstanceId &&
+                pair.First.DisplayName == pair.Second.DisplayName &&
+                pair.First.SanitizedSummary == pair.Second.SanitizedSummary &&
+                pair.First.ReEnabledBy == pair.Second.ReEnabledBy &&
+                pair.First.LockedAt == pair.Second.LockedAt);
     }
 
     private void RefreshTokenRows()
@@ -1122,14 +1152,134 @@
 
         _showAddTokenWizard = true;
         _wizardStep = 0;
+        _response = null;
         _wizardSelectedToken = null;
         _wizardMessage = null;
         _wizardMessageIsError = false;
         _wizardHealth = null;
+        _lastWizardScanAt = null;
         _message = null;
         _messageHasHardwareTokenLink = false;
-        await LoadWizardHealthAsync();
+
+        StartWizardPolling();
+        try
+        {
+            var configuration = await RuntimeConfiguration.RefreshAsync();
+            _wizardPinPersist = configuration.PinPersist;
+            await ScanWizardAsync();
+        }
+        catch (OperationCanceledException) when (_wizardPollingCts?.IsCancellationRequested == true)
+        {
+            // The wizard was closed while the initial scan was in flight.
+        }
     }
+
+    private void StartWizardPolling()
+    {
+        if (_wizardPollingTask is not null)
+            return;
+
+        _wizardPollingCts = new CancellationTokenSource();
+        _wizardPollingTask = RunWizardPollingAsync(_wizardPollingCts.Token);
+    }
+
+    private async Task RunWizardPollingAsync(CancellationToken cancellationToken)
+    {
+        await using var timer = PagePollingTimerFactory.Create(
+            TimeSpan.FromSeconds(TokenPollingIntervals.TokenAddScanInterval));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var changed = await ScanWizardAsync(cancellationToken);
+                if (changed && !_disposed)
+                    await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal wizard close or page navigation.
+        }
+        catch
+        {
+            // The next tick retries the worker scan.
+        }
+    }
+
+    private async Task<bool> ScanWizardAsync(CancellationToken cancellationToken = default)
+    {
+        await _wizardScanGate.WaitAsync(cancellationToken);
+        _wizardScanning = true;
+        try
+        {
+            var inventoryTask = WorkerTokenSlotsService.GetSlotsAsync(cancellationToken);
+            var healthTask = WorkerTokenStatusService.GetStatusAsync(cancellationToken);
+            await Task.WhenAll(inventoryTask, healthTask);
+
+            var inventory = await inventoryTask;
+            var nextHealth = await healthTask;
+            var nextResponse = inventory.Succeeded ? inventory.Response : null;
+            var responseChanged = !PagePollingSemanticComparer.TokenSlotsEqual(_response, nextResponse);
+            var healthChanged = !PagePollingSemanticComparer.HardwareTokenStatusEqual(_wizardHealth, nextHealth);
+            var nextMessage = inventory.Succeeded
+                ? nextResponse is null
+                    ? "Token inventory could not be loaded."
+                    : nextResponse.Tokens.Count == 0
+                        ? GetNoTokenGuidance(nextResponse, nextHealth)
+                        : nextResponse.Tokens.Any(token => token.Status == TokenSlotStatus.Operable)
+                            ? null
+                            : "A token was found, but no operable token is available. Review the token status before continuing."
+                : inventory.Error ?? "Token inventory could not be loaded.";
+            var nextMessageIsError = !inventory.Succeeded || nextResponse is null;
+            var messageChanged = !string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
+                                 _wizardMessageIsError != nextMessageIsError;
+
+            _lastWizardScanAt = DateTimeOffset.UtcNow;
+            if (!responseChanged && !healthChanged && !messageChanged)
+                return false;
+
+            _response = nextResponse;
+            _wizardHealth = nextHealth;
+            _wizardMessage = nextMessage;
+            _wizardMessageIsError = nextMessageIsError;
+            if (_wizardSelectedToken is not null &&
+                (_response is null || !_response.Tokens.Any(TokenMatchesSelection)))
+            {
+                _wizardSelectedToken = null;
+            }
+
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            var nextMessage = "Token scan failed. Verify the USB connection, driver, and PKCS#11 module.";
+            var changed = !string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
+                          !_wizardMessageIsError;
+            _lastWizardScanAt = DateTimeOffset.UtcNow;
+            if (changed)
+            {
+                _wizardMessage = nextMessage;
+                _wizardMessageIsError = true;
+            }
+
+            return changed;
+        }
+        finally
+        {
+            _wizardScanning = false;
+            _wizardScanGate.Release();
+        }
+    }
+
+    private bool TokenMatchesSelection(TokenSlotInfo token) =>
+        _wizardSelectedToken is not null &&
+        _wizardSelectedToken.SlotId == token.SlotId &&
+        string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
 
     private void CancelRemoveToken()
     {
@@ -1219,98 +1369,75 @@
         }
     }
 
-    private async Task LoadWizardHealthAsync()
-    {
-        try
-        {
-            var healthTask = WorkerTokenStatusService.GetStatusAsync();
-            var configurationTask = RuntimeConfiguration.RefreshAsync();
-            await Task.WhenAll(healthTask, configurationTask);
-
-            _wizardHealth = await healthTask;
-            _wizardPinPersist = (await configurationTask).PinPersist;
-            if (_wizardHealth.IsTransportFailure)
-            {
-                _wizardMessage = "Worker health could not be read. You can still run detection, but module guidance may be incomplete.";
-                _wizardMessageIsError = false;
-            }
-        }
-        catch
-        {
-            _wizardMessage = "Worker health could not be read. You can still run detection, but module guidance may be incomplete.";
-            _wizardMessageIsError = false;
-        }
-    }
-
-    private async Task DetectTokensAsync()
-    {
-        if (_wizardDetecting)
-            return;
-
-        _wizardDetecting = true;
-        _wizardMessage = null;
-        _wizardMessageIsError = false;
-        try
-        {
-            var inventoryTask = WorkerTokenSlotsService.GetSlotsAsync();
-            var healthTask = WorkerTokenStatusService.GetStatusAsync();
-            await Task.WhenAll(inventoryTask, healthTask);
-
-            var inventory = await inventoryTask;
-            _wizardHealth = await healthTask;
-            if (!inventory.Succeeded || inventory.Response is null)
-            {
-                _wizardMessage = inventory.Error ?? "Token inventory could not be loaded.";
-                _wizardMessageIsError = true;
-                _wizardStep = 0;
-                return;
-            }
-
-            _response = inventory.Response;
-            _wizardSelectedToken = null;
-            if (_response.Tokens.Count == 0)
-            {
-                _wizardMessage = GetNoTokenGuidance();
-                _wizardMessageIsError = false;
-                _wizardStep = 0;
-                return;
-            }
-
-            if (!HasOperableTokens)
-            {
-                _wizardMessage = "A token was detected, but no operable token is available. Review the token status before continuing.";
-            }
-
-            _wizardStep = 1;
-        }
-        catch
-        {
-            _wizardMessage = "Token detection failed. Return to Connect and verify the USB connection, driver, and PKCS#11 module.";
-            _wizardMessageIsError = true;
-            _wizardStep = 0;
-        }
-        finally
-        {
-            _wizardDetecting = false;
-        }
-    }
-
     private async Task CloseAddTokenWizardAsync()
     {
+        await StopWizardPollingAsync();
         await ClearWizardPinInputAsync();
         _showAddTokenWizard = false;
         _wizardStep = 0;
+        _response = null;
         _wizardSelectedToken = null;
         _wizardHealth = null;
         _wizardMessage = null;
+        _lastWizardScanAt = null;
         _pendingMfaAction = null;
         _pendingKeyReEnable = false;
         _showMfaReVerification = false;
     }
 
+    private async Task StopWizardPollingAsync()
+    {
+        var cancellation = _wizardPollingCts;
+        var task = _wizardPollingTask;
+        if (cancellation is null)
+            return;
+
+        cancellation.Cancel();
+        if (task is not null)
+        {
+            try
+            {
+                await task;
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal wizard close.
+            }
+        }
+
+        cancellation.Dispose();
+        _wizardPollingCts = null;
+        _wizardPollingTask = null;
+    }
+
+    private async Task StopHealthPollingAsync()
+    {
+        var cancellation = _healthPollingCts;
+        var task = _healthPollingTask;
+        if (cancellation is null)
+            return;
+
+        cancellation.Cancel();
+        if (task is not null)
+        {
+            try
+            {
+                await task;
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal page navigation.
+            }
+        }
+
+        cancellation.Dispose();
+        _healthPollingCts = null;
+        _healthPollingTask = null;
+    }
+
     private void GoToWizardStep(int step)
     {
-        _wizardStep = Math.Clamp(step, 0, 4);
+        _wizardStep = Math.Clamp(step, 0, 2);
         _wizardMessage = null;
         _wizardMessageIsError = false;
     }
@@ -1474,7 +1601,7 @@
                 {
                     if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
                     {
-                        _wizardStep = 3;
+                        _wizardStep = 1;
                         RequestWizardMfa("provisioning the token PIN", ResumeWizardAfterMfaAsync);
                         return;
                     }
@@ -1501,7 +1628,9 @@
                 : "Token saved to runtime_config.";
             _messageIsError = false;
             _messageHasHardwareTokenLink = true;
+            await StopWizardPollingAsync();
             _showAddTokenWizard = false;
+            _response = null;
             _wizardSelectedToken = null;
         }
         catch (JSException)
@@ -1542,7 +1671,7 @@
 
     private Task ResumeWizardAfterMfaAsync()
     {
-        _wizardStep = 3;
+        _wizardStep = 1;
         _wizardMessage = "MFA verification succeeded. Re-enter the PIN if needed, then continue to Verify & Save.";
         _wizardMessageIsError = false;
         return Task.CompletedTask;
@@ -1635,9 +1764,13 @@
             _ => "Unavailable"
         };
 
-    private string GetNoTokenGuidance()
+    private string GetNoTokenGuidance(
+        TokenSlotsResponse? response = null,
+        HardwareTokenStatusResponse? health = null)
     {
-        switch (_response?.PcscDiagnostic)
+        response ??= _response;
+        health ??= _wizardHealth;
+        switch (response?.PcscDiagnostic)
         {
             case PcscDiagnosticStatus.NotConfigured:
             case PcscDiagnosticStatus.SocketMissing:
@@ -1648,13 +1781,13 @@
                 return "The PC/SC daemon is reachable, but no usable token slot or certificate was found. Check the token, reader, and certificate contents.";
         }
 
-        if (_wizardHealth is null || !IsModuleConfigured(_wizardHealth))
+        if (health is null || !IsModuleConfigured(health))
         {
             return "No token was detected using the default OpenSC module. Check the USB connection, pcscd, and the host driver, then review Health.";
         }
 
-        if (_wizardHealth?.ModuleAvailable == true ||
-            _response?.LoadedLibraries.Any(library => library.Status == Pkcs11LibraryLoadStatus.Loaded) == true)
+        if (health.ModuleAvailable ||
+            response?.LoadedLibraries.Any(library => library.Status == Pkcs11LibraryLoadStatus.Loaded) == true)
         {
             return "The PKCS#11 module loaded but no token was detected — check the USB connection, pcscd, and the host driver.";
         }
@@ -2068,4 +2201,15 @@
             TokenSlotStatus.Error => Color.Error,
             _ => Color.Default
         };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        await StopWizardPollingAsync();
+        await StopHealthPollingAsync();
+        _wizardScanGate.Dispose();
+    }
 }

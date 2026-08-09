@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using SealForge.Web.Auth;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Services;
 using System.Security.Claims;
 
 namespace SealForge.Tests;
@@ -17,6 +18,9 @@ internal static class UiRenderTestHelpers
     {
         var context = new BunitContext();
         context.Services.AddMudServices();
+        var pollingTimers = new ManualPagePollingTimerFactory();
+        context.Services.AddSingleton<IPagePollingTimerFactory>(pollingTimers);
+        context.Services.AddSingleton(pollingTimers);
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         return context;
     }

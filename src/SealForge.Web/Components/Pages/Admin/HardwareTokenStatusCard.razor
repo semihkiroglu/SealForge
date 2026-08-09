@@ -1,14 +1,17 @@
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.JSInterop
 @using SealForge.Application.Dtos
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
+@implements IAsyncDisposable
 @inject WorkerTokenStatusService WorkerTokenStatusService
 @inject WorkerPinSecretService WorkerPinSecretService
 @inject IAdminActionAuthorizationService AdminAuth
 @inject IAuditService AuditService
 @inject IJSRuntime JS
+@inject IPagePollingTimerFactory PagePollingTimerFactory
 
 <MudPaper id="hardware-token-status" Class="pa-6 mt-6" Elevation="1" data-testid="hardware-token-status">
     <div class="d-flex justify-space-between align-start gap-3">
@@ -72,7 +75,7 @@
         <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="encrypted-pin-panel">
             <MudText Typo="Typo.subtitle2">Token PIN</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                PIN, WebCrypto ile tarayıcıda şifrelenir; sunucuya yalnızca RSA-OAEP/AES-GCM zarfı gönderilir.
+                PIN is encrypted in the browser with WebCrypto; only an RSA-OAEP/AES-GCM envelope is sent to the server.
             </MudText>
             @if (!string.IsNullOrWhiteSpace(tokenStatus.PinLifecycleReason))
             {
@@ -132,6 +135,9 @@
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "provisioning the token PIN";
     private Func<Task>? _pendingMfaAction;
+    private CancellationTokenSource? _refreshPollingCts;
+    private Task? _refreshPollingTask;
+    private bool _disposed;
 
     private string TokenStatusLabel => tokenStatus?.Status switch
     {
@@ -206,19 +212,62 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await RefreshTokenStatus();
+        await RefreshTokenStatusCore();
+        StartAutoRefresh();
     }
 
     private async Task RefreshTokenStatus()
     {
+        await RefreshTokenStatusCore();
+    }
+
+    private async Task<bool> RefreshTokenStatusCore(CancellationToken cancellationToken = default)
+    {
+        if (isTokenStatusLoading)
+            return false;
+
         isTokenStatusLoading = true;
         try
         {
-            tokenStatus = await WorkerTokenStatusService.GetStatusAsync();
+            var nextStatus = await WorkerTokenStatusService.GetStatusAsync(cancellationToken);
+            if (PagePollingSemanticComparer.HardwareTokenStatusEqual(tokenStatus, nextStatus))
+                return false;
+
+            tokenStatus = nextStatus;
+            return true;
         }
         finally
         {
             isTokenStatusLoading = false;
+        }
+    }
+
+    private void StartAutoRefresh()
+    {
+        _refreshPollingCts = new CancellationTokenSource();
+        _refreshPollingTask = RunAutoRefreshAsync(_refreshPollingCts.Token);
+    }
+
+    private async Task RunAutoRefreshAsync(CancellationToken cancellationToken)
+    {
+        await using var timer = PagePollingTimerFactory.Create(
+            TimeSpan.FromSeconds(TokenPollingIntervals.TokensHealthRefreshInterval));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var changed = await RefreshTokenStatusCore(cancellationToken);
+                if (changed && !_disposed)
+                    await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal component disposal.
+        }
+        catch
+        {
+            // The next tick retries the worker status request.
         }
     }
 
@@ -417,4 +466,29 @@
 
     private static string DisplayValue(string? value) =>
         string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        var cancellation = _refreshPollingCts;
+        cancellation?.Cancel();
+        if (_refreshPollingTask is not null)
+        {
+            try
+            {
+                await _refreshPollingTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal component disposal.
+            }
+        }
+
+        cancellation?.Dispose();
+        _refreshPollingCts = null;
+        _refreshPollingTask = null;
+    }
 }
