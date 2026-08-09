@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-63bededcdf1e558838b7d9294595d3779602452f91bc89e6c5a5b6dd0f9d953f  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+78a08a4a8427a50c20b1c74d31dfc006f5f12d6a9bbbe43cf5772aa62435da09  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -422,7 +422,7 @@ d45b40d2f3b830d0b1e11a480a622b1a7caa8a405a6bc0aaa7ac2ccee575ff61  0640  f  tests
 45df4048f2179f7346011ca4595a76f4b42442a61659bf14b1b493f2896512ff  0640  f  tests/SealForge.Tests/AuditLogExportTests.cs
 ad658a89fe3b6825a62f50bfcaf67082eeee42b25de94327704cbb3b9259e4a2  0640  f  tests/SealForge.Tests/AuthenticodeVerificationToolTests.cs
 a389a19286f4501d07643f317702e26486e11f89aa268d8216213be7f146cfcc  0640  f  tests/SealForge.Tests/DashboardPerUserStatisticsTests.cs
-c9a94e5562c5b5ef47d507d5fcff3f64c6dcd9cfd76e259a75e0ff6bf940f47c  0640  f  tests/SealForge.Tests/DeploymentAndDocsTests.cs
+9d78309fa2150226580e4a14bf31f312e8cf91cb91313177d171d8d8b59c1f75  0640  f  tests/SealForge.Tests/DeploymentAndDocsTests.cs
 e8c223c4b94468ec2da5fe8d3c202b5b059bf1d517cec2a0575f825154520f50  0640  f  tests/SealForge.Tests/DetailedHealthCheckTests.cs
 d21dcff2f47bb950465cdb8e543728607585efca4a2436ba95bcc99d8e038249  0640  f  tests/SealForge.Tests/EncryptedPinStoreTests.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/SealForge.Tests/Fixtures
@@ -498,7 +498,7 @@ b3511d0239cc219c6d4188150fecf1b45589e4c22a1e7071e5ddaaa9a475c08a  0640  f  tests
 b32b89224e3083f4aa0ec5ad06de0087430c613bf35cf84f38d9ea998d4c2dca  0640  f  tests/SealForge.Tests/UnixFactAttribute.cs
 eabbf22ea773bf4da0207fa68bd8d39fa755cf3e63c902635418eaea044ae751  0640  f  tests/SealForge.Tests/UploadSizeTests.cs
 5d82c81e09edcb2c2dd1d8c649d5e6eaa1da411b10d2f99a4bc62286b7e38987  0640  f  tests/SealForge.Tests/VerificationDeploymentDocumentationTests.cs
-61dd42430e27a22ed3fc2606b6b9a46456bfdf5fd0009446497e1244f2d3fd06  0640  f  tests/SealForge.Tests/VersionConsistencyTests.cs
+dc93bc1e8329171d7b5a2ed291a9a3522999ea435ff29dc3600a466c98ea3f4e  0640  f  tests/SealForge.Tests/VersionConsistencyTests.cs
 1b4bfce77885cbdae7aacf280a825e1df9844dc3045307f0c50c4e031b999dc6  0640  f  tests/SealForge.Tests/WorkerInternalAuthHandlerTests.cs
 a13884f44dbb8482ec2a786f741a33f950604de86305af0dbe65175530cb4378  0640  f  tests/SealForge.Tests/WorkerRegistrationAndJsignSafeguardsTests.cs
 b1d870323c9bc2d07ea6984a5a32b3dced3632afb08718e306b7b28bb3364e82  0640  f  tests/SealForge.Tests/WorkerTokenHealthCheckTests.cs
