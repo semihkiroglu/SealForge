@@ -563,7 +563,7 @@ download_release_asset() {
         case "$GITHUB_TOKEN" in
             *[[:cntrl:]]*) err "GITHUB_TOKEN contains control characters and cannot be used as an HTTP header." ;;
         esac
-        curl -fsSL --retry 2 --max-time 300 \
+        curl -fsSL --location-trusted --retry 2 --max-time 300 \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
             -o "$destination" "$direct_url" \
             || err "Failed to download release asset: $asset_name"
