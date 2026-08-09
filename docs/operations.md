@@ -30,7 +30,7 @@ curl -k https://localhost/health -H "Authorization: Bearer <api-key>"
 ### Admin Health Warnings UI (`/admin/health`)
 
 The Admin UI at `/admin/health` displays the latest health snapshot (refreshed in the
-background every 30 seconds) and security warnings. The page auto-refreshes every 30
+background every 30 seconds) and security warnings. The page auto-refreshes every 25
 seconds without user interaction; a **Refresh** button forces an immediate re-check.
 
 Warnings reported:
