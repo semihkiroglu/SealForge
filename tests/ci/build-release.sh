@@ -3,6 +3,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+source "$ROOT/tests/ci/version-grammar.sh"
 VERSION=""
 OUTPUT_DIR=""
 SIGNING_KEY=""
@@ -40,13 +41,25 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$VERSION" ]] || { printf '%s\n' 'ERROR: --version is required (release version must be explicit, never inferred).' >&2; exit 1; }
-[[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z][0-9A-Za-z-]*(\.[0-9A-Za-z][0-9A-Za-z-]*)*)?$ ]] \
+is_strict_semver "$VERSION" \
     || { printf 'ERROR: invalid release version: %s\n' "$VERSION" >&2; exit 1; }
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT/dist/release}"
 
 if [[ "$ALLOW_DIRTY" != true ]]; then
     [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]] \
         || { printf '%s\n' "ERROR: release build requires a clean git worktree (use --allow-dirty only for local checks)." >&2; exit 1; }
+fi
+
+# Defense-in-depth: in signed mode, reject assume-unchanged / skip-worktree
+# index flags that can hide worktree modifications from status checks.
+# The Python packager reads from verified HEAD blobs, so this is a safety
+# net — any file flagged here is a sign something tried to bypass.
+if [[ "$CHECK_ONLY" != true ]]; then
+    flagged="$(git -C "$ROOT" ls-files -v | grep -E '^[a-z]|^S' || true)"
+    if [[ -n "$flagged" ]]; then
+        printf 'ERROR: signed release rejected — worktree has assume-unchanged or skip-worktree flagged files:\n%s\n' "$flagged" >&2
+        exit 1
+    fi
 fi
 
 command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'ERROR: python3 is required.' >&2; exit 1; }
@@ -110,20 +123,39 @@ from pathlib import Path
 
 root, tarball_path, manifest_path, version = sys.argv[1:]
 root_path = Path(root)
-tracked = subprocess.check_output(
-    ["git", "-C", root, "ls-files", "-z"], text=False
-).split(b"\0")
-paths = [
-    item.decode("utf-8")
-    for item in tracked
-    if item and item.decode("utf-8") not in {
-        "install-manifest.sha256",
-        "install-manifest.sha256.minisig",
-    }
-]
-if not paths:
-    raise SystemExit("git worktree contains no tracked files")
-if any(Path(path).is_absolute() or ".." in Path(path).parts for path in paths):
+
+# Enumerate files from the verified HEAD tree (not the mutable worktree).
+# git ls-tree -r HEAD -z outputs: <mode> <type> <hash>\t<path>\0
+# Only regular blobs (mode 100xxx) are packaged; symlinks (120000),
+# submodules (160000), and gitlinks are rejected.
+raw = subprocess.check_output(
+    ["git", "-C", root, "ls-tree", "-r", "-z", "HEAD"], text=False
+)
+excluded = {"install-manifest.sha256", "install-manifest.sha256.minisig"}
+file_entries: list[tuple[str, str]] = []  # (hash, path)
+for entry in raw.split(b"\0"):
+    if not entry:
+        continue
+    # Parse: b'100644 blob <sha>\t<path>'
+    space1 = entry.find(b" ")
+    space2 = entry.find(b" ", space1 + 1)
+    tab = entry.find(b"\t", space2 + 1)
+    mode = entry[:space1].decode("utf-8")
+    obj_type = entry[space1 + 1:space2].decode("utf-8")
+    obj_hash = entry[space2 + 1:tab].decode("utf-8")
+    path = entry[tab + 1:].decode("utf-8")
+    if path in excluded:
+        continue
+    if obj_type != "blob" or not mode.startswith("100"):
+        raise SystemExit(
+            f"HEAD tree entry is not a regular file (mode {mode}, type {obj_type}): {path}"
+        )
+    file_entries.append((obj_hash, path))
+
+if not file_entries:
+    raise SystemExit("HEAD tree contains no regular tracked files")
+
+if any(Path(p).is_absolute() or ".." in Path(p).parts for _, p in file_entries):
     raise SystemExit("tracked path escapes the repository")
 
 
@@ -136,7 +168,7 @@ def mode_for(relative: str) -> int:
 
 empty_digest = hashlib.sha256(b"").hexdigest()
 directories: set[str] = set()
-for relative in paths:
+for _, relative in file_entries:
     parent = Path(relative).parent
     while parent != Path("."):
         directories.add(parent.as_posix())
@@ -154,21 +186,20 @@ with tarfile.open(fileobj=buffer, mode="w") as archive:
         info.gname = "root"
         info.mtime = 0
         archive.addfile(info)
-    for relative in sorted(paths):
-        source = root_path / relative
-        if source.is_symlink():
-            raise SystemExit(f"release cannot contain a symlink: {relative}")
-        if not source.is_file():
-            raise SystemExit(f"tracked release path is not a regular file: {relative}")
-        info = archive.gettarinfo(str(source), arcname=relative)
+    for obj_hash, relative in sorted(file_entries, key=lambda x: x[1]):
+        # Read content from verified HEAD blob, never the mutable worktree.
+        content = subprocess.check_output(
+            ["git", "-C", root, "cat-file", "blob", obj_hash], text=False
+        )
+        info = tarfile.TarInfo(relative)
+        info.size = len(content)
         info.uid = 0
         info.gid = 0
         info.uname = "root"
         info.gname = "root"
         info.mtime = 0
         info.mode = mode_for(relative)
-        with source.open("rb") as handle:
-            archive.addfile(info, handle)
+        archive.addfile(info, io.BytesIO(content))
 
 raw_tar = buffer.getvalue()
 with open(tarball_path, "wb") as output:

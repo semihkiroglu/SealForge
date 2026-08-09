@@ -169,6 +169,56 @@ done
 printf 'Cross-contract version grammar matrix (shared tests/ci/version-grammar.sh):\n%s' "$cross_contract_report"
 
 # ---------------------------------------------------------------------------
+# Builder path: exercise build-release.sh --version directly to prove
+# the builder sources version-grammar.sh and calls is_strict_semver
+# (not its former inline regex).  The builder must accept/reject the
+# IDENTICAL set as the preflight.
+# ---------------------------------------------------------------------------
+builder_accept_count=0
+builder_reject_count=0
+for version in \
+    v1.2.3 \
+    v1.2.3-alpha.1 \
+    v1.2.3-- \
+    v1.2.3-alpha.-; do
+    tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-builder-grammar.XXXXXX")"
+    set +e
+    stderr_output="$(bash "$ROOT/tests/ci/build-release.sh" --version "$version" --check --output-dir "$tmpdir" 2>&1 >/dev/null)"
+    actual=$?
+    set -e
+    rm -rf -- "$tmpdir"
+    # Version check must pass — the builder may fail later (dirty tree,
+    # manifest mismatch) but must NOT fail on version grammar.
+    if [[ "$stderr_output" == *"invalid release version"* ]]; then
+        printf 'FAIL: builder-path — build-release.sh rejected %s (expected ACCEPT via is_strict_semver)\n' "$version" >&2
+        printf 'stderr: %s\n' "$stderr_output" >&2
+        exit 1
+    fi
+    builder_accept_count=$((builder_accept_count + 1))
+done
+for version in \
+    v1.2.3+build.5 \
+    v1.2.3.4 \
+    v1.2.3..x \
+    v01.2.3 \
+    v1.2.3-01; do
+    tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-builder-grammar.XXXXXX")"
+    set +e
+    stderr_output="$(bash "$ROOT/tests/ci/build-release.sh" --version "$version" --check --output-dir "$tmpdir" 2>&1 >/dev/null)"
+    actual=$?
+    set -e
+    rm -rf -- "$tmpdir"
+    # Version check must fail with "invalid release version".
+    if [[ "$stderr_output" != *"invalid release version"* ]]; then
+        printf 'FAIL: builder-path — build-release.sh accepted %s (expected REJECT via is_strict_semver)\n' "$version" >&2
+        printf 'stderr: %s\n' "$stderr_output" >&2
+        exit 1
+    fi
+    builder_reject_count=$((builder_reject_count + 1))
+done
+printf 'Builder-path version grammar: %s accept / %s reject (matches preflight matrix)\n' "$builder_accept_count" "$builder_reject_count"
+
+# ---------------------------------------------------------------------------
 # Preflight regression matrix
 # ---------------------------------------------------------------------------
 
