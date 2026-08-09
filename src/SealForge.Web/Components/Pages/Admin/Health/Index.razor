@@ -15,7 +15,8 @@
 @inject ITlsCertificateMetadataService TlsCertificateMetadataService
 @inject IDialogService DialogService
 @inject ILogger<Index> Logger
-@implements IDisposable
+@inject IPagePollingTimerFactory PagePollingTimerFactory
+@implements IAsyncDisposable
 
 <PageTitle>Health — SealForge</PageTitle>
 
@@ -407,6 +408,8 @@
     private string? _loadError;
     private bool _loading;
     private CancellationTokenSource? _autoRefreshCts;
+    private Task? _autoRefreshTask;
+    private bool _disposed;
 
     private HealthReportEntry? PostgresEntry => GetEntry("postgres");
     private HealthReportEntry? WorkerEntry => GetEntry("worker");
@@ -426,42 +429,88 @@
 
     private void StartAutoRefresh()
     {
+        if (_autoRefreshTask is not null)
+            return;
+
         _autoRefreshCts = new CancellationTokenSource();
-        var token = _autoRefreshCts.Token;
-
-        _ = Task.Run(async () =>
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
-
-            while (!token.IsCancellationRequested)
-            {
-                try
-                {
-                    await timer.WaitForNextTickAsync(token);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                // Re-read the snapshot cache — background service does the check
-                var snapshot = HealthSnapshotService.GetCurrent();
-                if (snapshot is null)
-                    continue;
-
-                _healthReport = snapshot.Report;
-                _lastUpdatedAt = snapshot.CheckedAtUtc;
-
-                await InvokeAsync(StateHasChanged);
-            }
-        }, token);
+        _autoRefreshTask = RunAutoRefreshAsync(_autoRefreshCts.Token);
     }
 
-    public void Dispose()
+    private async Task RunAutoRefreshAsync(CancellationToken cancellationToken)
     {
-        _autoRefreshCts?.Cancel();
-        _autoRefreshCts?.Dispose();
+        await using var timer = PagePollingTimerFactory.Create(
+            TimeSpan.FromSeconds(TokenPollingIntervals.TokensHealthRefreshInterval));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var changed = await RefreshPollingDataAsync(cancellationToken);
+                if (changed && !_disposed)
+                    await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal page navigation.
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not refresh admin health dashboard data.");
+        }
+    }
+
+    private async Task<bool> RefreshPollingDataAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = HealthSnapshotService.GetCurrent() ??
+                       await HealthSnapshotService.RefreshNowAsync(cancellationToken);
+        var warnings = await HealthWarningService.GetWarningsAsync();
+        var volumes = BuildVolumeMetrics(snapshot.Report.Entries.TryGetValue(
+            "disk-space", out var diskEntry) ? diskEntry : null);
+        var tlsStatus = TlsCertificateMetadataService.GetStatus();
+        var changed = !PagePollingSemanticComparer.HealthReportsEqual(_healthReport, snapshot.Report) ||
+                      !PagePollingSemanticComparer.HealthWarningsEqual(_warnings, warnings) ||
+                      !_volumes.SequenceEqual(volumes) ||
+                      !PagePollingSemanticComparer.TlsStatusEqual(_tlsStatus, tlsStatus);
+        if (!changed)
+            return false;
+
+        _healthReport = snapshot.Report;
+        _lastUpdatedAt = snapshot.CheckedAtUtc;
+        _warnings = warnings;
+        _grouped = warnings
+            .OrderByDescending(warning => warning.Severity)
+            .ThenBy(warning => warning.Code)
+            .GroupBy(warning => warning.Severity)
+            .ToList();
+        _volumes = volumes;
+        _tlsStatus = tlsStatus;
+        _loadError = null;
+        return true;
+    }
+
+    private async Task StopAutoRefreshAsync()
+    {
+        var cancellation = _autoRefreshCts;
+        var task = _autoRefreshTask;
+        if (cancellation is null)
+            return;
+
+        cancellation.Cancel();
+        if (task is not null)
+        {
+            try
+            {
+                await task;
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal page navigation.
+            }
+        }
+
+        cancellation.Dispose();
         _autoRefreshCts = null;
+        _autoRefreshTask = null;
     }
 
     private async Task RefreshAsync()
@@ -1381,5 +1430,14 @@
         };
 
         await ShowCardDetailsDialogAsync("Trust bundle", "trust-bundle", TrustBundleEntry, details);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        await StopAutoRefreshAsync();
     }
 }

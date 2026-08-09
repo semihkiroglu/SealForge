@@ -132,7 +132,7 @@ public sealed class HardwareTokenStatusUiContractTests
     }
 
     [Fact]
-    public async Task TokensPage_AlwaysRendersSingleTokenAddButtonAndFiveStepWizard()
+    public async Task TokensPage_AlwaysRendersSingleTokenAddButtonAndThreeStepAutoScanWizard()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -151,15 +151,18 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("Add Token", cut.Markup);
 
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-connect-guide", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
-        foreach (var step in new[] { "Connect", "Detect", "Select", "PIN", "Verify &amp; Save" })
+        foreach (var step in new[] { "Scan &amp; Select", "PIN", "Verify &amp; Save" })
             Assert.Contains(step, cut.Markup);
+        Assert.Contains("Scanning for tokens...", cut.Markup);
+        Assert.Contains("Last scan:", cut.Markup);
         Assert.Contains("PKCS#11", cut.Markup);
         Assert.Contains("PKCS11_EXTRA_LIBS", cut.Markup);
         Assert.Contains("./pkcs11/", cut.Markup);
         Assert.Contains("pcscd", cut.Markup);
-        Assert.Contains("tokens-wizard-detect", cut.Markup);
+        Assert.DoesNotContain("tokens-wizard-detect", cut.Markup);
+        Assert.DoesNotContain("Detect tokens", cut.Markup);
         Assert.DoesNotContain("CanRenderAddTokenButton", cut.Markup);
     }
 
@@ -518,10 +521,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         // Open wizard
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-connect-guide", cut.Markup));
-
-        // Click Detect
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         // Wait for guidance
         cut.WaitForAssertion(() =>
@@ -559,9 +559,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
-
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         cut.WaitForAssertion(() =>
         {
@@ -597,9 +595,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
-
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         cut.WaitForAssertion(() =>
         {
@@ -640,9 +636,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
-
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         cut.WaitForAssertion(() =>
         {
@@ -678,9 +672,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
-
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         cut.WaitForAssertion(() =>
         {
@@ -719,9 +711,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
-
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         cut.WaitForAssertion(() =>
         {
@@ -770,8 +760,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-detect", cut.Markup));
-        await cut.Find("[data-testid='tokens-wizard-detect']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
 
         // Wait for the guidance message to appear. Each diagnostic produces
         // a distinct message; wait for any of them.
