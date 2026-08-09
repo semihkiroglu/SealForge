@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-a94c666b5d5c22852952950c9767e4d81dc1003ac8b67e2889db6021c616ef5e  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+ca977af9891f431dcd7847d4d4a1aa0516936b5dbc117f11240314dcfb975bb6  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -17,7 +17,7 @@ af93c8e6f5a5a8c5e65d655316d35a0bcd0842d01201eee3afae79ac8d6c3230  0640  f  .gith
 3561a5af2dd226b5713a3ed4245d4171d283c0dbe57d3736e2f4eaee5a797ccb  0640  f  Directory.Build.props
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  0640  f  LICENSE
 530e015d451a9ac9394a818695a12cd5cf67e310c39065e1130622396ad003c4  0640  f  NOTICE
-4a9d5585c4ca0fff637850230051001f41bb0a7fd52df00c6a0f0195452a6115  0640  f  README.md
+a9416833e772c5e4d50c1249463ef4e2a31f4ff92923d01da9f8abce5e0418d1  0640  f  README.md
 340a5fbaeaf79ad5810ec88f3286deb69e9168170861ab17a18bdc642efac6ad  0640  f  SealForge.sln
 1499c4319654c410772a0c430e533d82efc51dd5f18381d1cdfc388e82684062  0640  f  THIRD-PARTY-SBOM.md
 ab30bd07633752f5e082f4d0d7faddfe584953f866675fdba707216955769c8e  0640  f  THIRD_PARTY_NOTICES.md
@@ -44,7 +44,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deplo
 33e960c5a905c5fe989e10cd7944a97f330ca37a946eebd371a9b0c752b8bb9f  0640  f  deploy/systemd/sealforge-pcscd-hotplug.service
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  deploy/udev
 f9a0e97758a95cdde1f1e3262fdd7c8c3ce4386274e1330b94e8dac49eccce4b  0640  f  deploy/udev/99-sealforge-token.rules
-85e8974782cb712acdfa79206d74ab9fcee6cf7ff3c5bedfbf4c4ffda3e47313  0640  f  docker-compose.prod.yml
+ff56fe041dc57d8c2bd313a799d72b1e35f503113db478fe1d67c826ec7f34ce  0640  f  docker-compose.prod.yml
 2da546a2a1c7b137354efb7f37f78976a9167b375cbb6806d68154fbe2678164  0640  f  docker-compose.usb.yml
 1e914cf173fe7057d8c029170b8e9d7233e3732c5d4fee743ada1279f1076f42  0640  f  docker-compose.yml
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
@@ -52,18 +52,18 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
 4e5bcaadc04782266b2740bc814092613f4587037d66fd2097b7acb30bf5b196  0640  f  docs/SOFTHSM2_CONF-audit-report.md
 8d9cd1ce591e458c09f42acefbf634d08d36a4dc3e1798f038a526082ef30a1a  0640  f  docs/api.md
 3dec4157c4687c4a36ae0fb484bda5a208382c160d2364952f4fdb0b01f32fa3  0640  f  docs/architecture.md
-5ed642184b79aaca677fcb67490f9be95a6e3a0330d5dfaaeec86cd986d12f0f  0640  f  docs/deployment-docker-compose.md
-3ebeaa035eaa9db1c9d21d605e6a1f8c258708bbb6dca082604f293ae52f0a40  0640  f  docs/development.md
+8f496097ac53f737da53c78ab4fbc59dcabbe4a482e248e42df5cf8b0e126760  0640  f  docs/deployment-docker-compose.md
+8c9c2d23898b1c98e24d5ae6a8936663ad6d8cee498737be3dea6eb89c625b94  0640  f  docs/development.md
 805c43857f334f1a77d36b076540a38e8e9a81636f39f3b4a571419b0a9e9d47  0640  f  docs/operations.md
 dae69018612e18f11e5dbd095233829b4ba632cc6bae257404f2d180247b9f70  0640  f  docs/physical-token-smoke-test.md
 77e6c6325056c18de037bf4a92c40eaa854df002424d6af450992e071bf43c08  0640  f  docs/pin-file-guide.md
-2d013163757ce524d348ebf6335ad2a4aafecada288d43f6fa3f66f2fe78e563  0640  f  docs/release-signing.md
+f45dd4e4edc7df66aa8204c49ab129e3a4b11b887ea66e512c7e38d3a331632e  0640  f  docs/release-signing.md
 e4ad6d33913d42580f9c6ee663592701fc275e1500fdd0eb62192051e0ae3c2a  0640  f  docs/security-model.md
 703de44da08e606f5a7c38c55859f4b65ad08cbf33aedc1823af9b41868204c2  0640  f  docs/test-audit-report.md
-70bfd8bee4ebd6368b162d0539135ec80967b444995a665171abb3023c770826  0640  f  docs/testing.md
+3254765d38e67d51179dfff78c1ee9fcbd7470af5b8658f48d41868a078f569f  0640  f  docs/testing.md
 6b485c597a09679c761eb3f95f0bcd672413d0118f01e458b0498b2f65524a87  0640  f  docs/tokens-page-design.md
 bfff9730f16f099ea8994c8fccc48cb880b754b6e9da13f3b2d7e9678d9ed1fc  0640  f  docs/trust-store-guide.md
-41ad5ff1458c70a8bd60f1db7d8e64591b064c17fa821c817b7f573924e08f10  0750  f  install.sh
+e00f9da36d0964365d12e6a17f3073d031b6a3597ee3f2bf92809b2323cd31a5  0750  f  install.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  jsign-poc
 64f56e35b6fd26082f39a3d9a0656fa7c7d7020bbf51a21df76e889a19a763b8  0640  f  jsign-poc/Dockerfile
 e7a741b9404346989cf600466d0f4dec27653561461c70f9e22752627f57a86e  0640  f  jsign-poc/docker-compose.yml
@@ -512,11 +512,11 @@ dc1c99e87de497fcda7c8ecd447413a2e09675571db1f405dcf357db1ee140e9  0750  f  tests
 4ca6e00f8591aba4f0925e13d900c20d2df343ae80f9a3d917dc84d78ec0755f  0750  f  tests/ci/verify-ca-import.sh
 1ad494cbf72bd0580de9d616b46ba3052a6f1d3fd9fc49f3ae4d2b47b64564b0  0640  f  tests/ci/verify-compose-usb.py
 921e90b99d7a32c2a9682f95097f44606b1a945661e7317e9f6f7c1644f4876f  0750  f  tests/ci/verify-hotplug-contracts.sh
-37b17dd0310a69d2a31e2bd4ce90a18663cb9f333875ed48f3c4231f32274aaf  0750  f  tests/ci/verify-installer-contracts.sh
+94cc3056777b0a87a297ac02e5e49fe02b29bf713ed71da5225704c8f589548a  0750  f  tests/ci/verify-installer-contracts.sh
 5eca24b76558c34149d3f303d5e5a64cbf6a561d47fc6c77e99d396c667a26f9  0750  f  tests/ci/verify-pcscd-sidecar.sh
 04d21f73f5db17675e33dffb0e6b8eca102b26392b92429f0e8335e8ebd5fe2f  0750  f  tests/ci/verify-pcscd-version.sh
 295ea4a853e62dadbe165a6bab77f8ae9ecd77843a18981500cb97471ce5ba71  0750  f  tests/ci/verify-production-image-preflight.sh
-83bf084112dae44d1854e92b120bf218947d69850d01928aaf0436d8d98d3236  0750  f  tests/ci/verify-release-download.sh
+4cff2d13f4dbd2f84e0bf8c7fc61e860fa52dab6530db4378e6e74a36a0b5350  0750  f  tests/ci/verify-release-download.sh
 e105731abed5f936bd5d54f1b3decbdaecc8c5643590011449b380ac2bee0b7c  0750  f  tests/ci/verify-usb-contracts.sh
 b21b532e83d1c99f1358beab459c8ddf7669e85f4766f53909028ade677d8e32  0750  f  tests/ci/version-grammar.sh
 4a6e1742ca56090d4a470538e2c51855236035dd179b7224c1d2120e6238d116  0750  f  uninstall.sh
