@@ -77,51 +77,78 @@ configured PKCS#11 provider.
 
 ## Quick Start
 
-SealForge uses a verified-bundle deployment model. The installer downloads
-a version-pinned, SHA-256-manifest-verified release bundle into a secure
-staging directory — no files from the current working directory are trusted.
+SealForge uses an authenticated, signed-release deployment model. The installer
+resolves release assets through the private GitHub Releases API, verifies the
+minisign signature of `install-manifest.sha256` before downloading the tarball,
+then verifies the tarball and every regular file against that manifest. The
+verified bundle is promoted to a root-owned, non-group-writable path:
+`/opt/sealforge/releases/<tarball-sha256>` by default. No files from the current
+working directory are trusted in release mode.
 
 ### Verified installer
 
+A GitHub token with private-release read access is required. Keep the token in
+the environment; never put it in a script, `.env`, command-line argument, or
+committed file.
+
 ```bash
-# Download the installer
-curl -fsSL -o install.sh https://raw.githubusercontent.com/semihkiroglu/SealForge/main/install.sh
+# Download the exact release assets with GitHub CLI (review before running).
+gh release download v1.0.0-beta.4 \
+  --repo semihkiroglu/SealForge \
+  --pattern install.sh \
+  --pattern uninstall.sh \
+  --dir .
 
-# Review the script, then run:
-bash install.sh
+chmod 0755 install.sh uninstall.sh
+# Review install.sh, then run the authenticated installer:
+GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh
 
-# Non-interactive (CI/automation):
-bash install.sh --yes
+# Non-interactive (CI/automation; USB support is disabled by default):
+GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh --yes
 
-# Local checkout mode (development only):
-bash install.sh --local /path/to/cloned/repo
+# Local checkout mode (development only): clean tree, expected origin and
+# exact commit are mandatory.
+COMMIT_SHA="$(git -C /path/to/cloned/repo rev-parse HEAD)"
+GITHUB_TOKEN="$GITHUB_TOKEN" bash ./install.sh \
+  --local /path/to/cloned/repo \
+  --expected-commit "$COMMIT_SHA"
 ```
 
 The installer handles:
-- SHA-256 manifest verification of all release artifacts
-- Download into a secure `mktemp` staging directory (no CWD trust)
-- Preflight checks (Docker, Linux, arch)
-- `.env.example` → `.env` copy (permissions: 600)
+- Authenticated GitHub Release asset lookup (no unauthenticated raw URL fallback)
+- Minisign verification of the manifest before tarball download
+- SHA-256 verification of the tarball and complete regular-file set
+- Path/link/device rejection before tar extraction
+- Promotion into `/opt/sealforge/releases/<sha256>` with root-owned immutable release inputs
+- Preflight checks (Docker, Linux, architecture, Compose)
+- `.env.example` → `.env` serialization with effective Compose verification
 - Interactive USB hotplug chain setup (udev + systemd + helper)
 - Optional env-based token configuration (slot, cert label, thumbprint)
 - Docker Compose startup (`--project-directory` + pinned project name)
+- Root-owned `/etc/sealforge/install-state` metadata (mode 0644; no secrets)
 - Health verification (fail-closed; use `--allow-unhealthy` to bypass)
 
-No PIN, no password, no secret is ever collected or written to disk.
-`INTERNAL_API_SECRET` and the SecretProtector key are provisioned automatically
-by the one-shot `sealforge-secret-init` service on first start.
+No PIN, password, or GitHub token is collected by the installer or written to
+disk. `INTERNAL_API_SECRET` and the SecretProtector key are provisioned
+automatically by the one-shot `sealforge-secret-init` service on first start.
 
 ### Uninstall
 
+The uninstaller reads the root-owned state file and uses only its verified,
+SHA-pinned release root. It does not trust the current working directory and
+will not execute a tampered hotplug installer.
+
 ```bash
-# Download the uninstaller
-curl -fsSL -o uninstall.sh https://raw.githubusercontent.com/semihkiroglu/SealForge/main/uninstall.sh
+# Download the matching uninstaller from the same release.
+gh release download v1.0.0-beta.4 \
+  --repo semihkiroglu/SealForge \
+  --pattern uninstall.sh \
+  --dir .
+chmod 0755 uninstall.sh
+bash ./uninstall.sh
 
-# Run:
-bash uninstall.sh
-
-# Remove all data volumes:
-bash uninstall.sh --remove-all-data
+# Remove all data volumes (destructive; requires confirmation unless --yes):
+bash ./uninstall.sh --remove-all-data
 ```
 
 ### Manual (step-by-step)

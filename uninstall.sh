@@ -9,7 +9,9 @@ IFS=$'\n\t'
 # not unanchored name regex.
 
 readonly SCRIPT_NAME="${0##*/}"
-readonly INSTALL_STATE_FILE="/etc/sealforge/install-state"
+readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
+readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
+readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
 
 # --- helpers -----------------------------------------------------------
 
@@ -64,17 +66,83 @@ run_sudo_cmd() {
 parse_state_value() {
     local state_file="$1"
     local key="$2"
-    # grep for exact key match, cut value, strip quotes/whitespace
-    grep -E "^${key}=" "$state_file" 2>/dev/null | head -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+    python3 - "$state_file" "$key" <<'PY'
+import sys
+from pathlib import Path
+
+state_file, wanted = sys.argv[1:]
+matches = []
+for raw in Path(state_file).read_text(encoding="utf-8").splitlines():
+    if raw.startswith(wanted + "="):
+        value = raw.split("=", 1)[1].strip()
+        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+            raise SystemExit(f"state value contains control characters: {wanted}")
+        matches.append(value)
+if len(matches) > 1:
+    raise SystemExit(f"duplicate state key: {wanted}")
+print(matches[0] if matches else "")
+PY
+}
+
+verify_regular_root_owned() {
+    local file="$1"
+    local label="$2"
+    local owner mode
+    [[ -f "$file" && ! -L "$file" ]] || err "$label is missing, not regular, or symlinked: $file"
+    owner="$(stat -c '%u:%g' "$file" 2>/dev/null || true)"
+    mode="$(stat -c '%a' "$file" 2>/dev/null || true)"
+    [[ "${owner%%:*}" == "0" ]] || err "$label is not root-owned: $file (owner=$owner)"
+    [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read mode for $label: $file"
+    (( (8#$mode & 0022) == 0 )) || err "$label is writable by group or other: $file (mode=$mode)"
+}
+
+verify_install_root() {
+    local current="$INSTALL_ROOT"
+    local owner mode
+
+    [[ "$RELEASE_ROOT_BASE" == /* && "$RELEASE_ROOT_BASE" != / ]] \
+        || err "Configured release root must be an absolute non-root path: $RELEASE_ROOT_BASE"
+    [[ "$RELEASE_ROOT_BASE" != /tmp/* && "$RELEASE_ROOT_BASE" != /var/tmp/* ]] \
+        || err "Configured release root must never be temporary: $RELEASE_ROOT_BASE"
+    [[ "$INSTALL_ROOT" == "$RELEASE_ROOT_BASE"/* ]] \
+        || err "INSTALL_ROOT is outside the configured release root: $INSTALL_ROOT"
+    [[ "$INSTALL_ROOT" != /tmp/* && "$INSTALL_ROOT" != /var/tmp/* ]] \
+        || err "INSTALL_ROOT must never be under a temporary directory."
+    [[ ! -L "$INSTALL_ROOT" && -d "$INSTALL_ROOT" ]] \
+        || err "INSTALL_ROOT is missing or symlinked: $INSTALL_ROOT"
+
+    while :; do
+        [[ ! -L "$current" && -d "$current" ]] || err "INSTALL_ROOT path chain is missing or symlinked: $current"
+        owner="$(stat -c '%u:%g' "$current" 2>/dev/null || true)"
+        mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
+        [[ "${owner%%:*}" == "0" ]] || err "INSTALL_ROOT path is not root-owned: $current (owner=$owner)"
+        [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read INSTALL_ROOT mode: $current"
+        (( (8#$mode & 0022) == 0 )) || err "INSTALL_ROOT path is writable by group or other: $current (mode=$mode)"
+        [[ "$current" == / ]] && break
+        current="${current%/*}"
+        [[ -n "$current" ]] || current=/
+    done
+
+    verify_regular_root_owned "$INSTALL_ROOT/docker-compose.yml" "release Compose file"
 }
 
 load_install_state() {
     if [[ -f "$INSTALL_STATE_FILE" ]]; then
-        # Use allow-listed parser instead of shell `source` (F1/F6 fix)
-        PROJECT_NAME="$(parse_state_value "$INSTALL_STATE_FILE" "PROJECT_NAME")"
-        INSTALL_ROOT="$(parse_state_value "$INSTALL_STATE_FILE" "INSTALL_ROOT")"
+        verify_regular_root_owned "$INSTALL_STATE_FILE" "install state"
+        PROJECT_NAME="$(parse_state_value "$INSTALL_STATE_FILE" "PROJECT_NAME")" \
+            || err "Could not parse PROJECT_NAME from install state."
+        INSTALL_ROOT="$(parse_state_value "$INSTALL_STATE_FILE" "INSTALL_ROOT")" \
+            || err "Could not parse INSTALL_ROOT from install state."
+        ARTIFACT_SHA256="$(parse_state_value "$INSTALL_STATE_FILE" "ARTIFACT_SHA256")" \
+            || err "Could not parse ARTIFACT_SHA256 from install state."
+        HOTPLUG_HELPER_SHA256="$(parse_state_value "$INSTALL_STATE_FILE" "HOTPLUG_HELPER_SHA256")" \
+            || err "Could not parse HOTPLUG_HELPER_SHA256 from install state."
+        HOTPLUG_INSTALLER_SHA256="$(parse_state_value "$INSTALL_STATE_FILE" "HOTPLUG_INSTALLER_SHA256")" \
+            || err "Could not parse HOTPLUG_INSTALLER_SHA256 from install state."
 
         if [[ -n "${PROJECT_NAME:-}" ]]; then
+            [[ "$PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] \
+                || err "Install state contains an invalid Docker Compose project name."
             ok "Found install state: project=$PROJECT_NAME root=$INSTALL_ROOT"
         else
             PROJECT_NAME="sealforge"
@@ -87,19 +155,15 @@ load_install_state() {
   Remove containers/volumes manually, then delete $INSTALL_STATE_FILE."
         fi
 
-        # Verify INSTALL_ROOT exists and is a directory
-        if [[ ! -d "$INSTALL_ROOT" ]]; then
-            err "Install root directory not found: $INSTALL_ROOT
-  The installation may have been partially removed or the staging directory
-  was cleaned up. Remove remaining artifacts manually."
-        fi
-
-        # Verify INSTALL_ROOT contains a docker-compose.yml (digest check light)
-        if [[ ! -f "$INSTALL_ROOT/docker-compose.yml" ]]; then
-            err "docker-compose.yml not found in $INSTALL_ROOT
-  The install root does not appear to be a valid SealForge installation.
-  Remove remaining artifacts manually."
-        fi
+        [[ "$ARTIFACT_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+            || err "Install state has an invalid ARTIFACT_SHA256."
+        [[ "$INSTALL_ROOT" == "$RELEASE_ROOT_BASE/$ARTIFACT_SHA256" ]] \
+            || err "Install state root does not match its artifact digest."
+        [[ "$HOTPLUG_HELPER_SHA256" == "none" || "$HOTPLUG_HELPER_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+            || err "Install state has an invalid HOTPLUG_HELPER_SHA256."
+        [[ "$HOTPLUG_INSTALLER_SHA256" == "none" || "$HOTPLUG_INSTALLER_SHA256" =~ ^[0-9a-f]{64}$ ]] \
+            || err "Install state has an invalid HOTPLUG_INSTALLER_SHA256."
+        verify_install_root
 
         return 0
     fi
@@ -119,20 +183,31 @@ compose_down() {
     local compose_usb="$INSTALL_ROOT/docker-compose.usb.yml"
 
     local compose_files=("-f" "$compose_yml")
-    [[ -f "$compose_usb" ]] && compose_files+=("-f" "$compose_usb")
+    if [[ -f "$compose_usb" ]]; then
+        verify_regular_root_owned "$compose_usb" "release USB Compose file"
+        compose_files+=("-f" "$compose_usb")
+    fi
 
     local down_rc=0
     run_cmd docker compose --project-directory "$INSTALL_ROOT" -p "$PROJECT_NAME" "${compose_files[@]}" down 2>/dev/null || down_rc=$?
 
+    # Verify all containers (including stopped ones) by Compose's project label.
+    # A Docker verifier error is itself a hard failure; never turn it into an
+    # empty success result with `|| true`.
+    local remaining remaining_rc=0
+    remaining="$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT_NAME" --format '{{.Names}}' 2>/dev/null)" || remaining_rc=$?
+    if (( remaining_rc != 0 )); then
+        err "Could not verify label-scoped container removal (docker ps rc=$remaining_rc)."
+    fi
+    if [[ -n "$remaining" ]]; then
+        err "Containers still present after compose down: $remaining
+  Manual intervention required. Check: docker ps -a --filter label=com.docker.compose.project=$PROJECT_NAME"
+    fi
+
     if (( down_rc != 0 )); then
-        warn "docker compose down returned exit code $down_rc — containers may already be stopped."
-        # Verify: are there still running containers for this project?
-        local remaining
-        remaining="$(docker compose -p "$PROJECT_NAME" ps --format '{{.Service}}' 2>/dev/null || true)"
-        if [[ -n "$remaining" ]]; then
-            err "Containers still running after compose down: $remaining
-  Manual intervention required. Check: docker compose -p $PROJECT_NAME ps"
-        fi
+        # The down error is advisory only when label-scoped verification proves
+        # that no project container remains.
+        warn "docker compose down returned exit code $down_rc, but no project containers remain."
     fi
 
     ok "Containers stopped and verified."
@@ -143,7 +218,8 @@ compose_down() {
 # Get volumes owned by this project using Docker Compose labels.
 # This replaces the old unanchored regex that matched foreign volumes.
 get_project_volumes() {
-    docker volume ls --format '{{.Name}}' --filter "label=com.docker.compose.project=$PROJECT_NAME" 2>/dev/null || true
+    docker volume ls --format '{{.Name}}' --filter "label=com.docker.compose.project=$PROJECT_NAME" \
+        || err "Could not enumerate label-scoped Docker volumes."
 }
 
 # Map volume names to their compose volume names via label
@@ -271,26 +347,42 @@ prompt_remove_volumes() {
 remove_usb_hotplug() {
     # Use verified install root — NEVER trust CWD (F1 fix)
     local installer="$INSTALL_ROOT/deploy/scripts/sealforge-hotplug-install.sh"
+    local helper_source="$INSTALL_ROOT/deploy/scripts/pcscd-hotplug-rescan"
 
-    if [[ -f "$installer" ]]; then
+    if [[ "$HOTPLUG_INSTALLER_SHA256" != "none" || "$HOTPLUG_HELPER_SHA256" != "none" ]]; then
+        [[ "$HOTPLUG_INSTALLER_SHA256" != "none" && "$HOTPLUG_HELPER_SHA256" != "none" ]] \
+            || err "Install state has an incomplete hotplug digest pair; refusing cleanup."
+        [[ -f "$installer" && -f "$helper_source" ]] \
+            || err "Trusted hotplug release files are missing; refusing to execute or clean up unverified code."
+        verify_regular_root_owned "$installer" "release hotplug installer"
+        verify_regular_root_owned "$helper_source" "release hotplug helper"
+        local installer_actual helper_actual
+        installer_actual="$(sha256sum "$installer" | awk '{print $1}')"
+        helper_actual="$(sha256sum "$helper_source" | awk '{print $1}')"
+        [[ "$installer_actual" == "$HOTPLUG_INSTALLER_SHA256" ]] \
+            || err "Release hotplug installer digest mismatch; refusing to execute it."
+        [[ "$helper_actual" == "$HOTPLUG_HELPER_SHA256" ]] \
+            || err "Release hotplug helper digest mismatch; refusing to execute it."
+
         info "Removing USB hotplug chain (udev + systemd + helper) ..."
         run_sudo_cmd bash "$installer" uninstall
         ok "USB hotplug chain removed."
     else
-        # Fallback: inline removal using known absolute paths
+        # No trusted release helper digest is available. Remove only the known
+        # absolute host paths; never execute an unverified script.
+        warn "Trusted hotplug installer digest is absent; using fixed-path cleanup without executing release code."
         local helper_dst="/usr/local/libexec/sealforge/pcscd-hotplug-rescan"
         local rule_dst="/etc/udev/rules.d/99-sealforge-token.rules"
         local unit_dst="/etc/systemd/system/sealforge-pcscd-hotplug.service"
-        local project_dst="/etc/sealforge/pcscd-project"
+        local project_dst="${INSTALL_STATE_DIR}/pcscd-project"
         local removed=()
 
         [[ -f "$helper_dst" ]]  && { run_sudo_cmd rm -f "$helper_dst";  removed+=("$helper_dst"); }
         [[ -f "$rule_dst" ]]    && { run_sudo_cmd rm -f "$rule_dst";    removed+=("$rule_dst"); }
         [[ -f "$unit_dst" ]]    && { run_sudo_cmd rm -f "$unit_dst";    removed+=("$unit_dst"); }
         [[ -f "$project_dst" ]] && { run_sudo_cmd rm -f "$project_dst"; removed+=("$project_dst"); }
-        [[ -f "$INSTALL_STATE_FILE" ]] && { run_sudo_cmd rm -f "$INSTALL_STATE_FILE"; removed+=("$INSTALL_STATE_FILE"); }
 
-        run_sudo_cmd rmdir --ignore-fail-on-non-empty /usr/local/libexec/sealforge /etc/sealforge 2>/dev/null || true
+        run_sudo_cmd rmdir --ignore-fail-on-non-empty /usr/local/libexec/sealforge "$INSTALL_STATE_DIR" 2>/dev/null || true
         run_sudo_cmd udevadm control --reload-rules 2>/dev/null || true
         run_sudo_cmd systemctl daemon-reload 2>/dev/null || true
 
@@ -314,7 +406,7 @@ backup_env() {
         if dry_run; then
             dim "[DRY-RUN] Would back up $env_file → $env_file.bak (permissions: 600)"
         else
-            run_cmd install -m 600 "$env_file" "$env_file.bak"
+            run_sudo_cmd install -m 600 "$env_file" "$env_file.bak"
             ok "Backed up $env_file → $env_file.bak (permissions: 600)"
         fi
     else
@@ -325,11 +417,11 @@ backup_env() {
 remove_env() {
     local env_file="$INSTALL_ROOT/.env"
     if [[ -f "$env_file" ]]; then
-        run_cmd rm -f "$env_file"
+        run_sudo_cmd rm -f "$env_file"
         ok "Removed $env_file"
         if [[ "${REMOVE_ENV_BAK:-false}" == "true" ]]; then
             if [[ -f "$env_file.bak" ]]; then
-                run_cmd rm -f "$env_file.bak"
+                run_sudo_cmd rm -f "$env_file.bak"
                 ok "Removed $env_file.bak"
             fi
         else
@@ -338,6 +430,15 @@ remove_env() {
             fi
         fi
     fi
+}
+
+remove_release_root_and_state() {
+    verify_install_root
+    info "Removing verified immutable release root ..."
+    run_sudo_cmd rm -rf --one-file-system -- "$INSTALL_ROOT"
+    run_sudo_cmd rm -f -- "$INSTALL_STATE_FILE"
+    run_sudo_cmd rmdir --ignore-fail-on-non-empty "$RELEASE_ROOT_BASE" 2>/dev/null || true
+    ok "Removed release root and install state."
 }
 
 # --- removal report (comprehensive, Finding 6 fix) ---------------------
@@ -353,8 +454,13 @@ removal_report() {
 
     # Volumes — report based on actual state
     local remaining_vols
-    remaining_vols="$(get_project_volumes 2>/dev/null || true)"
-    if [[ -n "$remaining_vols" ]]; then
+    if ! remaining_vols="$(get_project_volumes 2>/dev/null)"; then
+        warn "Could not enumerate remaining project volumes; verify Docker state manually."
+        remaining_vols="__enumeration_failed__"
+    fi
+    if [[ "$remaining_vols" == "__enumeration_failed__" ]]; then
+        echo "  │  Volumes:          enumeration failed             │"
+    elif [[ -n "$remaining_vols" ]]; then
         echo "  │  Remaining volumes:                              │"
         while IFS= read -r vol; do
             local label
@@ -422,7 +528,11 @@ main() {
     backup_env
     remove_env
 
-    # 5. Report
+    # 5. Remove only the verified release root and state file
+    echo ""
+    remove_release_root_and_state
+
+    # 6. Report
     removal_report
 }
 
@@ -434,48 +544,50 @@ REMOVE_DATA=false
 REMOVE_ALL_DATA=false
 REMOVE_ENV_BAK=false
 
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --yes)
-            YES_MODE=true
-            shift
-            ;;
-        --keep-data)
-            REMOVE_DATA=false
-            REMOVE_ALL_DATA=false
-            shift
-            ;;
-        --remove-data)
-            REMOVE_DATA=true
-            REMOVE_ALL_DATA=false
-            shift
-            ;;
-        --remove-all-data)
-            REMOVE_DATA=false
-            REMOVE_ALL_DATA=true
-            shift
-            ;;
-        --remove-env-bak)
-            REMOVE_ENV_BAK=true
-            shift
-            ;;
-        --help|-h)
-            usage
-            exit 0
-            ;;
-        *)
-            err "Unknown option: $1 (use --help for usage)"
-            ;;
-    esac
-done
+if [[ "${SEALFORGE_SOURCE_ONLY:-false}" != "true" ]]; then
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run)
+                DRY_RUN=true
+                shift
+                ;;
+            --yes)
+                YES_MODE=true
+                shift
+                ;;
+            --keep-data)
+                REMOVE_DATA=false
+                REMOVE_ALL_DATA=false
+                shift
+                ;;
+            --remove-data)
+                REMOVE_DATA=true
+                REMOVE_ALL_DATA=false
+                shift
+                ;;
+            --remove-all-data)
+                REMOVE_DATA=false
+                REMOVE_ALL_DATA=true
+                shift
+                ;;
+            --remove-env-bak)
+                REMOVE_ENV_BAK=true
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            *)
+                err "Unknown option: $1 (use --help for usage)"
+                ;;
+        esac
+    done
 
-# Mutual exclusion: --remove-all-data overrides --remove-data
-if [[ "${REMOVE_ALL_DATA:-false}" == "true" ]]; then
-    REMOVE_DATA=false
+    # Mutual exclusion: --remove-all-data overrides --remove-data
+    if [[ "${REMOVE_ALL_DATA:-false}" == "true" ]]; then
+        REMOVE_DATA=false
+    fi
+
+    main
 fi
-
-main

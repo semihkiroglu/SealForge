@@ -4,21 +4,27 @@ IFS=$'\n\t'
 
 # SealForge installer — verified-bundle deployment
 #
-# LOW tier (SHA-256 manifest): version/commit-pinned single tarball
-# with pinned SHA-256 manifest. Script and all sub-artifacts run from
-# the same digest set.
+# LOW tier (SHA-256 manifest): version-pinned release assets and a complete
+# tarball whose every regular file is listed in the signed manifest.
 #
-# MEDIUM tier (signature check) is a planned upgrade: the VERIFY_SIGNATURE
-# function below is a drop-in point for minisign/cosign verification.
+# MEDIUM tier: the release manifest is always downloaded and verified with the
+# embedded minisign public key before the tarball is trusted.
 #
 # Usage:
-#   curl -fsSL <release-url>/install.sh | bash
-#   bash install.sh --local          # local checkout mode (dev only)
+#   curl -fsSL -o install.sh <release-asset-url>
+#   GITHUB_TOKEN=... bash install.sh
+#   bash install.sh --local PATH --expected-commit <full-sha>
 
 readonly SCRIPT_NAME="${0##*/}"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly PROJECT_NAME="sealforge"
-readonly INSTALL_STATE_DIR="/etc/sealforge"
-readonly INSTALL_STATE_FILE="${INSTALL_STATE_DIR}/install-state"
+readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
+readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
+readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-semihkiroglu/SealForge}"
+readonly RELEASE_VERSION_DEFAULT="v1.0.0-beta.4"
+readonly RELEASE_VERSION="${SEALFORGE_VERSION:-$RELEASE_VERSION_DEFAULT}"
+readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
+readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$'untrusted comment: minisign public key EF432FBF3EE5F45E\nRWRe9OU+vy9D7/nfLYY2mwYnzVUCNYxgc774EjSRlXbnp0rTndS+8IPr'
 
 # --- helpers -----------------------------------------------------------
 
@@ -30,24 +36,26 @@ dim()  { printf '\033[2m%s\n' "$*"; }
 
 usage() {
     cat <<EOF
-SealForge installer — verified-bundle deployment via Docker Compose.
+SealForge installer — authenticated verified-bundle deployment via Docker Compose.
 
 Usage:
-  curl -fsSL <release-url>/install.sh | bash
-  bash install.sh --local [PATH]       # local checkout mode (dev only)
+  GITHUB_TOKEN=... bash install.sh
+  bash install.sh --local PATH --expected-commit <full-sha>
 
 Options:
   --dry-run         Print what would happen without making changes.
   --yes             Accept all defaults non-interactively (no USB, no env prompts).
   --no-usb          Skip USB token hotplug chain even in interactive mode.
-  --local [PATH]    Use local checkout at PATH (default: current directory).
-                    Requires --local (repo must be clean, commit verified).
+  --local [PATH]    Use a clean local checkout at PATH (development only).
+  --expected-commit Full 40-character commit SHA required with --local.
   --allow-unhealthy Continue even if health check fails (default: fail-closed).
   --help, -h        Show this help.
 
-The installer downloads a version-pinned, digest-verified release bundle
-into a secure staging directory. No files from the current working
-directory are trusted or executed without verification.
+Bundle mode downloads install-manifest.sha256, its minisign signature, and the
+complete release tarball from the authenticated GitHub Release API. The manifest
+is verified before the tarball is downloaded; the verified bundle is promoted to
+$RELEASE_ROOT_BASE/<artifact-sha256>. No files from the current working directory
+are trusted in bundle mode.
 
 No PIN, no password, no secret is ever collected or written to disk.
 EOF
@@ -127,82 +135,161 @@ check_compose() {
 
 # --- SHA-256 manifest verification ------------------------------------
 
-# LOW tier: download the SHA-256 manifest for the release bundle and
-# verify every file in the staging directory against it.
-#
-# MEDIUM tier hook: set SEALFORGE_PUBKEY to a minisign public key
-# path, and VERIFY_SIGNATURE will check the manifest signature
-# before trusting its contents.
-#
-# HIGH tier hook (future): SEALFORGE_COSIGN_PUBKEY for cosign verification.
+# VERIFY_SIGNATURE is kept as a small primitive so CI can exercise its
+# fail-closed behavior independently. Production always calls it through
+# verify_manifest_signature(), which writes the embedded public key and never
+# permits an unsigned release manifest.
 VERIFY_SIGNATURE() {
     local manifest_file="$1"
+    local public_key="${2:-${SEALFORGE_PUBKEY:-}}"
 
-    # MEDIUM tier — minisign verification
-    if [[ -z "${SEALFORGE_PUBKEY:-}" ]]; then
-        # LOW tier: no signature check — only SHA-256 manifest
-        return 0
-    fi
+    # A bare primitive call without a key is a no-op for unit-level callers.
+    # The production wrapper below always supplies the embedded key.
+    [[ -n "$public_key" ]] || return 0
 
-    # Pubkey is set — verification is MANDATORY. Fail on any issue.
-    if ! command -v minisign >/dev/null 2>&1; then
-        err "SEALFORGE_PUBKEY is set but minisign is not installed.
-  Install minisign: https://jedisct1.github.io/minisign/"
-    fi
+    command -v minisign >/dev/null 2>&1 || err "minisign is required for release-manifest verification."
+    [[ -f "$public_key" ]] || err "Manifest public key file not found: $public_key"
 
-    if [[ ! -f "$SEALFORGE_PUBKEY" ]]; then
-        err "SEALFORGE_PUBKEY file not found: $SEALFORGE_PUBKEY
-  The public key is required for signature verification."
-    fi
-
-    # The signature file is expected alongside the manifest
     local sig_file="${manifest_file}.minisig"
-    if [[ ! -f "$sig_file" ]]; then
-        err "Manifest signature file not found: $sig_file
-  Expected a minisign signature alongside the manifest."
-    fi
+    [[ -f "$sig_file" ]] || err "Manifest signature file not found: $sig_file"
 
-    # Run minisign verification — fail on any non-zero exit
-    if minisign -V -x "$sig_file" -p "$SEALFORGE_PUBKEY" -m "$manifest_file" 2>&1; then
-        return 0
-    else
-        err "Manifest signature verification FAILED — the manifest may have been tampered with."
-    fi
+    minisign -V -q -x "$sig_file" -p "$public_key" -m "$manifest_file" \
+        || err "Manifest signature verification FAILED — the manifest may have been tampered with."
 }
 
-# Verify manifest signature BEFORE downloading any artifacts (F2/F3 fix).
-# This catches tampered manifests before any artifact is fetched.
+# Verify the signed manifest BEFORE downloading the release tarball.
 verify_manifest_signature() {
     local manifest_file="$1"
+    local key_file="$(dirname "$manifest_file")/.sealforge-release.pub"
 
-    if [[ -n "${SEALFORGE_PUBKEY:-}" ]]; then
-        VERIFY_SIGNATURE "$manifest_file" || err "Manifest signature verification FAILED"
-        ok "Manifest signature verified."
-    fi
+    umask 077
+    printf '%s\n' "$EMBEDDED_MINISIGN_PUBLIC_KEY" > "$key_file"
+    chmod 0644 "$key_file"
+    VERIFY_SIGNATURE "$manifest_file" "$key_file"
+    rm -f "$key_file"
+    ok "Manifest signature verified with the embedded release key."
+}
+
+manifest_entry_digest() {
+    local manifest_file="$1"
+    local wanted_path="$2"
+    local line digest filepath
+    local found=false
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        [[ "$line" =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9._/-]+)$ ]] || continue
+        digest="${BASH_REMATCH[1]}"
+        filepath="${BASH_REMATCH[2]}"
+        filepath="${filepath#./}"
+        if [[ "$filepath" == "$wanted_path" ]]; then
+            [[ "$found" == false ]] || err "Manifest contains duplicate entry: $wanted_path"
+            printf '%s\n' "$digest"
+            found=true
+        fi
+    done < "$manifest_file"
+
+    [[ "$found" == true ]] || return 1
+}
+
+validate_release_tarball() {
+    local manifest_file="$1"
+    local tarball_file="$2"
+    local tarball_name="$(basename "$tarball_file")"
+
+    python3 - "$manifest_file" "$tarball_file" "$tarball_name" <<'PY'
+import posixpath
+import re
+import sys
+import tarfile
+
+manifest_path, tarball_path, tarball_name = sys.argv[1:]
+expected = set()
+with open(manifest_path, encoding="utf-8") as handle:
+    entry_re = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$")
+    for raw in handle:
+        line = raw.rstrip("\n")
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = entry_re.fullmatch(line)
+        if match is None:
+            raise SystemExit(f"invalid manifest entry: {line}")
+        digest, path = match.groups()
+        if (path.startswith("/") or path in {".", ".."}
+                or path.startswith("./") or path.startswith("../")
+                or "/../" in path or path.endswith("/..")
+                or "/./" in path or path.endswith("/.")
+                or "//" in path or path.endswith("/")):
+            raise SystemExit(f"unsafe manifest path: {path}")
+        if path in expected:
+            raise SystemExit(f"duplicate manifest entry: {path}")
+        expected.add(path)
+
+if tarball_name not in expected:
+    raise SystemExit(f"signed manifest does not contain the release tarball: {tarball_name}")
+expected.remove(tarball_name)
+
+actual = set()
+with tarfile.open(tarball_path, mode="r:gz") as archive:
+    for member in archive.getmembers():
+        name = member.name
+        normalized = posixpath.normpath(name.rstrip("/"))
+        if (not name or name.startswith("/") or normalized in ("", ".", "..")
+                or normalized.startswith("../") or "\x00" in name
+                or "\\" in name or normalized != name.rstrip("/")):
+            raise SystemExit(f"unsafe release tar path: {name!r}")
+        if member.issym() or member.islnk() or member.isdev():
+            raise SystemExit(f"release tar contains a non-regular link/device: {name}")
+        if member.isfile():
+            actual.add(normalized)
+
+missing = sorted(expected - actual)
+extra = sorted(actual - expected)
+if missing or extra:
+    if missing:
+        print("manifest files missing from tarball: " + ", ".join(missing), file=sys.stderr)
+    if extra:
+        print("tarball files absent from signed manifest: " + ", ".join(extra), file=sys.stderr)
+    raise SystemExit(1)
+if not actual:
+    raise SystemExit("release tarball contains no regular files")
+PY
 }
 
 verify_manifest() {
     local manifest_file="$1"
     local staging_dir="$2"
+    local line digest filepath target actual
+    local failures=0
+    local entries=0
+    declare -A seen_paths=()
 
     info "Verifying bundle integrity (SHA-256 manifest) ..."
+    [[ -f "$manifest_file" ]] || err "Manifest file not found: $manifest_file"
 
-    # Signature verification is done BEFORE download via verify_manifest_signature.
-    # Here we only verify file hashes against the manifest.
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        if [[ ! "$line" =~ ^([0-9a-f]{64})\ \ ([A-Za-z0-9._/-]+)$ ]]; then
+            err "Invalid manifest line (expected 64 lowercase hex + safe relative path): $line"
+        fi
 
-    # Verify every file in staging_dir against the manifest
-    local failures=0
-    while IFS='  ' read -r digest filepath; do
-        [[ -z "$digest" || -z "$filepath" ]] && continue
-        # Remove leading './' if present (GNU sha256sum format)
-        filepath="${filepath#./}"
-        local target="$staging_dir/$filepath"
+        digest="${BASH_REMATCH[1]}"
+        filepath="${BASH_REMATCH[2]}"
+        case "$filepath" in
+            /*|.|..|./*|../*|*/../*|*/..|*'/./'*|*/.|*//*/|*//*|*/)
+                err "Unsafe manifest path rejected: $filepath"
+                ;;
+        esac
+        [[ -z "${seen_paths[$filepath]+x}" ]] || err "Duplicate manifest path rejected: $filepath"
+        seen_paths["$filepath"]=$digest
+        entries=$((entries + 1))
+
+        target="$staging_dir/$filepath"
         if [[ ! -f "$target" ]]; then
             warn "Manifest entry not found in bundle: $filepath"
             failures=$((failures + 1))
             continue
         fi
-        local actual
         actual="$(sha256sum "$target" | awk '{print $1}')"
         if [[ "$actual" != "$digest" ]]; then
             warn "Digest mismatch: $filepath"
@@ -212,79 +299,91 @@ verify_manifest() {
         fi
     done < "$manifest_file"
 
-    if (( failures > 0 )); then
-        err "Bundle verification FAILED — $failures file(s) did not match the manifest."
-    fi
-    ok "All files verified against manifest."
+    (( entries > 0 )) || err "Manifest contains no artifact entries."
+    (( failures == 0 )) || err "Bundle verification FAILED — $failures file(s) did not match the manifest."
+    ok "All $entries manifest entries verified against the release bundle."
 }
 
 # --- bundle download ---------------------------------------------------
 
+# Download a private GitHub Release asset through the authenticated API.
+# The token is passed only as an Authorization header and is never printed.
+download_release_asset() {
+    local version="$1"
+    local asset_name="$2"
+    local destination="$3"
+    local release_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/tags/${version}"
+    local release_json asset_id asset_api
+
+    [[ -n "${GITHUB_TOKEN:-}" ]] || err "GITHUB_TOKEN is required to download the private SealForge release assets."
+    case "$GITHUB_TOKEN" in
+        *[[:cntrl:]]*) err "GITHUB_TOKEN contains control characters and cannot be used as an HTTP header." ;;
+    esac
+    command -v python3 >/dev/null 2>&1 || err "python3 is required to resolve GitHub Release asset IDs."
+
+    release_json="$(curl -fsSL --retry 2 --max-time 60 \
+        -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+        -H 'Accept: application/vnd.github+json' \
+        -H 'X-GitHub-Api-Version: 2022-11-28' \
+        "$release_api")" || err "Could not read authenticated GitHub Release metadata for ${version}."
+
+    asset_id="$(printf '%s' "$release_json" | python3 -c '
+import json
+import sys
+name = sys.argv[1]
+data = json.load(sys.stdin)
+for asset in data.get("assets", []):
+    if asset.get("name") == name:
+        print(asset.get("id", ""))
+        break
+' "$asset_name")" || err "GitHub Release metadata is not valid JSON."
+    [[ "$asset_id" =~ ^[0-9]+$ ]] || err "Release asset not found: $asset_name"
+
+    asset_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/assets/${asset_id}"
+    curl -fsSL --retry 2 --max-time 300 \
+        -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+        -H 'Accept: application/octet-stream' \
+        -H 'X-GitHub-Api-Version: 2022-11-28' \
+        -o "$destination" "$asset_api" \
+        || err "Failed to download authenticated release asset: $asset_name"
+}
+
 download_bundle() {
     local staging_dir="$1"
-    local version="${SEALFORGE_VERSION:-v1.0.0-beta.3}"
+    local version="$RELEASE_VERSION"
+    local manifest_file="$staging_dir/install-manifest.sha256"
+    local tarball_name="sealforge-${version}.tar.gz"
+    local tarball_file="$staging_dir/${tarball_name}"
+    local expected_hash actual_hash
 
+    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
+        || err "Bundle release version is not a pinned semantic version: $version"
     info "Downloading SealForge release bundle (version: $version) ..."
 
-    # Download manifest
-    local manifest_url="https://raw.githubusercontent.com/semihkiroglu/SealForge/${version}/install-manifest.sha256"
-    local manifest_file="$staging_dir/install-manifest.sha256"
-
-    if ! curl -fsSL --max-time 60 -o "$manifest_file" "$manifest_url"; then
-        err "Failed to download manifest from $manifest_url
-  For private repositories, set GITHUB_TOKEN and use the API:
-    curl -H 'Authorization: token \$GITHUB_TOKEN' -o install-manifest.sha256 \\
-      https://api.github.com/repos/semihkiroglu/SealForge/contents/install-manifest.sha256?ref=${version}"
-    fi
-
-    # Verify manifest signature if pubkey is set (MEDIUM tier)
+    info "Downloading signed release manifest ..."
+    download_release_asset "$version" "install-manifest.sha256" "$manifest_file"
+    download_release_asset "$version" "install-manifest.sha256.minisig" "${manifest_file}.minisig"
     verify_manifest_signature "$manifest_file"
 
-    # Download release tarball — primary artifact (F2 fix)
-    local tarball_name="sealforge-${version}.tar.gz"
-    local tarball_url="https://raw.githubusercontent.com/semihkiroglu/SealForge/${version}/${tarball_name}"
-    local tarball_file="$staging_dir/${tarball_name}"
-
     info "Downloading release tarball: $tarball_name ..."
-    if ! curl -fsSL --max-time 300 -o "$tarball_file" "$tarball_url"; then
-        err "Failed to download release tarball from $tarball_url
-  The release tarball is required. For private repositories, use GITHUB_TOKEN or
-  download the tarball manually from the GitHub releases page.
-  For local development, use: bash install.sh --local /path/to/repo"
-    fi
+    download_release_asset "$version" "$tarball_name" "$tarball_file"
 
-    # Verify tarball hash against manifest
-    local expected_hash
-    expected_hash="$(grep -E "[0-9a-f]{64}  ${tarball_name}$" "$manifest_file" | awk '{print $1}' || true)"
-    if [[ -z "$expected_hash" ]]; then
-        err "Tarball hash not found in manifest for $tarball_name"
-    fi
+    expected_hash="$(manifest_entry_digest "$manifest_file" "$tarball_name" || true)"
+    [[ "$expected_hash" =~ ^[0-9a-f]{64}$ ]] || err "Tarball hash not found in the signed manifest for $tarball_name"
 
-    local actual_hash
     actual_hash="$(sha256sum "$tarball_file" | awk '{print $1}')"
-    if [[ "$actual_hash" != "$expected_hash" ]]; then
-        err "Tarball hash mismatch:
-  expected: $expected_hash
-  actual:   $actual_hash
-  The release tarball may have been tampered with or corrupted."
-    fi
-
+    [[ "$actual_hash" == "$expected_hash" ]] || err "Tarball hash mismatch:\n  expected: $expected_hash\n  actual:   $actual_hash\n  The release tarball may have been tampered with or corrupted."
     ok "Tarball hash verified: ${actual_hash:0:16}..."
+    BUNDLE_ARTIFACT_SHA256="$actual_hash"
 
-    # Extract tarball into staging directory
+    validate_release_tarball "$manifest_file" "$tarball_file"
     info "Extracting release tarball ..."
-    if ! tar -xzf "$tarball_file" -C "$staging_dir"; then
-        err "Failed to extract release tarball."
-    fi
-
-    # Verify key files after extraction (secondary integrity check)
+    tar --no-same-owner --no-same-permissions -xzf "$tarball_file" -C "$staging_dir" \
+        || err "Failed to extract release tarball."
     verify_manifest "$manifest_file" "$staging_dir"
-
-    # Clean up tarball to save space
-    rm -f "$tarball_file"
-
     ok "Bundle downloaded and verified in $staging_dir"
 }
+
 
 # --- .env safe updater (Finding 2 fix) ---------------------------------
 
@@ -294,6 +393,9 @@ download_bundle() {
 validate_env_value() {
     local field="$1"
     local value="$2"
+
+    [[ "$field" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+        || err "$field: invalid environment key name"
 
     # Reject control characters (0x00-0x1F, except tab; 0x7F)
     if printf '%s' "$value" | grep -qP '[\x00-\x08\x0A-\x1F\x7F]'; then
@@ -328,39 +430,106 @@ validate_env_value() {
     esac
 }
 
+# Serialize a value using Compose's single-quoted dotenv form. Single quotes
+# preserve #, $, spaces, and shell-looking text; only an embedded single quote
+# needs the Compose escape sequence.
+dotenv_quote() {
+    local value="$1"
+    value="${value//\'/\\\'}"
+    printf "'%s'" "$value"
+}
+
+count_matching_lines() {
+    local pattern="$1"
+    local file="$2"
+    local count
+    count="$(grep -cE "$pattern" "$file" 2>/dev/null || true)"
+    [[ "$count" =~ ^[0-9]+$ ]] || count=0
+    printf '%s\n' "$count"
+}
+
+# Verify the value after Compose has parsed .env. Raw-file grep is deliberately
+# not sufficient because Compose applies dotenv comments and interpolation.
+verify_effective_compose_value() {
+    local env_file="$1"
+    local key="$2"
+    local expected="$3"
+    local project_dir="$(dirname "$env_file")"
+    local compose_file="$project_dir/docker-compose.yml"
+    local compose_key
+    compose_key="$(python3 - "$compose_file" "$key" <<'PY'
+from pathlib import Path
+import sys
+path, env_key = sys.argv[1:]
+needle = '${' + env_key
+for line in Path(path).read_text(encoding='utf-8').splitlines():
+    if needle not in line or '=' not in line:
+        continue
+    left = line.strip().split('=', 1)[0]
+    if left.startswith('- '):
+        left = left[2:]
+    print(left.strip())
+    break
+PY
+)"
+    [[ -n "$compose_key" ]] || err "Post-write verification FAILED: $key interpolation is absent from $compose_file"
+    local config_json actual
+
+    config_json="$(docker compose --project-directory "$project_dir" config --format json 2>/dev/null)" \
+        || err "Post-write verification FAILED: docker compose config could not parse $env_file"
+    actual="$(printf '%s' "$config_json" | python3 -c '
+import json
+import sys
+key = sys.argv[1]
+data = json.load(sys.stdin)
+for service in data.get("services", {}).values():
+    environment = service.get("environment", {})
+    if isinstance(environment, dict) and key in environment:
+        value = environment[key]
+        print("" if value is None else value)
+        raise SystemExit(0)
+    if isinstance(environment, list):
+        prefix = key + "="
+        for item in environment:
+            if isinstance(item, str) and item.startswith(prefix):
+                print(item[len(prefix):])
+                raise SystemExit(0)
+raise SystemExit(2)
+' "$compose_key")" || err "Post-write verification FAILED: $compose_key is absent from effective Compose config"
+
+    # Compose renders a literal dollar escape as $$ in config output. Normalize
+    # that representation before comparing with the operator's original value.
+    actual="${actual//\$\$/\$}"
+    [[ "$actual" == "$expected" ]] || err "Post-write verification FAILED: effective Compose value mismatch for $key (expected '$expected', got '$actual')"
+}
+
 # Write a single key=value into .env safely.
 # - Replaces commented (# KEY=) OR active (KEY=) lines exactly once
 # - Appends if missing
-# - Uses temp file + atomic rename under umask 077
-# - Post-write verifies key count and value
+# - Uses a same-directory temporary file + atomic rename under umask 077
+# - Verifies both active-line count and effective Compose value
 safe_env_write() {
     local env_file="$1"
     local key="$2"
     local value="$3"
 
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+        || err "Invalid environment key name: $key"
     [[ -z "$value" ]] && return 0
-
     validate_env_value "$key" "$value"
 
     local tmpfile
-    tmpfile="$(mktemp)"
-
+    tmpfile="$(mktemp "${env_file}.tmp.XXXXXX")"
+    local serialized
+    serialized="$(dotenv_quote "$value")"
     local found=false
-    local replaced=false
-    local count_before=0
-    local count_after=0
+    local line count_after
 
-    # Count existing lines (both commented and active)
-    count_before="$(grep -cE "^(# ?)?${key}=" "$env_file" 2>/dev/null || echo 0)"
-
-    while IFS= read -r line; do
+    while IFS= read -r line || [[ -n "$line" ]]; do
         if [[ "$line" =~ ^[[:space:]]*#?[[:space:]]*${key}= ]] && [[ "$found" == false ]]; then
-            # Replace first match (commented or active)
-            printf '%s=%s\n' "$key" "$value" >> "$tmpfile"
+            printf '%s=%s\n' "$key" "$serialized" >> "$tmpfile"
             found=true
-            replaced=true
-        elif [[ "$line" =~ ^[[:space:]]*#?[[:space:]]*${key}= ]] && [[ "$found" == true ]]; then
-            # Comment out duplicates — keep as comment
+        elif [[ "$line" =~ ^[[:space:]]*#?[[:space:]]*${key}= ]]; then
             if [[ "$line" =~ ^[[:space:]]*# ]]; then
                 printf '%s\n' "$line" >> "$tmpfile"
             else
@@ -371,37 +540,16 @@ safe_env_write() {
         fi
     done < "$env_file"
 
-    # Append if key was not found at all
     if [[ "$found" == false ]]; then
-        printf '%s=%s\n' "$key" "$value" >> "$tmpfile"
+        printf '%s=%s\n' "$key" "$serialized" >> "$tmpfile"
     fi
 
-    # Atomic rename with restricted permissions
     chmod 600 "$tmpfile"
-    mv "$tmpfile" "$env_file"
+    mv -f "$tmpfile" "$env_file"
 
-    # Post-write verify
-    if [[ "$replaced" == false && "$count_before" -eq 0 ]]; then
-        # New key — verify exactly one active line exists
-        count_after="$(grep -cE "^${key}=" "$env_file" 2>/dev/null || echo 0)"
-        if (( count_after != 1 )); then
-            err "Post-write verification FAILED: expected 1 active '$key=' line, found $count_after"
-        fi
-    else
-        # Replaced — verify exactly one active line exists
-        count_after="$(grep -cE "^${key}=" "$env_file" 2>/dev/null || echo 0)"
-        if (( count_after != 1 )); then
-            err "Post-write verification FAILED: expected 1 active '$key=' line, found $count_after"
-        fi
-    fi
-
-    # Verify the actual value
-    local actual_value
-    actual_value="$(grep -E "^${key}=" "$env_file" | head -1 | cut -d= -f2-)"
-    if [[ "$actual_value" != "$value" ]]; then
-        err "Post-write verification FAILED: value mismatch for $key (expected '$value', got '$actual_value')"
-    fi
-
+    count_after="$(count_matching_lines "^${key}=" "$env_file")"
+    (( count_after == 1 )) || err "Post-write verification FAILED: expected 1 active '$key=' line, found $count_after"
+    verify_effective_compose_value "$env_file" "$key" "$value"
     return 0
 }
 
@@ -417,7 +565,7 @@ prompt_env_config() {
 
     # Must have a TTY for interactive input (use /dev/tty explicitly)
     if [[ ! -t 0 ]]; then
-        if [[ -e /dev/tty ]]; then
+        if [[ -t /dev/tty ]]; then
             exec </dev/tty
         else
             warn "No TTY available — skipping interactive prompts."
@@ -487,32 +635,130 @@ setup_env_file() {
     dim "  INTERNAL_API_SECRET is auto-provisioned by sealforge-secret-init — no manual setup needed."
 }
 
+# Verify a regular release file before it becomes an input to sudo.
+verify_persistent_file() {
+    local file="$1"
+    local label="$2"
+    local owner mode
+
+    [[ -f "$file" && ! -L "$file" ]] || err "$label is missing, not regular, or is a symlink: $file"
+    owner="$(stat -c '%u:%g' "$file" 2>/dev/null || true)"
+    mode="$(stat -c '%a' "$file" 2>/dev/null || true)"
+    [[ "${owner%%:*}" == "0" ]] || err "$label is not root-owned: $file (owner=$owner)"
+    [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read mode for $label: $file"
+    (( (8#$mode & 0022) == 0 )) || err "$label is writable by group or other: $file (mode=$mode)"
+}
+
+# The deployment root is deliberately outside /tmp and below a root-owned,
+# non-writable release directory. Every parent is checked to stop symlink/path
+# substitution before any privileged helper is executed.
+verify_persistent_release_root() {
+    local root="$1"
+    local current="$root"
+    local owner mode
+
+    [[ "$root" == "$RELEASE_ROOT_BASE"/* ]] || err "Install root is outside the configured release root: $root"
+    [[ "$root" != /tmp/* && "$root" != /var/tmp/* ]] || err "Install root must never be under a temporary directory: $root"
+    [[ ! -L "$root" && -d "$root" ]] || err "Install root is missing or symlinked: $root"
+
+    while :; do
+        [[ ! -L "$current" && -d "$current" ]] || err "Install root path chain is missing or symlinked: $current"
+        owner="$(stat -c '%u:%g' "$current" 2>/dev/null || true)"
+        mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
+        [[ "${owner%%:*}" == "0" ]] || err "Install root path is not root-owned: $current (owner=$owner)"
+        [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read install-root mode: $current"
+        (( (8#$mode & 0022) == 0 )) || err "Install root path is writable by group or other: $current (mode=$mode)"
+        [[ "$current" == / ]] && break
+        current="${current%/*}"
+        [[ -n "$current" ]] || current=/
+    done
+
+    verify_persistent_file "$root/docker-compose.yml" "release Compose file"
+}
+
+verify_persistent_parent_chain() {
+    local path="$1"
+    local current="$path"
+    local owner mode
+
+    [[ "$path" == /* && "$path" != / ]] || err "Release-root parent must be an absolute non-root path: $path"
+    [[ "$path" != /tmp/* && "$path" != /var/tmp/* ]] || err "Release-root parent must never be temporary: $path"
+    [[ ! -L "$path" ]] || err "Release-root parent is symlinked: $path"
+
+    while [[ ! -e "$current" ]]; do
+        [[ "$current" != / ]] || break
+        current="${current%/*}"
+        [[ -n "$current" ]] || current=/
+    done
+    while :; do
+        [[ ! -L "$current" && -d "$current" ]] || err "Release-root parent is missing or symlinked: $current"
+        owner="$(stat -c '%u:%g' "$current" 2>/dev/null || true)"
+        mode="$(stat -c '%a' "$current" 2>/dev/null || true)"
+        [[ "${owner%%:*}" == "0" ]] || err "Release-root parent is not root-owned: $current (owner=$owner)"
+        [[ "$mode" =~ ^[0-7]+$ ]] || err "Could not read release-root parent mode: $current"
+        (( (8#$mode & 0022) == 0 )) || err "Release-root parent is writable by group or other: $current (mode=$mode)"
+        [[ "$current" == / ]] && break
+        current="${current%/*}"
+        [[ -n "$current" ]] || current=/
+    done
+}
+
+promote_to_persistent_root() {
+    local source_dir="$1"
+    local artifact_sha256="$2"
+    local target
+
+    [[ "$artifact_sha256" =~ ^[0-9a-f]{64}$ ]] || err "Invalid release artifact digest: $artifact_sha256"
+    [[ "$RELEASE_ROOT_BASE" != /tmp/* && "$RELEASE_ROOT_BASE" != /var/tmp/* ]] \
+        || err "SEALFORGE_RELEASE_ROOT cannot be a temporary directory."
+
+    if dry_run; then
+        DEPLOYMENT_ROOT="$source_dir"
+        dim "[DRY-RUN] Would promote verified bundle to $RELEASE_ROOT_BASE/$artifact_sha256"
+        return 0
+    fi
+
+    verify_persistent_parent_chain "$RELEASE_ROOT_BASE"
+    run_sudo_cmd install -d -o 0 -g 0 -m 0750 "$RELEASE_ROOT_BASE"
+    if getent group docker >/dev/null 2>&1; then
+        run_sudo_cmd chgrp docker "$RELEASE_ROOT_BASE"
+        run_sudo_cmd chmod 0750 "$RELEASE_ROOT_BASE"
+    fi
+    target="$RELEASE_ROOT_BASE/$artifact_sha256"
+    if [[ ! -e "$target" ]]; then
+        [[ ! -L "$target" ]] || err "Refusing symlinked release target: $target"
+        run_sudo_cmd install -d -o 0 -g 0 -m 0750 "$target"
+        run_sudo_cmd cp -a "$source_dir/." "$target/"
+        run_sudo_cmd chown -R 0:0 "$target"
+        run_sudo_cmd chmod -R go-w "$target"
+        run_sudo_cmd chmod 0750 "$target"
+    fi
+
+    # Docker-group operators need read/execute access to the immutable bundle
+    # and read access to .env, but never write access to release files.
+    if getent group docker >/dev/null 2>&1; then
+        run_sudo_cmd chgrp -R docker "$target"
+        run_sudo_cmd chmod 0750 "$target"
+        if [[ -f "$target/.env" ]]; then
+            run_sudo_cmd chmod 0640 "$target/.env"
+        fi
+    fi
+
+    verify_persistent_release_root "$target"
+    DEPLOYMENT_ROOT="$target"
+    ARTIFACT_SHA256="$artifact_sha256"
+    ok "Verified bundle promoted to immutable release root: $target"
+}
+
 # --- openSC path discovery ---------------------------------------------
 
 discover_opensc_path() {
-    # Return a candidate PKCS#11 module path for OpenSC based on architecture.
-    # The worker image uses the same discovery logic.
-    local arch
-    arch="$(uname -m)"
-    case "$arch" in
-        x86_64)
-            for candidate in \
-                /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so \
-                /usr/lib/x86_64-linux-gnu/opensc-pkcs11.so; do
-                [[ -f "$candidate" ]] && { echo "$candidate"; return 0; }
-            done
-            ;;
-        aarch64|arm64)
-            for candidate in \
-                /usr/lib/aarch64-linux-gnu/opensc-pkcs11.so \
-                /usr/lib/arm-linux-gnueabihf/opensc-pkcs11.so \
-                /usr/lib/opensc-pkcs11.so; do
-                [[ -f "$candidate" ]] && { echo "$candidate"; return 0; }
-            done
-            ;;
-    esac
-    # Fallback: default container path (worker image ships OpenSC)
-    echo "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"
+    local resolver="$SCRIPT_DIR/deploy/scripts/resolve-opensc-module.sh"
+    [[ -r "$resolver" && ! -L "$resolver" ]] || err "Shared OpenSC resolver is missing from the verified bundle."
+    # shellcheck source=/dev/null
+    source "$resolver"
+    SEALFORGE_ALLOW_MISSING_OPENSC_MODULE=true resolve_opensc_module \
+        || err "Unsupported architecture for OpenSC module resolution."
 }
 
 # --- USB hotplug chain -------------------------------------------------
@@ -539,32 +785,26 @@ install_usb_hotplug() {
         info "USB hotplug chain requires root. sudo will be used."
     fi
 
-    # Use the installer script from the verified staging directory
+    # Only execute the helper installer from the immutable, root-owned release
+    # root. The helper installer repeats source ownership checks before copying
+    # anything into a privileged host path.
+    verify_persistent_release_root "$staging_dir"
     local repo_installer="$staging_dir/deploy/scripts/sealforge-hotplug-install.sh"
-
-    if [[ -f "$repo_installer" ]]; then
-        run_sudo_cmd bash "$repo_installer" install
-    else
-        # Fallback: inline install from bundle artifacts
-        local helper_src="$staging_dir/deploy/scripts/pcscd-hotplug-rescan"
-        local rule_src="$staging_dir/deploy/udev/99-sealforge-token.rules"
-        local unit_src="$staging_dir/deploy/systemd/sealforge-pcscd-hotplug.service"
-
-        if [[ ! -f "$helper_src" || ! -f "$rule_src" || ! -f "$unit_src" ]]; then
-            err "USB hotplug artifacts not found in release bundle.
-  If you cloned the repo locally, run: sudo bash deploy/scripts/sealforge-hotplug-install.sh install"
-        fi
-
-        run_sudo_cmd mkdir -p /usr/local/libexec/sealforge "$INSTALL_STATE_DIR"
-
-        # Sourced from verified bundle — safe to install
-        run_sudo_cmd cp "$helper_src" "$helper_dst"
-        run_sudo_cmd chmod 0750 "$helper_dst"
-        run_sudo_cmd cp "$rule_src" "$rule_dst"
-        run_sudo_cmd chmod 0644 "$rule_dst"
-        run_sudo_cmd cp "$unit_src" "$unit_dst"
-        run_sudo_cmd chmod 0644 "$unit_dst"
+    local helper_source="$staging_dir/deploy/scripts/pcscd-hotplug-rescan"
+    verify_persistent_file "$repo_installer" "release helper installer"
+    verify_persistent_file "$helper_source" "release hotplug helper"
+    HOTPLUG_HELPER_SHA256="$(sha256sum "$helper_source" | awk '{print $1}')"
+    HOTPLUG_INSTALLER_SHA256="$(sha256sum "$repo_installer" | awk '{print $1}')"
+    if [[ -f "$staging_dir/install-manifest.sha256" ]]; then
+        local expected_helper_digest expected_installer_digest
+        expected_helper_digest="$(manifest_entry_digest "$staging_dir/install-manifest.sha256" "deploy/scripts/pcscd-hotplug-rescan" || true)"
+        expected_installer_digest="$(manifest_entry_digest "$staging_dir/install-manifest.sha256" "deploy/scripts/sealforge-hotplug-install.sh" || true)"
+        [[ "$HOTPLUG_HELPER_SHA256" == "$expected_helper_digest" ]] \
+            || err "Verified release hotplug helper digest does not match the signed manifest."
+        [[ "$HOTPLUG_INSTALLER_SHA256" == "$expected_installer_digest" ]] \
+            || err "Verified release hotplug installer digest does not match the signed manifest."
     fi
+    run_sudo_cmd bash "$repo_installer" install
 
     # Write project name — always pinned to PROJECT_NAME
     run_sudo_cmd bash -c "printf '%s\n' '$PROJECT_NAME' > '$project_dst'"
@@ -604,8 +844,9 @@ run_usb_verification() {
     if [[ -f "$smoke_script" ]]; then
         local smoke_rc=0
         local smoke_output
-        # Pipe through to capture output while still showing it
-        smoke_output="$(bash "$smoke_script" 2>&1)" || smoke_rc=$?
+        # Pass the architecture-resolved path explicitly so the smoke test
+        # cannot silently fall back to an amd64 path on arm64.
+        smoke_output="$(SEALFORGE_OPENSC_MODULE_PATH="$opensc_path" bash "$smoke_script" 2>&1)" || smoke_rc=$?
         echo "$smoke_output"
 
         case $smoke_rc in
@@ -692,23 +933,42 @@ detect_existing() {
 # --- install state persistence -----------------------------------------
 
 persist_install_state() {
-    local staging_dir="$1"
+    local deployment_root="$1"
+    local usb_enabled="$2"
+    local helper_digest="${HOTPLUG_HELPER_SHA256:-none}"
+    local installer_digest="${HOTPLUG_INSTALLER_SHA256:-none}"
+
+    [[ "$helper_digest" == "none" || "$helper_digest" =~ ^[0-9a-f]{64}$ ]] \
+        || err "Invalid hotplug helper digest in install state: $helper_digest"
+    [[ "$installer_digest" == "none" || "$installer_digest" =~ ^[0-9a-f]{64}$ ]] \
+        || err "Invalid hotplug installer digest in install state: $installer_digest"
+
     if dry_run; then
         dim "[DRY-RUN] Would persist install state to $INSTALL_STATE_FILE"
         return 0
     fi
-    run_sudo_cmd mkdir -p "$INSTALL_STATE_DIR"
-    # Write state — contains no secrets but is operationally sensitive.
-    # Mode 0640: root:root owned, readable by docker group (F6 fix)
+
+    verify_persistent_release_root "$deployment_root"
+
+    run_sudo_cmd install -d -o 0 -g 0 -m 0755 "$INSTALL_STATE_DIR"
+    # This file contains deployment metadata only, never secrets. It is
+    # intentionally root-owned 0644 so non-root Docker-group operators can
+    # inspect state while all mutation remains privileged.
     run_sudo_cmd bash -c "cat > '$INSTALL_STATE_FILE'" <<EOF
 # SealForge install state — read by uninstaller
+STATE_VERSION=2
 PROJECT_NAME=$PROJECT_NAME
-INSTALL_ROOT=$staging_dir
-INSTALL_VERSION=${SEALFORGE_VERSION:-unknown}
+INSTALL_ROOT=$deployment_root
+ARTIFACT_SHA256=${ARTIFACT_SHA256:-unknown}
+HOTPLUG_HELPER_SHA256=$helper_digest
+HOTPLUG_INSTALLER_SHA256=$installer_digest
+USB_ENABLED=$usb_enabled
+INSTALL_VERSION=$RELEASE_VERSION
 INSTALL_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
-    run_sudo_cmd chmod 0640 "$INSTALL_STATE_FILE"
-    ok "Install state persisted to $INSTALL_STATE_FILE"
+    run_sudo_cmd chown 0:0 "$INSTALL_STATE_FILE"
+    run_sudo_cmd chmod 0644 "$INSTALL_STATE_FILE"
+    ok "Install state persisted to $INSTALL_STATE_FILE (root:root, mode 0644)"
 }
 
 # --- main --------------------------------------------------------------
@@ -721,132 +981,124 @@ main() {
     echo "  ╚══════════════════════════════════════════╝"
     echo ""
 
-    # ---- preflight ----
     info "Running preflight checks ..."
     check_linux
     check_arch
     check_docker
     check_compose
+    check_command python3
     umask 077
+    dry_run && dim "Dry-run mode — no changes will be made."
 
-    if dry_run; then
-        dim "Dry-run mode — no changes will be made."
-    fi
+    local source_dir bundle_tmp_dir="" deployment_root
+    local local_commit expected_commit local_artifact_sha256
+    local requested_path
 
-    # ---- determine staging directory ----
-    local staging_dir
     if [[ "${LOCAL_MODE:-false}" == "true" ]]; then
-        staging_dir="${LOCAL_PATH:-$(pwd)}"
+        requested_path="${LOCAL_PATH:-$(pwd)}"
+        [[ -d "$requested_path" ]] || err "--local path is not a directory: $requested_path"
+        git -C "$requested_path" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+            || err "--local requires a valid git working tree: $requested_path"
+        source_dir="$(git -C "$requested_path" rev-parse --show-toplevel 2>/dev/null)" \
+            || err "--local: could not resolve the worktree root."
+        source_dir="$(realpath -e "$source_dir")"
 
-        # Verify local checkout: must be a git repo, clean, with known commit
-        if [[ ! -d "$staging_dir/.git" ]]; then
-            err "--local requires a git repository at $staging_dir"
-        fi
-
-        # Verify this is a git worktree (supports detached worktrees)
-        if ! git -C "$staging_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-            err "--local: $staging_dir is not a valid git working tree."
-        fi
-
-        # Check for any uncommitted or untracked changes (F5 fix)
         local dirty
-        dirty="$(git -C "$staging_dir" status --porcelain --untracked-files=all 2>/dev/null || true)"
-        if [[ -n "$dirty" ]]; then
-            err "--local checkout is not clean. The following must be resolved first:
+        dirty="$(git -C "$source_dir" status --porcelain --untracked-files=all 2>/dev/null || true)"
+        [[ -z "$dirty" ]] || err "--local checkout is not clean. Resolve these changes first:\n\n$dirty"
 
-$dirty
+        local_commit="$(git -C "$source_dir" rev-parse --verify HEAD 2>/dev/null || true)"
+        [[ "$local_commit" =~ ^[0-9a-fA-F]{40}$ ]] || err "--local: could not determine a full HEAD commit."
+        local_commit="${local_commit,,}"
 
-  Commit, stash, or remove these changes before using --local."
+        expected_commit="${EXPECTED_COMMIT:-${SEALFORGE_EXPECTED_COMMIT:-}}"
+        if [[ -z "$expected_commit" && "${SEALFORGE_VERSION:-}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            expected_commit="${SEALFORGE_VERSION,,}"
         fi
+        [[ "$expected_commit" =~ ^[0-9a-fA-F]{40}$ ]] \
+            || err "--local requires --expected-commit <full-sha> (or SEALFORGE_EXPECTED_COMMIT)."
+        expected_commit="${expected_commit,,}"
+        [[ "$local_commit" == "$expected_commit" ]] \
+            || err "--local: HEAD $local_commit does not match expected commit $expected_commit."
 
-        local local_commit
-        local_commit="$(git -C "$staging_dir" rev-parse HEAD 2>/dev/null || true)"
-        if [[ -z "$local_commit" ]]; then
-            err "--local: could not determine HEAD commit."
-        fi
+        local origin_url normalized_origin
+        origin_url="$(git -C "$source_dir" remote get-url origin 2>/dev/null || true)"
+        [[ -n "$origin_url" ]] || err "--local requires an origin remote for repository identity verification."
+        normalized_origin="${origin_url##*@}"
+        normalized_origin="${normalized_origin#https://}"
+        normalized_origin="${normalized_origin#http://}"
+        normalized_origin="${normalized_origin#github.com/}"
+        normalized_origin="${normalized_origin#github.com:}"
+        normalized_origin="${normalized_origin%.git}"
+        [[ "$normalized_origin" == "$RELEASE_REPOSITORY" ]] \
+            || err "--local origin identity mismatch: expected github.com/$RELEASE_REPOSITORY, got $origin_url"
 
-        # If SEALFORGE_VERSION is a full commit hash, verify HEAD matches (F5 fix)
-        if [[ -n "${SEALFORGE_VERSION:-}" && "${SEALFORGE_VERSION}" =~ ^[0-9a-fA-F]{40}$ ]]; then
-            if [[ "$local_commit" != "$SEALFORGE_VERSION" ]]; then
-                err "--local: HEAD commit ($local_commit) does not match expected SEALFORGE_VERSION ($SEALFORGE_VERSION).
-  Checkout the expected commit or unset SEALFORGE_VERSION."
-            fi
-        fi
-
-        ok "Local checkout mode — commit: ${local_commit:0:12}"
-        dim "  Directory: $staging_dir"
+        local_artifact_sha256="$(git -C "$source_dir" archive --format=tar HEAD | sha256sum | awk '{print $1}')"
+        [[ "$local_artifact_sha256" =~ ^[0-9a-f]{64}$ ]] || err "--local: could not calculate immutable source digest."
+        ARTIFACT_SHA256="$local_artifact_sha256"
+        ok "Local checkout verified — commit: ${local_commit:0:12}, origin: $RELEASE_REPOSITORY"
     else
-        # Bundle mode: download into secure staging directory
-        staging_dir="$(mktemp -d /tmp/sealforge-install.XXXXXX)"
-        trap 'rm -rf "$staging_dir"' EXIT
-        download_bundle "$staging_dir"
+        bundle_tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-download.XXXXXX")"
+        trap 'rm -rf "$bundle_tmp_dir"' EXIT
+        download_bundle "$bundle_tmp_dir"
+        source_dir="$bundle_tmp_dir"
+        [[ "${BUNDLE_ARTIFACT_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || err "Verified bundle digest is missing."
+        ARTIFACT_SHA256="$BUNDLE_ARTIFACT_SHA256"
     fi
 
-    # ---- detect existing ----
-    detect_existing "$staging_dir"
+    # Prepare and verify the source while it is still user-writable. Promotion
+    # below is the trust-boundary crossing; no user-owned helper is ever passed
+    # to sudo.
+    setup_env_file "$source_dir"
 
-    # ---- .env ----
-    setup_env_file "$staging_dir"
-
-    # ---- USB token support ----
     local usb_enabled=false
     if [[ "${NO_USB:-false}" == "true" ]]; then
         info "USB token support disabled (--no-usb)."
     elif [[ "${YES_MODE:-false}" == "true" ]]; then
         info "Non-interactive mode — USB token support disabled by default."
-        dim "  Use --no-usb to be explicit; remove --yes for interactive prompts."
     else
         echo ""
-        # Ensure we have a TTY for interactive prompt
-        if [[ ! -t 0 ]] && [[ -e /dev/tty ]]; then
-            exec </dev/tty
-        fi
+        [[ -t 0 || -t /dev/tty ]] || err "Interactive USB selection requires a TTY; use --yes or --no-usb."
+        [[ -t 0 ]] || exec </dev/tty
         read -r -p "  Enable USB token hotplug support? [y/N]: " usb_choice
         case "$usb_choice" in
             [yY]|[yY][eE][sS]) usb_enabled=true ;;
-            *) usb_enabled=false
-               info "USB token support skipped — base compose only." ;;
+            *) info "USB token support skipped — base compose only." ;;
         esac
     fi
 
-    # ---- env-based token config ----
-    prompt_env_config "$staging_dir"
+    prompt_env_config "$source_dir"
 
-    # ---- docker compose up ----
+    promote_to_persistent_root "$source_dir" "$ARTIFACT_SHA256"
+    deployment_root="$DEPLOYMENT_ROOT"
+    detect_existing "$deployment_root"
+
     echo ""
     info "Starting SealForge via Docker Compose ..."
-
-    local compose_files=("-f" "$staging_dir/docker-compose.yml")
+    local compose_files=("-f" "$deployment_root/docker-compose.yml")
     if [[ "$usb_enabled" == "true" ]]; then
-        compose_files+=("-f" "$staging_dir/docker-compose.usb.yml")
+        compose_files+=("-f" "$deployment_root/docker-compose.usb.yml")
     fi
 
     if dry_run; then
-        dim "[DRY-RUN] docker compose --project-directory $staging_dir -p $PROJECT_NAME ${compose_files[*]} up -d --build"
+        dim "[DRY-RUN] docker compose --project-directory $deployment_root -p $PROJECT_NAME ${compose_files[*]} up -d --build"
     else
-        docker compose --project-directory "$staging_dir" -p "$PROJECT_NAME" "${compose_files[@]}" up -d --build
+        docker compose --project-directory "$deployment_root" -p "$PROJECT_NAME" "${compose_files[@]}" up -d --build
         ok "Docker Compose started."
     fi
 
-    # ---- USB hotplug chain (if USB enabled) ----
     if [[ "$usb_enabled" == "true" ]]; then
         echo ""
-        install_usb_hotplug "$staging_dir"
-        if ! dry_run; then
-            sleep 10
-        fi
-        run_usb_verification "$staging_dir"
+        install_usb_hotplug "$deployment_root"
+        if ! dry_run; then sleep 10; fi
+        run_usb_verification "$deployment_root"
     fi
 
-    # ---- persist install state ----
     echo ""
-    persist_install_state "$staging_dir"
-
-    # ---- health check ----
+    persist_install_state "$deployment_root" "$usb_enabled"
     echo ""
     health_check
 
-    # ---- final message ----
     echo ""
     echo "  ┌──────────────────────────────────────────────────┐"
     echo "  │  SealForge installation complete!               │"
@@ -854,24 +1106,10 @@ $dirty
     echo "  │  Web UI:    https://localhost                    │"
     echo "  │  Health:    https://localhost/health             │"
     echo "  │                                                  │"
-    echo "  │  First-time setup code (shown once in logs):    │"
-    echo "  │    docker compose -p $PROJECT_NAME logs sealforge-web \\"
-    echo "  │      | grep 'setup code'                         │"
-    echo "  │                                                  │"
-    echo "  │  Uninstall:                                      │"
-    echo "  │    bash uninstall.sh                             │"
-    if [[ "$usb_enabled" == "true" ]]; then
-    echo "  │                                                  │"
-    echo "  │  USB token smoke test:                          │"
-    echo "  │    bash tests/ci/smoke-test-usb-token.sh         │"
-    fi
+    echo "  │  Uninstall: bash uninstall.sh                   │"
     echo "  └──────────────────────────────────────────────────┘"
     echo ""
-
-    # Keep staging dir if local mode (don't let trap remove it)
-    if [[ "${LOCAL_MODE:-false}" != "true" ]]; then
-        trap - EXIT
-    fi
+    trap - EXIT
 }
 
 # --- arg parsing -------------------------------------------------------
@@ -881,42 +1119,49 @@ YES_MODE=false
 NO_USB=false
 LOCAL_MODE=false
 LOCAL_PATH=""
+EXPECTED_COMMIT=""
 ALLOW_UNHEALTHY=false
 
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --yes)
-            YES_MODE=true
-            shift
-            ;;
-        --no-usb)
-            NO_USB=true
-            shift
-            ;;
-        --local)
-            LOCAL_MODE=true
-            shift
-            if [[ $# -gt 0 && "$1" != -* ]]; then
-                LOCAL_PATH="$1"
+if [[ "${SEALFORGE_SOURCE_ONLY:-false}" != "true" ]]; then
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --dry-run)
+                DRY_RUN=true
                 shift
-            fi
-            ;;
-        --allow-unhealthy)
-            ALLOW_UNHEALTHY=true
-            shift
-            ;;
-        --help|-h)
-            usage
-            exit 0
-            ;;
-        *)
-            err "Unknown option: $1 (use --help for usage)"
-            ;;
-    esac
-done
-
-main
+                ;;
+            --yes)
+                YES_MODE=true
+                shift
+                ;;
+            --no-usb)
+                NO_USB=true
+                shift
+                ;;
+            --local)
+                LOCAL_MODE=true
+                shift
+                if [[ $# -gt 0 && "$1" != -* ]]; then
+                    LOCAL_PATH="$1"
+                    shift
+                fi
+                ;;
+            --expected-commit)
+                [[ $# -ge 2 && "$2" != -* ]] || err "--expected-commit requires a full commit SHA"
+                EXPECTED_COMMIT="$2"
+                shift 2
+                ;;
+            --allow-unhealthy)
+                ALLOW_UNHEALTHY=true
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            *)
+                err "Unknown option: $1 (use --help for usage)"
+                ;;
+        esac
+    done
+    main
+fi
