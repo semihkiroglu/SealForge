@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-90162efd1d8ab30adc2498ea26693d7481524056574b3b3cbe8a6f27aec2d076  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+8ef1388e96bea040d96a0c11f33b96f1db85ee9c0118e891212a6d8fe1b372ea  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -57,7 +57,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  docs
 805c43857f334f1a77d36b076540a38e8e9a81636f39f3b4a571419b0a9e9d47  0640  f  docs/operations.md
 dae69018612e18f11e5dbd095233829b4ba632cc6bae257404f2d180247b9f70  0640  f  docs/physical-token-smoke-test.md
 77e6c6325056c18de037bf4a92c40eaa854df002424d6af450992e071bf43c08  0640  f  docs/pin-file-guide.md
-dd41c84b29dd0fed81524549ae828ca6dac274773a2976e878275e332098e8c3  0640  f  docs/release-signing.md
+5fa978199002f2ac1a88f11a16b7d5168a59f26fd3728175bb68afdf64e8168e  0640  f  docs/release-signing.md
 e4ad6d33913d42580f9c6ee663592701fc275e1500fdd0eb62192051e0ae3c2a  0640  f  docs/security-model.md
 703de44da08e606f5a7c38c55859f4b65ad08cbf33aedc1823af9b41868204c2  0640  f  docs/test-audit-report.md
 70bfd8bee4ebd6368b162d0539135ec80967b444995a665171abb3023c770826  0640  f  docs/testing.md
@@ -504,7 +504,7 @@ a13884f44dbb8482ec2a786f741a33f950604de86305af0dbe65175530cb4378  0640  f  tests
 b1d870323c9bc2d07ea6984a5a32b3dced3632afb08718e306b7b28bb3364e82  0640  f  tests/SealForge.Tests/WorkerTokenHealthCheckTests.cs
 b11a850e398a488b37af453bf5baeeae1ef7cb7433cf89a09d409bdf92b0e70e  0640  f  tests/SealForge.Tests/WorkerTokenStatusServiceTests.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/ci
-febddf79199a36b1bfdaffa3dd8e200cd09bd01d3de3ebcd182e749e744a3153  0750  f  tests/ci/build-release.sh
+ec57b55eb6fb78afa8abbeeaff2d3eecd4901853112064563775b2de3c825b4f  0750  f  tests/ci/build-release.sh
 4042e9ce782aa2e38036fa75b03c5791411447a7143c8de6492716f9a15c8453  0750  f  tests/ci/jsign-wrapper.sh
 19b6811a865285b70f909e0c2d0fcb0923d9dde197fdd1788c6ae09b7026e078  0750  f  tests/ci/smoke-test-physical-token.sh
 52aaf29eb8e480e2bee8af8f2e7abe9fc02c32c8bf5fe0d8c39442d4a6726bd6  0750  f  tests/ci/smoke-test-softhsm.sh
