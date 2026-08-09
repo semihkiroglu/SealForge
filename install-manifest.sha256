@@ -1,3 +1,25 @@
+# install-manifest.sha256 — SealForge release manifest
+#
+# LOW tier: SHA-256 manifest of the release bundle.
+# The release tarball contains ALL files needed for a full build:
+# source, .csproj, Dockerfiles, legal files, nginx configs.
+#
+# MEDIUM tier: when SEALFORGE_PUBKEY is set, the manifest itself
+# must be signed with minisign (install-manifest.sha256.minisig).
+#
+# Format: <sha256>  <filename>
+# The tarball is a gzipped tar archive of the complete source tree.
+# Verify the tarball hash, extract, then verify individual file
+# hashes below (optional additional integrity check).
+#
+# Generate: tar -czf sealforge-v1.0.0-beta.3.tar.gz .
+# Then:    sha256sum sealforge-v1.0.0-beta.3.tar.gz
+
+# === RELEASE TARBALL (primary artifact) ===
+# replace-me-with-real-hash  sealforge-v1.0.0-beta.3.tar.gz
+
+# === KEY FILES (for build-capable integrity verification) ===
+# These hashes are verified after tarball extraction.
 1e914cf173fe7057d8c029170b8e9d7233e3732c5d4fee743ada1279f1076f42  docker-compose.yml
 2da546a2a1c7b137354efb7f37f78976a9167b375cbb6806d68154fbe2678164  docker-compose.usb.yml
 bee71c07cffd412f1cdae7f7638da4e9c3b3117dd4e5aa3d13d103e645f451cc  .env.example
