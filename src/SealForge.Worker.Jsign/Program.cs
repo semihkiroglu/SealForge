@@ -35,6 +35,13 @@ internal static class WorkerProgram
             return;
         }
 
+        if (args.Length == 2 &&
+            string.Equals(args[0], IsolatedPkcs11StatusChildProcess.ChildArgument, StringComparison.Ordinal))
+        {
+            Environment.ExitCode = Pkcs11StatusChildRunner.Run(args[1]);
+            return;
+        }
+
         var builder = WebApplication.CreateBuilder(args);
 
 // Provisioned secrets (INTERNAL_API_SECRET) are written by the one-shot
@@ -129,6 +136,7 @@ builder.Services.AddHttpClient("TimestampProbe", client =>
 
 builder.Services.AddSingleton<HardwareTokenStatusProbe>();
 builder.Services.AddSingleton<IPkcs11TokenSlotChildProcess, IsolatedPkcs11TokenSlotChildProcess>();
+builder.Services.AddSingleton<IPkcs11StatusChildProcess, IsolatedPkcs11StatusChildProcess>();
 builder.Services.AddSingleton<IPcscReachabilityProbe, LibPcscReachabilityProbe>();
 builder.Services.AddSingleton<Pkcs11TokenSlotScanner>();
 

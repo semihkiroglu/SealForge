@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Token wizard reliability under hardware contention**: the worker status probe no longer loads the PKCS#11 module in-process — native calls moved to an isolated killable child process (`--pkcs11-status-child`, 5s budget) with a serialization gate, matching the existing slot-scan isolation so a busy token (signing job, pcscd restart) cannot block worker request threads and cause periodic "token inventory is unavailable" / module warnings in the Add Token wizard. The slot-scan child timeout is aligned (15s → 5s) and the web-side worker timeout default raised to 15s. The wizard now keeps the last known token inventory on transient failures (stale-while-revalidate) instead of clearing the token list. The status probe also resolves the module path consistently with the scanner (default OpenSC fallback), fixing a false "module missing" report when no explicit `PKCS11_MODULE` is configured.
+
 ### Security / Deployment
 - **DEVOPS-004-R6 Docker Hub trust-boundary remediation**: Docker Hub publication is now a secret-free offline operator process; the GitHub notice workflow has no tag trigger, dispatch input, registry login, or image push. Production Compose requires release-register image index digests, defaults to `v1.0.0-beta.5`, and fails closed through the authenticated arm64-only image preflight. The installer now creates every missing release-root parent component with explicit root ownership and mode `0750`, with behavioral harness coverage. GitHub Actions billing/quota remains an external operator action and is not represented as green CI evidence.
 

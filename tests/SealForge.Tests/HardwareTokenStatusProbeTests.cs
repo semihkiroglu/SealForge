@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,7 +14,8 @@ public sealed class HardwareTokenStatusProbeTests
 {
     private static HardwareTokenStatusProbe CreateProbe(
         JsignOptions options,
-        ISecretFileLeaseProvider? leaseProvider = null)
+        ISecretFileLeaseProvider? leaseProvider = null,
+        IPkcs11StatusChildProcess? statusChildProcess = null)
     {
         var verificationOptions = new AuthenticodeVerificationOptions();
         var services = new ServiceCollection();
@@ -24,7 +26,8 @@ public sealed class HardwareTokenStatusProbeTests
         return new HardwareTokenStatusProbe(
             options, verificationOptions, httpFactory, scopeFactory,
             leaseProvider ?? CreateEmptyPinStore(),
-            new WorkerTokenConfigurationResolver(options, scopeFactory));
+            new WorkerTokenConfigurationResolver(options, scopeFactory),
+            statusChildProcess: statusChildProcess);
     }
 
     /// <summary>Creates an EncryptedPinStore with no blob — the encrypted
@@ -205,6 +208,210 @@ public sealed class HardwareTokenStatusProbeTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_SuccessWithToken_SurfacesThumbprintsAndCertificateMatch()
+    {
+        var modulePath = CreateTempModuleFile();
+        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+            Pkcs11ModuleState.Loaded,
+            FailureCode: null,
+            ModuleReason: null,
+            HardwareTokenState.TokenPresent,
+            TokenReason: null,
+            Label: "Test Token",
+            Serial: "A1B2",
+            CertificateThumbprints: new[] { "ABCDEF1234567890ABCDEF1234567890ABCDEF12" },
+            SigningCertificate: new SigningCertificateStatus(
+                Valid: true,
+                NotAfter: "2099-01-01T00:00:00.0000000+00:00",
+                DaysRemaining: 25000,
+                ThumbprintMatch: null)));
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+                CertificateThumbprint = "AB:CD:EF:12:34:56:78:90:AB:CD:EF:12:34:56:78:90:AB:CD:EF:12"
+            }, statusChildProcess: fakeChild);
+
+            var status = await probe.GetStatusAsync();
+
+            Assert.Equal(HardwareTokenStatus.Detected, status.Status);
+            Assert.True(status.ModuleConfigured);
+            Assert.True(status.ModuleAvailable);
+            Assert.True(status.TokenDetected);
+            Assert.Equal("Test Token", status.TokenLabel);
+            Assert.Equal("A1B2", status.TokenSerialNumber);
+            Assert.Single(status.TokenCertificateThumbprints);
+            Assert.True(status.CertificateThumbprintMatches);
+            Assert.NotNull(status.SigningCertificate);
+            Assert.True(status.SigningCertificate!.ThumbprintMatch);
+            Assert.True(status.SigningCertificate.Valid);
+            Assert.Equal("ABCDEF1234567890ABCDEF1234567890ABCDEF12", status.TokenCertificateThumbprint);
+            Assert.Null(status.Pkcs11Module?.Reason);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_LoadFailure_ReportsPresentButNotLoadable()
+    {
+        var modulePath = CreateTempModuleFile();
+        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+            Pkcs11ModuleState.PresentButNotLoadable,
+            Pkcs11ModuleFailureCode.InitializationFailed,
+            "PKCS#11 module initialization failed.",
+            HardwareTokenState.NotQueried,
+            TokenReason: null,
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>(),
+            SigningCertificate: null));
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+                CertificateThumbprint = "AA:BB"
+            }, statusChildProcess: fakeChild);
+
+            var status = await probe.GetStatusAsync();
+
+            Assert.Equal(HardwareTokenStatus.Unavailable, status.Status);
+            Assert.True(status.ModuleConfigured);
+            Assert.False(status.ModuleAvailable);
+            Assert.Equal(Pkcs11ModuleState.PresentButNotLoadable, status.Pkcs11Module?.State);
+            Assert.Equal(Pkcs11ModuleFailureCode.InitializationFailed, status.Pkcs11Module?.FailureCode);
+            Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_Timeout_ReportsPresentButNotLoadableWithTimeoutReason()
+    {
+        var modulePath = CreateTempModuleFile();
+        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+            Pkcs11ModuleState.PresentButNotLoadable,
+            Pkcs11ModuleFailureCode.UnknownLoadFailure,
+            "PKCS#11 module status probe timed out.",
+            HardwareTokenState.NotQueried,
+            TokenReason: null,
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>(),
+            SigningCertificate: null));
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+                CertificateThumbprint = "AA:BB"
+            }, statusChildProcess: fakeChild);
+
+            var status = await probe.GetStatusAsync();
+
+            Assert.Equal(HardwareTokenStatus.Unavailable, status.Status);
+            Assert.False(status.ModuleAvailable);
+            Assert.Equal(Pkcs11ModuleState.PresentButNotLoadable, status.Pkcs11Module?.State);
+            Assert.Contains("timed out", status.Pkcs11Module?.Reason, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    [Fact]
+    public async Task IsolatedChildProbe_NoToken_ReportsNotDetected()
+    {
+        var modulePath = CreateTempModuleFile();
+        var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
+            Pkcs11ModuleState.Loaded,
+            FailureCode: null,
+            ModuleReason: null,
+            HardwareTokenState.NoTokenPresent,
+            TokenReason: "No PKCS#11 token is present in the configured module.",
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>(),
+            SigningCertificate: null));
+
+        try
+        {
+            var probe = CreateProbe(new JsignOptions
+            {
+                Pkcs11ModulePath = modulePath,
+                CertificateThumbprint = "AA:BB"
+            }, statusChildProcess: fakeChild);
+
+            var status = await probe.GetStatusAsync();
+
+            Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
+            Assert.True(status.ModuleConfigured);
+            Assert.True(status.ModuleAvailable);
+            Assert.False(status.TokenDetected);
+            Assert.Equal(HardwareTokenState.NoTokenPresent, status.Token?.State);
+            Assert.Equal("TOKEN_NOT_DETECTED", status.SigningReadiness?.ReasonCode);
+        }
+        finally
+        {
+            File.Delete(modulePath);
+        }
+    }
+
+    private static string CreateTempModuleFile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-status-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var modulePath = Path.Combine(root, "fixture-module.so");
+
+        // Minimal valid ELF header for the current architecture so the parent's
+        // file inspection passes and the probe reaches the isolated child.
+        var is64Bit = RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
+        var machine = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => (ushort)62,
+            Architecture.Arm64 => (ushort)183,
+            Architecture.X86 => (ushort)3,
+            Architecture.Arm => (ushort)40,
+            _ => (ushort)62
+        };
+
+        var header = new byte[20];
+        header[0] = 0x7f;
+        header[1] = (byte)'E';
+        header[2] = (byte)'L';
+        header[3] = (byte)'F';
+        header[4] = is64Bit ? (byte)2 : (byte)1; // ELFCLASS
+        header[5] = 1; // little-endian
+        header[18] = (byte)(machine & 0xff);
+        header[19] = (byte)(machine >> 8);
+        File.WriteAllBytes(modulePath, header);
+        return modulePath;
+    }
+
+    private sealed class FakeStatusChildProcess : IPkcs11StatusChildProcess
+    {
+        private readonly Pkcs11StatusChildResponse _response;
+
+        public FakeStatusChildProcess(Pkcs11StatusChildResponse response) => _response = response;
+
+        public Task<Pkcs11StatusChildResponse> ProbeAsync(
+            string modulePath,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(_response);
     }
 
     private static void AssertMatchesNotConfiguredContractFixture(

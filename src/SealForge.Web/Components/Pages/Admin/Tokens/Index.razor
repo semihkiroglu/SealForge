@@ -1218,18 +1218,26 @@
 
             var inventory = await inventoryTask;
             var nextHealth = await healthTask;
-            var nextResponse = inventory.Succeeded ? inventory.Response : null;
+            // Stale-while-revalidate: on a transient transport failure keep the
+            // last known inventory and health so the detected tokens do not
+            // vanish from the wizard; the error banner still reports the failure.
+            var nextResponse = inventory.Succeeded ? inventory.Response : _response;
+            var effectiveHealth = nextHealth.IsTransportFailure && _wizardHealth is not null
+                ? _wizardHealth
+                : nextHealth;
             var responseChanged = !PagePollingSemanticComparer.TokenSlotsEqual(_response, nextResponse);
-            var healthChanged = !PagePollingSemanticComparer.HardwareTokenStatusEqual(_wizardHealth, nextHealth);
+            var healthChanged = !PagePollingSemanticComparer.HardwareTokenStatusEqual(_wizardHealth, effectiveHealth);
             var nextMessage = inventory.Succeeded
                 ? nextResponse is null
                     ? "Token inventory could not be loaded."
                     : nextResponse.Tokens.Count == 0
-                        ? GetNoTokenGuidance(nextResponse, nextHealth)
+                        ? GetNoTokenGuidance(nextResponse, effectiveHealth)
                         : nextResponse.Tokens.Any(token => token.Status == TokenSlotStatus.Operable)
                             ? null
                             : "A token was found, but no operable token is available. Review the token status before continuing."
-                : inventory.Error ?? "Token inventory could not be loaded.";
+                : _response is null
+                    ? inventory.Error ?? "Token inventory could not be loaded."
+                    : $"{inventory.Error} Showing the last known inventory until the worker responds.";
             var nextMessageIsError = !inventory.Succeeded || nextResponse is null;
             var messageChanged = !string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
                                  _wizardMessageIsError != nextMessageIsError;
@@ -1239,7 +1247,7 @@
                 return false;
 
             _response = nextResponse;
-            _wizardHealth = nextHealth;
+            _wizardHealth = effectiveHealth;
             _wizardMessage = nextMessage;
             _wizardMessageIsError = nextMessageIsError;
             if (_wizardSelectedToken is not null &&

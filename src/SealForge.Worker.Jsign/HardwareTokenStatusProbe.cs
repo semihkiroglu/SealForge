@@ -1,10 +1,6 @@
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Runtime.InteropServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Net.Pkcs11Interop.Common;
-using Net.Pkcs11Interop.HighLevelAPI;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
@@ -24,6 +20,8 @@ public sealed class HardwareTokenStatusProbe
     private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
     private readonly ISwapDetector _swapDetector;
     private readonly WorkerTokenConfigurationResolver _configurationResolver;
+    private readonly IPkcs11StatusChildProcess _statusChildProcess;
+    private readonly SemaphoreSlim _probeGate = new(1, 1);
 
     public HardwareTokenStatusProbe(
         JsignOptions options,
@@ -32,7 +30,8 @@ public sealed class HardwareTokenStatusProbe
         IServiceScopeFactory scopeFactory,
         ISecretFileLeaseProvider secretFileLeaseProvider,
         WorkerTokenConfigurationResolver configurationResolver,
-        ISwapDetector? swapDetector = null)
+        ISwapDetector? swapDetector = null,
+        IPkcs11StatusChildProcess? statusChildProcess = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _verificationOptions = verificationOptions ?? throw new ArgumentNullException(nameof(verificationOptions));
@@ -43,6 +42,7 @@ public sealed class HardwareTokenStatusProbe
         _configurationResolver = configurationResolver
             ?? throw new ArgumentNullException(nameof(configurationResolver));
         _swapDetector = swapDetector ?? new ProcSwapsDetector();
+        _statusChildProcess = statusChildProcess ?? new IsolatedPkcs11StatusChildProcess();
     }
 
     public async Task<HardwareTokenStatusResponse> GetStatusAsync(
@@ -64,7 +64,7 @@ public sealed class HardwareTokenStatusProbe
             // Keep the current options; status still reports module/PIN state.
         }
 
-        var moduleConfigured = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath) is not null;
+        var resolvedModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath);
         var configuredThumbprint = NormalizeThumbprint(_options.CertificateThumbprint);
         var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
             "token_pin",
@@ -88,7 +88,7 @@ public sealed class HardwareTokenStatusProbe
         // Locked instances (from DB)
         var lockedInstances = await GetLockedInstancesAsync(cancellationToken);
 
-        if (!moduleConfigured)
+        if (resolvedModulePath is null)
         {
             const string reason = "PKCS#11 module is unavailable. No OpenSC library was found in the worker image.";
             return CreateStatus(
@@ -111,11 +111,11 @@ public sealed class HardwareTokenStatusProbe
                 signingCertificate: null,
                 lockedInstances,
                 swapActive,
-                pkcs11ModulePath: _options.Pkcs11ModulePath);
+                pkcs11ModulePath: resolvedModulePath);
         }
 
         if (!TryInspectPkcs11ModuleFile(
-                _options.Pkcs11ModulePath!,
+                resolvedModulePath,
                 out var fileFailureCode,
                 out var fileFailureReason))
         {
@@ -141,218 +141,79 @@ public sealed class HardwareTokenStatusProbe
                 signingCertificate: null,
                 lockedInstances,
                 swapActive,
-                pkcs11ModulePath: _options.Pkcs11ModulePath);
+                pkcs11ModulePath: resolvedModulePath);
         }
 
+        // Isolated child probe: native PKCS#11 calls stay out of the worker
+        // process (bounded budget, killable child). A gate serializes probes so
+        // a busy token (signing job, pcscd restart) cannot pile up blocking
+        // requests under the Admin UI's 3-second polling.
+        Pkcs11StatusChildResponse childResponse;
+        await _probeGate.WaitAsync(cancellationToken);
         try
         {
-            Pkcs11NativeLibraryResolver.EnsureRegistered();
-            var factories = new Pkcs11InteropFactories();
-            using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
-                factories,
-                _options.Pkcs11ModulePath,
-                AppType.SingleThreaded);
-
-            try
-            {
-                var slots = library.GetSlotList(SlotsType.WithTokenPresent);
-                if (!slots.Any())
-                {
-                    return CreateStatus(
-                        new Pkcs11ModuleStatus(
-                            Pkcs11ModuleState.Loaded,
-                            FailureCode: null,
-                            Reason: null),
-                        new HardwareTokenDetails(
-                            HardwareTokenState.NoTokenPresent,
-                            Label: null,
-                            SerialNumber: null,
-                            Reason: "No PKCS#11 token is present in the configured module."),
-                        configuredThumbprint,
-                        pinStatus,
-                        pinConfigured,
-                        toolsReady,
-                        tools,
-                        timestampReachable,
-                        timestampUrl,
-                        signingCertificate: null,
-                        lockedInstances,
-                        swapActive,
-                        pkcs11ModulePath: _options.Pkcs11ModulePath);
-                }
-
-                ISlot? initializedSlot = null;
-                ITokenInfo? initializedTokenInfo = null;
-                var tokenInfoRead = false;
-
-                foreach (var candidateSlot in slots)
-                {
-                    try
-                    {
-                        var candidateTokenInfo = candidateSlot.GetTokenInfo();
-                        tokenInfoRead = true;
-
-                        if (candidateTokenInfo.TokenFlags.TokenInitialized)
-                        {
-                            initializedSlot = candidateSlot;
-                            initializedTokenInfo = candidateTokenInfo;
-                            break;
-                        }
-                    }
-                    catch (Pkcs11Exception)
-                    {
-                        // Continue probing other present slots without exposing driver details.
-                    }
-                    catch (Exception)
-                    {
-                        // Continue probing other present slots without exposing driver details.
-                    }
-                }
-
-                if (initializedSlot is null || initializedTokenInfo is null)
-                {
-                    var tokenState = tokenInfoRead
-                        ? HardwareTokenState.TokenUninitialized
-                        : HardwareTokenState.TokenQueryFailed;
-                    var tokenReason = tokenInfoRead
-                        ? "No initialized PKCS#11 token is present."
-                        : "PKCS#11 token information could not be queried.";
-
-                    return CreateStatus(
-                        new Pkcs11ModuleStatus(
-                            Pkcs11ModuleState.Loaded,
-                            FailureCode: null,
-                            Reason: null),
-                        new HardwareTokenDetails(
-                            tokenState,
-                            Label: null,
-                            SerialNumber: null,
-                            Reason: tokenReason),
-                        configuredThumbprint,
-                        pinStatus,
-                        pinConfigured,
-                        toolsReady,
-                        tools,
-                        timestampReachable,
-                        timestampUrl,
-                        signingCertificate: null,
-                        lockedInstances,
-                        swapActive,
-                        pkcs11ModulePath: _options.Pkcs11ModulePath);
-                }
-
-                List<string> certificateThumbprints;
-                SigningCertificateStatus? signingCertificate = null;
-                try
-                {
-                    (certificateThumbprints, signingCertificate) = ReadCertificateMetadata(
-                        initializedSlot, factories, configuredThumbprint, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception)
-                {
-                    // Token metadata remains useful when a module hides certificate values.
-                    certificateThumbprints = new List<string>();
-                }
-
-                var selectedCertificateThumbprint = SelectCertificateThumbprint(
-                    certificateThumbprints,
-                    configuredThumbprint);
-                bool? matches = configuredThumbprint is null || certificateThumbprints.Count == 0
-                    ? null
-                    : certificateThumbprints.Any(
-                        thumbprint => string.Equals(
-                            NormalizeThumbprint(thumbprint),
-                            configuredThumbprint,
-                            StringComparison.OrdinalIgnoreCase));
-
-                return CreateStatus(
-                    new Pkcs11ModuleStatus(
-                        Pkcs11ModuleState.Loaded,
-                        FailureCode: null,
-                        Reason: null),
-                    new HardwareTokenDetails(
-                        HardwareTokenState.TokenPresent,
-                        Label: NullIfEmpty(initializedTokenInfo.Label),
-                        SerialNumber: NullIfEmpty(initializedTokenInfo.SerialNumber),
-                        Reason: null),
-                    configuredThumbprint,
-                    pinStatus,
-                    pinConfigured,
-                    toolsReady,
-                    tools,
-                    timestampReachable,
-                    timestampUrl,
-                    signingCertificate,
-                    lockedInstances,
-                    swapActive,
-                    certificateThumbprints,
-                    selectedCertificateThumbprint,
-                    matches, pkcs11ModulePath: _options.Pkcs11ModulePath);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                const string reason = "PKCS#11 module slot information could not be queried.";
-                return CreateStatus(
-                    new Pkcs11ModuleStatus(
-                        Pkcs11ModuleState.PresentButNotLoadable,
-                        Pkcs11ModuleFailureCode.SlotQueryFailed,
-                        reason),
-                    new HardwareTokenDetails(
-                        HardwareTokenState.NotQueried,
-                        Label: null,
-                        SerialNumber: null,
-                        Reason: reason),
-                    configuredThumbprint,
-                    pinStatus,
-                    pinConfigured,
-                    toolsReady,
-                    tools,
-                    timestampReachable,
-                    timestampUrl,
-                    signingCertificate: null,
-                    lockedInstances,
-                    swapActive,
-                    pkcs11ModulePath: _options.Pkcs11ModulePath);
-            }
+            childResponse = await _statusChildProcess.ProbeAsync(resolvedModulePath, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            var failureCode = ClassifyLoadFailure(exception);
-            var reason = GetModuleFailureReason(failureCode);
-            return CreateStatus(
-                new Pkcs11ModuleStatus(
-                    Pkcs11ModuleState.PresentButNotLoadable,
-                    failureCode,
-                    reason),
-                new HardwareTokenDetails(
-                    HardwareTokenState.NotQueried,
-                    Label: null,
-                    SerialNumber: null,
-                    Reason: reason),
-                configuredThumbprint,
-                pinStatus,
-                pinConfigured,
-                toolsReady,
-                tools,
-                timestampReachable,
-                timestampUrl,
-                signingCertificate: null,
-                lockedInstances,
-                swapActive,
-                pkcs11ModulePath: _options.Pkcs11ModulePath);
+            childResponse = new Pkcs11StatusChildResponse(
+                Pkcs11ModuleState.PresentButNotLoadable,
+                Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                "PKCS#11 module status probe failed.",
+                HardwareTokenState.NotQueried,
+                TokenReason: null,
+                Label: null,
+                Serial: null,
+                CertificateThumbprints: Array.Empty<string>(),
+                SigningCertificate: null);
         }
+        finally
+        {
+            _probeGate.Release();
+        }
+
+        var certificateThumbprints = childResponse.CertificateThumbprints is null
+            ? new List<string>()
+            : childResponse.CertificateThumbprints.ToList();
+        bool? matches = configuredThumbprint is null || certificateThumbprints.Count == 0
+            ? null
+            : certificateThumbprints.Any(
+                thumbprint => string.Equals(
+                    NormalizeThumbprint(thumbprint),
+                    configuredThumbprint,
+                    StringComparison.OrdinalIgnoreCase));
+        var signingCertificate = childResponse.SigningCertificate is null
+            ? null
+            : childResponse.SigningCertificate with { ThumbprintMatch = matches };
+
+        return CreateStatus(
+            new Pkcs11ModuleStatus(
+                childResponse.ModuleState,
+                childResponse.FailureCode,
+                childResponse.ModuleReason),
+            new HardwareTokenDetails(
+                childResponse.TokenState,
+                childResponse.Label,
+                childResponse.Serial,
+                childResponse.TokenReason),
+            configuredThumbprint,
+            pinStatus,
+            pinConfigured,
+            toolsReady,
+            tools,
+            timestampReachable,
+            timestampUrl,
+            signingCertificate,
+            lockedInstances,
+            swapActive,
+            certificateThumbprints,
+            SelectCertificateThumbprint(certificateThumbprints, configuredThumbprint),
+            matches,
+            resolvedModulePath);
     }
 
     private bool CheckToolsReady() =>
@@ -674,106 +535,6 @@ public sealed class HardwareTokenStatusProbe
             : "PIN required — re-enter.";
     }
 
-    private static (List<string> Thumbprints, SigningCertificateStatus? CertStatus) ReadCertificateMetadata(
-        ISlot slot,
-        Pkcs11InteropFactories factories,
-        string? configuredThumbprint,
-        CancellationToken cancellationToken)
-    {
-        using var session = slot.OpenSession(SessionType.ReadOnly);
-        var objects = FindCertificateObjects(session, factories);
-        var thumbprints = new List<string>();
-        SigningCertificateStatus? certStatus = null;
-
-        foreach (var objectHandle in objects)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                var attributes = session.GetAttributeValue(
-                    objectHandle,
-                    new List<CKA> { CKA.CKA_VALUE });
-                var value = attributes.FirstOrDefault()?.GetValueAsByteArray();
-                if (value is not { Length: > 0 })
-                    continue;
-
-                var thumbprint = Convert.ToHexString(SHA1.HashData(value));
-                if (!thumbprints.Contains(thumbprint, StringComparer.OrdinalIgnoreCase))
-                    thumbprints.Add(thumbprint);
-
-                // Try to parse X.509 certificate for expiry (first match wins)
-                if (certStatus is null)
-                {
-                    certStatus = ParseCertificateStatus(value, configuredThumbprint, thumbprint);
-                }
-            }
-            catch (Pkcs11Exception)
-            {
-                // A token may expose a certificate object without readable value.
-            }
-            catch (CryptographicException)
-            {
-                // Keep the rest of the token status available if certificate parsing is unsupported.
-            }
-        }
-
-        return (thumbprints, certStatus);
-    }
-
-    private static SigningCertificateStatus? ParseCertificateStatus(
-        byte[] derBytes,
-        string? configuredThumbprint,
-        string actualThumbprint)
-    {
-        try
-        {
-            using var cert = X509CertificateLoader.LoadCertificate(derBytes);
-            var now = DateTimeOffset.UtcNow;
-            var notAfter = cert.NotAfter.ToUniversalTime();
-            var valid = now < notAfter;
-            var daysRemaining = (int)(notAfter - now).TotalDays;
-            var thumbprintMatch = configuredThumbprint is not null
-                && string.Equals(
-                    NormalizeThumbprint(actualThumbprint),
-                    configuredThumbprint,
-                    StringComparison.OrdinalIgnoreCase);
-
-            return new SigningCertificateStatus(
-                Valid: valid,
-                NotAfter: notAfter.ToString("O"),
-                DaysRemaining: daysRemaining,
-                ThumbprintMatch: thumbprintMatch);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static List<IObjectHandle> FindCertificateObjects(
-        Net.Pkcs11Interop.HighLevelAPI.ISession session,
-        Pkcs11InteropFactories factories)
-    {
-        var certificateClass = new List<IObjectAttribute>
-        {
-            factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE)
-        };
-
-        try
-        {
-            return session.FindAllObjects(new List<IObjectAttribute>
-            {
-                factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE),
-                factories.ObjectAttributeFactory.Create(CKA.CKA_CERTIFICATE_TYPE, CKC.CKC_X_509)
-            });
-        }
-        catch (Pkcs11Exception)
-        {
-            // Some older modules reject CKA_CERTIFICATE_TYPE in a search template.
-            return session.FindAllObjects(certificateClass);
-        }
-    }
-
     private static string? SelectCertificateThumbprint(
         IReadOnlyList<string> certificateThumbprints,
         string? configuredThumbprint)
@@ -900,51 +661,6 @@ public sealed class HardwareTokenStatusProbe
         };
     }
 
-    private static Pkcs11ModuleFailureCode ClassifyLoadFailure(Exception exception)
-    {
-        if (exception is Pkcs11Exception)
-            return Pkcs11ModuleFailureCode.InitializationFailed;
-
-        if (exception is EntryPointNotFoundException ||
-            ExceptionChainContains(exception, "C_GetFunctionList"))
-        {
-            return Pkcs11ModuleFailureCode.MissingPkcs11EntryPoint;
-        }
-
-        if (exception is BadImageFormatException ||
-            ExceptionChainContains(exception, "invalid ELF") ||
-            ExceptionChainContains(exception, "invalid native library"))
-            return Pkcs11ModuleFailureCode.InvalidBinary;
-
-        if (ExceptionChainContains(exception, "wrong ELF class") ||
-            ExceptionChainContains(exception, "ELFCLASS"))
-        {
-            return Pkcs11ModuleFailureCode.ArchitectureMismatch;
-        }
-
-        if ((exception is UnmanagedException &&
-             string.Equals(exception.Message, "Unable to load library", StringComparison.OrdinalIgnoreCase)) ||
-            exception is DllNotFoundException ||
-            ExceptionChainContains(exception, "cannot open shared object file") ||
-            ExceptionChainContains(exception, "no such file or directory"))
-        {
-            return Pkcs11ModuleFailureCode.DependencyMissing;
-        }
-
-        return Pkcs11ModuleFailureCode.UnknownLoadFailure;
-    }
-
-    private static bool ExceptionChainContains(Exception exception, string value)
-    {
-        for (var current = exception; current is not null; current = current.InnerException)
-        {
-            if (current.Message.Contains(value, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        return false;
-    }
-
     private static string GetModuleFailureReason(Pkcs11ModuleFailureCode failureCode)
     {
         return failureCode switch
@@ -980,12 +696,6 @@ public sealed class HardwareTokenStatusProbe
             .Replace("-", string.Empty, StringComparison.Ordinal)
             .Trim()
             .ToUpperInvariant();
-    }
-
-    private static string? NullIfEmpty(string? value)
-    {
-        var trimmed = value?.Trim();
-        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
 }
