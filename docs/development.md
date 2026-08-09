@@ -373,7 +373,7 @@ keys (see §B).
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `SEALFORGE_IMAGE_VERSION` | No | `v1.0.0-beta.5` | Signed release version selected by the production override |
+| `| `SEALFORGE_IMAGE_VERSION` | No | `v1.0.0-beta.5` | Signed release version selected by the production override |
 | `SEALFORGE_WEB_IMAGE_DIGEST` | Yes for production override | — | Exact web image index digest from the protected release register |
 | `SEALFORGE_WORKER_IMAGE_DIGEST` | Yes for production override | — | Exact worker image index digest from the protected release register |
 | `SEALFORGE_NGINX_IMAGE_DIGEST` | Yes for production override | — | Exact nginx image index digest from the protected release register |

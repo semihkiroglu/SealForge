@@ -773,7 +773,13 @@ public class DockerHubWorkflowTests
         Assert.False(
             System.Text.RegularExpressions.Regex.IsMatch(
                 content,
-                @"(?ms)^\s*push\s*:\s*\n(?:\s+[^\n]*\n)*?\s*tags\s*:",
+                @"(?m)^[ \t]*push\s*:\s*\n(?!\s+[A-Za-z_]+:)",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+            "No workflow may use a bare 'push:' trigger (it fires on tag pushes too).");
+        Assert.False(
+            System.Text.RegularExpressions.Regex.IsMatch(
+                content,
+                @"(?ms)^\s*push\s*:\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]*tags\s*:",
                 System.Text.RegularExpressions.RegexOptions.CultureInvariant),
             "No workflow may publish credentials or images from a tag-controlled ref.");
     }
@@ -798,7 +804,11 @@ public class DockerHubWorkflowTests
             var content = File.ReadAllText(path);
             var hasTagTrigger = System.Text.RegularExpressions.Regex.IsMatch(
                 content,
-                @"(?ms)^\s*push\s*:\s*\n(?:\s+[^\n]*\n)*?\s*tags\s*:",
+                @"(?m)^[ \t]*push\s*:\s*\n(?!\s+[A-Za-z_]+:)",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+                || System.Text.RegularExpressions.Regex.IsMatch(
+                content,
+                @"(?ms)^\s*push\s*:\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]*tags\s*:",
                 System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             if (!hasTagTrigger)
                 continue;

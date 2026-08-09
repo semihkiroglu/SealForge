@@ -91,7 +91,7 @@ built, pushed, and independently verified.
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
 
-VERSION=v1.0.0-beta.5
+VERSION=v1.0.0-beta.6
 REPOSITORY=docker.io/semihkiroglu/sealforge
 
 # Build and publish the three components from the clean, verified release tree.
@@ -148,7 +148,7 @@ or placed in a GitHub secret:
 
 ```bash
 bash tests/ci/build-release.sh \
-  --version v1.0.0-beta.5 \
+  --version v1.0.0-beta.6 \
   --signing-key /path/to/offline/sealforge-minisign.key \
   --tag-signer-fingerprint "$TAG_SIGNER_FINGERPRINT" \
   --output-dir ./dist/release
@@ -163,7 +163,7 @@ machine:
 - `uninstall.sh`
 - `install-manifest.sha256`
 - `install-manifest.sha256.minisig`
-- `sealforge-v1.0.0-beta.5.tar.gz`
+- `sealforge-v1.0.0-beta.6.tar.gz`
 
 Use the GitHub Release UI or `gh release create` only from that controlled
 machine, after the local build and full test suite pass. Verify the published
