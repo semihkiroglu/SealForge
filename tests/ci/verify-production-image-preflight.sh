@@ -24,20 +24,50 @@ if [[ "${1:-}" != buildx || "${2:-}" != imagetools || "${3:-}" != inspect ]]; th
     exit 1
 fi
 
-reference="${4:-}"
+format_requested=false
+if [[ "${4:-}" == --format ]]; then
+    [[ "${5:-}" == "{{.Manifest.Digest}}" ]] || {
+        printf 'unexpected fake docker format: %s\n' "${5:-}" >&2
+        exit 1
+    }
+    reference="${6:-}"
+    format_requested=true
+else
+    reference="${4:-}"
+fi
 [[ -n "$reference" && "$reference" != *@* ]] || {
     printf 'preflight must inspect a tag-only reference, got: %s\n' "$reference" >&2
     exit 1
 }
 
 case "${FAKE_DOCKER_MODE:-match}" in
-    match|platform-mismatch) digest="$FAKE_REGISTER_DIGEST" ;;
+    match|platform-mismatch|format-fallback-match|no-prefix|nested-only|duplicate-mismatch)
+        digest="$FAKE_REGISTER_DIGEST" ;;
     digest-mismatch) digest="$FAKE_REGISTER_OTHER_DIGEST" ;;
     *) printf 'unknown fake docker mode: %s\n' "${FAKE_DOCKER_MODE}" >&2; exit 1 ;;
 esac
 
+if [[ "$format_requested" == true ]]; then
+    case "${FAKE_DOCKER_MODE:-match}" in
+        no-prefix|nested-only|duplicate-mismatch|format-fallback-match)
+            printf 'fake docker does not support structured digest output\n' >&2
+            exit 2 ;;
+        *) printf 'sha256:%s\n' "$digest"; exit 0 ;;
+    esac
+fi
+
 printf 'Name: %s\n' "$reference"
-printf 'Digest: sha256:%s\n' "$digest"
+case "${FAKE_DOCKER_MODE:-match}" in
+    no-prefix)
+        printf 'Digest: %s\n' "$digest" ;;
+    nested-only)
+        printf '  Digest: sha256:%s\n' "$digest" ;;
+    duplicate-mismatch)
+        printf 'Digest: sha256:%s\n' "$digest"
+        printf 'Digest: sha256:%s\n' "$FAKE_REGISTER_OTHER_DIGEST" ;;
+    *)
+        printf 'Digest: sha256:%s\n' "$digest" ;;
+esac
 printf '\nManifests:\n'
 printf '  Platform: linux/arm64\n'
 if [[ "${FAKE_DOCKER_MODE:-match}" == platform-mismatch ]]; then
@@ -95,18 +125,30 @@ run_expect_rc() {
 for version in \
     v1.2.3 \
     v1.2.3-alpha.1 \
-    v1.2.3+build.5 \
-    v1.2.3-alpha+build.5; do
-    run_expect_rc 0 "valid strict SemVer $version" run_preflight "$version" match
+    v1.2.3-- \
+    v1.2.3-alpha.-; do
+    run_expect_rc 0 "valid strict SemVer and Docker tag $version" run_preflight "$version" match
 done
 
 for version in \
+    v1.2.3+build.5 \
+    v1.2.3-alpha+build.5 \
     v1.2.3.4 \
     v1.2.3..x \
-    v1.2.3-.- \
     v01.2.3 \
     v1.2.3-01; do
-    run_expect_rc 1 "invalid strict SemVer rejected: $version" run_preflight "$version" match
+    # '+' is valid SemVer metadata but invalid in the Docker tag used by buildx.
+    run_expect_rc 1 "invalid SemVer/Docker tag rejected: $version" run_preflight "$version" match
+done
+
+run_expect_rc 0 \
+    "strict fallback accepts one canonical top-level digest" \
+    run_preflight v1.2.3 format-fallback-match
+
+for digest_mode in no-prefix nested-only duplicate-mismatch; do
+    run_expect_rc 1 \
+        "ambiguous or non-canonical digest rejected: $digest_mode" \
+        run_preflight v1.2.3 "$digest_mode"
 done
 
 run_expect_rc 1 \

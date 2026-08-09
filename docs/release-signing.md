@@ -91,6 +91,11 @@ The checked-in installer manifest and the next source release validation flow
 target `v1.0.0-beta.6`; the beta.5 references above describe the currently
 published production image contract only.
 
+`SEALFORGE_IMAGE_VERSION` must satisfy both official SemVer and Docker tag
+grammar because it is interpolated into every image reference above. SemVer
+prerelease identifiers may be a lone hyphen (for example, `v1.2.3--`), but
+`+build` metadata is rejected because Docker tag grammar does not allow `+`.
+
 ```bash
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
