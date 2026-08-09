@@ -47,7 +47,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The signed local-build installer path supports x86_64 and arm64. The currently registered beta.6 pre-built production images support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
+1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The signed local-build installer path supports x86_64 and arm64. The currently registered pre-built production images support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
 2. **Physical USB security token** — required for production signing.
 3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
 4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
@@ -122,7 +122,7 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
 # Immutable Docker Hub production image contract (values come from the
 # protected release register; the preflight rejects missing or malformed values)
-# SEALFORGE_IMAGE_VERSION=v1.0.0-beta.6
+# SEALFORGE_IMAGE_VERSION=<current-release-tag>
 # SEALFORGE_WEB_IMAGE_DIGEST=<64 lowercase hex characters>
 # SEALFORGE_WORKER_IMAGE_DIGEST=<64 lowercase hex characters>
 # SEALFORGE_NGINX_IMAGE_DIGEST=<64 lowercase hex characters>
@@ -152,7 +152,7 @@ Checklist before every production deploy:
    command argument:
    ```bash
    docker login docker.io
-   export SEALFORGE_IMAGE_VERSION=v1.0.0-beta.6
+   export SEALFORGE_IMAGE_VERSION=<current-release-tag>
    export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest from the protected register>'
    export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest from the protected register>'
    export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
@@ -160,7 +160,7 @@ Checklist before every production deploy:
    ```
    The preflight verifies authenticated registry access, exact tag-to-register
    digest binding, and a platform set containing only `linux/arm64`. It rejects
-   amd64 hosts and any non-arm64 manifest for the current beta.6 register. Never
+   amd64 hosts and any non-arm64 manifest for the current register. Never
    replace a digest with a tag-only reference in the production Compose file.
 2. **No secret files to generate** — `INTERNAL_API_SECRET` and the
    SecretProtector key are provisioned automatically by `sealforge-secret-init`
@@ -289,7 +289,7 @@ cd sealforge
 docker login docker.io
 
 # 4. Load the exact values from the protected release register.
-export SEALFORGE_IMAGE_VERSION=v1.0.0-beta.6
+export SEALFORGE_IMAGE_VERSION=<current-release-tag>
 export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest>'
 export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
 export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest>'
@@ -311,14 +311,14 @@ curl -k https://localhost/health
 Production image references are always of this form:
 
 ```text
-docker.io/semihkiroglu/sealforge:web-v1.0.0-beta.6@sha256:<web-index-digest>
-docker.io/semihkiroglu/sealforge:worker-jsign-v1.0.0-beta.6@sha256:<worker-index-digest>
-docker.io/semihkiroglu/sealforge:nginx-v1.0.0-beta.6@sha256:<nginx-index-digest>
+docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>
+docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>
+docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>
 ```
 
-`SEALFORGE_IMAGE_VERSION` defaults to `v1.0.0-beta.6`, but all three digest
+`SEALFORGE_IMAGE_VERSION` is mandatory in production mode; all three digest
 variables remain mandatory. A tag without its release-register digest is
-rejected by Compose interpolation. The beta.6 register currently contains
+rejected by Compose interpolation. The current register contains
 linux/arm64 manifests only; amd64 support must not be claimed or enabled until
 an amd64 manifest is published and the register is independently updated.
 

@@ -10,7 +10,6 @@ public class VersionConsistencyTests
 {
     private const string ExpectedVersion = "1.0.0-beta.3";
     private const string ExpectedTag = "v1.0.0-beta.3";
-    private const string ExpectedProductionTag = "v1.0.0-beta.6";
 
     private static string FindRepoRoot()
     {
@@ -61,21 +60,22 @@ public class VersionConsistencyTests
     // ══════════════════════════════════════════════════════════════
 
     [Fact]
-    public void ProdCompose_DefaultTagIsExpectedVersion()
+    public void ProdCompose_RequiresImageVersion()
     {
         var path = Path.Combine(RepoRoot, "docker-compose.prod.yml");
         var content = File.ReadAllText(path);
 
-        Assert.Contains($"SEALFORGE_IMAGE_VERSION:-{ExpectedProductionTag}", content);
+        Assert.Contains("SEALFORGE_IMAGE_VERSION:?", content);
+        Assert.DoesNotContain("SEALFORGE_IMAGE_VERSION:-", content);
     }
 
     [Fact]
-    public void ProdCompose_DocCommentMatchesExpectedVersion()
+    public void ProdCompose_DocCommentMatchesRequiredVersion()
     {
         var path = Path.Combine(RepoRoot, "docker-compose.prod.yml");
         var content = File.ReadAllText(path);
 
-        Assert.Contains($"default: {ExpectedProductionTag}", content);
+        Assert.Contains("signed release version (mandatory)", content);
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -89,7 +89,7 @@ public class VersionConsistencyTests
         Assert.True(File.Exists(path), "docs/deployment-docker-compose.md must exist");
         var content = File.ReadAllText(path);
 
-        Assert.Contains($"defaults to `{ExpectedProductionTag}`", content);
+        Assert.Contains("SEALFORGE_IMAGE_VERSION is mandatory in production mode", content);
         Assert.Contains("SEALFORGE_WEB_IMAGE_DIGEST", content);
     }
 

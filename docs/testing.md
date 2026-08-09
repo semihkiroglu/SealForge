@@ -105,7 +105,7 @@ The operator builds and pushes images from a separately controlled machine after
 local verification, records the exact image index digests and platform set in
 the protected release register, and runs
 `deploy/scripts/verify-production-images.sh` before production Compose. The
-current beta.6 register supports linux/arm64 only. GitHub Actions billing or
+the current register supports linux/arm64 only. GitHub Actions billing or
 quota status is not treated as local verification evidence; remote run
 failures must be reported honestly until the operator restores the service.
 

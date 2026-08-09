@@ -11,7 +11,7 @@
 #     -f docker-compose.usb.yml up -d
 #
 # Image release contract (fail-closed):
-#   SEALFORGE_IMAGE_VERSION       — signed release version (default: v1.0.0-beta.6)
+#   SEALFORGE_IMAGE_VERSION       — signed release version (mandatory)
 #   SEALFORGE_WEB_IMAGE_DIGEST    — web image index digest from the protected register
 #   SEALFORGE_WORKER_IMAGE_DIGEST — worker image index digest from the protected register
 #   SEALFORGE_NGINX_IMAGE_DIGEST  — nginx image index digest from the protected register
@@ -42,11 +42,11 @@
 
 services:
   nginx:
-    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.6}@sha256:${SEALFORGE_NGINX_IMAGE_DIGEST:?SEALFORGE_NGINX_IMAGE_DIGEST is required from the protected release register}
+    image: docker.io/semihkiroglu/sealforge:nginx-${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_NGINX_IMAGE_DIGEST:?SEALFORGE_NGINX_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   sealforge-web:
-    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.6}@sha256:${SEALFORGE_WEB_IMAGE_DIGEST:?SEALFORGE_WEB_IMAGE_DIGEST is required from the protected release register}
+    image: docker.io/semihkiroglu/sealforge:web-${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_WEB_IMAGE_DIGEST:?SEALFORGE_WEB_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=${POSTGRES_USER:?POSTGRES_USER is required in production};Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required in production}
@@ -57,7 +57,7 @@ services:
       - app-secrets:/run/sealforge-secrets:ro
 
   sealforge-worker-jsign:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.6}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
     environment:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:?WORKER_DB_PASSWORD is required in production}
@@ -66,15 +66,15 @@ services:
   # sidecar intentionally reuse the exact published worker image so production
   # never falls back to a local source build.
   sealforge-worker-ca-init:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.6}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   sealforge-secret-init:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.6}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   sealforge-pcscd:
-    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.6}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
+    image: docker.io/semihkiroglu/sealforge:worker-jsign-${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}
     build: !reset null
 
   # Fail-closed secrets: production refuses to start unless the

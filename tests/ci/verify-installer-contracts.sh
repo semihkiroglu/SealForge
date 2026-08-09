@@ -197,10 +197,9 @@ set -e
 [[ "$mode_rc" == 1 ]] || fail "mode metadata tampering was accepted (rc=$mode_rc)"
 pass "mode-metadata negative test rejected same bytes with altered mode (rc=$mode_rc)"
 
-# GitHub Release asset download proof.
-# - With GITHUB_TOKEN: authenticated API path (releases/tags + assets/{id}).
-# - Without GITHUB_TOKEN: public direct asset URL (releases/download/...).
-# The fake curl asserts both URL shapes and header behavior.
+# GitHub Release asset download proof (public direct URL, no token).
+# The fake curl asserts the direct asset URL is used and no Authorization
+# header is ever sent.
 api_fake_dir="$SOURCE_DIR/fake-curl"
 mkdir -p "$api_fake_dir"
 cat > "$api_fake_dir/curl" <<'CURL'
@@ -214,8 +213,7 @@ for arg in "$@"; do
     previous="$arg"
 done
 case "$*" in
-    *releases/tags/*) payload='{"assets":[{"name":"fixture.tar.gz","id":123}]}' ;;
-    */assets/123*) payload='fixture-bytes' ;;
+    *releases/latest/download/*) payload='fixture-bytes' ;;
     *releases/download/*) payload='fixture-bytes' ;;
     *) printf 'unexpected fake curl URL: %s\n' "$*" >&2; exit 1 ;;
 esac
@@ -228,39 +226,36 @@ CURL
 chmod 0755 "$api_fake_dir/curl"
 api_capture="$SOURCE_DIR/curl-capture"
 api_destination="$SOURCE_DIR/fixture.tar.gz"
-PATH="$api_fake_dir:$PATH" FAKE_CURL_CAPTURE="$api_capture" GITHUB_TOKEN=SENTINEL \
+PATH="$api_fake_dir:$PATH" FAKE_CURL_CAPTURE="$api_capture" \
 SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$api_destination" <<'BASH'
 set -Eeuo pipefail
 source "$1/install.sh"
-download_release_asset v1.0.0-beta.5 fixture.tar.gz "$2"
+download_release_asset latest fixture.tar.gz "$2"
 BASH
 python3 - "$api_capture" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-assert "releases/tags/v1.0.0-beta.5" in text, text
-assert "assets/123" in text, text
-assert "Authorization: Bearer SENTINEL" in text, text
+assert "releases/latest/download/fixture.tar.gz" in text, text
+assert "Authorization" not in text, text
 PY
 [[ "$(python3 -c 'from pathlib import Path; print(Path(__import__("sys").argv[1]).read_text())' "$api_destination")" == "fixture-bytes"* ]] || fail "release asset payload was not downloaded"
-printf 'PASS: private release asset download uses authenticated API with token header\n'
-# Same download without a token (public release path) must use the direct
-# asset URL and send no Authorization header.
+printf 'PASS: public release asset download uses direct latest URL with no token\n'
+# A pinned version (SEALFORGE_VERSION) must use the tagged download URL.
 api_capture2="$SOURCE_DIR/curl-capture2"
 rm -f "$api_capture2" "$api_destination"
 PATH="$api_fake_dir:$PATH" FAKE_CURL_CAPTURE="$api_capture2" \
 SEALFORGE_SOURCE_ONLY=true bash -s -- "$ROOT" "$api_destination" <<'BASH'
 set -Eeuo pipefail
 source "$1/install.sh"
-download_release_asset v1.0.0-beta.5 fixture.tar.gz "$2"
+download_release_asset v1.0.0-beta.6 fixture.tar.gz "$2"
 BASH
 python3 - "$api_capture2" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-assert "releases/download/v1.0.0-beta.5/fixture.tar.gz" in text, text
+assert "releases/download/v1.0.0-beta.6/fixture.tar.gz" in text, text
 assert "Authorization" not in text, text
 PY
-[[ "$(python3 -c 'from pathlib import Path; print(Path(__import__("sys").argv[1]).read_text())' "$api_destination")" == "fixture-bytes"* ]] || fail "public asset payload was not downloaded"
-printf 'PASS: public release asset download uses direct URL with no token\n'
+printf 'PASS: pinned version download uses tagged URL with no token\n'
 rm -f "$SOURCE_DIR/contract.key" "$SOURCE_DIR/contract.pub" "$SOURCE_DIR/contract-manifest.sha256" "$SOURCE_DIR/contract-manifest.sha256.minisig" "$SOURCE_DIR/payload.txt" "$api_capture" "$api_capture2" "$api_destination"
 rm -rf "$api_fake_dir"
 

@@ -581,7 +581,7 @@ public class DockerComposeProdTests
         var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
         var image = web["image"]!.ToString()!;
         Assert.Contains("SEALFORGE_IMAGE_VERSION", image);
-        Assert.Contains("v1.0.0-beta.6", image);
+        Assert.DoesNotContain("v1.0.0-beta.", image, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1074,23 +1074,23 @@ public class DockerHubWorkflowTests
     }
 
     [Fact]
-    public void Workflow_ReleaseChecksMatchCheckedInBeta6Manifest()
+    public void Workflow_ReleaseChecksMatchCheckedInManifest()
     {
         var path = Path.Combine(WorkflowDirectory, "test.yml");
         var content = File.ReadAllText(path);
-        Assert.Contains("build-release.sh --version v1.0.0-beta.6 --check", content, StringComparison.Ordinal);
-        Assert.Contains("sealforge-v1.0.0-beta.6.tar.gz", content, StringComparison.Ordinal);
-        Assert.Contains("release_tag=v1.0.0-beta.6", content, StringComparison.Ordinal);
+        Assert.Contains("build-release.sh --version \"$VERSION\" --check", content, StringComparison.Ordinal);
+        Assert.Contains("sealforge-${VERSION}.tar.gz", content, StringComparison.Ordinal);
+        Assert.Contains("release_tag=\"$VERSION\"", content, StringComparison.Ordinal);
         Assert.DoesNotContain("v1.0.0-beta.5", content, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void ReleaseSigning_OfflineBuildMatchesCheckedInBeta6Manifest()
+    public void ReleaseSigning_OfflineBuildUsesGenericVersion()
     {
         var path = Path.Combine(RepoRoot, "docs", "release-signing.md");
         var content = File.ReadAllText(path);
-        Assert.Contains("--version v1.0.0-beta.6", content, StringComparison.Ordinal);
-        Assert.Contains("sealforge-v1.0.0-beta.6.tar.gz", content, StringComparison.Ordinal);
+        Assert.Contains("--version <current-release-tag>", content, StringComparison.Ordinal);
+        Assert.Contains("sealforge-<current-release-tag>.tar.gz", content, StringComparison.Ordinal);
         Assert.DoesNotContain("--version v1.0.0-beta.5", content, StringComparison.Ordinal);
     }
 
@@ -2523,10 +2523,10 @@ public class NginxComposeIntegrationTests
     }
 
     [Fact]
-    public void ProdCompose_DefaultTagIsBeta6()
+    public void ProdCompose_NoHardcodedVersionTag()
     {
         var content = ReadProdCompose();
-        Assert.Contains("v1.0.0-beta.6", content);
+        Assert.DoesNotContain("v1.0.0-beta.", content, StringComparison.Ordinal);
         Assert.DoesNotContain("SEALFORGE_IMAGE_TAG", content);
     }
 

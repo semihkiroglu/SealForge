@@ -13,15 +13,13 @@ IFS=$'\n\t'
 # Usage:
 #   curl -fsSL -o install.sh <release-asset-url>
 #   bash install.sh
-#   GITHUB_TOKEN=... bash install.sh   # only for private forks / mirrors
+#   SEALFORGE_VERSION=v1.0.0-beta.6 bash install.sh   # pin a specific release
 #   bash install.sh --local PATH --expected-commit <full-sha>
 
 readonly PROJECT_NAME="sealforge"
 readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
 readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
 readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-semihkiroglu/SealForge}"
-readonly RELEASE_VERSION_DEFAULT="v1.0.0-beta.6"
-readonly RELEASE_VERSION="${SEALFORGE_VERSION:-$RELEASE_VERSION_DEFAULT}"
 readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
 readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$(cat <<'EOF'
 untrusted comment: minisign public key 798A648B09F9257A
@@ -49,7 +47,7 @@ SealForge installer — verified-bundle deployment via Docker Compose.
 
 Usage:
   bash install.sh
-  GITHUB_TOKEN=... bash install.sh   # only for private forks / mirrors
+  SEALFORGE_VERSION=v1.0.0-beta.6 bash install.sh   # pin a specific release
   bash install.sh --local PATH --expected-commit <full-sha>
 
 Options:
@@ -62,11 +60,11 @@ Options:
   --help, -h        Show this help.
 
 Bundle mode downloads install-manifest.sha256, its minisign signature, and the
-complete release tarball from the GitHub Release assets (no token required for
-public releases). The manifest is verified with the embedded minisign public key
-before the tarball is downloaded; the verified bundle is promoted to
-$RELEASE_ROOT_BASE/<artifact-sha256>. No files from the current working directory
-are trusted in bundle mode.
+complete release tarball from the GitHub Release assets (latest release by
+default; pin with SEALFORGE_VERSION). The manifest is verified with the
+embedded minisign public key before the tarball is downloaded; the verified
+bundle is promoted to $RELEASE_ROOT_BASE/<artifact-sha256>. No files from the
+current working directory are trusted in bundle mode.
 
 No PIN, no password, no secret is ever collected or written to disk.
 EOF
@@ -549,54 +547,20 @@ PY
 
 # --- bundle download ---------------------------------------------------
 
-# Download a GitHub Release asset.
-# - Public releases: direct asset URL (no token required).
-# - Private releases (forks/mirrors): GITHUB_TOKEN is required and the asset
-#   is fetched through the authenticated API (the releases/download/ URL is
-#   not served for private repositories). The token is passed only as an
-#   Authorization header and is never printed.
+# Download a GitHub Release asset. Public releases are fetched directly from
+# the asset URL. The version may be "latest" (default) or a pinned semantic
+# version via SEALFORGE_VERSION. No token is ever required.
 download_release_asset() {
     local version="$1"
     local asset_name="$2"
     local destination="$3"
-
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        case "$GITHUB_TOKEN" in
-            *[[:cntrl:]]*) err "GITHUB_TOKEN contains control characters and cannot be used as an HTTP header." ;;
-        esac
-        local release_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/tags/${version}"
-        local release_json asset_id asset_api
-        command -v python3 >/dev/null 2>&1 || err "python3 is required to resolve GitHub Release asset IDs."
-
-        release_json="$(curl -fsSL --retry 2 --max-time 60 \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H 'Accept: application/vnd.github+json' \
-            -H 'X-GitHub-Api-Version: 2022-11-28' \
-            "$release_api")" || err "Could not read GitHub Release metadata for ${version}."
-
-        asset_id="$(printf '%s' "$release_json" | python3 -c '
-import json
-import sys
-name = sys.argv[1]
-data = json.load(sys.stdin)
-for asset in data.get("assets", []):
-    if asset.get("name") == name:
-        print(asset.get("id", ""))
-        break
-' "$asset_name")" || err "GitHub Release metadata is not valid JSON."
-        [[ "$asset_id" =~ ^[0-9]+$ ]] || err "Release asset not found: $asset_name"
-
-        asset_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/assets/${asset_id}"
-        curl -fsSL --retry 2 --max-time 300 \
-            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -H 'Accept: application/octet-stream' \
-            -H 'X-GitHub-Api-Version: 2022-11-28' \
-            -o "$destination" "$asset_api" \
-            || err "Failed to download release asset: $asset_name"
-        return 0
+    local direct_url
+    if [[ "$version" == "latest" ]]; then
+        direct_url="https://github.com/${RELEASE_REPOSITORY}/releases/latest/download/${asset_name}"
+    else
+        direct_url="https://github.com/${RELEASE_REPOSITORY}/releases/download/${version}/${asset_name}"
     fi
 
-    local direct_url="https://github.com/${RELEASE_REPOSITORY}/releases/download/${version}/${asset_name}"
     curl -fsSL --retry 2 --max-time 300 \
         -o "$destination" "$direct_url" \
         || err "Failed to download release asset: $asset_name"
@@ -604,14 +568,15 @@ for asset in data.get("assets", []):
 
 download_bundle() {
     local staging_dir="$1"
-    local version="$RELEASE_VERSION"
+    local version="${SEALFORGE_VERSION:-latest}"
     local manifest_file="$staging_dir/install-manifest.sha256"
-    local tarball_name="sealforge-${version}.tar.gz"
-    local tarball_file="$staging_dir/${tarball_name}"
-    local expected_hash actual_hash
+    local tarball_name tarball_file expected_hash actual_hash
 
-    [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
-        || err "Bundle release version is not a pinned semantic version: $version"
+    if [[ "$version" != "latest" ]]; then
+        [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] \
+            || err "Bundle release version is not a pinned semantic version: $version"
+        tarball_name="sealforge-${version}.tar.gz"
+    fi
     RELEASE_BUNDLE_MODE=true
     info "Downloading SealForge release bundle (version: $version) ..."
 
@@ -619,6 +584,16 @@ download_bundle() {
     download_release_asset "$version" "install-manifest.sha256" "$manifest_file"
     download_release_asset "$version" "install-manifest.sha256.minisig" "${manifest_file}.minisig"
     verify_manifest_signature "$manifest_file"
+
+    if [[ "$version" == "latest" ]]; then
+        tarball_name="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' "$manifest_file")"
+        [[ -n "$tarball_name" ]] || err "Release tarball name not found in the signed manifest."
+        RELEASE_VERSION_RESOLVED="${tarball_name#sealforge-}"
+        RELEASE_VERSION_RESOLVED="${RELEASE_VERSION_RESOLVED%.tar.gz}"
+    else
+        RELEASE_VERSION_RESOLVED="$version"
+    fi
+    local tarball_file="$staging_dir/${tarball_name}"
 
     info "Downloading release tarball: $tarball_name ..."
     download_release_asset "$version" "$tarball_name" "$tarball_file"
@@ -1412,7 +1387,7 @@ ARTIFACT_SHA256=${ARTIFACT_SHA256:-unknown}
 HOTPLUG_HELPER_SHA256=$helper_digest
 HOTPLUG_INSTALLER_SHA256=$installer_digest
 USB_ENABLED=$usb_enabled
-INSTALL_VERSION=$RELEASE_VERSION
+INSTALL_VERSION=${RELEASE_VERSION_RESOLVED:-unknown}
 INSTALL_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
     run_sudo_cmd chown 0:0 "$INSTALL_STATE_FILE"
