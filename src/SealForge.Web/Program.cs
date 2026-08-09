@@ -242,7 +242,7 @@ builder.Services.AddTransient<WorkerInternalAuthHandler>();
 var workerStatusApiUrl = builder.Configuration["Worker:StatusApiUrl"]
     ?? "http://sealforge-worker-jsign:8081/";
 var workerStatusApiTimeoutSeconds = builder.Configuration.GetValue(
-    "Worker:StatusApiTimeoutSeconds", 5);
+    "Worker:StatusApiTimeoutSeconds", 15);
 builder.Services.AddHttpClient<WorkerTokenStatusService>(client =>
 {
     client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);

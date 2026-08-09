@@ -1,0 +1,482 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Net.Pkcs11Interop.Common;
+using Net.Pkcs11Interop.HighLevelAPI;
+using SealForge.Application.Dtos;
+
+namespace SealForge.Worker.Jsign;
+
+/// <summary>
+/// Sanitized outcome of the isolated PKCS#11 status probe. Enums serialize as
+/// strings; no raw exception text, module internals, or secrets are exposed.
+/// </summary>
+public sealed record Pkcs11StatusChildResponse(
+    Pkcs11ModuleState ModuleState,
+    Pkcs11ModuleFailureCode? FailureCode,
+    string? ModuleReason,
+    HardwareTokenState TokenState,
+    string? TokenReason,
+    string? Label,
+    string? Serial,
+    IReadOnlyList<string> CertificateThumbprints,
+    SigningCertificateStatus? SigningCertificate);
+
+/// <summary>
+/// Runs one PKCS#11 status probe in a process that is isolated from the
+/// worker. The parent waits on a bounded budget and kills the child on
+/// timeout, so a hung native call can never block the worker's request
+/// threads (hardware-token contention during signing, pcscd restarts, ...).
+/// </summary>
+public interface IPkcs11StatusChildProcess
+{
+    Task<Pkcs11StatusChildResponse> ProbeAsync(
+        string modulePath,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Production child-process runner used by the worker status endpoint.
+/// </summary>
+public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
+{
+    public const string ChildArgument = "--pkcs11-status-child";
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    public async Task<Pkcs11StatusChildResponse> ProbeAsync(
+        string modulePath,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var process = StartChildProcess(modulePath);
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ProbeTimeout);
+
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+            var stdout = await stdoutTask;
+            _ = await stderrTask;
+
+            if (process.ExitCode != 0)
+            {
+                return Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure);
+            }
+
+            var response = JsonSerializer.Deserialize<Pkcs11StatusChildResponse>(stdout, JsonOptions);
+            return response ?? Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            TryKill(process);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            TryKill(process);
+            return Failed(
+                Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                "PKCS#11 module status probe timed out.");
+        }
+        catch
+        {
+            TryKill(process);
+            return Failed(Pkcs11ModuleFailureCode.UnknownLoadFailure);
+        }
+    }
+
+    private static Process StartChildProcess(string modulePath)
+    {
+        var processPath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(processPath))
+            throw new InvalidOperationException("Worker process path is unavailable.");
+
+        var isDotnetHost = string.Equals(
+            Path.GetFileNameWithoutExtension(processPath),
+            "dotnet",
+            StringComparison.OrdinalIgnoreCase);
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = processPath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        if (isDotnetHost)
+        {
+            var assemblyPath = typeof(WorkerProgram).Assembly.Location;
+            if (string.IsNullOrWhiteSpace(assemblyPath))
+                throw new InvalidOperationException("Worker assembly path is unavailable.");
+
+            startInfo.ArgumentList.Add(assemblyPath);
+        }
+
+        startInfo.ArgumentList.Add(ChildArgument);
+        startInfo.ArgumentList.Add(modulePath);
+        return Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Unable to start isolated PKCS#11 status child process.");
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // The process may have exited between HasExited and Kill.
+        }
+    }
+
+    private static Pkcs11StatusChildResponse Failed(
+        Pkcs11ModuleFailureCode failureCode,
+        string? message = null)
+        => new(
+            Pkcs11ModuleState.PresentButNotLoadable,
+            failureCode,
+            message ?? "PKCS#11 module could not be loaded.",
+            HardwareTokenState.NotQueried,
+            TokenReason: null,
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>(),
+            SigningCertificate: null);
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+}
+
+/// <summary>
+/// Entry point for the hidden worker child mode. The parent starts one
+/// process per status poll so native PKCS#11 global state and crashes cannot
+/// affect the worker process or block its request threads.
+/// </summary>
+internal static class Pkcs11StatusChildRunner
+{
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    public static int Run(string modulePath)
+    {
+        var response = Probe(modulePath);
+        Console.WriteLine(JsonSerializer.Serialize(response, JsonOptions));
+        return 0;
+    }
+
+    private static Pkcs11StatusChildResponse Probe(string modulePath)
+    {
+        if (Directory.Exists(modulePath))
+        {
+            return Failed(
+                Pkcs11ModuleFailureCode.InvalidBinary,
+                "Configured PKCS#11 module path is a directory.");
+        }
+
+        if (!File.Exists(modulePath))
+        {
+            return Failed(
+                Pkcs11ModuleFailureCode.FileNotFound,
+                "Configured PKCS#11 module file was not found.");
+        }
+
+        try
+        {
+            Pkcs11NativeLibraryResolver.EnsureRegistered();
+            var factories = new Pkcs11InteropFactories();
+            using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
+                factories,
+                modulePath,
+                AppType.SingleThreaded);
+
+            IReadOnlyList<ISlot> slots;
+            try
+            {
+                slots = library.GetSlotList(SlotsType.WithTokenPresent);
+            }
+            catch (Exception)
+            {
+                return Failed(
+                    Pkcs11ModuleFailureCode.SlotQueryFailed,
+                    "PKCS#11 module slot information could not be queried.");
+            }
+
+            if (!slots.Any())
+            {
+                return new Pkcs11StatusChildResponse(
+                    Pkcs11ModuleState.Loaded,
+                    FailureCode: null,
+                    ModuleReason: null,
+                    HardwareTokenState.NoTokenPresent,
+                    TokenReason: "No PKCS#11 token is present in the configured module.",
+                    Label: null,
+                    Serial: null,
+                    CertificateThumbprints: Array.Empty<string>(),
+                    SigningCertificate: null);
+            }
+
+            ISlot? initializedSlot = null;
+            ITokenInfo? initializedTokenInfo = null;
+            var tokenInfoRead = false;
+
+            foreach (var candidateSlot in slots)
+            {
+                try
+                {
+                    var candidateTokenInfo = candidateSlot.GetTokenInfo();
+                    tokenInfoRead = true;
+
+                    if (candidateTokenInfo.TokenFlags.TokenInitialized)
+                    {
+                        initializedSlot = candidateSlot;
+                        initializedTokenInfo = candidateTokenInfo;
+                        break;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Continue probing other present slots without exposing driver details.
+                }
+            }
+
+            if (initializedSlot is null || initializedTokenInfo is null)
+            {
+                var tokenState = tokenInfoRead
+                    ? HardwareTokenState.TokenUninitialized
+                    : HardwareTokenState.TokenQueryFailed;
+                var tokenReason = tokenInfoRead
+                    ? "No initialized PKCS#11 token is present."
+                    : "PKCS#11 token information could not be queried.";
+
+                return new Pkcs11StatusChildResponse(
+                    Pkcs11ModuleState.Loaded,
+                    FailureCode: null,
+                    ModuleReason: null,
+                    tokenState,
+                    tokenReason,
+                    Label: null,
+                    Serial: null,
+                    CertificateThumbprints: Array.Empty<string>(),
+                    SigningCertificate: null);
+            }
+
+            var certificateThumbprints = new List<string>();
+            SigningCertificateStatus? signingCertificate = null;
+            try
+            {
+                using var session = initializedSlot.OpenSession(SessionType.ReadOnly);
+                var certificateObjects = FindCertificateObjects(session, factories);
+
+                foreach (var objectHandle in certificateObjects)
+                {
+                    try
+                    {
+                        var attributes = session.GetAttributeValue(
+                            objectHandle,
+                            new List<CKA> { CKA.CKA_VALUE });
+                        var value = attributes.FirstOrDefault()?.GetValueAsByteArray();
+                        if (value is not { Length: > 0 })
+                            continue;
+
+                        var thumbprint = Convert.ToHexString(SHA1.HashData(value));
+                        if (!certificateThumbprints.Contains(thumbprint, StringComparer.OrdinalIgnoreCase))
+                            certificateThumbprints.Add(thumbprint);
+
+                        // Try to parse the X.509 certificate for expiry (first match wins).
+                        signingCertificate ??= ParseCertificateStatus(value);
+                    }
+                    catch (Pkcs11Exception)
+                    {
+                        // A token may expose a certificate object without a readable value.
+                    }
+                    catch (CryptographicException)
+                    {
+                        // Keep the rest of the token status available when certificate parsing is unsupported.
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Token metadata remains useful when a module hides certificate values.
+            }
+
+            return new Pkcs11StatusChildResponse(
+                Pkcs11ModuleState.Loaded,
+                FailureCode: null,
+                ModuleReason: null,
+                HardwareTokenState.TokenPresent,
+                TokenReason: null,
+                Label: NullIfEmpty(initializedTokenInfo.Label),
+                Serial: NullIfEmpty(initializedTokenInfo.SerialNumber),
+                certificateThumbprints,
+                signingCertificate);
+        }
+        catch (Exception exception)
+        {
+            var failureCode = ClassifyLoadFailure(exception);
+            return Failed(failureCode, GetFailureMessage(failureCode));
+        }
+    }
+
+    private static SigningCertificateStatus? ParseCertificateStatus(byte[] derBytes)
+    {
+        try
+        {
+            using var certificate = X509CertificateLoader.LoadCertificate(derBytes);
+            var now = DateTimeOffset.UtcNow;
+            var notAfter = certificate.NotAfter.ToUniversalTime();
+            var valid = now < notAfter;
+            var daysRemaining = (int)(notAfter - now).TotalDays;
+
+            // Thumbprint matching is parent-side (it owns the configured thumbprint).
+            return new SigningCertificateStatus(
+                Valid: valid,
+                NotAfter: notAfter.ToString("O"),
+                DaysRemaining: daysRemaining,
+                ThumbprintMatch: null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<IObjectHandle> FindCertificateObjects(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        Pkcs11InteropFactories factories)
+    {
+        var certificateClass = new List<IObjectAttribute>
+        {
+            factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE)
+        };
+
+        try
+        {
+            return session.FindAllObjects(new List<IObjectAttribute>
+            {
+                factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE),
+                factories.ObjectAttributeFactory.Create(CKA.CKA_CERTIFICATE_TYPE, CKC.CKC_X_509)
+            });
+        }
+        catch (Pkcs11Exception)
+        {
+            // Some older modules reject CKA_CERTIFICATE_TYPE in a search template.
+            return session.FindAllObjects(certificateClass);
+        }
+    }
+
+    private static Pkcs11StatusChildResponse Failed(
+        Pkcs11ModuleFailureCode failureCode,
+        string message)
+        => new(
+            Pkcs11ModuleState.PresentButNotLoadable,
+            failureCode,
+            message,
+            HardwareTokenState.NotQueried,
+            TokenReason: null,
+            Label: null,
+            Serial: null,
+            CertificateThumbprints: Array.Empty<string>(),
+            SigningCertificate: null);
+
+    private static Pkcs11ModuleFailureCode ClassifyLoadFailure(Exception exception)
+    {
+        if (exception is EntryPointNotFoundException ||
+            ExceptionChainContains(exception, "C_GetFunctionList"))
+        {
+            return Pkcs11ModuleFailureCode.MissingPkcs11EntryPoint;
+        }
+
+        if (exception is BadImageFormatException ||
+            ExceptionChainContains(exception, "invalid ELF") ||
+            ExceptionChainContains(exception, "invalid native library"))
+        {
+            return Pkcs11ModuleFailureCode.InvalidBinary;
+        }
+
+        if (ExceptionChainContains(exception, "wrong ELF class") ||
+            ExceptionChainContains(exception, "ELFCLASS"))
+        {
+            return Pkcs11ModuleFailureCode.ArchitectureMismatch;
+        }
+
+        if (exception is UnauthorizedAccessException ||
+            ExceptionChainContains(exception, "permission denied"))
+        {
+            return Pkcs11ModuleFailureCode.PermissionDenied;
+        }
+
+        if ((exception is UnmanagedException &&
+             string.Equals(exception.Message, "Unable to load library", StringComparison.OrdinalIgnoreCase)) ||
+            exception is DllNotFoundException ||
+            ExceptionChainContains(exception, "cannot open shared object file") ||
+            ExceptionChainContains(exception, "no such file or directory"))
+        {
+            return Pkcs11ModuleFailureCode.DependencyMissing;
+        }
+
+        if (exception is Pkcs11Exception)
+            return Pkcs11ModuleFailureCode.InitializationFailed;
+
+        return Pkcs11ModuleFailureCode.UnknownLoadFailure;
+    }
+
+    private static bool ExceptionChainContains(Exception exception, string value)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current.Message.Contains(value, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static string GetFailureMessage(Pkcs11ModuleFailureCode failureCode)
+        => failureCode switch
+        {
+            Pkcs11ModuleFailureCode.FileNotFound
+                => "Configured PKCS#11 module file was not found.",
+            Pkcs11ModuleFailureCode.InvalidBinary
+                => "Configured PKCS#11 module is not a valid native library.",
+            Pkcs11ModuleFailureCode.ArchitectureMismatch
+                => "PKCS#11 module architecture does not match worker architecture.",
+            Pkcs11ModuleFailureCode.PermissionDenied
+                => "Permission to load the PKCS#11 module was denied.",
+            Pkcs11ModuleFailureCode.DependencyMissing
+                => "A required PKCS#11 module dependency is unavailable.",
+            Pkcs11ModuleFailureCode.MissingPkcs11EntryPoint
+                => "Configured PKCS#11 module does not expose the required PKCS#11 entry point.",
+            Pkcs11ModuleFailureCode.InitializationFailed
+                => "PKCS#11 module initialization failed.",
+            Pkcs11ModuleFailureCode.SlotQueryFailed
+                => "PKCS#11 module slot information could not be queried.",
+            _ => "PKCS#11 module could not be loaded."
+        };
+
+    private static string? NullIfEmpty(string? value)
+    {
+        var trimmed = value?.Trim();
+        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
+    }
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+}

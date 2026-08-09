@@ -91,6 +91,7 @@ public sealed class Pkcs11TokenSlotScanner
     private readonly IPkcs11TokenSlotChildProcess _childProcess;
     private readonly IPcscReachabilityProbe _pcscReachabilityProbe;
     private readonly string _defaultModulePath;
+    private readonly SemaphoreSlim _scanGate = new(1, 1);
 
     public Pkcs11TokenSlotScanner(
         JsignOptions options,
@@ -112,27 +113,37 @@ public sealed class Pkcs11TokenSlotScanner
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var modulePaths = await ResolveModulePathsAsync(cancellationToken);
-        var inventories = new List<Pkcs11LibraryInventory>(modulePaths.Count);
-        var discoveredTokens = new List<TokenSlotInfo>();
-
-        foreach (var modulePath in modulePaths)
+        // Serialize scans: the Admin UI polls every 3 seconds and a busy token
+        // (signing job, pcscd restart) must not stack concurrent child scans.
+        await _scanGate.WaitAsync(cancellationToken);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var scan = await ScanModuleAsync(modulePath, cancellationToken);
-            inventories.Add(scan.Inventory);
-            discoveredTokens.AddRange(scan.Tokens);
-        }
+            var modulePaths = await ResolveModulePathsAsync(cancellationToken);
+            var inventories = new List<Pkcs11LibraryInventory>(modulePaths.Count);
+            var discoveredTokens = new List<TokenSlotInfo>();
 
-        var pcscDiagnostic = await DeterminePcscDiagnosticAsync(
-            modulePaths,
-            inventories,
-            cancellationToken);
-        return new TokenSlotsResponse(
-            Tokens: DeduplicateTokens(discoveredTokens),
-            LoadedLibraries: inventories,
-            CheckedAtUtc: DateTimeOffset.UtcNow,
-            PcscDiagnostic: pcscDiagnostic);
+            foreach (var modulePath in modulePaths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var scan = await ScanModuleAsync(modulePath, cancellationToken);
+                inventories.Add(scan.Inventory);
+                discoveredTokens.AddRange(scan.Tokens);
+            }
+
+            var pcscDiagnostic = await DeterminePcscDiagnosticAsync(
+                modulePaths,
+                inventories,
+                cancellationToken);
+            return new TokenSlotsResponse(
+                Tokens: DeduplicateTokens(discoveredTokens),
+                LoadedLibraries: inventories,
+                CheckedAtUtc: DateTimeOffset.UtcNow,
+                PcscDiagnostic: pcscDiagnostic);
+        }
+        finally
+        {
+            _scanGate.Release();
+        }
     }
 
     private async Task<PcscDiagnosticStatus> DeterminePcscDiagnosticAsync(
@@ -433,7 +444,7 @@ public sealed class Pkcs11TokenSlotScanner
 public sealed class IsolatedPkcs11TokenSlotChildProcess : IPkcs11TokenSlotChildProcess
 {
     public const string ChildArgument = "--pkcs11-token-slots-child";
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     public async Task<Pkcs11ChildScanResponse> ScanAsync(
