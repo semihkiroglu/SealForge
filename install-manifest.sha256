@@ -1,6 +1,6 @@
 # SealForge v1.0.0-beta.6 release manifest
 # Canonical release manifest v2: path + NUL + type + NUL + mode + NUL + SHA-256 + LF.
-23cb1dd8ccdba77d801290b3f58a8e4d558c6dc61e28caa61b7fe2b5e1916400  0640  a  sealforge-v1.0.0-beta.6.tar.gz
+1d9147d8d4d81b309bbfa621e8fd9a97effe6ea1d1205379efa3874f5914713c  0640  a  sealforge-v1.0.0-beta.6.tar.gz
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  .config
 0d705a52e2d0a8c18776b41cd09b69955c6d265848f2fc7c913ae17e72924e07  0640  f  .config/dotnet-tools.json
 e122a216e20f64896e10389e6ca1d994efd84d566a6901c260f45891883f20dc  0640  f  .dockerignore
@@ -504,7 +504,7 @@ a13884f44dbb8482ec2a786f741a33f950604de86305af0dbe65175530cb4378  0640  f  tests
 b1d870323c9bc2d07ea6984a5a32b3dced3632afb08718e306b7b28bb3364e82  0640  f  tests/SealForge.Tests/WorkerTokenHealthCheckTests.cs
 b11a850e398a488b37af453bf5baeeae1ef7cb7433cf89a09d409bdf92b0e70e  0640  f  tests/SealForge.Tests/WorkerTokenStatusServiceTests.cs
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  0750  d  tests/ci
-035d2c5ba3645902699a56ffedb97f3bdbde04edade7fc7ea75515aeefd19b21  0750  f  tests/ci/build-release.sh
+5fcf7c6c523d1c5561e923c8b044ce72793532b8bdb52e535674b3f1354b4456  0750  f  tests/ci/build-release.sh
 4042e9ce782aa2e38036fa75b03c5791411447a7143c8de6492716f9a15c8453  0750  f  tests/ci/jsign-wrapper.sh
 19b6811a865285b70f909e0c2d0fcb0923d9dde197fdd1788c6ae09b7026e078  0750  f  tests/ci/smoke-test-physical-token.sh
 52aaf29eb8e480e2bee8af8f2e7abe9fc02c32c8bf5fe0d8c39442d4a6726bd6  0750  f  tests/ci/smoke-test-softhsm.sh
