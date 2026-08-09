@@ -11,6 +11,8 @@ name: Test (full Docker-backed validation)
 
 on:
   push:
+    branches:
+      - main
   pull_request:
   workflow_call:
 
@@ -217,8 +219,8 @@ jobs:
       - name: Release artifact hash and manifest check
         run: |
           set -euo pipefail
-          bash tests/ci/build-release.sh --version v1.0.0-beta.5 --check --output-dir "$RUNNER_TEMP/sealforge-release"
-          test -s "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.5.tar.gz"
+          bash tests/ci/build-release.sh --version v1.0.0-beta.6 --check --output-dir "$RUNNER_TEMP/sealforge-release"
+          test -s "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.6.tar.gz"
           test -s "$RUNNER_TEMP/sealforge-release/install-manifest.sha256"
           echo "Release artifact hash/manifest check: PASS"
 
@@ -228,7 +230,7 @@ jobs:
           staging="$RUNNER_TEMP/release-staging"
           rm -rf "$staging"
           mkdir -p "$staging"
-          tar -xzf "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.5.tar.gz" -C "$staging"
+          tar -xzf "$RUNNER_TEMP/sealforge-release/sealforge-v1.0.0-beta.6.tar.gz" -C "$staging"
           docker compose --project-directory "$staging" config --quiet
           docker compose --project-directory "$staging" build --pull=false
           echo "Release bundle Compose config and Docker build: PASS"
@@ -242,7 +244,7 @@ jobs:
           destination="$RUNNER_TEMP/readme-release-download"
           rm -rf "$destination"
           mkdir -p "$destination"
-          release_tag=v1.0.0-beta.5
+          release_tag=v1.0.0-beta.6
           if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" \
               --json assets --jq '[.assets[] | select(.name == "install.sh")] | length' \
               | grep -q '^1$'; then
@@ -251,7 +253,7 @@ jobs:
               --pattern install.sh \
               --dir "$destination"
           else
-            # Bootstrap the authenticated API path before beta.5 is published.
+            # Bootstrap the authenticated API path before beta.6 is published.
             gh api "repos/$GITHUB_REPOSITORY/contents/install.sh?ref=$GITHUB_SHA" \
               --jq .content | base64 --decode > "$destination/install.sh"
           fi
