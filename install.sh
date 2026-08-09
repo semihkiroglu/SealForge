@@ -12,7 +12,8 @@ IFS=$'\n\t'
 #
 # Usage:
 #   curl -fsSL -o install.sh <release-asset-url>
-#   GITHUB_TOKEN=... bash install.sh
+#   bash install.sh
+#   GITHUB_TOKEN=... bash install.sh   # only for private forks / mirrors
 #   bash install.sh --local PATH --expected-commit <full-sha>
 
 readonly PROJECT_NAME="sealforge"
@@ -44,10 +45,11 @@ dim()  { printf '\033[2m%s\n' "$*"; }
 
 usage() {
     cat <<EOF
-SealForge installer — authenticated verified-bundle deployment via Docker Compose.
+SealForge installer — verified-bundle deployment via Docker Compose.
 
 Usage:
-  GITHUB_TOKEN=... bash install.sh
+  bash install.sh
+  GITHUB_TOKEN=... bash install.sh   # only for private forks / mirrors
   bash install.sh --local PATH --expected-commit <full-sha>
 
 Options:
@@ -60,8 +62,9 @@ Options:
   --help, -h        Show this help.
 
 Bundle mode downloads install-manifest.sha256, its minisign signature, and the
-complete release tarball from the authenticated GitHub Release API. The manifest
-is verified before the tarball is downloaded; the verified bundle is promoted to
+complete release tarball from the GitHub Release assets (no token required for
+public releases). The manifest is verified with the embedded minisign public key
+before the tarball is downloaded; the verified bundle is promoted to
 $RELEASE_ROOT_BASE/<artifact-sha256>. No files from the current working directory
 are trusted in bundle mode.
 
@@ -546,46 +549,30 @@ PY
 
 # --- bundle download ---------------------------------------------------
 
-# Download a private GitHub Release asset through the authenticated API.
-# The token is passed only as an Authorization header and is never printed.
+# Download a GitHub Release asset. Public releases are fetched directly from
+# the release asset URL (no token required). A GITHUB_TOKEN is still honored
+# for private forks / mirrors; when set it is passed only as an Authorization
+# header and is never printed.
 download_release_asset() {
     local version="$1"
     local asset_name="$2"
     local destination="$3"
-    local release_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/tags/${version}"
-    local release_json asset_id asset_api
+    local direct_url="https://github.com/${RELEASE_REPOSITORY}/releases/download/${version}/${asset_name}"
 
-    [[ -n "${GITHUB_TOKEN:-}" ]] || err "GITHUB_TOKEN is required to download the private SealForge release assets."
-    case "$GITHUB_TOKEN" in
-        *[[:cntrl:]]*) err "GITHUB_TOKEN contains control characters and cannot be used as an HTTP header." ;;
-    esac
-    command -v python3 >/dev/null 2>&1 || err "python3 is required to resolve GitHub Release asset IDs."
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        case "$GITHUB_TOKEN" in
+            *[[:cntrl:]]*) err "GITHUB_TOKEN contains control characters and cannot be used as an HTTP header." ;;
+        esac
+        curl -fsSL --retry 2 --max-time 300 \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -o "$destination" "$direct_url" \
+            || err "Failed to download release asset: $asset_name"
+        return 0
+    fi
 
-    release_json="$(curl -fsSL --retry 2 --max-time 60 \
-        -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-        -H 'Accept: application/vnd.github+json' \
-        -H 'X-GitHub-Api-Version: 2022-11-28' \
-        "$release_api")" || err "Could not read authenticated GitHub Release metadata for ${version}."
-
-    asset_id="$(printf '%s' "$release_json" | python3 -c '
-import json
-import sys
-name = sys.argv[1]
-data = json.load(sys.stdin)
-for asset in data.get("assets", []):
-    if asset.get("name") == name:
-        print(asset.get("id", ""))
-        break
-' "$asset_name")" || err "GitHub Release metadata is not valid JSON."
-    [[ "$asset_id" =~ ^[0-9]+$ ]] || err "Release asset not found: $asset_name"
-
-    asset_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/assets/${asset_id}"
     curl -fsSL --retry 2 --max-time 300 \
-        -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-        -H 'Accept: application/octet-stream' \
-        -H 'X-GitHub-Api-Version: 2022-11-28' \
-        -o "$destination" "$asset_api" \
-        || err "Failed to download authenticated release asset: $asset_name"
+        -o "$destination" "$direct_url" \
+        || err "Failed to download release asset: $asset_name"
 }
 
 download_bundle() {

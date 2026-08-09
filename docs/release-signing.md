@@ -83,7 +83,7 @@ image. The operator uses a controlled machine, after the local verification
 suite passes, and keeps the registry credential outside the repository and
 GitHub Actions.
 
-The current `v1.0.0-beta.5` image contract supports **linux/arm64 only**. Do
+The current `v1.0.0-beta.6` image contract supports **linux/arm64 only**. Do
 not publish or document `linux/amd64` support until an amd64 manifest has been
 built, pushed, and independently verified.
 
@@ -100,7 +100,7 @@ prerelease identifiers may be a lone hyphen (for example, `v1.2.3--`), but
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
 
-VERSION=v1.0.0-beta.5
+VERSION=v1.0.0-beta.6
 REPOSITORY=docker.io/semihkiroglu/sealforge
 
 # Build and publish the three components from the clean, verified release tree.

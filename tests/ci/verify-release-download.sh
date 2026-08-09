@@ -11,7 +11,8 @@ trap 'sudo rm -rf -- "$STAGING_DIR"' EXIT
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'ERROR: docker CLI is required.' >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { printf '%s\n' 'ERROR: python3 is required.' >&2; exit 1; }
 command -v minisign >/dev/null 2>&1 || { printf '%s\n' 'ERROR: minisign is required.' >&2; exit 1; }
-[[ -n "${GITHUB_TOKEN:-}" ]] || { printf '%s\n' 'ERROR: GITHUB_TOKEN is required.' >&2; exit 1; }
+# GITHUB_TOKEN is optional: public releases download without it; set it only
+# for private forks / mirrors. Passed to the installer via the environment.
 
 # Do not override SEALFORGE_VERSION: this intentionally exercises the current
 # installer's RELEASE_VERSION_DEFAULT against the real published release.

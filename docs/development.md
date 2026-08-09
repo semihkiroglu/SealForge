@@ -373,13 +373,13 @@ keys (see §B).
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `SEALFORGE_IMAGE_VERSION` | No | `v1.0.0-beta.5` | Signed release version selected by the production override |
+| `SEALFORGE_IMAGE_VERSION` | No | `v1.0.0-beta.6` | Signed release version selected by the production override |
 | `SEALFORGE_WEB_IMAGE_DIGEST` | Yes for production override | — | Exact web image index digest from the protected release register |
 | `SEALFORGE_WORKER_IMAGE_DIGEST` | Yes for production override | — | Exact worker image index digest from the protected release register |
 | `SEALFORGE_NGINX_IMAGE_DIGEST` | Yes for production override | — | Exact nginx image index digest from the protected release register |
 
 The production override composes each image as `tag@sha256:<digest>` and
-fails closed when a digest is missing. The beta.5 register supports
+fails closed when a digest is missing. The beta.6 register supports
 linux/arm64 only; use the signed local-build base Compose path for local
 x86_64 development until an amd64 production manifest is independently
 published and registered.
