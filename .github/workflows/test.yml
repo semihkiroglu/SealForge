@@ -158,3 +158,26 @@ jobs:
         run: bash tests/ci/verify-pcscd-version.sh
         env:
           SEALFORGE_WORKER_IMAGE: sf-worker
+
+  # DEVOPS-004: installer/uninstaller bash syntax + dry-run smoke test.
+  # Runs on ubuntu-latest with no Docker requirement — purely static checks.
+  installer-dry-run:
+    name: Installer dry-run + bash syntax check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: bash -n syntax check
+        run: |
+          set -e
+          bash -n install.sh
+          bash -n uninstall.sh
+          echo "Both scripts: bash -n PASS"
+
+      - name: Installer dry-run
+        run: bash install.sh --dry-run --yes
+
+      - name: Uninstaller dry-run
+        run: bash uninstall.sh --dry-run --yes
