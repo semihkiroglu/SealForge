@@ -132,15 +132,6 @@ invented digest values.
 
 ## Local/offline release publication
 
-> **Version grammar note (R10-F3, accepted):** `build-release.sh` accepts
-> strict SemVer tags (`v1.2.3`, `v1.2.3-beta.6`) and rejects malformed ones
-> (`v1.2.3.4`, `v1.2.3..x`, `+build` metadata, 128-char overflow). The
-> production image preflight (`verify-production-images.sh`) enforces a
-> slightly stricter SemVer subset. Known divergences are edge-case-only
-> (`v1.2.3--`, `v1.2.3-alpha.-`, leading-zero prerelease `v1.2.3-01`) and
-> both sides fail closed on their own grammars; do not attempt to publish
-> such tags. Use plain `vMAJOR.MINOR.PATCH[-prerelease]` tags.
-
 Release signing and publication are deliberately outside GitHub Actions. No
 repository workflow receives a signing-key secret, checks out a tag-controlled
 release workflow, or publishes signed assets. The operator keeps the minisign
