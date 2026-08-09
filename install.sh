@@ -549,27 +549,54 @@ PY
 
 # --- bundle download ---------------------------------------------------
 
-# Download a GitHub Release asset. Public releases are fetched directly from
-# the release asset URL (no token required). A GITHUB_TOKEN is still honored
-# for private forks / mirrors; when set it is passed only as an Authorization
-# header and is never printed.
+# Download a GitHub Release asset.
+# - Public releases: direct asset URL (no token required).
+# - Private releases (forks/mirrors): GITHUB_TOKEN is required and the asset
+#   is fetched through the authenticated API (the releases/download/ URL is
+#   not served for private repositories). The token is passed only as an
+#   Authorization header and is never printed.
 download_release_asset() {
     local version="$1"
     local asset_name="$2"
     local destination="$3"
-    local direct_url="https://github.com/${RELEASE_REPOSITORY}/releases/download/${version}/${asset_name}"
 
     if [[ -n "${GITHUB_TOKEN:-}" ]]; then
         case "$GITHUB_TOKEN" in
             *[[:cntrl:]]*) err "GITHUB_TOKEN contains control characters and cannot be used as an HTTP header." ;;
         esac
-        curl -fsSL --location-trusted --retry 2 --max-time 300 \
+        local release_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/tags/${version}"
+        local release_json asset_id asset_api
+        command -v python3 >/dev/null 2>&1 || err "python3 is required to resolve GitHub Release asset IDs."
+
+        release_json="$(curl -fsSL --retry 2 --max-time 60 \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            -o "$destination" "$direct_url" \
+            -H 'Accept: application/vnd.github+json' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "$release_api")" || err "Could not read GitHub Release metadata for ${version}."
+
+        asset_id="$(printf '%s' "$release_json" | python3 -c '
+import json
+import sys
+name = sys.argv[1]
+data = json.load(sys.stdin)
+for asset in data.get("assets", []):
+    if asset.get("name") == name:
+        print(asset.get("id", ""))
+        break
+' "$asset_name")" || err "GitHub Release metadata is not valid JSON."
+        [[ "$asset_id" =~ ^[0-9]+$ ]] || err "Release asset not found: $asset_name"
+
+        asset_api="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/assets/${asset_id}"
+        curl -fsSL --retry 2 --max-time 300 \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H 'Accept: application/octet-stream' \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            -o "$destination" "$asset_api" \
             || err "Failed to download release asset: $asset_name"
         return 0
     fi
 
+    local direct_url="https://github.com/${RELEASE_REPOSITORY}/releases/download/${version}/${asset_name}"
     curl -fsSL --retry 2 --max-time 300 \
         -o "$destination" "$direct_url" \
         || err "Failed to download release asset: $asset_name"
