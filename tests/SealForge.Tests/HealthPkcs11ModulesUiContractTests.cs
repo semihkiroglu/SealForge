@@ -188,6 +188,12 @@ public sealed class HealthPkcs11ModulesUiContractTests
         // PC/SC diagnostic row from the same response.
         Assert.Contains("PC/SC diagnostic", provider.Markup);
         Assert.Contains("Reachable", provider.Markup);
+
+        // Modules render as a stable fixed-layout table (paths wrap in-cell).
+        Assert.Contains("health-modules-table", provider.Markup);
+        Assert.Contains(">Module<", provider.Markup);
+        Assert.Contains(">Status<", provider.Markup);
+        Assert.Contains(">Details<", provider.Markup);
     }
 
     private static BunitContext CreateHealthPageContext(HealthSnapshotService snapshotService)
