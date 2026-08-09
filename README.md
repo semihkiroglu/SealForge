@@ -129,11 +129,11 @@ bash uninstall.sh --remove-all-data
 > **Zero manual secrets:** `INTERNAL_API_SECRET` (Web→worker internal API)
 > and the SecretProtector key are **provisioned automatically** by
 > the one-shot `sealforge-secret-init` service on first start. No `openssl`,
-> no `mkdir`, no `chmod` — just `cp .env.example .env` and `up`.
+> no `mkdir`, no `chmod` — just `install -m 600 .env.example .env` and `up`.
 
 ```bash
 # 1. Prepare environment
-cp .env.example .env
+install -m 600 .env.example .env
 # 2. Edit .env — only what actually differs for your machine:
 #    PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so   (SoftHSM dev) — or your vendor module
 #    WORKER_CERT_THUMBPRINT=<thumbprint>             (optional; UI token selection works without it)

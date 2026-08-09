@@ -178,10 +178,10 @@ jobs:
           echo "Both scripts: bash -n PASS"
 
       - name: Installer dry-run (local mode)
-        run: bash install.sh --dry-run --yes --local .
+        run: bash "$GITHUB_WORKSPACE/install.sh" --dry-run --yes --local "$GITHUB_WORKSPACE"
 
       - name: Uninstaller dry-run
-        run: bash uninstall.sh --dry-run --yes
+        run: bash "$GITHUB_WORKSPACE/uninstall.sh" --dry-run --yes
 
       - name: Env updater safety — sed-injection payload must NOT execute
         run: |
@@ -280,3 +280,89 @@ jobs:
             exit 1
           fi
           echo "README: no explicit OpenSC PKCS11_MODULE suggestion — PASS"
+
+      - name: VERIFY_SIGNATURE — missing pubkey must exit nonzero (F3)
+        run: |
+          set -e
+          bash -c '
+            eval "$(sed -n "/^VERIFY_SIGNATURE/,/^}/p" install.sh)"
+            set +e; SEALFORGE_PUBKEY=/nonexistent/minisign.pub VERIFY_SIGNATURE /dev/null 2>&1; rc=$?; set -e
+            [ $rc -ne 0 ] || { echo "FAIL: VERIFY_SIGNATURE returned 0 with missing pubkey"; exit 1; }
+            echo "VERIFY_SIGNATURE missing-pubkey nonzero: PASS"
+          ' || { echo "::error ::VERIFY_SIGNATURE fail-open (F3)"; exit 1; }
+          bash -c '
+            eval "$(sed -n "/^VERIFY_SIGNATURE/,/^}/p" install.sh)"
+            unset SEALFORGE_PUBKEY; VERIFY_SIGNATURE /dev/null || { echo "FAIL: no-pubkey should return 0"; exit 1; }
+            echo "VERIFY_SIGNATURE no-pubkey returns 0: PASS"
+          ' || { echo "::error ::VERIFY_SIGNATURE regression (F3)"; exit 1; }
+
+      - name: Env updater — key validation mapping (F4)
+        run: |
+          set -e
+          bash -c '
+            eval "$(sed -n "/^validate_env_value/,/^}/p" install.sh)"
+            validate_env_value "PKCS11_SLOT" "0" || exit 1
+            validate_env_value "WORKER_CERT_THUMBPRINT" "85AADC6657F7BE59F4462174EF50AAB4A4AE3F54" || exit 1
+            echo "Key mapping: PASS"
+          ' || { echo "::error ::Key validation mapping (F4)"; exit 1; }
+
+      - name: --local untracked files must be rejected (F5)
+        run: |
+          set -e
+          TESTDIR="$(mktemp -d)"
+          cd "$TESTDIR"
+          git init --initial-branch=main
+          git config user.email "ci@test"
+          git config user.name "CI"
+          echo "test" > README.md
+          git add README.md && git commit -m "init"
+          echo "injected" > Directory.Build.targets
+          set +e; bash "$GITHUB_WORKSPACE/install.sh" --dry-run --yes --local . 2>&1; rc=$?; set -e
+          [ "$rc" -ne 0 ] || { echo "::error ::--local accepted untracked files (F5)"; exit 1; }
+          echo "--local untracked rejection rc=$rc: PASS"
+          cd / && rm -rf "$TESTDIR"
+
+      - name: State file permissions 0640 (F6)
+        run: |
+          set -e
+          grep -q 'chmod 0640.*INSTALL_STATE_FILE' install.sh || { echo "::error ::state file mode not 0640 (F6)"; exit 1; }
+          echo "State file 0640: PASS"
+
+      - name: SEALFORGE_VERSION pinned tag (F3)
+        run: |
+          set -e
+          ! grep -q 'SEALFORGE_VERSION:-main' install.sh || { echo "::error ::default is main (F3)"; exit 1; }
+          grep -q 'SEALFORGE_VERSION:-v1.0.0-beta' install.sh || { echo "::error ::not pinned to tag (F3)"; exit 1; }
+          echo "SEALFORGE_VERSION pinned: PASS"
+
+      - name: README env 0644 fix — install -m 600 (F9)
+        run: |
+          set -e
+          ! grep -q 'cp .env.example .env' README.md || { echo "::error ::README still uses cp (F9)"; exit 1; }
+          grep -q 'install -m 600 .env.example .env' README.md || { echo "::error ::README missing install -m 600 (F9)"; exit 1; }
+          echo "README env 0644 fix: PASS"
+
+      - name: Uninstaller CWD-independent — no CWD compose paths (F1)
+        run: |
+          set -e
+          # Verify compose_down uses INSTALL_ROOT, not CWD-relative paths
+          if grep -n 'compose_files=.*-f.*docker-compose.yml' uninstall.sh | grep -v INSTALL_ROOT | grep -v '#' | grep -q .; then
+            echo "::error ::uninstall.sh still has CWD-relative compose paths (F1)"
+            exit 1
+          fi
+          echo "Uninstaller CWD-independent: PASS"
+
+      - name: Manifest-only build — tarball generation and build verify (F2)
+        run: |
+          set -e
+          TARBALL="sealforge-v1.0.0-beta.3.tar.gz"
+          tar -czf "$TARBALL" --exclude='.git' --exclude='node_modules' --exclude='bin' --exclude='obj' --exclude='graphify-out' --exclude='*.tar.gz' .
+          STAGING="$(mktemp -d)"
+          tar -xzf "$TARBALL" -C "$STAGING"
+          for f in SealForge.sln Directory.Build.props docker-compose.yml .env.example deploy/docker/web/Dockerfile deploy/docker/worker/Dockerfile src/SealForge.Web/SealForge.Web.csproj src/SealForge.Worker.Jsign/SealForge.Worker.Jsign.csproj LICENSE NOTICE; do
+            [ -f "$STAGING/$f" ] || { echo "::error ::Tarball missing $f (F2)"; exit 1; }
+          done
+          cd "$STAGING"
+          dotnet restore 2>&1 && dotnet build --no-restore 2>&1 || { echo "::error ::Build from tarball failed (F2)"; exit 1; }
+          echo "Manifest-only build from tarball: PASS"
+          cd / && rm -rf "$STAGING" "$GITHUB_WORKSPACE/$TARBALL"

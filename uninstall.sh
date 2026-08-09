@@ -59,19 +59,54 @@ run_sudo_cmd() {
 
 # --- load install state ------------------------------------------------
 
+# Safe parser: reads key=value lines from install state file without sourcing.
+# Only allowed keys are read; everything else is ignored.
+parse_state_value() {
+    local state_file="$1"
+    local key="$2"
+    # grep for exact key match, cut value, strip quotes/whitespace
+    grep -E "^${key}=" "$state_file" 2>/dev/null | head -1 | cut -d= -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
 load_install_state() {
     if [[ -f "$INSTALL_STATE_FILE" ]]; then
-        # Source the state file to get PROJECT_NAME
-        # shellcheck source=/dev/null
-        source "$INSTALL_STATE_FILE"
+        # Use allow-listed parser instead of shell `source` (F1/F6 fix)
+        PROJECT_NAME="$(parse_state_value "$INSTALL_STATE_FILE" "PROJECT_NAME")"
+        INSTALL_ROOT="$(parse_state_value "$INSTALL_STATE_FILE" "INSTALL_ROOT")"
+
         if [[ -n "${PROJECT_NAME:-}" ]]; then
-            ok "Found install state: project=$PROJECT_NAME"
-            return 0
+            ok "Found install state: project=$PROJECT_NAME root=$INSTALL_ROOT"
+        else
+            PROJECT_NAME="sealforge"
+            warn "Install state found but project name missing — using default."
         fi
+
+        if [[ -z "${INSTALL_ROOT:-}" ]]; then
+            err "Install state is missing INSTALL_ROOT — cannot safely uninstall.
+  The install state file at $INSTALL_STATE_FILE is incomplete.
+  Remove containers/volumes manually, then delete $INSTALL_STATE_FILE."
+        fi
+
+        # Verify INSTALL_ROOT exists and is a directory
+        if [[ ! -d "$INSTALL_ROOT" ]]; then
+            err "Install root directory not found: $INSTALL_ROOT
+  The installation may have been partially removed or the staging directory
+  was cleaned up. Remove remaining artifacts manually."
+        fi
+
+        # Verify INSTALL_ROOT contains a docker-compose.yml (digest check light)
+        if [[ ! -f "$INSTALL_ROOT/docker-compose.yml" ]]; then
+            err "docker-compose.yml not found in $INSTALL_ROOT
+  The install root does not appear to be a valid SealForge installation.
+  Remove remaining artifacts manually."
+        fi
+
+        return 0
     fi
-    # Fallback
-    PROJECT_NAME="sealforge"
-    warn "No install state found — using default project name: $PROJECT_NAME"
+
+    err "No install state found at $INSTALL_STATE_FILE.
+  The installation state file is required for safe uninstall.
+  If the installation was done manually, remove containers and volumes by hand."
 }
 
 # --- compose down ------------------------------------------------------
@@ -79,14 +114,28 @@ load_install_state() {
 compose_down() {
     info "Stopping SealForge containers via Docker Compose ..."
 
-    local compose_files=("-f" "docker-compose.yml")
-    [[ -f "docker-compose.usb.yml" ]] && compose_files+=("-f" "docker-compose.usb.yml")
+    # Use absolute paths from verified install root — NEVER trust CWD (F1 fix)
+    local compose_yml="$INSTALL_ROOT/docker-compose.yml"
+    local compose_usb="$INSTALL_ROOT/docker-compose.usb.yml"
 
-    run_cmd docker compose -p "$PROJECT_NAME" "${compose_files[@]}" down 2>/dev/null || {
-        warn "docker compose down had issues — containers may already be stopped."
-    }
+    local compose_files=("-f" "$compose_yml")
+    [[ -f "$compose_usb" ]] && compose_files+=("-f" "$compose_usb")
 
-    ok "Containers stopped and removed."
+    local down_rc=0
+    run_cmd docker compose --project-directory "$INSTALL_ROOT" -p "$PROJECT_NAME" "${compose_files[@]}" down 2>/dev/null || down_rc=$?
+
+    if (( down_rc != 0 )); then
+        warn "docker compose down returned exit code $down_rc — containers may already be stopped."
+        # Verify: are there still running containers for this project?
+        local remaining
+        remaining="$(docker compose -p "$PROJECT_NAME" ps --format '{{.Service}}' 2>/dev/null || true)"
+        if [[ -n "$remaining" ]]; then
+            err "Containers still running after compose down: $remaining
+  Manual intervention required. Check: docker compose -p $PROJECT_NAME ps"
+        fi
+    fi
+
+    ok "Containers stopped and verified."
 }
 
 # --- volume removal (label-scoped, Finding 3 fix) ----------------------
@@ -220,14 +269,15 @@ prompt_remove_volumes() {
 # --- USB hotplug chain removal -----------------------------------------
 
 remove_usb_hotplug() {
-    local installer="deploy/scripts/sealforge-hotplug-install.sh"
+    # Use verified install root — NEVER trust CWD (F1 fix)
+    local installer="$INSTALL_ROOT/deploy/scripts/sealforge-hotplug-install.sh"
 
-    if [[ -x "$installer" ]]; then
+    if [[ -f "$installer" ]]; then
         info "Removing USB hotplug chain (udev + systemd + helper) ..."
         run_sudo_cmd bash "$installer" uninstall
         ok "USB hotplug chain removed."
     else
-        # Fallback: inline removal
+        # Fallback: inline removal using known absolute paths
         local helper_dst="/usr/local/libexec/sealforge/pcscd-hotplug-rescan"
         local rule_dst="/etc/udev/rules.d/99-sealforge-token.rules"
         local unit_dst="/etc/systemd/system/sealforge-pcscd-hotplug.service"
@@ -259,30 +309,32 @@ remove_usb_hotplug() {
 # --- .env handling -----------------------------------------------------
 
 backup_env() {
-    if [[ -f ".env" ]]; then
+    local env_file="$INSTALL_ROOT/.env"
+    if [[ -f "$env_file" ]]; then
         if dry_run; then
-            dim "[DRY-RUN] Would back up .env → .env.bak (permissions: 600)"
+            dim "[DRY-RUN] Would back up $env_file → $env_file.bak (permissions: 600)"
         else
-            run_cmd install -m 600 .env .env.bak
-            ok "Backed up .env → .env.bak (permissions: 600)"
+            run_cmd install -m 600 "$env_file" "$env_file.bak"
+            ok "Backed up $env_file → $env_file.bak (permissions: 600)"
         fi
     else
-        dim ".env not found — nothing to back up."
+        dim ".env not found at $INSTALL_ROOT — nothing to back up."
     fi
 }
 
 remove_env() {
-    if [[ -f ".env" ]]; then
-        run_cmd rm -f .env
-        ok "Removed .env"
+    local env_file="$INSTALL_ROOT/.env"
+    if [[ -f "$env_file" ]]; then
+        run_cmd rm -f "$env_file"
+        ok "Removed $env_file"
         if [[ "${REMOVE_ENV_BAK:-false}" == "true" ]]; then
-            if [[ -f ".env.bak" ]]; then
-                run_cmd rm -f .env.bak
-                ok "Removed .env.bak"
+            if [[ -f "$env_file.bak" ]]; then
+                run_cmd rm -f "$env_file.bak"
+                ok "Removed $env_file.bak"
             fi
         else
-            if [[ -f ".env.bak" ]]; then
-                info "Kept .env.bak (use --remove-env-bak to delete it)."
+            if [[ -f "$env_file.bak" ]]; then
+                info "Kept $env_file.bak (use --remove-env-bak to delete it)."
             fi
         fi
     fi
@@ -314,7 +366,7 @@ removal_report() {
     fi
 
     # .env
-    if [[ -f ".env.bak" ]]; then
+    if [[ -f "$INSTALL_ROOT/.env.bak" ]]; then
         echo "  │  .env.bak:         kept for reference            │"
     fi
 

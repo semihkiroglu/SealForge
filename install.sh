@@ -130,14 +130,55 @@ check_compose() {
 # LOW tier: download the SHA-256 manifest for the release bundle and
 # verify every file in the staging directory against it.
 #
-# MEDIUM tier hook: set SEALFORGE_PUBKEY to a minisign/cosign public key
-# path, and implement VERIFY_SIGNATURE to check the manifest signature
+# MEDIUM tier hook: set SEALFORGE_PUBKEY to a minisign public key
+# path, and VERIFY_SIGNATURE will check the manifest signature
 # before trusting its contents.
+#
+# HIGH tier hook (future): SEALFORGE_COSIGN_PUBKEY for cosign verification.
 VERIFY_SIGNATURE() {
-    # Placeholder for MEDIUM tier (minisign/cosign).
-    # When SEALFORGE_PUBKEY is set, verify "$1" (the manifest file) is
-    # signed by that key. Exit nonzero on verification failure.
-    return 0
+    local manifest_file="$1"
+
+    # MEDIUM tier — minisign verification
+    if [[ -z "${SEALFORGE_PUBKEY:-}" ]]; then
+        # LOW tier: no signature check — only SHA-256 manifest
+        return 0
+    fi
+
+    # Pubkey is set — verification is MANDATORY. Fail on any issue.
+    if ! command -v minisign >/dev/null 2>&1; then
+        err "SEALFORGE_PUBKEY is set but minisign is not installed.
+  Install minisign: https://jedisct1.github.io/minisign/"
+    fi
+
+    if [[ ! -f "$SEALFORGE_PUBKEY" ]]; then
+        err "SEALFORGE_PUBKEY file not found: $SEALFORGE_PUBKEY
+  The public key is required for signature verification."
+    fi
+
+    # The signature file is expected alongside the manifest
+    local sig_file="${manifest_file}.minisig"
+    if [[ ! -f "$sig_file" ]]; then
+        err "Manifest signature file not found: $sig_file
+  Expected a minisign signature alongside the manifest."
+    fi
+
+    # Run minisign verification — fail on any non-zero exit
+    if minisign -V -x "$sig_file" -p "$SEALFORGE_PUBKEY" -m "$manifest_file" 2>&1; then
+        return 0
+    else
+        err "Manifest signature verification FAILED — the manifest may have been tampered with."
+    fi
+}
+
+# Verify manifest signature BEFORE downloading any artifacts (F2/F3 fix).
+# This catches tampered manifests before any artifact is fetched.
+verify_manifest_signature() {
+    local manifest_file="$1"
+
+    if [[ -n "${SEALFORGE_PUBKEY:-}" ]]; then
+        VERIFY_SIGNATURE "$manifest_file" || err "Manifest signature verification FAILED"
+        ok "Manifest signature verified."
+    fi
 }
 
 verify_manifest() {
@@ -146,11 +187,8 @@ verify_manifest() {
 
     info "Verifying bundle integrity (SHA-256 manifest) ..."
 
-    # MEDIUM tier hook — signature verification
-    if [[ -n "${SEALFORGE_PUBKEY:-}" ]]; then
-        VERIFY_SIGNATURE "$manifest_file" || err "Manifest signature verification FAILED"
-        ok "Manifest signature verified."
-    fi
+    # Signature verification is done BEFORE download via verify_manifest_signature.
+    # Here we only verify file hashes against the manifest.
 
     # Verify every file in staging_dir against the manifest
     local failures=0
@@ -184,42 +222,75 @@ verify_manifest() {
 
 download_bundle() {
     local staging_dir="$1"
-    local version="${SEALFORGE_VERSION:-main}"
+    local version="${SEALFORGE_VERSION:-v1.0.0-beta.3}"
 
     info "Downloading SealForge release bundle (version: $version) ..."
 
-    # Manifest
+    # Download manifest
     local manifest_url="https://raw.githubusercontent.com/semihkiroglu/SealForge/${version}/install-manifest.sha256"
     local manifest_file="$staging_dir/install-manifest.sha256"
 
     if ! curl -fsSL --max-time 60 -o "$manifest_file" "$manifest_url"; then
-        err "Failed to download manifest from $manifest_url"
+        err "Failed to download manifest from $manifest_url
+  For private repositories, set GITHUB_TOKEN and use the API:
+    curl -H 'Authorization: token \$GITHUB_TOKEN' -o install-manifest.sha256 \\
+      https://api.github.com/repos/semihkiroglu/SealForge/contents/install-manifest.sha256?ref=${version}"
     fi
 
-    # Download each file listed in the manifest into staging_dir,
-    # preserving relative paths
-    local base_url="https://raw.githubusercontent.com/semihkiroglu/SealForge/${version}"
+    # Verify manifest signature if pubkey is set (MEDIUM tier)
+    verify_manifest_signature "$manifest_file"
 
-    while IFS='  ' read -r digest filepath; do
-        [[ -z "$digest" || -z "$filepath" ]] && continue
-        filepath="${filepath#./}"
-        local dest="$staging_dir/$filepath"
-        mkdir -p "$(dirname "$dest")"
-        if ! curl -fsSL --max-time 30 -o "$dest" "${base_url}/${filepath}"; then
-            err "Failed to download: ${base_url}/${filepath}"
-        fi
-    done < "$manifest_file"
+    # Download release tarball — primary artifact (F2 fix)
+    local tarball_name="sealforge-${version}.tar.gz"
+    local tarball_url="https://raw.githubusercontent.com/semihkiroglu/SealForge/${version}/${tarball_name}"
+    local tarball_file="$staging_dir/${tarball_name}"
 
-    ok "Bundle downloaded to $staging_dir"
+    info "Downloading release tarball: $tarball_name ..."
+    if ! curl -fsSL --max-time 300 -o "$tarball_file" "$tarball_url"; then
+        err "Failed to download release tarball from $tarball_url
+  The release tarball is required. For private repositories, use GITHUB_TOKEN or
+  download the tarball manually from the GitHub releases page.
+  For local development, use: bash install.sh --local /path/to/repo"
+    fi
 
-    # Verify
+    # Verify tarball hash against manifest
+    local expected_hash
+    expected_hash="$(grep -E "[0-9a-f]{64}  ${tarball_name}$" "$manifest_file" | awk '{print $1}' || true)"
+    if [[ -z "$expected_hash" ]]; then
+        err "Tarball hash not found in manifest for $tarball_name"
+    fi
+
+    local actual_hash
+    actual_hash="$(sha256sum "$tarball_file" | awk '{print $1}')"
+    if [[ "$actual_hash" != "$expected_hash" ]]; then
+        err "Tarball hash mismatch:
+  expected: $expected_hash
+  actual:   $actual_hash
+  The release tarball may have been tampered with or corrupted."
+    fi
+
+    ok "Tarball hash verified: ${actual_hash:0:16}..."
+
+    # Extract tarball into staging directory
+    info "Extracting release tarball ..."
+    if ! tar -xzf "$tarball_file" -C "$staging_dir"; then
+        err "Failed to extract release tarball."
+    fi
+
+    # Verify key files after extraction (secondary integrity check)
     verify_manifest "$manifest_file" "$staging_dir"
+
+    # Clean up tarball to save space
+    rm -f "$tarball_file"
+
+    ok "Bundle downloaded and verified in $staging_dir"
 }
 
 # --- .env safe updater (Finding 2 fix) ---------------------------------
 
 # Validate a single env value — field-specific rules.
 # All fields reject CR, LF, and other control characters.
+# Key names match actual .env variable names (F4 fix).
 validate_env_value() {
     local field="$1"
     local value="$2"
@@ -230,25 +301,25 @@ validate_env_value() {
     fi
 
     case "$field" in
-        thumbprint)
+        WORKER_CERT_THUMBPRINT)
             # Must be exactly 40 hex characters
             if [[ ! "$value" =~ ^[0-9a-fA-F]{40}$ ]]; then
                 err "Certificate thumbprint must be exactly 40 hex characters (got: '$value')"
             fi
             ;;
-        slot)
+        PKCS11_SLOT)
             # Numeric slot ID (0-9999) or empty
             if [[ -n "$value" && ! "$value" =~ ^[0-9]{1,4}$ ]]; then
                 err "PKCS#11 slot must be a numeric ID 0-9999 (got: '$value')"
             fi
             ;;
-        module|extra_libs)
+        PKCS11_MODULE|PKCS11_EXTRA_LIBS)
             # Absolute container paths — allow alphanumeric, /, ., -, _, comma (for libs)
             if [[ ! "$value" =~ ^/[a-zA-Z0-9/._,\ -]+$ ]]; then
                 err "$field: must be an absolute container path (got: '$value')"
             fi
             ;;
-        cert_label)
+        WORKER_CERT_LABEL)
             # Free-form but no control characters (already checked above)
             ;;
         *)
@@ -337,6 +408,8 @@ safe_env_write() {
 # --- env config (interactive) -----------------------------------------
 
 prompt_env_config() {
+    local staging_dir="$1"
+
     if [[ "${YES_MODE:-false}" == "true" ]]; then
         info "Non-interactive mode — skipping env-based token configuration."
         return 0
@@ -371,12 +444,13 @@ prompt_env_config() {
     if [[ -n "$slot" || -n "$cert_label" || -n "$thumbprint" || -n "$extra_libs" || -n "$vendor_module" ]]; then
         echo ""
         info "Writing token configuration to .env ..."
+        local env_file="$staging_dir/.env"
 
-        [[ -n "$slot" ]]          && safe_env_write ".env" "PKCS11_SLOT" "$slot"
-        [[ -n "$cert_label" ]]    && safe_env_write ".env" "WORKER_CERT_LABEL" "$cert_label"
-        [[ -n "$thumbprint" ]]    && safe_env_write ".env" "WORKER_CERT_THUMBPRINT" "$thumbprint"
-        [[ -n "$extra_libs" ]]    && safe_env_write ".env" "PKCS11_EXTRA_LIBS" "$extra_libs"
-        [[ -n "$vendor_module" ]] && safe_env_write ".env" "PKCS11_MODULE" "$vendor_module"
+        [[ -n "$slot" ]]          && safe_env_write "$env_file" "PKCS11_SLOT" "$slot"
+        [[ -n "$cert_label" ]]    && safe_env_write "$env_file" "WORKER_CERT_LABEL" "$cert_label"
+        [[ -n "$thumbprint" ]]    && safe_env_write "$env_file" "WORKER_CERT_THUMBPRINT" "$thumbprint"
+        [[ -n "$extra_libs" ]]    && safe_env_write "$env_file" "PKCS11_EXTRA_LIBS" "$extra_libs"
+        [[ -n "$vendor_module" ]] && safe_env_write "$env_file" "PKCS11_MODULE" "$vendor_module"
 
         ok "Token configuration written."
     else
@@ -388,16 +462,17 @@ prompt_env_config() {
 
 setup_env_file() {
     local staging_dir="$1"
+    local env_file="$staging_dir/.env"
 
-    if [[ -f .env ]]; then
-        info ".env already exists — will not overwrite."
+    if [[ -f "$env_file" ]]; then
+        info ".env already exists at $staging_dir — will not overwrite."
         # Check permissions on existing .env
         local perms
-        perms="$(stat -c '%a' .env 2>/dev/null || echo '000')"
+        perms="$(stat -c '%a' "$env_file" 2>/dev/null || echo '000')"
         if [[ "$perms" != "600" ]]; then
             warn "Existing .env has permissions $perms (should be 600)."
             info "Fixing permissions ..."
-            run_cmd chmod 600 .env
+            run_cmd chmod 600 "$env_file"
         fi
         return 0
     fi
@@ -407,7 +482,7 @@ setup_env_file() {
         err ".env.example not found in staging directory. The release bundle may be incomplete."
     fi
 
-    run_cmd install -m 600 "$env_example" .env
+    run_cmd install -m 600 "$env_example" "$env_file"
     ok "Created .env from .env.example (permissions: 600)"
     dim "  INTERNAL_API_SECRET is auto-provisioned by sealforge-secret-init — no manual setup needed."
 }
@@ -519,27 +594,40 @@ run_usb_verification() {
 
     info "Verifying USB token detection ..."
 
+    # Resolve architecture-aware OpenSC path for context (F7 fix)
+    local opensc_path
+    opensc_path="$(discover_opensc_path)"
+    info "Architecture-aware OpenSC candidate: $opensc_path"
+
     local smoke_script="$staging_dir/tests/ci/smoke-test-usb-token.sh"
 
     if [[ -f "$smoke_script" ]]; then
         local smoke_rc=0
-        if bash "$smoke_script" 2>&1; then
-            smoke_rc=0
-        else
-            smoke_rc=$?
-        fi
+        local smoke_output
+        # Pipe through to capture output while still showing it
+        smoke_output="$(bash "$smoke_script" 2>&1)" || smoke_rc=$?
+        echo "$smoke_output"
 
-        if (( smoke_rc == 0 )); then
-            ok "USB token verification passed."
-        elif (( smoke_rc == 2 )); then
-            # Exit code 2 = no token present (advisory, not fatal)
-            warn "USB token verification: no token detected (advisory — not a hardening failure)."
-            dim "  No USB token may be attached. Run manually: bash $smoke_script"
-        else
-            # Exit code 1 = hardening contract violation (FATAL)
-            err "USB token verification FAILED — hardening contract violation detected.
+        case $smoke_rc in
+            0)
+                ok "USB token verification passed."
+                ;;
+            2)
+                # Exit code 2 = no token present (advisory, not fatal — F7 fix)
+                warn "USB token verification: no token detected (advisory — not a hardening failure)."
+                dim "  No USB token may be attached. Run manually: bash $smoke_script"
+                ;;
+            1)
+                # Exit code 1 = hardening contract violation (FATAL — F7 fix)
+                err "USB token verification FAILED — hardening contract violation (exit code 1).
   Check the output above. Run manually: bash $smoke_script"
-        fi
+                ;;
+            *)
+                # Unknown exit code = unexpected failure
+                err "USB token verification FAILED — unexpected exit code $smoke_rc.
+  Check the output above. Run manually: bash $smoke_script"
+                ;;
+        esac
     else
         dim "  smoke-test-usb-token.sh not found in bundle."
         dim "  Clone the repo and run: bash tests/ci/smoke-test-usb-token.sh"
@@ -585,6 +673,7 @@ health_check() {
 # --- existing install detection ----------------------------------------
 
 detect_existing() {
+    local staging_dir="$1"
     local has_web=false
     if ! dry_run && docker compose -p "$PROJECT_NAME" ps --format '{{.Service}}' 2>/dev/null | grep -q 'sealforge-web'; then
         has_web=true
@@ -595,8 +684,8 @@ detect_existing() {
         echo ""
     fi
 
-    if [[ -f .env ]]; then
-        info ".env already exists — will not overwrite."
+    if [[ -f "$staging_dir/.env" ]]; then
+        info ".env already exists at $staging_dir — will not overwrite."
     fi
 }
 
@@ -609,7 +698,8 @@ persist_install_state() {
         return 0
     fi
     run_sudo_cmd mkdir -p "$INSTALL_STATE_DIR"
-    # Write state with 0600 — contains no secrets but is sensitive
+    # Write state — contains no secrets but is operationally sensitive.
+    # Mode 0640: root:root owned, readable by docker group (F6 fix)
     run_sudo_cmd bash -c "cat > '$INSTALL_STATE_FILE'" <<EOF
 # SealForge install state — read by uninstaller
 PROJECT_NAME=$PROJECT_NAME
@@ -617,7 +707,7 @@ INSTALL_ROOT=$staging_dir
 INSTALL_VERSION=${SEALFORGE_VERSION:-unknown}
 INSTALL_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
-    run_sudo_cmd chmod 0600 "$INSTALL_STATE_FILE"
+    run_sudo_cmd chmod 0640 "$INSTALL_STATE_FILE"
     ok "Install state persisted to $INSTALL_STATE_FILE"
 }
 
@@ -652,14 +742,37 @@ main() {
         if [[ ! -d "$staging_dir/.git" ]]; then
             err "--local requires a git repository at $staging_dir"
         fi
-        if ! git -C "$staging_dir" diff-index --quiet HEAD -- 2>/dev/null; then
-            err "--local checkout has uncommitted changes. Commit or stash them first."
+
+        # Verify this is a git worktree (supports detached worktrees)
+        if ! git -C "$staging_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            err "--local: $staging_dir is not a valid git working tree."
         fi
+
+        # Check for any uncommitted or untracked changes (F5 fix)
+        local dirty
+        dirty="$(git -C "$staging_dir" status --porcelain --untracked-files=all 2>/dev/null || true)"
+        if [[ -n "$dirty" ]]; then
+            err "--local checkout is not clean. The following must be resolved first:
+
+$dirty
+
+  Commit, stash, or remove these changes before using --local."
+        fi
+
         local local_commit
         local_commit="$(git -C "$staging_dir" rev-parse HEAD 2>/dev/null || true)"
         if [[ -z "$local_commit" ]]; then
             err "--local: could not determine HEAD commit."
         fi
+
+        # If SEALFORGE_VERSION is a full commit hash, verify HEAD matches (F5 fix)
+        if [[ -n "${SEALFORGE_VERSION:-}" && "${SEALFORGE_VERSION}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            if [[ "$local_commit" != "$SEALFORGE_VERSION" ]]; then
+                err "--local: HEAD commit ($local_commit) does not match expected SEALFORGE_VERSION ($SEALFORGE_VERSION).
+  Checkout the expected commit or unset SEALFORGE_VERSION."
+            fi
+        fi
+
         ok "Local checkout mode — commit: ${local_commit:0:12}"
         dim "  Directory: $staging_dir"
     else
@@ -670,7 +783,7 @@ main() {
     fi
 
     # ---- detect existing ----
-    detect_existing
+    detect_existing "$staging_dir"
 
     # ---- .env ----
     setup_env_file "$staging_dir"
@@ -697,7 +810,7 @@ main() {
     fi
 
     # ---- env-based token config ----
-    prompt_env_config
+    prompt_env_config "$staging_dir"
 
     # ---- docker compose up ----
     echo ""
