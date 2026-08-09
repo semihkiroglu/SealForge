@@ -295,6 +295,34 @@
                 </MudItem>
 
                 <MudItem xs="12" sm="6" md="3">
+                    <MudPaper Class="@GetModulesCardClass()" Elevation="0"
+                              data-testid="health-card-pkcs11-modules">
+                        <div class="sf-health-card__body"
+                             @onclick="@(() => OpenModulesDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenModulesDialogAsync))"
+                             tabindex="0" role="button">
+                            <div class="sf-health-card__header">
+                                <div class="sf-health-card__title-group">
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Extension" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">PKCS#11 modules</span>
+                                </div>
+                                <MudChip T="string" Color="@GetModulesColor()" Size="Size.Small">
+                                    @GetModulesLabel()
+                                </MudChip>
+                            </div>
+                            <span class="sf-health-card__value">@GetModulesValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TokenEntry)
+                            </MudText>
+                            <div class="sf-health-card__updated">
+                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                                Updated @LastUpdatedLabel
+                            </div>
+                        </div>
+                    </MudPaper>
+                </MudItem>
+
+                <MudItem xs="12" sm="6" md="3">
                     <MudPaper Class="@GetCardClass(TrustBundleEntry)" Elevation="0"
                               data-testid="health-card-trust-bundle">
                         <div class="sf-health-card__body"
@@ -1333,6 +1361,114 @@
         return ready == true ? "Ready" : "Unavailable";
     }
 
+    // ── PKCS#11 modules helpers ─────────────────────────────
+    // Evaluated from the worker token-slots inventory only — never from the
+    // composite token entry status (same isolation as TSA and Tools above).
+
+    private bool HasModulesData() => GetDataValue(TokenEntry?.Data, "loadedLibraries") is not null;
+
+    private IReadOnlyList<ModuleLibraryDetail> GetModules()
+    {
+        var value = GetDataValue(TokenEntry?.Data, "loadedLibraries");
+        if (value is JsonElement json && json.ValueKind == JsonValueKind.Array)
+            return GetModules(json.EnumerateArray().Cast<object>());
+        if (value is not IEnumerable enumerable || value is string)
+            return [];
+        return GetModules(enumerable.Cast<object>());
+    }
+
+    private static IReadOnlyList<ModuleLibraryDetail> GetModules(IEnumerable<object> values)
+    {
+        var result = new List<ModuleLibraryDetail>();
+        foreach (var value in values)
+        {
+            var data = GetDataDictionary(value);
+            if (data is null)
+                continue;
+
+            result.Add(new ModuleLibraryDetail(
+                GetOptionalDataString(data, "path") ?? "Unknown module path",
+                GetOptionalDataString(data, "status") ?? string.Empty,
+                GetOptionalDataString(data, "failureCode") ?? string.Empty,
+                GetOptionalDataString(data, "reason") ?? string.Empty));
+        }
+
+        return result;
+    }
+
+    private string GetModulesValue()
+    {
+        if (!HasModulesData())
+            return "Unavailable";
+
+        var loaded = GetModules().Count(module =>
+            string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        return loaded > 0 ? $"{loaded} loaded" : "None loaded";
+    }
+
+    private string GetModulesLabel()
+    {
+        if (!HasModulesData())
+            return "Unavailable";
+
+        var modules = GetModules();
+        var failed = modules.Count(module =>
+            !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        return failed == 0 ? "Healthy" : $"{failed} failed";
+    }
+
+    private Color GetModulesColor()
+    {
+        if (!HasModulesData())
+            return Color.Warning;
+
+        var modules = GetModules();
+        var failed = modules.Count(module =>
+            !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        if (failed == 0)
+            return Color.Success;
+        return failed == modules.Count ? Color.Error : Color.Warning;
+    }
+
+    private string GetModulesCardClass()
+    {
+        if (!HasModulesData())
+            return "sf-health-card sf-health-card--degraded";
+
+        var modules = GetModules();
+        var failed = modules.Count(module =>
+            !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        if (failed == 0)
+            return "sf-health-card sf-health-card--healthy";
+        return failed == modules.Count
+            ? "sf-health-card sf-health-card--unhealthy"
+            : "sf-health-card sf-health-card--degraded";
+    }
+
+    private static string GetModuleStatusLabel(string status) => status switch
+    {
+        nameof(Pkcs11LibraryLoadStatus.Loaded) => "Loaded",
+        nameof(Pkcs11LibraryLoadStatus.LoadFailed) => "Load failed",
+        nameof(Pkcs11LibraryLoadStatus.Missing) => "Missing",
+        nameof(Pkcs11LibraryLoadStatus.ArchitectureMismatch) => "Architecture mismatch",
+        _ => string.IsNullOrWhiteSpace(status) ? "Not reported" : status
+    };
+
+    private static Color GetModuleStatusColor(string status) => status switch
+    {
+        nameof(Pkcs11LibraryLoadStatus.Loaded) => Color.Success,
+        nameof(Pkcs11LibraryLoadStatus.Missing) => Color.Warning,
+        nameof(Pkcs11LibraryLoadStatus.ArchitectureMismatch) => Color.Warning,
+        nameof(Pkcs11LibraryLoadStatus.LoadFailed) => Color.Error,
+        _ => Color.Default
+    };
+
+    private string GetPcscDiagnosticLabel()
+    {
+        var diagnostic = GetDataString(TokenEntry, "pcscDiagnostic");
+        return string.IsNullOrWhiteSpace(diagnostic) ? "Not reported" : diagnostic;
+    }
+
     // ── Token dialog handlers ───────────────────────────────
 
     private async Task OpenTokenDialogAsync()
@@ -1443,6 +1579,43 @@
         await ShowCardDetailsDialogAsync(
             "Signing tools", "tools", TokenEntry, details,
             statusLabel: GetToolsLabel(), statusColor: GetToolsColor());
+    }
+
+    private async Task OpenModulesDialogAsync()
+    {
+        var details = new List<DetailItem>();
+
+        foreach (var module in GetModules())
+        {
+            var loaded = string.Equals(
+                module.Status,
+                nameof(Pkcs11LibraryLoadStatus.Loaded),
+                StringComparison.Ordinal);
+
+            details.Add(new DetailItem("Module path", module.Path, ValueIsCode: true));
+            details.Add(new DetailItem(
+                "Load status",
+                GetModuleStatusLabel(module.Status),
+                ValueColor: GetModuleStatusColor(module.Status)));
+
+            if (!loaded)
+            {
+                details.Add(new DetailItem(
+                    "Failure code",
+                    string.IsNullOrWhiteSpace(module.FailureCode) ? "Not reported" : module.FailureCode,
+                    string.IsNullOrWhiteSpace(module.Reason) ? null : module.Reason));
+            }
+        }
+
+        details.Add(new DetailItem("PC/SC diagnostic", GetPcscDiagnosticLabel()));
+
+        await ShowCardDetailsDialogAsync(
+            "PKCS#11 modules",
+            "modules",
+            TokenEntry,
+            details,
+            statusLabel: GetModulesLabel(),
+            statusColor: GetModulesColor());
     }
 
     private async Task OpenTrustBundleDialogAsync()

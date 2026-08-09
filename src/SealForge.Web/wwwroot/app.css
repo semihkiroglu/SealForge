@@ -745,6 +745,30 @@ html[data-theme-mode="light"] {
     text-overflow: ellipsis;
 }
 
+.sf-health-detail-code {
+    display: block;
+    margin-top: 0.15rem;
+    overflow: hidden;
+    color: var(--sf-text);
+    font-family: var(--mud-typography-monospace-family, ui-monospace, "Cascadia Mono", "Consolas", monospace);
+    font-size: 0.78rem;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    word-break: break-all;
+}
+
+.sf-health-detail-value--success {
+    color: var(--mud-palette-success) !important;
+}
+
+.sf-health-detail-value--warning {
+    color: var(--mud-palette-warning) !important;
+}
+
+.sf-health-detail-value--error {
+    color: var(--mud-palette-error) !important;
+}
+
 .sf-health-detail-grid--full {
     grid-column: 1 / -1;
 }

@@ -1,0 +1,283 @@
+using Bunit;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Web.HealthChecks;
+using SealForge.Web.Services;
+using System.Net;
+using System.Net.Http.Json;
+using HealthPage = SealForge.Web.Components.Pages.Admin.Health.Index;
+
+namespace SealForge.Tests;
+
+/// <summary>
+/// UI contract for the Health page "PKCS#11 modules" card — value, chip
+/// label/color, and card class derived from the worker token-slots inventory.
+/// </summary>
+public sealed class HealthPkcs11ModulesUiContractTests
+{
+    [Fact]
+    public async Task Pkcs11ModulesCard_TwoLoaded_ShowsGreenHealthy()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken(),
+            new TokenSlotsResponse(
+                Tokens: [],
+                LoadedLibraries:
+                [
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/opensc-pkcs11.so",
+                        Pkcs11LibraryLoadStatus.Loaded,
+                        null,
+                        null),
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/softhsm2.so",
+                        Pkcs11LibraryLoadStatus.Loaded,
+                        null,
+                        null)
+                ],
+                CheckedAtUtc: DateTimeOffset.UtcNow,
+                PcscDiagnostic: PcscDiagnosticStatus.Reachable));
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
+        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+
+        Assert.Contains("2 loaded", card.TextContent);
+        Assert.Contains("Healthy", card.TextContent);
+        Assert.Contains("mud-chip-color-success", card.InnerHtml);
+        Assert.Contains("sf-health-card--healthy", card.ClassName);
+    }
+
+    [Fact]
+    public async Task Pkcs11ModulesCard_OneLoadedOneFailed_ShowsWarningFailed()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken(),
+            new TokenSlotsResponse(
+                Tokens: [],
+                LoadedLibraries:
+                [
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/opensc-pkcs11.so",
+                        Pkcs11LibraryLoadStatus.Loaded,
+                        null,
+                        null),
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/broken.so",
+                        Pkcs11LibraryLoadStatus.LoadFailed,
+                        Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                        "PKCS#11 module initialization failed.")
+                ],
+                CheckedAtUtc: DateTimeOffset.UtcNow,
+                PcscDiagnostic: PcscDiagnosticStatus.Reachable));
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
+        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+
+        Assert.Contains("1 loaded", card.TextContent);
+        Assert.Contains("1 failed", card.TextContent);
+        Assert.Contains("mud-chip-color-warning", card.InnerHtml);
+        Assert.Contains("sf-health-card--degraded", card.ClassName);
+    }
+
+    [Fact]
+    public async Task Pkcs11ModulesCard_AllFailed_ShowsErrorFailed()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken(),
+            new TokenSlotsResponse(
+                Tokens: [],
+                LoadedLibraries:
+                [
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/broken.so",
+                        Pkcs11LibraryLoadStatus.LoadFailed,
+                        Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                        "PKCS#11 module initialization failed."),
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/missing.so",
+                        Pkcs11LibraryLoadStatus.Missing,
+                        Pkcs11ModuleFailureCode.FileNotFound,
+                        "PKCS#11 module not found.")
+                ],
+                CheckedAtUtc: DateTimeOffset.UtcNow,
+                PcscDiagnostic: PcscDiagnosticStatus.NotConfigured));
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
+        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+
+        Assert.Contains("None loaded", card.TextContent);
+        Assert.Contains("2 failed", card.TextContent);
+        Assert.Contains("mud-chip-color-error", card.InnerHtml);
+        Assert.Contains("sf-health-card--unhealthy", card.ClassName);
+    }
+
+    [Fact]
+    public async Task Pkcs11ModulesCard_TokenSlotsUnavailable_ShowsUnavailable()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken(),
+            slots: null,
+            slotsStatus: HttpStatusCode.ServiceUnavailable);
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
+        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+
+        Assert.Contains("Unavailable", card.TextContent);
+        Assert.Contains("mud-chip-color-warning", card.InnerHtml);
+        Assert.Contains("sf-health-card--degraded", card.ClassName);
+    }
+
+    [Fact]
+    public async Task Pkcs11ModulesCard_DialogListsEveryModuleAndPcscDiagnostic()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken(),
+            new TokenSlotsResponse(
+                Tokens: [],
+                LoadedLibraries:
+                [
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/opensc-pkcs11.so",
+                        Pkcs11LibraryLoadStatus.Loaded,
+                        null,
+                        null),
+                    new Pkcs11LibraryInventory(
+                        "/usr/lib/pkcs11/broken.so",
+                        Pkcs11LibraryLoadStatus.LoadFailed,
+                        Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                        "PKCS#11 module initialization failed.")
+                ],
+                CheckedAtUtc: DateTimeOffset.UtcNow,
+                PcscDiagnostic: PcscDiagnosticStatus.Reachable));
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var provider = context.Render<MudBlazor.MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
+
+        await cut.Find("[data-testid='health-card-pkcs11-modules'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() => Assert.Contains("PKCS#11 modules", provider.Markup));
+
+        // Every module is listed with path, status and failure detail.
+        Assert.Contains("/usr/lib/pkcs11/opensc-pkcs11.so", provider.Markup);
+        Assert.Contains("Loaded", provider.Markup);
+        Assert.Contains("/usr/lib/pkcs11/broken.so", provider.Markup);
+        Assert.Contains("Load failed", provider.Markup);
+        Assert.Contains("UnknownLoadFailure", provider.Markup);
+        Assert.Contains("PKCS#11 module initialization failed.", provider.Markup);
+
+        // PC/SC diagnostic row from the same response.
+        Assert.Contains("PC/SC diagnostic", provider.Markup);
+        Assert.Contains("Reachable", provider.Markup);
+    }
+
+    private static BunitContext CreateHealthPageContext(HealthSnapshotService snapshotService)
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.AddLogging();
+        context.Services.AddSingleton(snapshotService);
+        context.Services.AddSingleton<IHealthWarningService>(new UiHealthWarningService());
+        context.Services.AddSingleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService());
+        return context;
+    }
+
+    private static async Task<HealthSnapshotService> CreateSnapshotServiceAsync(
+        HardwareTokenStatusResponse status,
+        TokenSlotsResponse? slots,
+        HttpStatusCode slotsStatus = HttpStatusCode.OK)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build());
+        services.AddHttpClient("WorkerTokenHealth")
+            .ConfigurePrimaryHttpMessageHandler(() => new StatusSlotsHandler(status, slots, slotsStatus));
+        services.AddHealthChecks()
+            .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded);
+
+        var provider = services.BuildServiceProvider();
+        var snapshotService = new HealthSnapshotService(
+            provider.GetRequiredService<HealthCheckService>(),
+            provider.GetRequiredService<ILogger<HealthSnapshotService>>());
+        await snapshotService.RefreshNowAsync(CancellationToken.None);
+        return snapshotService;
+    }
+
+    private sealed class StatusSlotsHandler : HttpMessageHandler
+    {
+        private readonly HardwareTokenStatusResponse _status;
+        private readonly TokenSlotsResponse? _slots;
+        private readonly HttpStatusCode _slotsStatus;
+
+        public StatusSlotsHandler(
+            HardwareTokenStatusResponse status,
+            TokenSlotsResponse? slots,
+            HttpStatusCode slotsStatus = HttpStatusCode.OK)
+        {
+            _status = status;
+            _slots = slots;
+            _slotsStatus = slotsStatus;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/token-slots")
+            {
+                if (_slots is null)
+                {
+                    return Task.FromResult(new HttpResponseMessage(_slotsStatus));
+                }
+
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(_slots)
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(_status)
+            });
+        }
+    }
+
+    private sealed class UiHealthWarningService : IHealthWarningService
+    {
+        public Task<List<HealthWarning>> GetWarningsAsync() => Task.FromResult(new List<HealthWarning>());
+    }
+
+    private sealed class UiTlsCertificateMetadataService : ITlsCertificateMetadataService
+    {
+        public void Observe(TlsCertificateMetadata metadata)
+        {
+        }
+
+        public TlsCertificateMetadataStatus GetStatus() => new() { BlockerMessage = null };
+    }
+}
