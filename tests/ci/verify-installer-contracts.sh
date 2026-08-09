@@ -310,7 +310,7 @@ pass "no-TTY local installer path accepted with --no-usb"
 
 # only the CLI dispatcher disabled and an isolated non-temporary release root.
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$STATE_DIR/install-state" \
 bash -s -- "$ROOT" "$SOURCE_DIR" "$ARTIFACT_SHA256" <<'BASH'
@@ -383,12 +383,30 @@ pass "same-artifact reinstall atomically carries new .env token value to target"
 printf 'production installer functions passed: root=%s\n' "$DEPLOYMENT_ROOT"
 BASH
 
-root_dir="$RELEASE_ROOT/releases/$ARTIFACT_SHA256"
+root_dir="$RELEASE_ROOT/parent-a/parent-b/releases/$ARTIFACT_SHA256"
 state_file="$STATE_DIR/install-state"
 [[ -d "$root_dir" ]] || fail "persistent release root was not created"
 [[ "$(stat -c '%u' "$root_dir")" == 0 ]] || fail "persistent release root is not root-owned"
 [[ "$(stat -c '%a' "$root_dir")" =~ ^[0-7]+$ ]] || fail "persistent release mode unreadable"
 [[ $((8#$(stat -c '%a' "$root_dir") & 0022)) -eq 0 ]] || fail "persistent release root is group/other writable"
+for intermediate_parent in \
+    "$RELEASE_ROOT" \
+    "$RELEASE_ROOT/parent-a" \
+    "$RELEASE_ROOT/parent-a/parent-b"; do
+    [[ -d "$intermediate_parent" ]] || fail "intermediate release parent was not created: $intermediate_parent"
+    [[ "$(stat -c '%u' "$intermediate_parent")" == "0" ]] \
+        || fail "intermediate release parent is not root-owned: $intermediate_parent"
+    [[ "$(stat -c '%a' "$intermediate_parent")" == "750" ]] \
+        || fail "intermediate release parent mode is not 0750: $intermediate_parent"
+    if getent group docker >/dev/null 2>&1; then
+        [[ "$(stat -c '%G' "$intermediate_parent")" == "docker" ]] \
+            || fail "intermediate release parent is not docker-group traversable: $intermediate_parent"
+    else
+        [[ "$(stat -c '%g' "$intermediate_parent")" == "0" ]] \
+            || fail "intermediate release parent group is not root-owned: $intermediate_parent"
+    fi
+done
+pass "intermediate release parents are root-owned, mode 0750, and docker-group traversable"
 [[ "$(stat -c '%a' "$state_file")" == 644 ]] || fail "install state is not mode 0644"
 state_probe="$(sudo -u nobody python3 -c 'from pathlib import Path; print(Path(__import__("sys").argv[1]).read_text().splitlines()[0])' "$state_file")"
 [[ "$state_probe" == "# SealForge install state"* ]] || fail "non-root state read probe failed"
@@ -409,7 +427,7 @@ DOCKER
 chmod 0755 "$dryrun_fake_bin/docker"
 PATH="$dryrun_fake_bin:$PATH" \
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash "$ROOT/uninstall.sh" --dry-run --yes >/dev/null
@@ -431,7 +449,7 @@ fake_sudo_marker="$SOURCE_DIR/fake-sudo-marker"
 set +e
 PATH="$fake_sudo_dir:$PATH" FAKE_SUDO_MARKER="$fake_sudo_marker" \
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash -s -- "$ROOT" <<'BASH'
@@ -449,7 +467,7 @@ pass "mutable helper digest mismatch rejected before sudo"
 # Uninstaller source-only path: parse state without sourcing it, then verify the
 # release-root digest contract before any Compose/helper operation.
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash -s -- "$ROOT" "$root_dir" "$ARTIFACT_SHA256" <<'BASH'
@@ -497,7 +515,7 @@ DOCKER
 chmod 0755 "$volume_bin/docker"
 PATH="$volume_bin:$PATH" VOLUME_MARKER="$volume_marker" \
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash -s -- "$ROOT" <<'BASH'
@@ -540,7 +558,7 @@ for mode in verifier-fail stale; do
     set +e
     PATH="$fake_bin:$PATH" FAKE_DOCKER_MODE="$mode" \
     SEALFORGE_SOURCE_ONLY=true \
-    SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+    SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
     SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
     SEALFORGE_INSTALL_STATE_FILE="$state_file" \
     bash -s -- "$ROOT" <<'BASH'
@@ -558,7 +576,7 @@ done
 set +e
 PATH="$fake_bin:$PATH" FAKE_DOCKER_MODE=down-fail \
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash -s -- "$ROOT" <<'BASH'
@@ -665,7 +683,7 @@ pass "VERIFY_SIGNATURE missing-key rejection (rc=$signature_rc)"
 # not merely a descendant-path check.
 set +e
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$root_dir" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash -s -- "$ROOT" "$root_dir" <<'BASH'
@@ -684,7 +702,7 @@ pass "state-dir equality boundary rejected before backup creation (rc=$equality_
 # Real uninstall lifecycle proof: the backup survives removal of the release
 # root and is removed only by --remove-env-bak.
 SEALFORGE_SOURCE_ONLY=true \
-SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/releases" \
+SEALFORGE_RELEASE_ROOT="$RELEASE_ROOT/parent-a/parent-b/releases" \
 SEALFORGE_INSTALL_STATE_DIR="$STATE_DIR" \
 SEALFORGE_INSTALL_STATE_FILE="$state_file" \
 bash -s -- "$ROOT" <<'BASH'

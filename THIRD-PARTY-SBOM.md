@@ -183,5 +183,6 @@ copied into every image under /usr/share/doc/sealforge/.
 - Runtime dependencies listed above may have their own transitive
   dependencies not explicitly enumerated here. See individual component
   documentation for complete dependency trees.
-- For automated SPDX JSON SBOMs per image, see the docker-hub-publish
-  workflow (syft step).
+- SPDX JSON SBOMs for published images are generated and retained by the
+  offline release operator from the authenticated image digests. The
+  GitHub Docker Hub notice workflow is not an SBOM or publication authority.

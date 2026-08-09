@@ -75,6 +75,52 @@ A suspected bootstrap or signing-key compromise is fail-closed: stop release
 publication, revoke the affected fingerprint in the external register, publish
 an incident record, and issue a new release with a newly generated key.
 
+## Offline Docker image publication and release register
+
+Docker Hub image publication follows the same separately controlled boundary as
+signed release publication. No GitHub workflow builds, logs in, or pushes an
+image. The operator uses a controlled machine, after the local verification
+suite passes, and keeps the registry credential outside the repository and
+GitHub Actions.
+
+The current `v1.0.0-beta.5` image contract supports **linux/arm64 only**. Do
+not publish or document `linux/amd64` support until an amd64 manifest has been
+built, pushed, and independently verified.
+
+```bash
+# Authenticate interactively or through the operator's credential helper.
+docker login docker.io
+
+VERSION=v1.0.0-beta.5
+REPOSITORY=docker.io/semihkiroglu/sealforge
+
+# Build and publish the three components from the clean, verified release tree.
+docker buildx build --platform linux/arm64 \
+  --file deploy/docker/web/Dockerfile \
+  --tag "${REPOSITORY}:web-${VERSION}" --push .
+docker buildx build --platform linux/arm64 \
+  --file deploy/docker/worker/Dockerfile \
+  --tag "${REPOSITORY}:worker-jsign-${VERSION}" --push .
+docker buildx build --platform linux/arm64 \
+  --file deploy/nginx/Dockerfile \
+  --tag "${REPOSITORY}:nginx-${VERSION}" --push .
+
+# Inspect each published image while authenticated. Record the exact index
+# digest and the listed linux/arm64 platform in the protected release register.
+for component in web worker-jsign nginx; do
+  docker buildx imagetools inspect "${REPOSITORY}:${component}-${VERSION}"
+done
+```
+
+The protected release register must bind the release tag and commit to these
+three image index digests, their observed platform set, and the private
+registry authentication requirement. Deployment exports those register values
+as `SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST`, and
+`SEALFORGE_NGINX_IMAGE_DIGEST`; `deploy/scripts/verify-production-images.sh`
+then verifies the exact digest and linux/arm64 manifest before Compose runs.
+The repository deliberately does not contain live registry credentials or
+invented digest values.
+
 ## Local/offline release publication
 
 Release signing and publication are deliberately outside GitHub Actions. No

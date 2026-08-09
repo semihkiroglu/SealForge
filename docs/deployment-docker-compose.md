@@ -10,7 +10,7 @@ stack without it is intended for development and CI with a software token.
 | Path | Use case |
 |------|----------|
 | `docker-compose.yml` (base) | Development, testing, custom builds |
-| `docker-compose.prod.yml` (override) | Production — pre-built images from Docker Hub |
+| `docker-compose.prod.yml` (override) | Production — immutable pre-built Docker Hub image digests |
 | `docker-compose.usb.yml` (physical-token override) | Required least-privilege USB token passthrough via a dedicated pcscd sidecar |
 
 **Usage:**
@@ -22,7 +22,9 @@ docker compose up -d
 # Local validation with a physical USB token
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
-# Production with a physical USB token (required production path)
+# Production with a physical USB token after image-register preflight
+bash deploy/scripts/verify-production-images.sh
+# The script requires the three digest variables from the protected register.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
@@ -30,11 +32,11 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compos
 
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
-| `nginx` | Build (local) / `docker.io/semihkiroglu/sealforge:nginx-*` (production) | 443 (HTTPS) | TLS termination, routing to web |
-| `sealforge-web` | Build (local) / `docker.io/semihkiroglu/sealforge:web-*` (production) | none (internal) | REST API, Admin UI |
-| `sealforge-worker-ca-init` | Same worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
-| `sealforge-pcscd` | Same worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager; activated by the physical-token override |
-| `sealforge-worker-jsign` | Build (local) / `docker.io/semihkiroglu/sealforge:worker-jsign-*` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
+| `nginx` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS termination, routing to web |
+| `sealforge-web` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
+| `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
+| `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager; activated by the physical-token override |
+| `sealforge-worker-jsign` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<register-digest>` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
 ## Proxy Trust Boundary
@@ -45,7 +47,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Linux Docker Engine** 24+ on an x86_64 or arm64 host, and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The worker image and any user-supplied PKCS#11 module must match the host architecture; physical USB-token hotplug requires host systemd and udev.
+1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The signed local-build installer path supports x86_64 and arm64. The currently registered beta.5 pre-built production images support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
 2. **Physical USB security token** — required for production signing.
 3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
 4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
@@ -75,6 +77,8 @@ sealforge-deployment/
 ├── deploy/
 │   └── nginx/
 │       └── default.conf
+├── deploy/scripts/
+│   └── verify-production-images.sh  (authenticated immutable-image preflight)
 ├── pkcs11/
 │   └── your-module.so       (your PKCS#11 middleware — optional)
 ├── trust/
@@ -116,8 +120,12 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust
 
-# Docker Hub images (only used with docker-compose.prod.yml override)
-# SEALFORGE_IMAGE_TAG=v1.0.0-beta.3
+# Immutable Docker Hub production image contract (values come from the
+# protected release register; the preflight rejects missing or malformed values)
+# SEALFORGE_IMAGE_VERSION=v1.0.0-beta.5
+# SEALFORGE_WEB_IMAGE_DIGEST=<64 lowercase hex characters>
+# SEALFORGE_WORKER_IMAGE_DIGEST=<64 lowercase hex characters>
+# SEALFORGE_NGINX_IMAGE_DIGEST=<64 lowercase hex characters>
 ```
 
 > **PIN in production:** the production path stores only a
@@ -138,29 +146,45 @@ it is auto-provisioned by `sealforge-secret-init`.)
 
 Checklist before every production deploy:
 
-1. **No secret files to generate** — `INTERNAL_API_SECRET` and the
+1. **Verify the protected image register** — the repository does not contain
+   Docker Hub credentials or live digest values. On the operator-controlled
+   deployment host, authenticate without putting the token in a workflow or
+   command argument:
+   ```bash
+   docker login docker.io
+   export SEALFORGE_IMAGE_VERSION=v1.0.0-beta.5
+   export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest from the protected register>'
+   export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest from the protected register>'
+   export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
+   bash deploy/scripts/verify-production-images.sh
+   ```
+   The preflight verifies authenticated registry access, the exact digest, and
+   linux/arm64 availability. It rejects amd64 hosts for the current beta.5
+   register. Never replace a digest with a tag-only reference.
+2. **No secret files to generate** — `INTERNAL_API_SECRET` and the
    SecretProtector key are provisioned automatically by `sealforge-secret-init`
    on first start. For rotation/automation you may pin values before the first
    start (see [SecretProtector Key](#secretprotector-key)).
-2. **Set real DB credentials in `.env`** — never the dev defaults. Generate
+3. **Set real DB credentials in `.env`** — never the dev defaults. Generate
    strong random passwords:
    ```bash
    openssl rand -base64 24   # use for POSTGRES_PASSWORD and WORKER_DB_PASSWORD
    ```
    Both web and worker must agree on `WORKER_DB_PASSWORD` (the web creates
    the least-privilege `sealforge_worker` role on startup).
-3. **Verify the merged production model** (aborts if any secret is missing):
+4. **Verify the merged production model** (aborts if any image digest or
+   secret is missing):
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
    ```
-   Expected: exit code 0 with secrets set; non-zero with a
-   `required in production` interpolation error when unset/empty.
-4. **Back up the `app-secrets` volume** after first start — it holds
+   Expected: exit code 0 with register values and secrets set; non-zero with a
+   required interpolation error when any value is unset/empty.
+5. **Back up the `app-secrets` volume** after first start — it holds
    `INTERNAL_API_SECRET` and the SecretProtector key (see
    [SecretProtector Key](#secretprotector-key)).
-5. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
+6. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
    per [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
-6. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
 ## SecretProtector Key
 
@@ -244,7 +268,12 @@ curl -k https://localhost/health
 > Admin → Tokens. See [Local Development & Debugging](development.md)
 > for the SoftHSM token setup steps.
 
-### Production with a Physical USB Token (Docker Hub images)
+### Production with a Physical USB Token (operator-published immutable images)
+
+The repository intentionally does not publish Docker Hub images from GitHub
+Actions. The release operator builds and pushes images from a separately
+controlled machine, records each image index digest in the protected release
+register, and distributes the digest values with the deployment bundle.
 
 ```bash
 # 1. Clone deployment files
@@ -254,37 +283,61 @@ cd sealforge
 # 2. Prepare environment, secrets, middleware, and trust (same as above)
 #    Attach the physical token using the host procedure below.
 
-# 3. Set desired image tag (optional — defaults to v1.0.0-beta.3)
-export SEALFORGE_IMAGE_TAG=v1.0.0
+# 3. Authenticate to the private Docker Hub repository on the operator host.
+#    Do not put this credential in GitHub Actions or a command argument.
+docker login docker.io
 
-# 4. Start using pre-built Docker Hub images and USB-token passthrough
+# 4. Load the exact values from the protected release register.
+export SEALFORGE_IMAGE_VERSION=v1.0.0-beta.5
+export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest>'
+export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
+export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest>'
+
+# 5. Fail-closed authenticated digest and platform preflight.
+bash deploy/scripts/verify-production-images.sh
+
+# 6. Start using immutable image references and USB-token passthrough.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.usb.yml up -d
 
-# 5. Verify
+# 7. Verify
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.usb.yml ps
 tests/ci/smoke-test-usb-token.sh --prod
 curl -k https://localhost/health
 ```
 
-Available image tags on Docker Hub:
+Production image references are always of this form:
 
-| Image | Docker Hub repository |
-|-------|-----------------------|
-| `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-*` |
-| `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-*` |
-| `sealforge-nginx` | `docker.io/semihkiroglu/sealforge:nginx-*` |
-
-The image tag is configurable via the `SEALFORGE_IMAGE_TAG` environment variable (default: `v1.0.0-beta.3`).
-
-Example overriding the tag:
-
-```bash
-SEALFORGE_IMAGE_TAG=v2.0.0 \
-docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-  -f docker-compose.usb.yml up -d
+```text
+docker.io/semihkiroglu/sealforge:web-v1.0.0-beta.5@sha256:<web-index-digest>
+docker.io/semihkiroglu/sealforge:worker-jsign-v1.0.0-beta.5@sha256:<worker-index-digest>
+docker.io/semihkiroglu/sealforge:nginx-v1.0.0-beta.5@sha256:<nginx-index-digest>
 ```
+
+`SEALFORGE_IMAGE_VERSION` defaults to `v1.0.0-beta.5`, but all three digest
+variables remain mandatory. A tag without its release-register digest is
+rejected by Compose interpolation. The beta.5 register currently contains
+linux/arm64 manifests only; amd64 support must not be claimed or enabled until
+an amd64 manifest is published and the register is independently updated.
+
+The default installer path is intentionally unchanged: it uses the signed
+base Compose source and performs a local build. The production override is a
+separate, explicit operator path.
+
+Available immutable image components:
+
+| Image | Immutable reference shape |
+|-------|----------------------------|
+| `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>` |
+| `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>` |
+| `sealforge-nginx` | `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>` |
+
+The Docker Hub repository is private in the current release contract. A
+consumer must authenticate with `docker login docker.io` before the preflight;
+anonymous pulls are not a supported fallback. The preflight fails if registry
+authentication, digest lookup, or the registered linux/arm64 platform is
+missing.
 
 ## Sensitive Mount Boundaries
 
@@ -672,5 +725,5 @@ The Web container caches TLS certificate metadata from the first trusted proxied
 - Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, hard cap `4096m`). Invalid or over-cap values cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB overhead for multipart headers).
 - No vendor PKCS#11 middleware is bundled — deployers mount theirs.
 - Jsign is bundled in the worker image with version pinning.
-- Docker Hub images are published via the `Publish Docker Hub images` GitHub Actions workflow. See `.github/workflows/docker-hub-publish.yml` for details.
-- GitHub Actions secrets required for publishing: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.
+- Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [Release Signing and Bootstrap Trust](release-signing.md) for the buildx publication boundary.
+- Production consumers must supply the three image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; anonymous registry access and mutable tag-only references are not supported.
