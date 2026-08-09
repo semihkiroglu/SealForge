@@ -10,7 +10,7 @@ public class VersionConsistencyTests
 {
     private const string ExpectedVersion = "1.0.0-beta.3";
     private const string ExpectedTag = "v1.0.0-beta.3";
-    private const string ExpectedProductionTag = "v1.0.0-beta.5";
+    private const string ExpectedProductionTag = "v1.0.0-beta.6";
 
     private static string FindRepoRoot()
     {

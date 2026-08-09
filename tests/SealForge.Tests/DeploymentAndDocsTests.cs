@@ -581,7 +581,7 @@ public class DockerComposeProdTests
         var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
         var image = web["image"]!.ToString()!;
         Assert.Contains("SEALFORGE_IMAGE_VERSION", image);
-        Assert.Contains("v1.0.0-beta.5", image);
+        Assert.Contains("v1.0.0-beta.6", image);
     }
 
     [Fact]
@@ -2523,10 +2523,10 @@ public class NginxComposeIntegrationTests
     }
 
     [Fact]
-    public void ProdCompose_DefaultTagIsBeta5()
+    public void ProdCompose_DefaultTagIsBeta6()
     {
         var content = ReadProdCompose();
-        Assert.Contains("v1.0.0-beta.5", content);
+        Assert.Contains("v1.0.0-beta.6", content);
         Assert.DoesNotContain("SEALFORGE_IMAGE_TAG", content);
     }
 
