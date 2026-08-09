@@ -158,9 +158,10 @@ Checklist before every production deploy:
    export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
    bash deploy/scripts/verify-production-images.sh
    ```
-   The preflight verifies authenticated registry access, the exact digest, and
-   linux/arm64 availability. It rejects amd64 hosts for the current beta.5
-   register. Never replace a digest with a tag-only reference.
+   The preflight verifies authenticated registry access, exact tag-to-register
+   digest binding, and a platform set containing only `linux/arm64`. It rejects
+   amd64 hosts and any non-arm64 manifest for the current beta.5 register. Never
+   replace a digest with a tag-only reference in the production Compose file.
 2. **No secret files to generate** — `INTERNAL_API_SECRET` and the
    SecretProtector key are provisioned automatically by `sealforge-secret-init`
    on first start. For rotation/automation you may pin values before the first
