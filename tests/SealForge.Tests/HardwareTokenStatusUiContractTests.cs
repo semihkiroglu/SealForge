@@ -159,6 +159,7 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("Last scan:", cut.Markup);
         // Decluttered wizard (2026-08-10): module details and the physical
         // connection checklist belong on the Health page, not in the flow.
+        Assert.DoesNotContain("tokens-wizard-message", cut.Markup);
         Assert.DoesNotContain("tokens-wizard-connect-guide", cut.Markup);
         Assert.DoesNotContain("tokens-wizard-module-warning", cut.Markup);
         Assert.DoesNotContain("tokens-wizard-module-status", cut.Markup);
