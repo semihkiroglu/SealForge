@@ -97,8 +97,9 @@ not be treated as alarming by test or CI pipelines.
 Docker Hub publication is intentionally **offline and operator-controlled**.
 `.github/workflows/docker-hub-publish.yml` is a secret-free notice workflow
 only: it has no tag trigger, no dispatch inputs, no registry login, and no image
-build/push step. This prevents a tag-controlled workflow ref or shell input from
-reaching registry credentials.
+build/push step. The full test workflow accepts push events only on `main`, so
+tag pushes cannot select its workflow ref. This prevents a tag-controlled
+workflow ref or shell input from reaching registry credentials.
 
 The operator builds and pushes images from a separately controlled machine after
 local verification, records the exact image index digests and platform set in
@@ -113,7 +114,7 @@ failures must be reported honestly until the operator restores the service.
 Full test validation runs via `.github/workflows/test.yml`:
 - **Name:** `Test (full Docker-backed validation)` — use this as a required
   status check in branch protection rules.
-- **Triggers:** `push`, `pull_request`, and `workflow_call`.
+- **Triggers:** `push` on `main` only, `pull_request`, and `workflow_call`.
 
 The image publication notice workflow is not a release gate and does not receive
 Docker Hub secrets.
