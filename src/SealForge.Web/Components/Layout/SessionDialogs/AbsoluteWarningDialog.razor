@@ -3,7 +3,8 @@
 @implements IDisposable
 
 @* SweetAlert-style absolute warning dialog — triggered when absolute deadline ≤ 5 minutes.
-   No Continue button — user cannot extend the absolute lifetime. *@
+   Dismiss closes the warning WITHOUT extending the absolute lifetime; the automatic
+   sign-out at 00:00 still runs. *@
 
 <MudDialog Class="sf-dialog-session">
     <DialogContent>
@@ -15,15 +16,18 @@
             <MudText Typo="Typo.h6" Class="sf-dialog-session__title">
                 Session expires in <span class="sf-dialog-session__countdown sf-dialog-session__countdown--error">@FormatCountdown(_remaining)</span>
             </MudText>
-            <MudText Typo="Typo.subtitle2" Class="sf-dialog-session__text mud-text-secondary">
-                &mdash; security limit
-            </MudText>
-            <MudText Typo="Typo.body2" Class="sf-dialog-session__text">
-                You will be signed out automatically
+            <MudText Typo="Typo.body2" Class="sf-dialog-session__text mud-text-secondary">
+                Security limit &mdash; you will be signed out automatically
             </MudText>
         </div>
     </DialogContent>
     <DialogActions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Default"
+                   OnClick="OnDismissAsync"
+                   Class="sf-dialog-session__btn">
+            Dismiss
+        </MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Error"
                    OnClick="OnSignOutNowAsync"
@@ -42,6 +46,9 @@
 
     /// <summary>Invoked when the user clicks "Sign out now" to perform a clean exit via sign-out flow.</summary>
     [Parameter] public Func<Task>? OnSignOut { get; set; }
+
+    /// <summary>Invoked when the user clicks "Dismiss" — closes the warning without extending the absolute lifetime.</summary>
+    [Parameter] public Func<Task>? OnDismiss { get; set; }
 
     private Timer? _timer;
     private double _remaining;
@@ -76,6 +83,14 @@
     {
         if (OnSignOut is not null)
             await OnSignOut.Invoke();
+
+        MudDialog.Close(DialogResult.Ok(false));
+    }
+
+    private async Task OnDismissAsync()
+    {
+        if (OnDismiss is not null)
+            await OnDismiss.Invoke();
 
         MudDialog.Close(DialogResult.Ok(false));
     }
