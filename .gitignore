@@ -501,3 +501,6 @@ $RECYCLE.BIN/
 
 # SoftHSM test token store (created by tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh)
 tests/SealForge.Tests/Infrastructure/SoftHsm/tokens/
+
+# Local release build output
+/dist/
