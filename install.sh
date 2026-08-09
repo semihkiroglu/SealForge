@@ -22,7 +22,7 @@ readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-semihkiroglu/SealFo
 readonly RELEASE_VERSION_DEFAULT="v1.0.0-beta.5"
 readonly RELEASE_VERSION="${SEALFORGE_VERSION:-$RELEASE_VERSION_DEFAULT}"
 readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
-readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$'untrusted comment: minisign public key EF432FBF3EE5F45E\nRWRe9OU+vy9D7/nfLYY2mwYnzVUCNYxgc774EjSRlXbnp0rTndS+8IPr'
+readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$'untrusted comment: minisign public key 20A4DFD6439768EA\nRWTqaJdD1t+kIOy+fvqYeCNYF3pyu6WIJPncjXX1GgGd7wgRwyxis6C4'
 
 # Set only after the staged .env has been edited. The user-facing success
 # message is emitted after that file is atomically synchronized to the real
