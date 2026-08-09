@@ -13,13 +13,24 @@ public sealed record HealthVolumeMetric(
 public sealed record DetailItem(
     string Label,
     string Value,
-    string? SecondaryText = null,
     bool ValueIsCode = false,
     Color? ValueColor = null);
 
 public sealed record LockedInstanceDetail(
     string DisplayName,
     string LockedAt);
+
+/// <summary>
+/// One PKCS#11 module row for the Health page's modules table — rendered as a
+/// stable fixed-layout table (long paths wrap inside the cell, rows never
+/// reflow the dialog).
+/// </summary>
+public sealed record ModuleDetailRow(
+    string Path,
+    string StatusLabel,
+    Color? StatusColor,
+    string? FailureCode,
+    string? Reason);
 
 /// <summary>
 /// One PKCS#11 library entry from the worker's token-slots inventory,

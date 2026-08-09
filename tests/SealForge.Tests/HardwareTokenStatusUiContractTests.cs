@@ -1,7 +1,10 @@
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
@@ -9,9 +12,11 @@ using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Components.Pages.Admin;
 using SealForge.Web.Components.Pages.Admin.Health;
+using SealForge.Web.HealthChecks;
 using SealForge.Web.Services;
 using System.Net;
 using System.Net.Http.Json;
+using HealthPage = SealForge.Web.Components.Pages.Admin.Health.Index;
 using TokensPage = SealForge.Web.Components.Pages.Admin.Tokens.Index;
 
 namespace SealForge.Tests;
@@ -72,14 +77,12 @@ public sealed class HardwareTokenStatusUiContractTests
         var rows = new List<DetailItem>
         {
             new("Signing readiness", "Ready"),
-            new("PKCS#11 module", "Loaded"),
-            new("PKCS#11 module path", "/usr/lib/pkcs11/module.so", "Read-only — set at deploy time"),
             new("Token", "Detected"),
             new("Token label", "Test token"),
             new("Token serial", "SERIAL-001"),
             new("Certificate thumbprint configuration", "Match"),
             new("PIN secret", "Configured"),
-            new("Timestamp URL", "https://tsa.example", "Read-only — set at deploy time"),
+            new("Timestamp URL", "https://tsa.example"),
             new("Locked key access", "1 locked"),
             new("Last checked", "just now")
         };
@@ -100,14 +103,15 @@ public sealed class HardwareTokenStatusUiContractTests
 
         foreach (var row in rows)
             Assert.Contains(row.Label, provider.Markup);
-        Assert.Contains("Read-only — set at deploy time", provider.Markup);
+        Assert.DoesNotContain("PKCS#11 module", provider.Markup);
+        Assert.DoesNotContain("Read-only", provider.Markup);
         Assert.Contains("health-token-locked-instances", provider.Markup);
         Assert.DoesNotContain("Jsign", provider.Markup);
         Assert.DoesNotContain("Signing certificate", provider.Markup);
     }
 
     [Fact]
-    public async Task HealthDetailsDialog_RendersSecondaryReasonsAndLockedInstances()
+    public async Task HealthDetailsDialog_RendersLockedInstances()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         var provider = context.Render<MudDialogProvider>();
@@ -118,15 +122,15 @@ public sealed class HardwareTokenStatusUiContractTests
             { component => component.StatusLabel, "Warning" },
             { component => component.StatusColor, Color.Warning },
             { component => component.DetailItems,
-                [new DetailItem("PIN secret", "Unavailable", "Worker did not return a PIN state.")] },
+                [new DetailItem("PIN secret", "Unavailable")] },
             { component => component.LockedInstances,
                 [new LockedInstanceDetail("worker-a", "2026-08-08 10:00 UTC")] }
         };
         await context.Services.GetRequiredService<IDialogService>()
             .ShowAsync<HealthCardDetailsDialog>("Token", parameters);
-        provider.WaitForAssertion(() => Assert.Contains("Worker did not return a PIN state.", provider.Markup));
+        provider.WaitForAssertion(() => Assert.Contains("Locked key access details", provider.Markup));
 
-        Assert.Contains("Locked key access details", provider.Markup);
+        Assert.Contains("PIN secret", provider.Markup);
         Assert.Contains("worker-a", provider.Markup);
         Assert.Contains("2026-08-08 10:00 UTC", provider.Markup);
     }
@@ -487,6 +491,148 @@ public sealed class HardwareTokenStatusUiContractTests
             AppContext.BaseDirectory,
             "..", "..", "..", "..", ".."));
         return Path.Combine(new[] { root }.Concat(parts).ToArray());
+    }
+
+    [Fact]
+    public async Task HealthTokenModal_NotConfigured_ShowsConfigurationGuidanceOnly()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                Status = HardwareTokenStatus.NotConfigured,
+                ModuleConfigured = false,
+                ModuleAvailable = false,
+                ConfigurationComplete = false,
+                TokenDetected = false
+            });
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var provider = context.Render<MudBlazor.MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+        cut.WaitForAssertion(() => Assert.Contains("health-card-token", cut.Markup));
+
+        await cut.Find("[data-testid='health-card-token'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() => Assert.Contains(
+            "Not configured — select a signing certificate in the token wizard.", provider.Markup));
+
+        Assert.Contains("Configuration", provider.Markup);
+        Assert.DoesNotContain("PKCS#11 module", provider.Markup);
+        Assert.DoesNotContain("Loaded", provider.Markup);
+        Assert.DoesNotContain("Signing readiness", provider.Markup);
+        Assert.DoesNotContain("Token label", provider.Markup);
+        Assert.DoesNotContain("Timestamp URL", provider.Markup);
+    }
+
+    [Fact]
+    public async Task HealthTokenModal_Configured_ShowsConfiguredTokenRowsOnly()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+
+        await using var context = CreateHealthPageContext(snapshotService);
+        var provider = context.Render<MudBlazor.MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+        cut.WaitForAssertion(() => Assert.Contains("health-card-token", cut.Markup));
+
+        await cut.Find("[data-testid='health-card-token'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() => Assert.Contains("Signing readiness", provider.Markup));
+
+        Assert.Contains("Token label", provider.Markup);
+        Assert.Contains("Certificate thumbprint configuration", provider.Markup);
+        Assert.Contains("Timestamp URL", provider.Markup);
+        Assert.Contains("Locked key access", provider.Markup);
+        Assert.DoesNotContain("PKCS#11 module", provider.Markup);
+        Assert.DoesNotContain("Read-only", provider.Markup);
+    }
+
+    private static BunitContext CreateHealthPageContext(HealthSnapshotService snapshotService)
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.AddLogging();
+        context.Services.AddSingleton(snapshotService);
+        context.Services.AddSingleton<IHealthWarningService>(new UiHealthWarningService());
+        context.Services.AddSingleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService());
+        return context;
+    }
+
+    private static async Task<HealthSnapshotService> CreateSnapshotServiceAsync(
+        HardwareTokenStatusResponse status,
+        TokenSlotsResponse? slots = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build());
+        services.AddHttpClient("WorkerTokenHealth")
+            .ConfigurePrimaryHttpMessageHandler(() => new HealthPageTokenStatusHandler(status, slots));
+        services.AddHealthChecks()
+            .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded);
+
+        var provider = services.BuildServiceProvider();
+        var snapshotService = new HealthSnapshotService(
+            provider.GetRequiredService<HealthCheckService>(),
+            provider.GetRequiredService<ILogger<HealthSnapshotService>>());
+        await snapshotService.RefreshNowAsync(CancellationToken.None);
+        return snapshotService;
+    }
+
+    private sealed class HealthPageTokenStatusHandler : HttpMessageHandler
+    {
+        private readonly HardwareTokenStatusResponse _status;
+        private readonly TokenSlotsResponse? _slots;
+
+        public HealthPageTokenStatusHandler(
+            HardwareTokenStatusResponse status,
+            TokenSlotsResponse? slots = null)
+        {
+            _status = status;
+            _slots = slots;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/token-slots")
+            {
+                if (_slots is null)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                }
+
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(_slots)
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(_status)
+            });
+        }
+    }
+
+    private sealed class UiHealthWarningService : IHealthWarningService
+    {
+        public Task<List<HealthWarning>> GetWarningsAsync() => Task.FromResult(new List<HealthWarning>());
+    }
+
+    private sealed class UiTlsCertificateMetadataService : ITlsCertificateMetadataService
+    {
+        public void Observe(TlsCertificateMetadata metadata)
+        {
+        }
+
+        public TlsCertificateMetadataStatus GetStatus() => new() { BlockerMessage = null };
     }
 }
 

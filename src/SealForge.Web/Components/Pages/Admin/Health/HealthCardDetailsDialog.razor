@@ -43,10 +43,6 @@
                             {
                                 <strong class="@GetDetailValueClass(item.ValueColor)">@(string.IsNullOrWhiteSpace(item.Value) ? "None" : item.Value)</strong>
                             }
-                            @if (!string.IsNullOrWhiteSpace(item.SecondaryText))
-                            {
-                                <small class="sf-health-detail-secondary">@item.SecondaryText</small>
-                            }
                         </div>
                     }
                 }
@@ -91,6 +87,48 @@
             </div>
         }
 
+        @if (CardType == "modules" && ModuleRows.Count > 0)
+        {
+            <div class="sf-health-modules-table-wrap" data-testid="health-modules-table">
+                <table class="sf-health-modules-table">
+                    <thead>
+                        <tr>
+                            <th class="sf-health-modules-table__path">Module</th>
+                            <th class="sf-health-modules-table__status">Status</th>
+                            <th class="sf-health-modules-table__details">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in ModuleRows)
+                        {
+                            <tr>
+                                <td class="sf-health-modules-table__path">
+                                    <code title="@row.Path">@row.Path</code>
+                                </td>
+                                <td class="sf-health-modules-table__status">
+                                    <span class="@GetDetailValueClass(row.StatusColor)">@row.StatusLabel</span>
+                                </td>
+                                <td class="sf-health-modules-table__details">
+                                    @if (row.FailureCode is null)
+                                    {
+                                        <span class="mud-text-secondary">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="sf-health-modules-table__failure">@row.FailureCode</span>
+                                        @if (!string.IsNullOrWhiteSpace(row.Reason))
+                                        {
+                                            <span class="sf-health-modules-table__reason">@row.Reason</span>
+                                        }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
         @if (!string.IsNullOrWhiteSpace(InlineAlert))
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="sf-health-inline-alert">
@@ -112,6 +150,7 @@
     [Parameter] public List<LockedInstanceDetail> LockedInstances { get; set; } = [];
     [Parameter] public List<HealthVolumeMetric> Volumes { get; set; } = [];
     [Parameter] public string? InlineAlert { get; set; }
+    [Parameter] public List<ModuleDetailRow> ModuleRows { get; set; } = [];
 
     private static string FormatPercentage(double? value) =>
         value.HasValue ? $"{value.Value:0.##}%" : "—";

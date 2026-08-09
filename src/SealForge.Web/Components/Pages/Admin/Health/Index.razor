@@ -172,6 +172,34 @@
                     </div>
                 </MudPaper>
             </MudItem>
+
+            <MudItem xs="12" sm="6" md="3">
+                <MudPaper Class="@GetTsaCardClass()" Elevation="0"
+                          data-testid="health-card-tsa">
+                    <div class="sf-health-card__body"
+                         @onclick="@(() => OpenTsaDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
+                         tabindex="0" role="button">
+                        <div class="sf-health-card__header">
+                            <div class="sf-health-card__title-group">
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">Timestamp authority</span>
+                            </div>
+                            <MudChip T="string" Color="@GetTsaColor()" Size="Size.Small">
+                                @GetTsaLabel()
+                            </MudChip>
+                        </div>
+                        <span class="sf-health-card__value">@GetTsaValue()</span>
+                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                            @GetDescription(TokenEntry)
+                        </MudText>
+                        <div class="sf-health-card__updated">
+                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
+                            Updated @LastUpdatedLabel
+                        </div>
+                    </div>
+                </MudPaper>
+            </MudItem>
         </MudGrid>
 
         @* ── Token Health Group ────────────────────────────── *@
@@ -227,34 +255,6 @@
                                 </MudChip>
                             </div>
                             <span class="sf-health-card__value">@GetSigningCertValue()</span>
-                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetDescription(TokenEntry)
-                            </MudText>
-                            <div class="sf-health-card__updated">
-                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                                Updated @LastUpdatedLabel
-                            </div>
-                        </div>
-                    </MudPaper>
-                </MudItem>
-
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetTsaCardClass()" Elevation="0"
-                              data-testid="health-card-tsa">
-                        <div class="sf-health-card__body"
-                             @onclick="@(() => OpenTsaDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
-                             tabindex="0" role="button">
-                            <div class="sf-health-card__header">
-                                <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Timestamp authority</span>
-                                </div>
-                                <MudChip T="string" Color="@GetTsaColor()" Size="Size.Small">
-                                    @GetTsaLabel()
-                                </MudChip>
-                            </div>
-                            <span class="sf-health-card__value">@GetTsaValue()</span>
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
                                 @GetDescription(TokenEntry)
                             </MudText>
@@ -1014,7 +1014,8 @@
         List<HealthVolumeMetric>? volumes = null,
         string? statusLabel = null,
         Color? statusColor = null,
-        IReadOnlyList<LockedInstanceDetail>? lockedInstances = null)
+        IReadOnlyList<LockedInstanceDetail>? lockedInstances = null,
+        List<ModuleDetailRow>? moduleRows = null)
     {
         var parameters = new DialogParameters<HealthCardDetailsDialog>
         {
@@ -1025,7 +1026,8 @@
             { d => d.DetailItems, details },
             { d => d.LockedInstances, lockedInstances?.ToList() ?? [] },
             { d => d.InlineAlert, inlineAlert },
-            { d => d.Volumes, volumes ?? [] }
+            { d => d.Volumes, volumes ?? [] },
+            { d => d.ModuleRows, moduleRows ?? [] }
         };
 
         var options = new DialogOptions
@@ -1114,33 +1116,6 @@
             ? "Ready"
             : string.IsNullOrWhiteSpace(legacyStatus) ? "Not observed" : "Blocked";
     }
-
-
-    private string GetPkcs11ModuleValue()
-    {
-        var state = GetDataString(GetNestedData(TokenEntry, "pkcs11Module"), "state");
-        if (!string.IsNullOrWhiteSpace(state))
-        {
-            return state switch
-            {
-                nameof(Pkcs11ModuleState.NotConfigured) => "Not configured",
-                nameof(Pkcs11ModuleState.Missing) => "Missing",
-                nameof(Pkcs11ModuleState.PresentButNotLoadable) => "Not loadable",
-                nameof(Pkcs11ModuleState.Loaded) => "Loaded",
-                _ => "Not observed"
-            };
-        }
-
-        var configured = GetDataBoolean(TokenEntry?.Data, "moduleConfigured");
-        if (configured == false)
-            return "Not configured";
-        if (configured == true)
-            return GetDataBoolean(TokenEntry?.Data, "moduleAvailable") == true
-                ? "Loaded"
-                : "Not loadable";
-        return "Not observed";
-    }
-
 
 
     private string GetCertificateThumbprintConfigurationValue()
@@ -1473,13 +1448,22 @@
 
     private async Task OpenTokenDialogAsync()
     {
+        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
+        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
+        {
+            await ShowCardDetailsDialogAsync(
+                "Token", "token", TokenEntry,
+                new List<DetailItem>
+                {
+                    new("Configuration", "Not configured — select a signing certificate in the token wizard.")
+                });
+            return;
+        }
+
         var lockedInstances = GetLockedInstances();
         var details = new List<DetailItem>
         {
             new("Signing readiness", GetSigningReadinessValue()),
-            new("PKCS#11 module", GetPkcs11ModuleValue()),
-            new("PKCS#11 module path", GetDataString(TokenEntry, "pkcs11ModulePath"),
-                "Read-only — set at deploy time"),
             new("Token", GetTokenValue())
         };
 
@@ -1500,8 +1484,7 @@
 
         details.Add(new("Certificate thumbprint configuration", GetCertificateThumbprintConfigurationValue()));
         details.Add(new("PIN secret", GetPinSecretValue()));
-        details.Add(new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl"),
-            "Read-only — set at deploy time"));
+        details.Add(new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl")));
         details.Add(new("Locked key access", GetLockedKeyAccessValue(lockedInstances)));
         details.Add(new("Last checked", GetTokenLastCheckedLabel()));
 
@@ -1583,7 +1566,7 @@
 
     private async Task OpenModulesDialogAsync()
     {
-        var details = new List<DetailItem>();
+        var rows = new List<ModuleDetailRow>();
 
         foreach (var module in GetModules())
         {
@@ -1592,22 +1575,22 @@
                 nameof(Pkcs11LibraryLoadStatus.Loaded),
                 StringComparison.Ordinal);
 
-            details.Add(new DetailItem("Module path", module.Path, ValueIsCode: true));
-            details.Add(new DetailItem(
-                "Load status",
+            rows.Add(new ModuleDetailRow(
+                module.Path,
                 GetModuleStatusLabel(module.Status),
-                ValueColor: GetModuleStatusColor(module.Status)));
-
-            if (!loaded)
-            {
-                details.Add(new DetailItem(
-                    "Failure code",
-                    string.IsNullOrWhiteSpace(module.FailureCode) ? "Not reported" : module.FailureCode,
-                    string.IsNullOrWhiteSpace(module.Reason) ? null : module.Reason));
-            }
+                GetModuleStatusColor(module.Status),
+                loaded
+                    ? null
+                    : string.IsNullOrWhiteSpace(module.FailureCode)
+                        ? "Not reported"
+                        : module.FailureCode,
+                loaded ? null : module.Reason));
         }
 
-        details.Add(new DetailItem("PC/SC diagnostic", GetPcscDiagnosticLabel()));
+        var details = new List<DetailItem>
+        {
+            new("PC/SC diagnostic", GetPcscDiagnosticLabel())
+        };
 
         await ShowCardDetailsDialogAsync(
             "PKCS#11 modules",
@@ -1615,7 +1598,8 @@
             TokenEntry,
             details,
             statusLabel: GetModulesLabel(),
-            statusColor: GetModulesColor());
+            statusColor: GetModulesColor(),
+            moduleRows: rows);
     }
 
     private async Task OpenTrustBundleDialogAsync()
