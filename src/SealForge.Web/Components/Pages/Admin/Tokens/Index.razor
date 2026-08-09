@@ -162,12 +162,28 @@
                             Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
                         </MudText>
 
-                        <div class="d-flex align-center flex-wrap gap-2 mb-4" data-testid="tokens-wizard-scan-status">
-                            <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
-                            <MudText Typo="Typo.body2">Scanning for tokens...</MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                Last scan: @(_lastWizardScanAt?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "Waiting")
-                            </MudText>
+                        <div class="d-flex align-center flex-wrap gap-2 mb-2" data-testid="tokens-wizard-scan-status">
+                            @if (_wizardScanning)
+                            {
+                                <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
+                                <MudText Typo="Typo.caption">Scanning...</MudText>
+                            }
+                            else if (_wizardMessageIsError)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" Color="Color.Error" />
+                                <MudText Typo="Typo.caption" Color="Color.Error">Last scan failed — retrying</MudText>
+                            }
+                            else
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.FiberManualRecord" Size="Size.Small" Color="Color.Success" />
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Live · every 3s</MudText>
+                            }
+                            @if (_lastWizardScanAt is not null)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    @_lastWizardScanAt.Value.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+                                </MudText>
+                            }
                         </div>
 
                         @if (_wizardMessage is not null)
