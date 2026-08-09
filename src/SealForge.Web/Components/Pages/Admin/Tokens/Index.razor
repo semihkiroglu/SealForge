@@ -1783,16 +1783,16 @@
 
         if (health is null || !IsModuleConfigured(health))
         {
-            return "No token was detected using the default OpenSC module. Check the USB connection, pcscd, and the host driver, then review Health.";
+            return "No token was detected. Verify the token reader connection, pcscd status, and PKCS#11 module configuration, then review Health.";
         }
 
         if (health.ModuleAvailable ||
             response?.LoadedLibraries.Any(library => library.Status == Pkcs11LibraryLoadStatus.Loaded) == true)
         {
-            return "The PKCS#11 module loaded but no token was detected — check the USB connection, pcscd, and the host driver.";
+            return "The PKCS#11 module loaded but no token was detected — verify the token reader connection and pcscd status.";
         }
 
-        return "No token was detected. Check the PKCS#11 module path, USB connection, pcscd, and the host driver.";
+        return "No token was detected. Verify the PKCS#11 module path, token reader connection, and pcscd status.";
     }
 
     private static string GetLibraryStatusLabel(Pkcs11LibraryInventory library)

@@ -104,7 +104,7 @@
         @if (!tokenStatus.TokenDetected || !tokenStatus.ConfigurationComplete)
         {
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                No token found. Make sure a USB token is plugged in and reachable by the worker (OpenSC is used by default).
+                No token found. Check the token reader connection and PKCS#11 module configuration.
             </MudAlert>
         }
 
