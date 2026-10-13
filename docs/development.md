@@ -420,10 +420,10 @@ injects most of them automatically from the `A` shorthand above.
 | Configuration key | .env / env var | Default | Required | Description |
 |---|---|---|---|---|
 | `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | — (worker has no fallback — compose sets it) | **Yes** | PostgreSQL connection string |
-| `Worker:Pkcs11ModulePath` / `Worker__Pkcs11ModulePath` | `PKCS11_MODULE` | — (empty → "module not configured") | No | PKCS#11 module path |
-| `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | — | No | SHA-1 certificate thumbprint; optional (UI token selection) |
-| `Worker:CertificateLabel` / `Worker__CertificateLabel` | `WORKER_CERT_LABEL` | — | No | PKCS#11 `CKA_LABEL` used as Jsign `--alias` |
-| `Worker:Pkcs11Slot` / `Worker__Pkcs11Slot` | `PKCS11_SLOT` | — | No | Slot ID; auto-detected when empty |
+| `Worker:Pkcs11ModulePath` / `Worker__Pkcs11ModulePath` | `PKCS11_MODULE` | OpenSC / Admin selection | No | Optional deployment override; UI persists the chosen source module |
+| `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | Admin selection | No | Optional deployment override of the UI-selected certificate SHA-1 thumbprint |
+| `Worker:CertificateLabel` / `Worker__CertificateLabel` | `WORKER_CERT_LABEL` | Admin selection | No | Optional deployment override of the PKCS#11 `CKA_LABEL` used by Jsign |
+| `Worker:Pkcs11Slot` / `Worker__Pkcs11Slot` | `PKCS11_SLOT` | Admin selection | No | Optional deployment override of the selected slot |
 | `Worker:Pkcs11ConfigPath` / `Worker__Pkcs11ConfigPath` | `PKCS11_CONFIG` | — | No | Optional SunPKCS11 config; generated when unset |
 | `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | — (removed) | — | No | **Removed** — runtime-only lease path set by `JsignSigningTool` from the encrypted PIN store; never read from configuration |
 | `Worker:AllowLegacyPinSecretFallback` / `Worker__AllowLegacyPinSecretFallback` | — (removed) | `false` | No | **Removed** — the plaintext PIN-file fallback was deleted; the encrypted PIN store is the only secret-file lease provider |
