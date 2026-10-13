@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
@@ -52,13 +53,18 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
 
         values.TryGetValue(TokenRuntimeConfigurationKeys.SelectedLabel, out var selectedLabel);
         values.TryGetValue(TokenRuntimeConfigurationKeys.SelectedThumbprint, out var selectedThumbprint);
+        values.TryGetValue(TokenRuntimeConfigurationKeys.RegisteredLabel, out var registeredLabel);
+        values.TryGetValue(TokenRuntimeConfigurationKeys.RegisteredSerial, out var registeredSerial);
+        values.TryGetValue(TokenRuntimeConfigurationKeys.CertificateInventory, out var inventoryJson);
 
         return new TokenSelection(
             slotId,
-            TokenLabel: null,
+            TokenLabel: EmptyToNull(registeredLabel),
             CertificateLabel: EmptyToNull(selectedLabel),
             CertificateThumbprint: EmptyToNull(selectedThumbprint),
-            SourceLib: sourceLib);
+            SourceLib: sourceLib,
+            TokenSerial: EmptyToNull(registeredSerial),
+            Certificates: ReadInventory(inventoryJson));
     }
 
     public async Task<TokenConfigurationResult> SaveSelectionAsync(
@@ -70,6 +76,13 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
 
         if (string.IsNullOrWhiteSpace(token.SourceLib))
             return TokenConfigurationResult.Failure("The token source library is unavailable.");
+
+        // A token is enrolled with its entire public certificate inventory.
+        // A signing certificate is NEVER chosen here; a principal must be
+        // explicitly authorized for one certificate by Signing Permissions.
+        var certificates = GetCertificates(token);
+        if (certificates.Count == 0)
+            return TokenConfigurationResult.Failure("The token has no readable X.509 certificates.");
 
         var guardResult = await _sessionGuard.AuthorizeAsync(
             "TokenConfiguration",
@@ -99,20 +112,37 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
             token.SlotId.ToString(CultureInfo.InvariantCulture),
             "Selected PKCS#11 token slot.",
             cancellationToken);
+        // Clear any legacy single-certificate selection on re-enrollment.
+        // No implicit first-certificate fallback is permitted.
         await UpsertAsync(
             TokenRuntimeConfigurationKeys.SelectedLabel,
-            token.CertificateLabel ?? token.Label ?? string.Empty,
-            "Selected PKCS#11 certificate label (CKA_LABEL), falling back to the token label.",
+            string.Empty,
+            "Legacy certificate selector; deliberately unset for certificate-permission routing.",
             cancellationToken);
         await UpsertAsync(
             TokenRuntimeConfigurationKeys.SelectedThumbprint,
-            token.CertificateThumbprint ?? string.Empty,
-            "Selected PKCS#11 certificate SHA-1 thumbprint.",
+            string.Empty,
+            "Legacy certificate selector; deliberately unset for certificate-permission routing.",
             cancellationToken);
         await UpsertAsync(
             TokenRuntimeConfigurationKeys.SourceLib,
             token.SourceLib,
-            "Selected PKCS#11 source library path.",
+            "Registered PKCS#11 module path.",
+            cancellationToken);
+        await UpsertAsync(
+            TokenRuntimeConfigurationKeys.RegisteredLabel,
+            token.Label ?? string.Empty,
+            "Registered token label.",
+            cancellationToken);
+        await UpsertAsync(
+            TokenRuntimeConfigurationKeys.RegisteredSerial,
+            token.Serial ?? string.Empty,
+            "Registered token serial for stable inventory matching.",
+            cancellationToken);
+        await UpsertAsync(
+            TokenRuntimeConfigurationKeys.CertificateInventory,
+            JsonSerializer.Serialize(certificates),
+            "Public certificate inventory captured during token registration.",
             cancellationToken);
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -128,8 +158,9 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
             Metadata: new Dictionary<string, object?>
             {
                 [TokenRuntimeConfigurationKeys.SelectedSlot] = token.SlotId,
-                [TokenRuntimeConfigurationKeys.SelectedLabel] = token.CertificateLabel ?? token.Label,
-                [TokenRuntimeConfigurationKeys.SelectedThumbprint] = token.CertificateThumbprint,
+                [TokenRuntimeConfigurationKeys.RegisteredLabel] = token.Label,
+                [TokenRuntimeConfigurationKeys.RegisteredSerial] = token.Serial,
+                ["certificateCount"] = certificates.Count,
                 [TokenRuntimeConfigurationKeys.SourceLib] = token.SourceLib
             }),
             cancellationToken);
@@ -185,6 +216,38 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
             cancellationToken);
 
         return TokenConfigurationResult.Success();
+    }
+
+    private static IReadOnlyList<TokenCertificateInfo> GetCertificates(TokenSlotInfo token)
+    {
+        var inventory = token.Certificates ??
+            (string.IsNullOrWhiteSpace(token.CertificateThumbprint)
+                ? Array.Empty<TokenCertificateInfo>()
+                : new[] { new TokenCertificateInfo(token.CertificateThumbprint, token.CertificateLabel) });
+
+        return inventory
+            .Where(certificate => certificate.Thumbprint is { Length: 40 } value &&
+                value.All(Uri.IsHexDigit))
+            .GroupBy(certificate => certificate.Thumbprint!, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToArray();
+    }
+
+    private static IReadOnlyList<TokenCertificateInfo> ReadInventory(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return Array.Empty<TokenCertificateInfo>();
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<TokenCertificateInfo>>(json)
+                ?? Array.Empty<TokenCertificateInfo>();
+        }
+        catch (JsonException)
+        {
+            // A corrupt inventory is never interpreted as an authorized certificate.
+            return Array.Empty<TokenCertificateInfo>();
+        }
     }
 
     private async Task UpsertAsync(
