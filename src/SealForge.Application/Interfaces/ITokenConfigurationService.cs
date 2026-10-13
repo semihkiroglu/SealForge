@@ -11,13 +11,20 @@ public static class TokenRuntimeConfigurationKeys
     public const string SelectedLabel = "token.selected_label";
     public const string SelectedThumbprint = "token.selected_thumbprint";
     public const string SourceLib = "token.source_lib";
+    // V1 single-token enrollment inventory; no default signing certificate.
+    public const string RegisteredLabel = "token.registered_label";
+    public const string RegisteredSerial = "token.registered_serial";
+    public const string CertificateInventory = "token.certificate_inventory";
 
     public static IReadOnlyList<string> SelectionKeys { get; } =
     [
         SelectedSlot,
         SelectedLabel,
         SelectedThumbprint,
-        SourceLib
+        SourceLib,
+        RegisteredLabel,
+        RegisteredSerial,
+        CertificateInventory
     ];
 }
 
@@ -29,7 +36,9 @@ public sealed record TokenSelection(
     string? TokenLabel,
     string? CertificateLabel,
     string? CertificateThumbprint,
-    string SourceLib);
+    string SourceLib,
+    string? TokenSerial = null,
+    IReadOnlyList<TokenCertificateInfo>? Certificates = null);
 
 public sealed record TokenConfigurationResult(
     bool Succeeded,
