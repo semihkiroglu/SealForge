@@ -240,8 +240,8 @@ public sealed class AdminTokenConfigurationService : ITokenConfigurationService
 
         try
         {
-            return JsonSerializer.Deserialize<List<TokenCertificateInfo>>(json)
-                ?? Array.Empty<TokenCertificateInfo>();
+            var certificates = JsonSerializer.Deserialize<List<TokenCertificateInfo>>(json);
+            return certificates is null ? Array.Empty<TokenCertificateInfo>() : certificates;
         }
         catch (JsonException)
         {
