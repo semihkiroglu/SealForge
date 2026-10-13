@@ -254,20 +254,21 @@
                                         <MudTextField T="string" Value="@DisplayValue(_wizardSelectedToken.Serial)" Label="Serial" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
                                     </MudItem>
                                     <MudItem xs="12">
-                                        <MudTextField T="string" Value="@GetThumbprintSummary(_wizardSelectedToken)" Label="Certificate thumbprint" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Detected certificates (@GetTokenCertificates(_wizardSelectedToken).Count)</MudText>
+                                        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">No default certificate is selected. Signing Permissions will authorize certificates individually.</MudText>
+                                        <MudTable Items="@GetTokenCertificates(_wizardSelectedToken)" Dense="true" Hover="true">
+                                            <HeaderContent>
+                                                <MudTh>Certificate label</MudTh>
+                                                <MudTh>SHA-1 thumbprint</MudTh>
+                                            </HeaderContent>
+                                            <RowTemplate>
+                                                <MudTd DataLabel="Certificate label">@DisplayValue(context.Label)</MudTd>
+                                                <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
+                                            </RowTemplate>
+                                        </MudTable>
                                     </MudItem>
                                 </MudGrid>
                             </MudPaper>
-                        }
-
-                        @if (WizardThumbprintMismatch)
-                        {
-                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4" data-testid="tokens-wizard-thumbprint-warning">
-                                The selected token certificate does not match the configured certificate thumbprint.
-                                Configured: <code>@DisplayValue(WizardConfiguredThumbprint)</code>.
-                                Available on token: <code>@GetThumbprintSummary(_wizardSelectedToken!)</code>.
-                                You can continue, but verify the certificate selection before saving.
-                            </MudAlert>
                         }
 
                         <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
@@ -383,8 +384,8 @@
                                         <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                     </MudItem>
                                     <MudItem xs="12">
-                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificate thumbprint</MudText>
-                                        <MudText Typo="Typo.body2"><code>@GetThumbprintSummary(_wizardSelectedToken)</code></MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificate inventory</MudText>
+                                        <MudText Typo="Typo.body2">@GetTokenCertificates(_wizardSelectedToken).Count certificate(s) — no default signing certificate</MudText>
                                     </MudItem>
                                     <MudItem xs="12">
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">Source library</MudText>
@@ -476,22 +477,18 @@
                                               FullWidth="true"
                                               ReadOnly="true" />
                             </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudTextField T="string"
-                                              Value="@DisplayValue(_selectedTokenRow.CertificateLabel)"
-                                              Label="Certificate label"
-                                              Variant="Variant.Outlined"
-                                              FullWidth="true"
-                                              ReadOnly="true" />
-                            </MudItem>
                             <MudItem xs="12">
-                                <MudTextField T="string"
-                                              Value="@DisplayValue(_selectedTokenRow.CertificateThumbprint)"
-                                              Label="Certificate thumbprint"
-                                              Variant="Variant.Outlined"
-                                              FullWidth="true"
-                                              ReadOnly="true"
-                                              Class="sf-token-code" />
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Registered certificates</MudText>
+                                <MudTable Items="@(_persistedSelection?.Certificates ?? Array.Empty<TokenCertificateInfo>())" Dense="true" Hover="true">
+                                    <HeaderContent>
+                                        <MudTh>Certificate label</MudTh>
+                                        <MudTh>SHA-1 thumbprint</MudTh>
+                                    </HeaderContent>
+                                    <RowTemplate>
+                                        <MudTd DataLabel="Certificate label">@DisplayValue(context.Label)</MudTd>
+                                        <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
+                                    </RowTemplate>
+                                </MudTable>
                             </MudItem>
                             <MudItem xs="12">
                                 <MudTextField T="string"
@@ -801,15 +798,6 @@
 
     private bool HasOperableTokens => _operableTokens.Count > 0;
 
-    private string? WizardConfiguredThumbprint =>
-        _wizardHealth?.ConfiguredCertificateThumbprint ?? _persistedSelection?.CertificateThumbprint;
-
-    private bool WizardThumbprintMismatch =>
-        _wizardSelectedToken is not null &&
-        !string.IsNullOrWhiteSpace(WizardConfiguredThumbprint) &&
-        !GetCertificateThumbprints(_wizardSelectedToken)
-            .Contains(WizardConfiguredThumbprint, StringComparer.OrdinalIgnoreCase);
-
     private bool PersistedKeyNeedsRecreation =>
         _wizardHealth?.PinPersistenceEnabled == true &&
         _wizardHealth.PinLifecycleReason?.Contains(
@@ -948,11 +936,11 @@
 
         var selection = _persistedSelection;
         var (keyAccessState, keyAccessColor, lockedCount) = GetKeyAccessState();
-        var primaryLabel = DisplayValue(selection.CertificateLabel ?? selection.TokenLabel);
-        var secondaryLabel = !string.IsNullOrWhiteSpace(selection.TokenLabel) &&
-                             !string.Equals(selection.TokenLabel, selection.CertificateLabel, StringComparison.Ordinal)
-            ? selection.TokenLabel!
-            : GetThumbprintSummary(selection.CertificateThumbprint);
+        var primaryLabel = DisplayValue(selection.TokenLabel ?? selection.CertificateLabel);
+        var certificateCount = selection.Certificates?.Count ?? 0;
+        var secondaryLabel = certificateCount > 0
+            ? $"{certificateCount} registered certificate(s)"
+            : "No certificate inventory available";
 
         var row = new TokenRow(
             RowKey: BuildRowKey(selection),
@@ -1591,9 +1579,11 @@
             _persistedSelection = new TokenSelection(
                 token.SlotId,
                 token.Label,
-                token.CertificateLabel ?? token.Label,
-                token.CertificateThumbprint,
-                token.SourceLib);
+                CertificateLabel: null,
+                CertificateThumbprint: null,
+                SourceLib: token.SourceLib,
+                TokenSerial: token.Serial,
+                Certificates: GetTokenCertificates(token));
             await LoadTokenStatusAsync();
             RefreshTokenRows();
             _message = pinProvisioned
@@ -1861,8 +1851,7 @@
             "|",
             selection.SlotId.ToString(CultureInfo.InvariantCulture),
             selection.SourceLib,
-            selection.CertificateThumbprint,
-            selection.CertificateLabel,
+            selection.TokenSerial,
             selection.TokenLabel);
 
     private static string GetThumbprintSummary(string? thumbprint)
@@ -1875,25 +1864,17 @@
             : $"{thumbprint[..8]}…{thumbprint[^8..]}";
     }
 
-    private static string GetThumbprintSummary(TokenSlotInfo token)
+    private static IReadOnlyList<TokenCertificateInfo> GetTokenCertificates(TokenSlotInfo token)
     {
-        var thumbprints = GetCertificateThumbprints(token);
-        return thumbprints.Count == 0 ? "Not reported" : string.Join(", ", thumbprints);
-    }
+        var certificates = token.Certificates ??
+            (string.IsNullOrWhiteSpace(token.CertificateThumbprint)
+                ? Array.Empty<TokenCertificateInfo>()
+                : new[] { new TokenCertificateInfo(token.CertificateThumbprint, token.CertificateLabel) });
 
-    private static IReadOnlyList<string> GetCertificateThumbprints(TokenSlotInfo token)
-    {
-        var thumbprints = (token.Certificates ?? Array.Empty<TokenCertificateInfo>())
-            .Select(certificate => certificate.Thumbprint)
-            .Where(thumbprint => !string.IsNullOrWhiteSpace(thumbprint))
-            .Cast<string>()
-            .ToList();
-
-        if (!string.IsNullOrWhiteSpace(token.CertificateThumbprint))
-            thumbprints.Add(token.CertificateThumbprint);
-
-        return thumbprints
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+        return certificates
+            .Where(certificate => certificate.Thumbprint is { Length: 40 } value && value.All(Uri.IsHexDigit))
+            .GroupBy(certificate => certificate.Thumbprint!, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
             .ToArray();
     }
 
@@ -1983,9 +1964,11 @@
             _persistedSelection = new TokenSelection(
                 token.SlotId,
                 token.Label,
-                token.CertificateLabel ?? token.Label,
-                token.CertificateThumbprint,
-                token.SourceLib);
+                CertificateLabel: null,
+                CertificateThumbprint: null,
+                SourceLib: token.SourceLib,
+                TokenSerial: token.Serial,
+                Certificates: GetTokenCertificates(token));
             RefreshTokenRows();
             _detailsMessage = "Token selection saved to runtime_config.";
             _detailsMessageIsError = false;
