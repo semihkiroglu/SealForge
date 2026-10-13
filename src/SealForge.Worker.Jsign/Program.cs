@@ -155,9 +155,9 @@ builder.Services.AddSingleton<TrustBundleStatusProvider>();
 // ── Key Access ───────────────────────────────────────────────
 builder.Services.AddSingleton<ISwapDetector, ProcSwapsDetector>();
 builder.Services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
-// Register the key selector from the configured thumbprint. An empty value is
-// intentionally allowed so the status API can report an unconfigured worker;
-// Pkcs11KeyAccessProvider still fails closed for signing in that case.
+// The processor's startup selector may be empty before Admin -> Tokens saves a
+// selection. Pkcs11KeyAccessProvider uses the refreshed runtime-configured
+// thumbprint at key-access time and still fails closed without a selection.
 var thumbprint = builder.Configuration["Worker:CertificateThumbprint"] ?? string.Empty;
 builder.Services.AddSingleton<KeySelector>(sp =>
     new KeySelector.ThumbprintSelector(thumbprint));

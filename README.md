@@ -148,9 +148,10 @@ bash ./uninstall.sh --remove-all-data
 ```bash
 # 1. Prepare environment
 install -m 600 .env.example .env
-# 2. Edit .env — only what actually differs for your machine:
-#    PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so   (SoftHSM dev) — or your vendor module
-#    WORKER_CERT_THUMBPRINT=<thumbprint>             (optional; UI token selection works without it)
+# 2. Edit .env only for host-specific paths and middleware discovery:
+#    PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/your-vendor-module.so
+#    PKCS11_DIR=./pkcs11
+# Select the token, certificate and PIN later in Admin -> Tokens.
 
 # 3. SoftHSM local dev (no hardware token):
 #    a) Install on the host: sudo apt-get install softhsm2 opensc
@@ -206,7 +207,10 @@ SealForge is **PKCS#11-agnostic** — no vendor module is bundled, named, or
 endorsed. The worker image ships OpenSC (`opensc-pkcs11.so`) as the **default
 module**, so most CCID-compatible tokens work with `PKCS11_MODULE` left unset.
 For a vendor module, place the Linux `.so` in `./pkcs11/` and set
-`PKCS11_MODULE` accordingly (`PKCS11_EXTRA_LIBS` adds further scanned modules).
+`PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/<name>.so`. Admin -> Tokens scans this
+module alongside OpenSC and persists the selected token, slot, certificate and
+source library. `PKCS11_MODULE` remains an optional deployment-level override
+for unattended setups; it is not needed for interactive token enrollment.
 
 - **Tested with:** SoftHSM (development & CI) and a commercial EV code-signing
   USB token via an open-source PKCS#11 module (ARM64 proof-of-concept, real EV

@@ -106,14 +106,10 @@ Create a `.env` file in the deployment directory:
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 
-# Worker: PKCS#11 HSM (production)
-PKCS11_MODULE=/usr/lib/pkcs11/your-module.so   # path to your PKCS#11 module
-# PKCS11_SLOT=0                              # optional slot ID; auto-detected when empty
-# PKCS11_CONFIG=/usr/lib/pkcs11/pkcs11.cfg   # optional SunPKCS11 config file
-# WORKER_CERT_LABEL=your-certificate-label   # optional PKCS#11 CKA_LABEL
-# WORKER_CERT_THUMBPRINT=ABC123DEF456        # optional — token selection
-                                              # happens in the Admin UI; thumbprint only pins
-                                              # the certificate when set
+# Worker: optional vendor middleware discovery (module is mounted via PKCS11_DIR)
+PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/your-module.so
+# Token, slot, certificate and PIN are selected through Admin -> Tokens.
+# PKCS11_MODULE is an optional explicit override for unattended deployments.
 WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 
 # Worker: directory mount overrides (paths on Docker host)

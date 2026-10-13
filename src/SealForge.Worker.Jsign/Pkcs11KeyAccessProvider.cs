@@ -26,6 +26,19 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         _configurationResolver = configurationResolver;
     }
 
+    internal static string? ResolveEffectiveThumbprint(
+        KeySelector selector,
+        string? configuredThumbprint)
+    {
+        if (selector is not KeySelector.ThumbprintSelector thumbprintSelector)
+            return null;
+
+        var value = string.IsNullOrWhiteSpace(configuredThumbprint)
+            ? thumbprintSelector.Thumbprint
+            : configuredThumbprint;
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
     public async Task<KeyAccessResult> SelectKeyAsync(
         KeySelector selector,
         CancellationToken cancellationToken = default)
@@ -35,8 +48,13 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         if (_configurationResolver is not null)
             await _configurationResolver.RefreshAsync(cancellationToken);
 
-        if (selector is not KeySelector.ThumbprintSelector thumbprintSelector ||
-            string.IsNullOrWhiteSpace(thumbprintSelector.Thumbprint))
+        // SigningJobProcessor receives its KeySelector at worker startup, before
+        // Admin -> Tokens can save a selection. RefreshAsync above loads that
+        // selection into _options; use its thumbprint instead of a stale startup
+        // selector. Keep the selector fallback for callers without runtime config.
+        var effectiveThumbprint = ResolveEffectiveThumbprint(
+            selector, _options.CertificateThumbprint);
+        if (effectiveThumbprint is null)
         {
             return new KeyAccessResult(
                 false,
@@ -107,7 +125,7 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
                 cancellationToken.ThrowIfCancellationRequested();
                 return new KeyAccessResult(
                     true,
-                    thumbprintSelector.Thumbprint,
+                    effectiveThumbprint,
                     "PKCS#11 token session authenticated for explicit key selection.");
             }
             finally
