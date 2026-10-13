@@ -93,14 +93,14 @@ RUN printf '%s\n' /usr/local/lib > /etc/ld.so.conf.d/00-sealforge-pcsc.conf \
     && ldconfig \
     && pcscd --version 2>&1 | grep -F "pcsc-lite version ${PCSC_LITE_VERSION}"
 
-# OpenSC 0.27.0-rc1 (source build) — SafeNet eToken 5110 JC / IDPrime 940 ATR
-# recognition. noble's opensc 0.25.0~rc1 reports "token not recognized" for
-# those tokens. The resolute .deb cannot be used on noble (requires
-# libssl3t64 >= 3.4 vs noble's OpenSSL 3.0), so build the release tarball
-# against noble's stable runtime deps (verified Aug 2026). Installed into
-# the multiarch libdir so the default OpenSC module path stays valid.
-ARG OPENSC_VERSION=0.27.0-rc1
-ARG OPENSC_SHA256=d94ff4f36696f4b474f0a055269d7a98ae0208af17c1481d8e3becd67ea5c2a7
+# OpenSC 0.27.1 (upstream source build) — default vendor-neutral PKCS#11 module.
+# Build against the worker image's own OpenSSL and PC/SC libraries instead of
+# installing a .deb built for a different Ubuntu release. Some older SafeNet
+# eToken 5110 SC/JC variants remain unrecognized by OpenSC 0.27.1; deployers
+# can provide the vendor PKCS#11 module via PKCS11_MODULE instead.
+# Install into the multiarch libdir so the default OpenSC module path stays valid.
+ARG OPENSC_VERSION=0.27.1
+ARG OPENSC_SHA256=976f4a23eaf3397a1a2c3a7aac80bf971a8c3d829c9a79f06145bfaeeae5eca7
 ARG TARGETARCH=amd64
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl-dev \
