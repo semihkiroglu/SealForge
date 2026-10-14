@@ -2,9 +2,11 @@
 
 ## Tam doğrulama
 
-Tam doğrulama; veritabanı, entegrasyon, API ve audit davranışının tamamını gerçek
-bir PostgreSQL veritabanına karşı doğrular. **Tek release-derecesinde doğrulama
-budur.**
+Tam test paketi; PostgreSQL kalıcılığı, migration, API, yetkilendirme ve audit
+senaryolarını birlikte çalıştırır. Sürüm kabulü için bu pakete ek olarak
+container/dağıtım kontratları ve source manifest kontrolü gerekir. Yazılım
+fixture'ları fiziksel token'ın çalıştığını kanıtlamaz; donanım doğrulaması ayrı
+[fiziksel uçtan uca prosedürle](physical-token-smoke-test.md) yapılır.
 
 ```bash
 # Ön koşul: Docker (PostgreSQL Testcontainers için)
@@ -37,9 +39,12 @@ Geliştiriciler hızlı iterasyon için Docker'sız açık test alt kümelerini
 doğrulaması değildir**.
 
 ```bash
-# Container'a dayanan testleri atla (trait/category gerektirir — henüz uygulanmadı)
-dotnet test --filter "Category!=RequiresDocker"
+# Gerçekten container kullanmayan belirli bir sınıfı çalıştırın:
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-build --filter 'FullyQualifiedName~SigningPermissionDomainTests'
 ```
+
+`RequiresDocker` kategorisi tanımlı değildir; bu kategoriyi dışlamak Docker
+isteyen testleri ayırmaz. Alt kümeyi gerçek sınıf adıyla açıkça seçin.
 
 > Yalnız birim çalıştırmaları desteklenir; ancak PostgreSQL davranışını,
 > migration uyumluluğunu, audit/access event kalıcılığını veya entegrasyon
@@ -52,10 +57,9 @@ dotnet test --filter "Category!=RequiresDocker"
 | PostgreSQL Testcontainers | postgres:16-alpine | Evet | PostgreSQL kalıcılık testleri ve API entegrasyon testleri |
 | EF Core InMemory | Bellek içi | Hayır | Domain/birim testleri |
 
-**SQLite artık test fixture'ı olarak kullanılmaz.** `bridge2/021` ile
-kaldırılmıştır. Bütün DB davranış testleri (audit kalıcılığı, signing job
-durumu, API key kalıcılığı, artifact retention, password reset kodları, access
-event'leri) PostgreSQL'e karşı çalışır.
+İlişkisel kalıcılık, migration ve veritabanı kısıtları PostgreSQL ile
+sınanır. Bellek içi testler bu davranışları veya PostgreSQL transaction
+semantiğini doğrulama yerine geçmez.
 
 ## Test projesi yapısı
 
@@ -78,16 +82,13 @@ tests/SealForge.Tests/
 Test sayıları ve toplam süre bu dokümanda sabitlenmez; güncel sonuçlar her
 doğrulama çalıştırmasının kendi çıktısından ve teslim raporundan okunur.
 
-## Beklenen uyarılar
+## Uyarı politikası
 
-Temel çizgi hedefi **sıfır uyarıdır** — temiz bir build `0 Warning(s)`
-raporlamalıdır. Yeni uyarı eklemek doğrulamayı kirletir ve giderilmelidir.
-
-| Uyarı | Durum | Çözüm |
-|---------|--------|-----------|
-| NU1903 (SQLitePCLRaw 2.1.11) | bridge2/021 ile kaldırıldı | SQLite paketi kaldırıldı |
-| CS0105 (yinelenen using) | Düzeltildi | Yinelenen `using` kaldırıldı |
-| CS8794 (always-match pattern) | Düzeltildi | Pattern `SoftHsmSigningToolTests` içinde düzeltildi |
+Hedef **sıfır uyarıdır**; temiz build `0 Warning(s)` raporlamalıdır. Önceki
+koşumların uyarı listesi güncel doğrulama kanıtı değildir. NuGet kaynağına
+ulaşılamadığı için oluşan `NU1900`, paket güvenlik taramasının tamamlanmadığını
+gösterir: kaynağı düzeltip restore/build'i tekrar çalıştırın; uyarıyı bastırmak
+veya güvenlik taramasını kapatmak çözüm değildir.
 
 ## Üretilen çıktı dizinleri
 
@@ -122,9 +123,10 @@ Tam test doğrulaması `.github/workflows/test.yml` üzerinden çalışır:
 - **Tetikleyiciler:** `push` yalnız `main` dalında, `pull_request` ve
   `workflow_call`.
 
-Bu doküman generic CI mimarisini anlatır. Bu çalışmanın commit'leri `[skip ci]`
-taşır ve burada hiçbir çalıştırma için "CI geçti" iddiası yapılmaz; sonuçlar
-yalnız gerçekten çalıştırılan yerel doğrulamadan raporlanır.
+CI sonucu yalnız ilgili commit SHA'sının gerçek çalıştırmasından okunur.
+`[skip ci]` taşıyan ya da tetikleyici kapsamı dışında kalan bir commit için
+çalıştırma yoksa sonuç PASS değildir. Yerel test sonucu ve uzak CI sonucu
+ayrı raporlanır.
 
 İmaj yayın bildirim workflow'u bir release gate değildir ve Docker Hub
 secret'ları almaz.
