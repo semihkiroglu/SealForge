@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -93,20 +94,6 @@ internal static class Pkcs11TokenSlotChildProcess
         {
             tokenInfo = slot.GetTokenInfo();
         }
-        catch (Pkcs11Exception)
-        {
-            return new TokenSlotInfo(
-                slot.SlotId,
-                Label: null,
-                Serial: null,
-                Manufacturer: null,
-                SourceLib: modulePath,
-                CertificateThumbprint: null,
-                CertificateLabel: null,
-                Status: TokenSlotStatus.Error,
-                ErrorCode: "TOKEN_INFO_UNAVAILABLE",
-                Message: "PKCS#11 token information could not be queried.");
-        }
         catch (Exception)
         {
             return new TokenSlotInfo(
@@ -115,8 +102,6 @@ internal static class Pkcs11TokenSlotChildProcess
                 Serial: null,
                 Manufacturer: null,
                 SourceLib: modulePath,
-                CertificateThumbprint: null,
-                CertificateLabel: null,
                 Status: TokenSlotStatus.Error,
                 ErrorCode: "TOKEN_INFO_UNAVAILABLE",
                 Message: "PKCS#11 token information could not be queried.");
@@ -134,8 +119,6 @@ internal static class Pkcs11TokenSlotChildProcess
                 serial,
                 manufacturer,
                 modulePath,
-                CertificateThumbprint: null,
-                CertificateLabel: null,
                 Status: TokenSlotStatus.Error,
                 ErrorCode: "TOKEN_UNINITIALIZED",
                 Message: "PKCS#11 token is not initialized.");
@@ -143,18 +126,14 @@ internal static class Pkcs11TokenSlotChildProcess
 
         try
         {
-            var certificates = ReadCertificates(slot, factories);
-            var firstCertificate = certificates.FirstOrDefault();
             return new TokenSlotInfo(
                 slot.SlotId,
                 label,
                 serial,
                 manufacturer,
                 modulePath,
-                firstCertificate?.Thumbprint,
-                firstCertificate?.Label,
-                TokenSlotStatus.Operable,
-                Certificates: certificates);
+                Status: TokenSlotStatus.Operable,
+                Certificates: ReadCertificates(slot, factories));
         }
         catch (Pkcs11Exception)
         {
@@ -165,8 +144,6 @@ internal static class Pkcs11TokenSlotChildProcess
                 serial,
                 manufacturer,
                 modulePath,
-                CertificateThumbprint: null,
-                CertificateLabel: null,
                 Status: pinRequired ? TokenSlotStatus.PinRequired : TokenSlotStatus.Error,
                 ErrorCode: pinRequired ? "PIN_REQUIRED" : "CERTIFICATE_METADATA_UNAVAILABLE",
                 Message: pinRequired
@@ -181,60 +158,84 @@ internal static class Pkcs11TokenSlotChildProcess
                 serial,
                 manufacturer,
                 modulePath,
-                CertificateThumbprint: null,
-                CertificateLabel: null,
                 Status: TokenSlotStatus.Error,
                 ErrorCode: "CERTIFICATE_METADATA_UNAVAILABLE",
                 Message: "PKCS#11 certificate metadata could not be read.");
         }
     }
 
+    /// <summary>
+    /// Inventories every readable certificate object on the token, including
+    /// certificates that are not code-signing eligible (eligibility is decided
+    /// by the caller, never by dropping inventory rows). Each entry carries the
+    /// object's actual DER and CKA_ID; objects whose value cannot be read or
+    /// parsed are listed with Error metadata instead of being skipped.
+    /// </summary>
     private static IReadOnlyList<TokenCertificateInfo> ReadCertificates(
         ISlot slot,
         Pkcs11InteropFactories factories)
     {
         using var session = slot.OpenSession(SessionType.ReadOnly);
         var certificateHandles = FindCertificateObjects(session, factories);
-        var certificates = new List<TokenCertificateInfo>();
+        var certificates = new List<TokenCertificateInfo>(certificateHandles.Count);
 
         foreach (var certificateHandle in certificateHandles)
         {
-            try
-            {
-                var attributes = session.GetAttributeValue(
-                    certificateHandle,
-                    new List<CKA> { CKA.CKA_LABEL, CKA.CKA_VALUE });
-                if (attributes.Count < 2)
-                    continue;
+            var label = ReadLabel(session, certificateHandle);
+            var keyId = ToHex(TryReadAttribute(session, certificateHandle, CKA.CKA_ID));
+            var value = TryReadAttribute(session, certificateHandle, CKA.CKA_VALUE);
 
-                var label = ReadLabel(attributes[0]);
-                var value = attributes[1].GetValueAsByteArray();
-                if (value is not { Length: > 0 })
-                    continue;
-
-                var thumbprint = Convert.ToHexString(SHA1.HashData(value));
-                if (certificates.Any(existing =>
-                        string.Equals(existing.Thumbprint, thumbprint, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(existing.Label, label, StringComparison.Ordinal)))
-                {
-                    continue;
-                }
-
-                certificates.Add(new TokenCertificateInfo(thumbprint, label));
-            }
-            catch (Pkcs11Exception)
+            if (value is not { Length: > 0 })
             {
-                // A native metadata failure is surfaced so the caller can
-                // distinguish PIN-required tokens from empty certificate stores.
-                throw;
+                AddCertificate(
+                    certificates,
+                    new TokenCertificateInfo(
+                        Thumbprint: null,
+                        label,
+                        Der: null,
+                        keyId,
+                        Error: "CERTIFICATE_VALUE_UNAVAILABLE"));
+                continue;
             }
-            catch (CryptographicException)
-            {
-                // Continue with other certificate objects when one value is malformed.
-            }
+
+            AddCertificate(
+                certificates,
+                new TokenCertificateInfo(
+                    Convert.ToHexString(SHA1.HashData(value)),
+                    label,
+                    value,
+                    keyId,
+                    Error: IsReadableCertificate(value) ? null : "CERTIFICATE_MALFORMED"));
         }
 
         return certificates;
+    }
+
+    private static void AddCertificate(
+        List<TokenCertificateInfo> certificates,
+        TokenCertificateInfo certificate)
+    {
+        var duplicate = certificates.Any(existing =>
+            string.Equals(existing.Thumbprint, certificate.Thumbprint, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(existing.Label, certificate.Label, StringComparison.Ordinal) &&
+            string.Equals(existing.KeyId, certificate.KeyId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(existing.Error, certificate.Error, StringComparison.Ordinal));
+
+        if (!duplicate)
+            certificates.Add(certificate);
+    }
+
+    private static bool IsReadableCertificate(byte[] der)
+    {
+        try
+        {
+            using var certificate = X509CertificateLoader.LoadCertificate(der);
+            return certificate is not null;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
     }
 
     private static List<IObjectHandle> FindCertificateObjects(
@@ -256,18 +257,41 @@ internal static class Pkcs11TokenSlotChildProcess
         }
         catch (Pkcs11Exception)
         {
+            // Some modules reject CKA_CERTIFICATE_TYPE in a search template.
             return session.FindAllObjects(certificateClass);
         }
     }
 
-    private static string? ReadLabel(IObjectAttribute attribute)
+    private static byte[]? TryReadAttribute(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        IObjectHandle handle,
+        CKA attribute)
     {
-        var bytes = attribute.GetValueAsByteArray();
+        try
+        {
+            return session.GetAttributeValue(handle, new List<CKA> { attribute })[0]
+                .GetValueAsByteArray();
+        }
+        catch (Pkcs11Exception)
+        {
+            // Attribute absent on this object; reported as unknown, never guessed.
+            return null;
+        }
+    }
+
+    private static string? ReadLabel(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        IObjectHandle handle)
+    {
+        var bytes = TryReadAttribute(session, handle, CKA.CKA_LABEL);
         if (bytes is not { Length: > 0 })
             return null;
 
-        return Encoding.UTF8.GetString(bytes).TrimEnd('\0', ' ');
+        return NullIfEmpty(Encoding.UTF8.GetString(bytes).TrimEnd('\0', ' '));
     }
+
+    private static string? ToHex(byte[]? value)
+        => value is { Length: > 0 } ? Convert.ToHexString(value) : null;
 
     private static Pkcs11ChildScanResponse Failed(
         Pkcs11ModuleFailureCode failureCode,

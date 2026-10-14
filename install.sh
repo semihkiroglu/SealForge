@@ -27,10 +27,6 @@ RWR6JfkJi2SKeRfLcJtLDybZVePnHHRwqvgEVbYECkWESiDHucnp+jBK
 EOF
 )
 
-# Set only after the staged .env has been edited. The user-facing success
-# message is emitted after that file is atomically synchronized to the real
-# deployment root.
-TOKEN_CONFIGURATION_PENDING=false
 RELEASE_BUNDLE_MODE=false
 
 # --- helpers -----------------------------------------------------------
@@ -619,232 +615,12 @@ download_bundle() {
 }
 
 
-# --- .env safe updater (Finding 2 fix) ---------------------------------
-
-# Validate a single env value — field-specific rules.
-# All fields reject CR, LF, and other control characters.
-# Key names match actual .env variable names (F4 fix).
-validate_env_value() {
-    local field="$1"
-    local value="$2"
-
-    [[ "$field" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-        || err "$field: invalid environment key name"
-
-    # Reject control characters (0x00-0x1F, except tab; 0x7F)
-    if printf '%s' "$value" | grep -qP '[\x00-\x08\x0A-\x1F\x7F]'; then
-        err "$field: contains control characters (rejected for security)"
-    fi
-
-    case "$field" in
-        WORKER_CERT_THUMBPRINT)
-            # Must be exactly 40 hex characters
-            if [[ ! "$value" =~ ^[0-9a-fA-F]{40}$ ]]; then
-                err "Certificate thumbprint must be exactly 40 hex characters (got: '$value')"
-            fi
-            ;;
-        PKCS11_SLOT)
-            # Numeric slot ID (0-9999) or empty
-            if [[ -n "$value" && ! "$value" =~ ^[0-9]{1,4}$ ]]; then
-                err "PKCS#11 slot must be a numeric ID 0-9999 (got: '$value')"
-            fi
-            ;;
-        PKCS11_MODULE|PKCS11_EXTRA_LIBS)
-            # Absolute container paths — allow alphanumeric, /, ., -, _, comma (for libs)
-            if [[ ! "$value" =~ ^/[a-zA-Z0-9/._,\ -]+$ ]]; then
-                err "$field: must be an absolute container path (got: '$value')"
-            fi
-            ;;
-        WORKER_CERT_LABEL)
-            # Free-form but no control characters (already checked above)
-            ;;
-        *)
-            err "Unknown env field: $field"
-            ;;
-    esac
-}
-
-# Serialize a value using Compose's single-quoted dotenv form. Single quotes
-# preserve #, $, spaces, and shell-looking text; only an embedded single quote
-# needs the Compose escape sequence.
-dotenv_quote() {
-    local value="$1"
-    value="${value//\'/\\\'}"
-    printf "'%s'" "$value"
-}
-
-count_matching_lines() {
-    local pattern="$1"
-    local file="$2"
-    local count
-    count="$(grep -cE "$pattern" "$file" 2>/dev/null || true)"
-    [[ "$count" =~ ^[0-9]+$ ]] || count=0
-    printf '%s\n' "$count"
-}
-
-# Verify the value after Compose has parsed .env. Raw-file grep is deliberately
-# not sufficient because Compose applies dotenv comments and interpolation.
-verify_effective_compose_value() {
-    local env_file="$1"
-    local key="$2"
-    local expected="$3"
-    local project_dir
-    project_dir="$(dirname "$env_file")"
-    local compose_file="$project_dir/docker-compose.yml"
-    local compose_key
-    compose_key="$(python3 - "$compose_file" "$key" <<'PY'
-from pathlib import Path
-import sys
-path, env_key = sys.argv[1:]
-needle = '${' + env_key
-for line in Path(path).read_text(encoding='utf-8').splitlines():
-    if needle not in line or '=' not in line:
-        continue
-    left = line.strip().split('=', 1)[0]
-    if left.startswith('- '):
-        left = left[2:]
-    print(left.strip())
-    break
-PY
-)"
-    [[ -n "$compose_key" ]] || err "Post-write verification FAILED: $key interpolation is absent from $compose_file"
-    local config_json actual
-
-    config_json="$(docker compose --project-directory "$project_dir" config --format json 2>/dev/null)" \
-        || err "Post-write verification FAILED: docker compose config could not parse $env_file"
-    actual="$(printf '%s' "$config_json" | python3 -c '
-import json
-import sys
-key = sys.argv[1]
-data = json.load(sys.stdin)
-for service in data.get("services", {}).values():
-    environment = service.get("environment", {})
-    if isinstance(environment, dict) and key in environment:
-        value = environment[key]
-        print("" if value is None else value)
-        raise SystemExit(0)
-    if isinstance(environment, list):
-        prefix = key + "="
-        for item in environment:
-            if isinstance(item, str) and item.startswith(prefix):
-                print(item[len(prefix):])
-                raise SystemExit(0)
-raise SystemExit(2)
-' "$compose_key")" || err "Post-write verification FAILED: $compose_key is absent from effective Compose config"
-
-    # Compose renders a literal dollar escape as $$ in config output. Normalize
-    # that representation before comparing with the operator's original value.
-    actual="${actual//\$\$/\$}"
-    [[ "$actual" == "$expected" ]] || err "Post-write verification FAILED: effective Compose value mismatch for $key (expected '$expected', got '$actual')"
-}
-
-# Write a single key=value into .env safely.
-# - Replaces commented (# KEY=) OR active (KEY=) lines exactly once
-# - Appends if missing
-# - Uses a same-directory temporary file + atomic rename under umask 077
-# - Verifies both active-line count and effective Compose value
-safe_env_write() {
-    local env_file="$1"
-    local key="$2"
-    local value="$3"
-
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
-        || err "Invalid environment key name: $key"
-    [[ -z "$value" ]] && return 0
-    validate_env_value "$key" "$value"
-
-    local tmpfile
-    tmpfile="$(mktemp "${env_file}.tmp.XXXXXX")"
-    local serialized
-    serialized="$(dotenv_quote "$value")"
-    local found=false
-    local line count_after
-
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" =~ ^[[:space:]]*#?[[:space:]]*${key}= ]] && [[ "$found" == false ]]; then
-            printf '%s=%s\n' "$key" "$serialized" >> "$tmpfile"
-            found=true
-        elif [[ "$line" =~ ^[[:space:]]*#?[[:space:]]*${key}= ]]; then
-            if [[ "$line" =~ ^[[:space:]]*# ]]; then
-                printf '%s\n' "$line" >> "$tmpfile"
-            else
-                printf '# %s\n' "$line" >> "$tmpfile"
-            fi
-        else
-            printf '%s\n' "$line" >> "$tmpfile"
-        fi
-    done < "$env_file"
-
-    if [[ "$found" == false ]]; then
-        printf '%s=%s\n' "$key" "$serialized" >> "$tmpfile"
-    fi
-
-    chmod 600 "$tmpfile"
-    mv -f "$tmpfile" "$env_file"
-
-    count_after="$(count_matching_lines "^${key}=" "$env_file")"
-    (( count_after == 1 )) || err "Post-write verification FAILED: expected 1 active '$key=' line, found $count_after"
-    verify_effective_compose_value "$env_file" "$key" "$value"
-    TOKEN_CONFIGURATION_PENDING=true
-    return 0
-}
-
 # Redirect stdin to the controlling terminal without relying on `[[ -t
 # /dev/tty ]]`, which tests a numeric file descriptor and is always false for
 # a device path. The caller decides whether failure is advisory or fatal.
 redirect_stdin_to_tty() {
     [[ -r /dev/tty ]] || return 1
     exec </dev/tty
-}
-
-prompt_env_config() {
-    local staging_dir="$1"
-
-    if [[ "${YES_MODE:-false}" == "true" ]]; then
-        info "Non-interactive mode — skipping env-based token configuration."
-        return 0
-    fi
-
-    # Must have a TTY for interactive input (use /dev/tty explicitly).
-    if [[ ! -t 0 ]]; then
-        if ! redirect_stdin_to_tty; then
-            warn "No readable controlling TTY available — skipping interactive prompts."
-            dim "  Use --yes for non-interactive mode, or run with a terminal."
-            return 0
-        fi
-    fi
-
-    echo ""
-    info "Env-based token configuration (optional — press Enter to skip each)."
-    dim "  These values are written into .env and read by the worker on startup."
-    dim "  You can also configure tokens later via Admin → Tokens in the UI."
-    dim "  PKCS11_MODULE is NOT asked — OpenSC is the default and works with most USB tokens."
-    dim "  Only set a PKCS#11 module path if you use a vendor-specific module."
-    echo ""
-
-    local slot cert_label thumbprint extra_libs vendor_module
-    read -r -p "  PKCS#11 Slot (leave empty for auto-detect): " slot
-    read -r -p "  Certificate Label / CKA_LABEL: " cert_label
-    read -r -p "  Certificate Thumbprint (SHA-1, 40 hex): " thumbprint
-    read -r -p "  Vendor PKCS#11 extra libs — comma separated (optional): " extra_libs
-    read -r -p "  Vendor PKCS#11 module path override (optional, OpenSC is the default): " vendor_module
-
-    if [[ -n "$slot" || -n "$cert_label" || -n "$thumbprint" || -n "$extra_libs" || -n "$vendor_module" ]]; then
-        echo ""
-        info "Writing token configuration to .env ..."
-        local env_file="$staging_dir/.env"
-
-        [[ -n "$slot" ]]          && safe_env_write "$env_file" "PKCS11_SLOT" "$slot"
-        [[ -n "$cert_label" ]]    && safe_env_write "$env_file" "WORKER_CERT_LABEL" "$cert_label"
-        [[ -n "$thumbprint" ]]    && safe_env_write "$env_file" "WORKER_CERT_THUMBPRINT" "$thumbprint"
-        [[ -n "$extra_libs" ]]    && safe_env_write "$env_file" "PKCS11_EXTRA_LIBS" "$extra_libs"
-        [[ -n "$vendor_module" ]] && safe_env_write "$env_file" "PKCS11_MODULE" "$vendor_module"
-
-        TOKEN_CONFIGURATION_PENDING=true
-        info "Token configuration prepared in the verified bundle staging area."
-    else
-        info "All token fields skipped — you can configure a token later in the Admin UI."
-    fi
 }
 
 # --- .env file setup ---------------------------------------------------
@@ -963,11 +739,10 @@ verify_persistent_release_integrity() {
     fi
 }
 
-# Apply only operator-managed token keys from the verified staging .env to an
-# existing deployment config. The replacement is assembled in the target
-# directory and committed with os.replace(), preserving the existing owner,
-# group, and mode while retaining database/TLS values that are not part of the
-# installer token prompts.
+# Ensure the deployment .env exists in the persistent release root. An
+# existing operator .env is never edited: token module/certificate selection
+# and the timestamp URL are Admin UI runtime settings stored in PostgreSQL,
+# not installer-managed environment keys.
 sync_deployment_env() {
     local source_env="$1"
     local target_root="$2"
@@ -980,75 +755,9 @@ sync_deployment_env() {
         local new_tmp="$target_root/.env.sync.$$"
         run_sudo_cmd install -o 0 -g "$new_group" -m "$new_mode" "$source_env" "$new_tmp"
         run_sudo_cmd mv -f -- "$new_tmp" "$target_env"
-    else
-        verify_persistent_file "$target_env" "deployment .env"
     fi
 
-    if [[ "${TOKEN_CONFIGURATION_PENDING:-false}" == "true" ]]; then
-        sudo python3 - "$source_env" "$target_env" <<'PY'
-import os
-import re
-import stat
-import sys
-import tempfile
-from pathlib import Path
-
-source_path, target_path = map(Path, sys.argv[1:])
-keys = {
-    "PKCS11_SLOT",
-    "WORKER_CERT_LABEL",
-    "WORKER_CERT_THUMBPRINT",
-    "PKCS11_EXTRA_LIBS",
-    "PKCS11_MODULE",
-}
-key_pattern = re.compile(r"^\s*(?:#\s*)?([A-Za-z_][A-Za-z0-9_]*)=")
-active_pattern = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)=")
-
-source_values = {}
-for raw in source_path.read_text(encoding="utf-8").splitlines():
-    match = active_pattern.match(raw)
-    if match and match.group(1) in keys:
-        source_values[match.group(1)] = raw
-
-if not source_values:
-    raise SystemExit("staged .env contains no installer-managed token values")
-
-original = Path(target_path).read_text(encoding="utf-8").splitlines()
-merged = []
-seen = set()
-for raw in original:
-    match = key_pattern.match(raw)
-    key = match.group(1) if match else None
-    if key in source_values:
-        if key not in seen:
-            merged.append(source_values[key])
-            seen.add(key)
-        elif raw.lstrip().startswith("#"):
-            merged.append(raw)
-        else:
-            merged.append("# " + raw.lstrip())
-    else:
-        merged.append(raw)
-
-for key, raw in source_values.items():
-    if key not in seen:
-        merged.append(raw)
-
-st = os.stat(target_path)
-mode = stat.S_IMODE(st.st_mode)
-parent = Path(target_path).parent
-with tempfile.NamedTemporaryFile(
-    mode="w", encoding="utf-8", dir=parent, prefix=".env.sync.", delete=False
-) as handle:
-    temporary = Path(handle.name)
-    handle.write("\n".join(merged) + "\n")
-os.chown(temporary, st.st_uid, st.st_gid)
-os.chmod(temporary, mode)
-os.replace(temporary, target_path)
-PY
-        verify_persistent_file "$target_env" "deployment .env"
-        ok "Deployment .env updated atomically in the persistent release root."
-    fi
+    verify_persistent_file "$target_env" "deployment .env"
 }
 
 verify_persistent_parent_chain() {
@@ -1146,10 +855,9 @@ promote_to_persistent_root() {
         verify_persistent_release_integrity "$target"
     fi
 
-    # `.env` is mutable deployment configuration. On an existing artifact
-    # root, only installer-managed token keys are merged from staging and the
-    # whole file is committed with an atomic replacement. This preserves other
-    # operator settings while ensuring a reinstall reaches the real target.
+    # `.env` is mutable operator configuration. The installer never edits an
+    # existing deployment .env; a missing one is restored from the verified
+    # staging copy under the root-only permission contract.
     sync_deployment_env "$source_dir/.env" "$target"
     normalize_release_modes "$target"
     if [[ "$RELEASE_BUNDLE_MODE" == "true" ]]; then
@@ -1492,8 +1200,6 @@ main() {
         esac
     fi
 
-    prompt_env_config "$source_dir"
-
     promote_to_persistent_root "$source_dir" "$ARTIFACT_SHA256"
     deployment_root="$DEPLOYMENT_ROOT"
 
@@ -1513,10 +1219,6 @@ main() {
         HOTPLUG_INSTALLER_SHA256=none
     fi
     persist_install_state "$deployment_root" "$usb_enabled"
-    if [[ "${TOKEN_CONFIGURATION_PENDING:-false}" == "true" ]]; then
-        ok "Token configuration written to the real deployment config: $deployment_root/.env"
-        TOKEN_CONFIGURATION_PENDING=false
-    fi
 
     detect_existing "$deployment_root"
 

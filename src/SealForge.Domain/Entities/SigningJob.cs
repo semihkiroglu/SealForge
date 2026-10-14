@@ -35,6 +35,13 @@ public class SigningJob
     /// this value null because they belong to the system/API-client scope.
     /// </summary>
     public Guid? UserId { get; private set; }
+    public Guid? ApiClientId { get; private set; }
+    public Guid? SigningAssignmentId { get; private set; }
+    public Guid? PermissionRevision { get; private set; }
+    public Guid? RegisteredTokenId { get; private set; }
+    public Guid? TokenCertificateId { get; private set; }
+    public string? CertificateThumbprint { get; private set; }
+    public string? CertificateFingerprint { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
 
@@ -87,7 +94,28 @@ public class SigningJob
     {
         if (userId == Guid.Empty)
             throw new ArgumentException("UserId must not be empty.", nameof(userId));
+        if (SigningAssignmentId.HasValue || Status != SigningJobStatus.Created)
+            throw new InvalidOperationException("Job ownership cannot change after authorization.");
         UserId = userId;
+    }
+
+    public void BindPermission(SigningAssignment permission, TokenCertificate certificate, RegisteredToken token)
+    {
+        if (Status != SigningJobStatus.Created || SigningAssignmentId.HasValue)
+            throw new InvalidOperationException("A job's signing permission is immutable once bound.");
+        if (!permission.Enabled || !token.Enabled || permission.TokenCertificateId != certificate.Id ||
+            certificate.RegisteredTokenId != token.Id || permission.UserId.HasValue == permission.ApiClientId.HasValue)
+            throw new ArgumentException("The permission, certificate and token must form an enabled target.");
+        if (UserId.HasValue && UserId != permission.UserId)
+            throw new InvalidOperationException("A signing permission cannot replace the job owner.");
+        SigningAssignmentId = permission.Id;
+        PermissionRevision = permission.Revision;
+        TokenCertificateId = certificate.Id;
+        RegisteredTokenId = token.Id;
+        CertificateThumbprint = certificate.Thumbprint;
+        CertificateFingerprint = certificate.Fingerprint;
+        UserId = permission.UserId;
+        ApiClientId = permission.ApiClientId;
     }
 
     /// <summary>

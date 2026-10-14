@@ -9,18 +9,20 @@ namespace SealForge.Worker.Jsign;
 /// - In production, that path is a short-lived RAM-backed lease created by
 ///   ISecretFileLeaseProvider; a plaintext source is a development-only fallback.
 /// 
-/// Jsign command pattern (signing):
-///   jsign --keystore /run/secrets/sealforge-pkcs11.cfg
-///         --storetype PKCS11 --alias {CertificateLabel}
+/// Jsign command pattern (signing), all values taken from the authorized
+/// SigningTarget and the token's own certificate label:
+///   jsign --keystore {generated temp config}
+///         --storetype PKCS11 --alias {resolved token label}
 ///         --tsaurl {TimestampUrl} --storepass file:{leasePath} {targetFile}
 ///
-/// The worker materializes the SunPKCS11 configuration for each invocation
-/// unless Pkcs11ConfigPath is explicitly provided. The generated file contains
-/// no PIN or private-key material and is deleted after Jsign exits.
+/// The generated configuration file contains no PIN or private-key material and
+/// is deleted after Jsign exits.
 ///
 /// </summary>
 public class JsignOptions
 {
+    /// <summary>DB-enrolled physical identity, used only by token diagnostics.</summary>
+    public Guid? RegisteredTokenId { get; set; }
     /// <summary>
     /// Path to the Jsign executable bundled in the worker image
     /// (/usr/local/bin/jsign, pinned in deploy/docker/worker/Dockerfile).
@@ -33,16 +35,10 @@ public class JsignOptions
     /// <summary>
     /// Path to the PKCS#11 module (.so or .dll) provided by deployer.
     /// Example: /usr/lib/pkcs11/your-module.so
-    /// The Jsign command builder wraps this path in a SunPKCS11 configuration;
-    /// the raw module path is never passed as the PKCS11 keystore.
+    /// Refreshed from the registered token for status reporting; signing uses
+    /// the module path carried by the authorized SigningTarget.
     /// </summary>
     public string? Pkcs11ModulePath { get; set; }
-
-    /// <summary>
-    /// Optional comma-, semicolon-, or newline-separated PKCS#11 modules
-    /// scanned in addition to the default OpenSC module.
-    /// </summary>
-    public string? Pkcs11ExtraLibs { get; set; }
 
     /// <summary>
     /// Optional PC/SC Unix socket path. When unset, the worker reads
@@ -53,35 +49,18 @@ public class JsignOptions
     public string? PcscSocketPath { get; set; }
 
     /// <summary>
-    /// Optional PKCS#11 slot ID. When omitted, the first token-present slot
-    /// reported by the module is used when the SunPKCS11 configuration
-    /// is built. Values may be decimal or hexadecimal (for example, 0x0).
+    /// PKCS#11 slot ID refreshed from the registered token for status reporting.
+    /// Signing never reads this: the slot comes from the authorized SigningTarget.
     /// </summary>
     public string? Pkcs11Slot { get; set; }
 
     /// <summary>
-    /// Optional path to a deployer-provided SunPKCS11 configuration file.
-    /// When set, it is passed directly as Jsign's --keystore value and must
-    /// contain the module library and slot settings. When omitted, the worker
-    /// creates a short-lived configuration file from Pkcs11ModulePath and
-    /// Pkcs11Slot for each sign invocation.
+    /// Runtime-only path to the short-lived SunPKCS11 configuration file that
+    /// JsignSigningTool generates per sign invocation from the authorized
+    /// SigningTarget. NEVER a configuration source: it is not read from
+    /// environment/DB, so no supplied path can reroute the certificate.
     /// </summary>
     public string? Pkcs11ConfigPath { get; set; }
-
-    /// <summary>
-    /// Optional PKCS#11 certificate label (CKA_LABEL) used as Jsign's alias.
-    /// Set this when the token does not expose readable certificate values.
-    /// When omitted, the label is resolved by matching CertificateThumbprint
-    /// against the certificate bytes on the token.
-    /// </summary>
-    public string? CertificateLabel { get; set; }
-
-    /// <summary>
-    /// Certificate SHA-1 thumbprint used to identify the signing certificate
-    /// on the token. This is not passed to Jsign as --alias: Jsign receives the
-    /// certificate's PKCS#11 label instead.
-    /// </summary>
-    public string? CertificateThumbprint { get; set; }
 
     /// <summary>
     /// Path to a short-lived owner-only secret lease. In production this is
@@ -112,12 +91,9 @@ public class JsignOptions
         {
             ExecutablePath = ExecutablePath,
             Pkcs11ModulePath = Pkcs11ModulePath,
-            Pkcs11ExtraLibs = Pkcs11ExtraLibs,
             PcscSocketPath = PcscSocketPath,
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = configPath,
-            CertificateLabel = CertificateLabel,
-            CertificateThumbprint = CertificateThumbprint,
             PinSecretFilePath = PinSecretFilePath,
             TimestampUrl = TimestampUrl
         };
@@ -131,12 +107,9 @@ public class JsignOptions
         {
             ExecutablePath = ExecutablePath,
             Pkcs11ModulePath = Pkcs11ModulePath,
-            Pkcs11ExtraLibs = Pkcs11ExtraLibs,
             PcscSocketPath = PcscSocketPath,
             Pkcs11Slot = Pkcs11Slot,
             Pkcs11ConfigPath = Pkcs11ConfigPath,
-            CertificateLabel = CertificateLabel,
-            CertificateThumbprint = CertificateThumbprint,
             PinSecretFilePath = pinSecretFilePath,
             TimestampUrl = TimestampUrl
         };

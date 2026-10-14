@@ -427,6 +427,51 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.ToTable("recovery_codes", (string)null);
                 });
 
+            modelBuilder.Entity("SealForge.Domain.Entities.RegisteredToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("Manufacturer")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ModulePath")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("Serial")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<decimal>("SlotId")
+                        .HasPrecision(20)
+                        .HasColumnType("numeric(20,0)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Enabled")
+                        .IsUnique()
+                        .HasFilter("\"Enabled\" = true");
+
+                    b.ToTable("registered_tokens", (string)null);
+                });
+
             modelBuilder.Entity("SealForge.Domain.Entities.RuntimeConfiguration", b =>
                 {
                     b.Property<Guid>("Id")
@@ -473,10 +518,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ApiClientId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("CertificateThumbprint")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -488,20 +529,40 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TokenCertificateId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ApiClientId");
+                    b.HasIndex("TokenCertificateId");
 
-                    b.ToTable("signing_assignments", (string)null);
+                    b.HasIndex("ApiClientId", "TokenCertificateId")
+                        .IsUnique()
+                        .HasFilter("\"ApiClientId\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "TokenCertificateId")
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NOT NULL");
+
+                    b.ToTable("signing_permissions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_signing_permissions_principal", "(\"UserId\" IS NOT NULL) <> (\"ApiClientId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.SigningJob", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ApiClientId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("ArtifactExpiresAt")
@@ -516,6 +577,14 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
+
+                    b.Property<string>("CertificateFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CertificateThumbprint")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<string>("ClientCorrelationId")
                         .HasMaxLength(255)
@@ -570,19 +639,79 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<Guid?>("PermissionRevision")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RegisteredTokenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SigningAssignmentId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<Guid?>("TokenCertificateId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ApiClientId");
+
+                    b.HasIndex("SigningAssignmentId");
+
                     b.HasIndex("UserId");
 
                     b.ToTable("signing_jobs", (string)null);
+                });
+
+            modelBuilder.Entity("SealForge.Domain.Entities.TokenCertificate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("Der")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("KeyId")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("RegisteredTokenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Thumbprint")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RegisteredTokenId", "Fingerprint")
+                        .IsUnique();
+
+                    b.ToTable("token_certificates", (string)null);
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.User", b =>
@@ -702,9 +831,33 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.HasOne("SealForge.Domain.Entities.ApiClient", "ApiClient")
                         .WithMany()
                         .HasForeignKey("ApiClientId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SealForge.Domain.Entities.TokenCertificate", "TokenCertificate")
+                        .WithMany()
+                        .HasForeignKey("TokenCertificateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SealForge.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ApiClient");
+
+                    b.Navigation("TokenCertificate");
+                });
+
+            modelBuilder.Entity("SealForge.Domain.Entities.TokenCertificate", b =>
+                {
+                    b.HasOne("SealForge.Domain.Entities.RegisteredToken", "RegisteredToken")
+                        .WithMany("Certificates")
+                        .HasForeignKey("RegisteredTokenId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("RegisteredToken");
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.UserIdentity", b =>
@@ -731,6 +884,11 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasForeignKey("SigningJobId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("SealForge.Domain.Entities.RegisteredToken", b =>
+                {
+                    b.Navigation("Certificates");
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.SigningJob", b =>

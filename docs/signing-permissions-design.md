@@ -1,86 +1,32 @@
-# V1 certificate inventory and signing permissions — design contract
+# Sertifika envanteri ve Signing Permissions
 
-Status: **work in progress on `feat/token-certificate-permissions`**. This document is a
-contract for the staged implementation, not a claim that authorization is already enforced.
-The production `main` behavior must remain unchanged until the complete contract is tested.
+Bu kontrat `feat/token-certificate-permissions` içindir; `main`e entegrasyon ayrı karardır.
 
-## Decisions
+## Envanter
 
-1. **Token registration is not certificate selection.** The V1 Add Token wizard
-   enrolls one PKCS#11 token (module, slot, label, serial) with its entire
-   readable X.509 certificate inventory. No default signing certificate is
-   stored. The first certificate returned by PKCS#11 has no privileged status.
-2. **Detection is not eligibility.** A readable certificate is a *candidate*,
-   not proof of a corresponding usable private key or code-signing EKU.
-   Certificate eligibility and a matching private key must be checked before
-   a permission can be activated/used. Do not ask for or cache the token PIN in
-   certificate inventory or signing permissions.
-3. **Signing Permissions authorizes a principal to use one certificate.**
-   Each active permission binds exactly one existing enabled user **or**
-   API client to one enrolled certificate. Multiple principals may receive
-   permissions for the same certificate. V1's single-token limit does **not**
-   limit the number of permissions.
-4. **No implicit selection.** If a principal has multiple allowed certificates,
-   the interactive Sign page requires choosing a permission. The API client
-   must specify an explicit `assignmentId` in job submission. A missing,
-   disabled, unauthorized, stale or ambiguous choice is rejected. Do not use
-   the first match or fall back to a worker startup thumbprint.
-5. **Deny by default.** An authenticated user or an API key with the `submit`
-   scope does not automatically gain certificate-use rights. Administrators
-   require an explicit permission for signing too; the initial admin can
-   grant permissions using the separately MFA-protected admin management path.
-6. **Pin the intended certificate to the job.** Persist the immutable
-   permission ID, principal ID, registered token identity and full certificate
-   fingerprint on each job. Authorization is checked before enqueue and
-   again before the worker touches a private key. Revoke/disable after enqueue
-   must prevent a pending job from signing. The worker must verify that the
-   matched token/key/certificate is exactly the authorized target.
-7. **Protect API job ownership.** Persist `ApiClientId` on API-submitted jobs.
-   API status/download require both the appropriate scope *and* matching
-   ownership, not knowledge of the job UUID alone. Interactive jobs stay
-   associated with their user.
-8. **Token replacement cannot transfer permissions.** A newly enrolled token
-   or certificate, even with a similar label, does not inherit old
-   certificate permissions. Token identity must be stable and must not rely
-   solely on a slot number. On token removal, existing permissions remain
-   auditable but unusable. Re-enrollment requires explicit admin review.
-9. **V2-ready modeling.** Prefer a stable registered-token ID plus
-   token-certificate ID with a unique certificate identity under each token.
-   Do not model permissions as global `token.selected_thumbprint` values.
-   The V1 cardinality limit applies to operational tokens only, not to
-   certificates or permission rows.
-10. **Compatibility is explicit, never silent.** Existing single-certificate
-    configuration must be migrated and reviewed, not automatically treated as
-    blanket authorization. Environment overrides cannot change the certificate
-    chosen for an already-authorized job. Reject mismatches rather than
-    silently signing with a different certificate.
+Token kaydı sertifika seçimi değildir. `registered_tokens` modül, slot, seri/üretici ve kalıcı fiziksel kayıt ID'sini; `token_certificates` tam X.509 DER, SHA-1 thumbprint, tam DER SHA-256 fingerprint ve PKCS#11 CKA_ID'yi saklar. Web kayıt sırasında Worker'ı yeniden tarar; bozuk, okunamayan veya belirsiz envanter sessizce eksik kaydedilmez. Uygunsuz sertifikalar envanterde kalır, ancak yetkilendirilemez. İlk/varsayılan sertifika yoktur.
 
-## Planned implementation sequence
+Uygunluk kontrolü DER, açık code-signing EKU, varsa digital-signature key usage, geçerlilik zamanı, CA olmayan sertifika ve RSA en az 2048 bit veya desteklenen ECDSA eğrisini kapsar. Özel anahtar eşleşmesi CKA_ID yanında rastgele challenge imzasının sertifika açık anahtarıyla doğrulanmasıyla kanıtlanır.
 
-- [x] Capture and show the token certificate inventory without choosing a default
-      (initial scaffold; does not yet enforce signing permissions).
-- [ ] Stable registered-token/certificate persistence and code-signing eligibility
-      checks (EKU, time validity, association with token private key).
-- [ ] Signing Permissions CRUD UX: User/API Client radio selection, certificate
-      dropdown sourced from eligible enrolled certificates, mandatory choice,
-      clear grant/revoke state, duplicate and principal-state validation.
-- [ ] Single authorization decision service shared by interactive and API
-      submissions, default deny, MFA-protected administration.
-- [ ] Job target/ownership schema migration, endpoint changes and explicit
-      permission selector in the Sign UI and multipart API.
-- [ ] Worker-side reauthorization and per-job PKCS#11 certificate binding.
-      No singleton certificate thumbprint, no alias fallback.
-- [ ] Integration tests: multiple certs in one token, two users for same cert,
-      cross-client status/download isolation, stale queue revocation, hotplug,
-      token replacement, legacy configuration migration and negative cases.
-- [ ] Update operator/installer documentation, then build and run the physical
-      SafeNet token end-to-end test before proposing merge to `main`.
+## Permission ve iş hedefi
 
-## Interim branch behavior
+- UI: **Signing Permissions**, `/admin/signing-permissions`. Bir permission bir kullanıcı **veya** API Client'ı bir kayıtlı sertifikaya bağlar; seçim dropdown'dandır, thumbprint elle girilmez. Aynı sertifikaya birden fazla principal yetkilendirilebilir; aynı principal/sertifika çifti tekrar oluşturulmaz.
+- Etkinleştirme fresh-MFA admin oturumu, etkin principal, uygun sertifika ve Worker'ın canlı özel anahtar doğrulamasını gerektirir. PIN/token yokken bile mevcut yetki iptal edilebilir.
+- Admin rolü ve API `submit` scope'u tek başına imzalama yetkisi değildir. Web tek seçenek olsa bile açık permission seçer. API multipart isteğinde tek açık **`assignmentId`** gerekir; bu alan permission ID'sidir. `GET /api/v1/signing-permissions` (`submit` scope'u gerekir) yalnız API Client'ın etkin ve yetkilendirilmiş kendi izinlerini listeler; başka principal'ın izinleri dönmez.
+- Job principal, permission ID/revision, token/sertifika ID'leri ve SHA-1/SHA-256 kimliğini değişmez saklar. Upload sonunda ve Worker private-key erişiminden önce yeniden yetkilendirilir; scan/key-preflight sırasında değişen yetki de imzalamadan önce kontrol edilir.
+- Kuyruktaki revoke, principal disable/expiry, token retire veya permission değişikliği işi reddeder. Revoke/regrant önceki job'a yetkiyi geri vermez. API status/download yalnız kendi API Client'ının işine açıktır; yabancı ID 404 döner. Kullanıcı sahipliği ayrı korunur.
+- Native aşama tam slot/seri/üretici, tam DER hash, CKA_ID, tekil alias ve kriptografik key eşleşmesini doğrular. ENV, hazır config, subject veya ilk slot/sertifika fallback'i yoktur. Başarı kanıtı job hedefiyle eşleşmelidir; timestamp ve verification zorunludur ve boş `signing.timestamp_url` imzalamayı engeller — timestamp'i atlayan veya devre dışı bırakan bir yol yoktur.
 
-At the initial scaffold stage a newly registered token does not configure the
-legacy worker thumbprint. Signing therefore remains **fail-closed** until
-per-job permissions are implemented. Do **not** deploy this intermediate
-branch to a signing environment expecting functional signing. The legacy
-`TokenSelection.CertificateThumbprint` field remains readable solely for
-migration; no new enrollment writes an implicit certificate choice.
+## Yapılandırma ve güvenlik
+
+UI runtime ayarlarının tek kaynağı UI + PostgreSQL'dir. Token/slot/modül kaydı ilişkisel tablolardadır; ek tarama modülleri `pkcs11.modules`, TSA URL'i `signing.timestamp_url`, PIN persistence `token.pin_persist` ve diğer Settings alanları kanonik runtime kayıtlardır. ENV hiçbirini override etmez. OpenSC keşif için imajda bulunur; otomatik signing hedefi değildir. Vendor `.so` salt okunur mount'u deployment gereksinimi, kullanılacak modülün seçimi UI işlemidir.
+
+DB bağlantısı, internal authentication ve secret/lease yolları gibi altyapı/bootstrap değerleri gerektiğinde ENV/file kaynağında kalır. PIN yalnız browser WebCrypto → encrypted envelope → Worker'ın kısa ömürlü lease yolundadır; düz metin DB'ye veya runtime config'e taşınmaz. PIN zeroization, token-kapsamlı soft-lock, fresh-MFA re-enable ve audit korunur.
+
+V1 bir **etkin fiziksel token**, birden fazla sertifika ve permission destekler. Tek-token sınırı `registered_tokens` etkin kayıt unique index'indedir; permission sayısında değildir. V2 çoklu token için kalıcı token/sertifika/job kimlikleri hazırdır; çoklu Worker/topoloji bu çalışmanın kapsamı değildir. Token removal kaydı emekli eder; audit/sertifika/permission geçmişini silmez. Yeniden kayıt yeni ID alır ve eski yetkileri devralmaz.
+
+## Uyumluluk ve kabul
+
+Geriye dönük uyumluluk yoktur. Eski global seçim ve runtime alias'ları okunmaz; migration bunları otomatik yetkiye dönüştürmez ve uyumsuz signing state varken DDL'den önce açık hata verir. [Güvenli yükseltme ve arşiv/reset talimatı](signing-permissions-upgrade.md) uygulanır; sessiz veri kaybı ve destructive downgrade yoktur.
+
+Unit, integration, security/regression ve gerçek SoftHSM/Jsign testleri fiziksel SafeNet testi yerine geçmez. Build/test sonuçları ve fiziksel test durumu teslimde ayrı belirtilir. Kullanıcı talimatıyla commitler `[skip ci]` taşır; tetiklenmeyen CI için başarı iddiası yapılmaz.

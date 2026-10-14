@@ -18,12 +18,8 @@ public static class RuntimeConfigurationDefaults
     public const string SessionIdleTimeoutKey = "auth.session_idle_timeout";
     public const string SessionAbsoluteLifetimeKey = "auth.session_absolute_lifetime";
     public const string MfaFreshnessWindowKey = "auth.mfa_freshness_window";
-
-    // Aliases keep deployments created by early V1 previews readable without weakening fallbacks.
-    public const string LegacyPerJobPostDownloadExpiryKey = "artifacts.per_job_post_download_expiry";
-    public const string LegacySessionIdleTimeoutKey = "session.idle_timeout";
-    public const string LegacySessionAbsoluteLifetimeKey = "session.absolute_lifetime";
-    public const string LegacyMfaFreshnessWindowKey = "mfa.freshness_window";
+    public const string TimestampUrlKey = "signing.timestamp_url";
+    public const string Pkcs11ModulesKey = "pkcs11.modules";
 
     public const int MinutesPerHour = 60;
     public const int MinutesPerDay = 24 * MinutesPerHour;
@@ -60,6 +56,13 @@ public static class RuntimeConfigurationDefaults
     public const int MfaFreshnessWindowMinimumMinutes = 1;
     public const int MfaFreshnessWindowMaximumMinutes = 60;
 
+    public const string TimestampUrlDefault = "https://timestamp.digicert.com";
+    public const int TimestampUrlMaximumLength = 2048;
+
+    public const string Pkcs11ModulesDefault = "";
+    // Bound by the runtime_configuration.Value column length (4000).
+    public const int Pkcs11ModulesMaximumLength = 4000;
+
     public static readonly RuntimeConfigurationSnapshot DefaultSnapshot = new(
         DebugRetention: false,
         PinPersist: false,
@@ -70,7 +73,9 @@ public static class RuntimeConfigurationDefaults
         SweepInterval: TimeSpan.FromMinutes(SweepIntervalDefaultMinutes),
         SessionIdleTimeout: TimeSpan.FromMinutes(SessionIdleTimeoutDefaultMinutes),
         SessionAbsoluteLifetime: TimeSpan.FromMinutes(SessionAbsoluteLifetimeDefaultMinutes),
-        MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes));
+        MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
+        TimestampUrl: TimestampUrlDefault,
+        Pkcs11Modules: Pkcs11ModulesDefault);
 
     public static IReadOnlyList<RuntimeConfigurationDefinition> Definitions { get; } =
     [
@@ -123,8 +128,7 @@ public static class RuntimeConfigurationDefaults
             "Minutes",
             PerJobPostDownloadExpiryDefaultMinutes.ToString(CultureInfo.InvariantCulture),
             PerJobPostDownloadExpiryMinimumMinutes,
-            PerJobPostDownloadExpiryMaximumMinutes,
-            Aliases: [LegacyPerJobPostDownloadExpiryKey]),
+            PerJobPostDownloadExpiryMaximumMinutes),
         new(
             SweepIntervalKey,
             "Artifact retention sweep interval",
@@ -140,8 +144,7 @@ public static class RuntimeConfigurationDefaults
             "Minutes",
             SessionIdleTimeoutDefaultMinutes.ToString(CultureInfo.InvariantCulture),
             SessionIdleTimeoutMinimumMinutes,
-            SessionIdleTimeoutMaximumMinutes,
-            Aliases: [LegacySessionIdleTimeoutKey]),
+            SessionIdleTimeoutMaximumMinutes),
         new(
             SessionAbsoluteLifetimeKey,
             "Interactive session absolute lifetime",
@@ -149,8 +152,7 @@ public static class RuntimeConfigurationDefaults
             "Minutes",
             SessionAbsoluteLifetimeDefaultMinutes.ToString(CultureInfo.InvariantCulture),
             SessionAbsoluteLifetimeMinimumMinutes,
-            SessionAbsoluteLifetimeMaximumMinutes,
-            Aliases: [LegacySessionAbsoluteLifetimeKey]),
+            SessionAbsoluteLifetimeMaximumMinutes),
         new(
             MfaFreshnessWindowKey,
             "High-risk MFA freshness window",
@@ -158,12 +160,32 @@ public static class RuntimeConfigurationDefaults
             "Minutes",
             MfaFreshnessWindowDefaultMinutes.ToString(CultureInfo.InvariantCulture),
             MfaFreshnessWindowMinimumMinutes,
-            MfaFreshnessWindowMaximumMinutes,
-            Aliases: [LegacyMfaFreshnessWindowKey])
+            MfaFreshnessWindowMaximumMinutes),
+        new(
+            TimestampUrlKey,
+            "RFC 3161 timestamp authority URL",
+            "Timestamp authority used for signed artifacts. Empty blocks signing because timestamping is mandatory.",
+            "Text",
+            TimestampUrlDefault,
+            null,
+            null,
+            IsText: true,
+            MaximumLength: TimestampUrlMaximumLength),
+        new(
+            Pkcs11ModulesKey,
+            "Additional PKCS#11 modules",
+            "Absolute Linux .so module paths, one per line; scanned together with the bundled OpenSC module.",
+            "Text",
+            Pkcs11ModulesDefault,
+            null,
+            null,
+            IsText: true,
+            MaximumLength: Pkcs11ModulesMaximumLength)
     ];
 
     public static RuntimeConfigurationDefinition GetDefinition(string key)
-        => Definitions.First(definition => string.Equals(definition.Key, key, StringComparison.Ordinal));
+        => Definitions.FirstOrDefault(definition => string.Equals(definition.Key, key, StringComparison.Ordinal))
+            ?? throw new ArgumentException($"Unknown runtime configuration key '{key}'.", nameof(key));
 }
 
 public sealed record RuntimeConfigurationDefinition(
@@ -175,11 +197,8 @@ public sealed record RuntimeConfigurationDefinition(
     int? Minimum,
     int? Maximum,
     bool IsBoolean = false,
-    IReadOnlyList<string>? Aliases = null)
-{
-    public IReadOnlyList<string> AllKeys
-        => [Key, .. Aliases ?? []];
-}
+    bool IsText = false,
+    int? MaximumLength = null);
 
 public sealed record RuntimeConfigurationSnapshot(
     bool DebugRetention,
@@ -191,7 +210,9 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan SweepInterval,
     TimeSpan SessionIdleTimeout,
     TimeSpan SessionAbsoluteLifetime,
-    TimeSpan MfaFreshnessWindow)
+    TimeSpan MfaFreshnessWindow,
+    string TimestampUrl = RuntimeConfigurationDefaults.TimestampUrlDefault,
+    string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault)
 {
     public static RuntimeConfigurationSnapshot Defaults => RuntimeConfigurationDefaults.DefaultSnapshot;
 }

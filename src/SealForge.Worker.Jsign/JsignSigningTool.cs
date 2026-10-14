@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
@@ -13,17 +14,24 @@ namespace SealForge.Worker.Jsign;
 /// or distribute Jsign — the deployer provides Jsign in the worker image.
 ///
 /// Security:
-/// - Commands are built by <see cref="JsignCommandBuilder"/> which never
-///   passes a raw PIN value on the command line.
-/// - The PIN is referenced via --storepass file:/path/to/pin syntax.
+/// - The authorized SigningTarget is revalidated at this trust boundary through
+///   <see cref="IKeyAccessProvider"/> before Jsign is invoked, so a stale,
+///   revoked or tampered target cannot reach the token.
+/// - The SunPKCS11 configuration is always generated from that validated target;
+///   no supplied configuration path or certificate label can reroute the
+///   certificate.
+/// - Commands never contain a raw PIN value (--storepass file: syntax).
 ///
 /// If Jsign executable is missing or not configured, all operations
 /// return failure/unavailable results. This tool does NOT fake success.
 /// </summary>
 public class JsignSigningTool : ISigningTool
 {
+    private const string PinSecretName = "token_pin";
+
     private readonly JsignOptions _options;
     private readonly JsignCommandBuilder _commandBuilder;
+    private readonly IKeyAccessProvider? _keyAccessProvider;
     private readonly ISecretFileLeaseProvider? _secretFileLeaseProvider;
 
     /// <summary>
@@ -37,10 +45,12 @@ public class JsignSigningTool : ISigningTool
     public JsignSigningTool(
         JsignOptions options,
         JsignCommandBuilder commandBuilder,
+        IKeyAccessProvider? keyAccessProvider = null,
         ISecretFileLeaseProvider? secretFileLeaseProvider = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _commandBuilder = commandBuilder ?? throw new ArgumentNullException(nameof(commandBuilder));
+        _keyAccessProvider = keyAccessProvider;
         _secretFileLeaseProvider = secretFileLeaseProvider;
     }
 
@@ -51,17 +61,20 @@ public class JsignSigningTool : ISigningTool
         ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
 
     /// <summary>
-    /// Sign a file using Jsign.
-    /// Returns failure if Jsign executable is missing or not configured.
-    /// Returns failure if required PKCS#11 settings are missing.
-    /// Does NOT fake success when Jsign is unavailable.
+    /// Sign a file using Jsign for exactly one authorized signing target.
+    /// Returns failure if Jsign is unavailable, the target cannot be validated
+    /// against the token, or the PIN lease cannot be materialized.
+    /// Does NOT fake success.
     /// </summary>
-    public async Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
+    public async Task<SigningResult> SignAsync(
+        string filePath,
+        ArtifactType artifactType,
+        SigningTarget target,
+        CancellationToken cancellationToken = default)
     {
-        // Reset previous sign state
         _lastSignSucceededWithTimestampUrl = false;
+        var timestampUrl = _options.TimestampUrl;
 
-        // Validate configuration
         if (string.IsNullOrWhiteSpace(_options.ExecutablePath))
         {
             return Failure(
@@ -80,38 +93,31 @@ public class JsignSigningTool : ISigningTool
                 $"The configured Jsign executable is unavailable: {_options.ExecutablePath}.");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath))
-        {
-            _options.Pkcs11ModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null);
-        }
-
-        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath) &&
-            string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath))
+        if (target is null)
         {
             return Failure(
                 filePath,
                 SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
                 "Jsign signing configuration is incomplete.",
-                "A PKCS#11 module path (OpenSC default) or SunPKCS11 configuration path is required.");
+                "The authorized signing target is missing.");
         }
 
-        if (!string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath) &&
-            !File.Exists(_options.Pkcs11ConfigPath))
+        if (string.IsNullOrWhiteSpace(timestampUrl))
         {
             return Failure(
                 filePath,
                 SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
-                "Jsign signing configuration is unavailable.",
-                $"The configured SunPKCS11 configuration file is unavailable: {_options.Pkcs11ConfigPath}.");
+                "Timestamp URL is not configured.",
+                "Timestamping is mandatory and requires a configured timestamp URL.");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.CertificateThumbprint))
+        if (_keyAccessProvider is null)
         {
             return Failure(
                 filePath,
-                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
-                "Jsign signing configuration is incomplete.",
-                "The signing certificate thumbprint is not configured.");
+                SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                "Signing credential provider is unavailable.",
+                "No PKCS#11 key access provider is registered.");
         }
 
         if (_secretFileLeaseProvider is null)
@@ -123,44 +129,45 @@ public class JsignSigningTool : ISigningTool
                 "No secret-file lease provider is registered.");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.TimestampUrl))
-        {
-            return Failure(
-                filePath,
-                SigningErrorCode.SIGNING_CONFIGURATION_INVALID,
-                "Timestamp URL is not configured.",
-                "Timestamping is mandatory and requires a configured timestamp URL.");
-        }
-
         string? temporaryConfigPath = null;
         SecretFileLease? pinLease = null;
         try
         {
-            var commandOptions = _options;
-            if (_secretFileLeaseProvider is not null)
+            var validation = await _keyAccessProvider.SelectKeyAsync(target, cancellationToken);
+            if (!validation.Success || string.IsNullOrWhiteSpace(validation.CertificateLabel))
             {
-                pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
-                    "token_pin", cancellationToken);
-                if (pinLease is null)
-                {
-                    return Failure(
-                        filePath,
-                        SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
-                        "PIN secret provider could not materialize a usable secret-file lease.",
-                        "The PIN secret provider did not materialize a usable lease.");
-                }
-
-                commandOptions = commandOptions.WithPinSecretFilePath(pinLease.FilePath);
+                return Failure(
+                    filePath,
+                    SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                    "Signing key validation failed.",
+                    validation.Message ?? "The token certificate alias could not be resolved.");
             }
 
-            if (string.IsNullOrWhiteSpace(_options.Pkcs11ConfigPath))
+            pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
+                PinSecretName,
+                cancellationToken);
+            if (pinLease is null)
             {
-                temporaryConfigPath = Pkcs11JsignConfigurationResolver
-                    .CreateTemporaryConfigurationFile(_options);
-                commandOptions = commandOptions.WithPkcs11ConfigPath(temporaryConfigPath);
+                return Failure(
+                    filePath,
+                    SigningErrorCode.SIGNING_CREDENTIAL_UNAVAILABLE,
+                    "PIN secret provider could not materialize a usable secret-file lease.",
+                    "The PIN secret provider did not materialize a usable lease.");
             }
 
-            var processInfo = _commandBuilder.BuildSignProcess(filePath, artifactType, commandOptions);
+            temporaryConfigPath = Pkcs11JsignConfigurationResolver
+                .CreateTemporaryConfigurationFile(target);
+            var commandOptions = _options
+                .WithPkcs11ConfigPath(temporaryConfigPath)
+                .WithPinSecretFilePath(pinLease.FilePath);
+            commandOptions.TimestampUrl = timestampUrl;
+
+            var processInfo = _commandBuilder.BuildSignProcess(
+                filePath,
+                artifactType,
+                target,
+                validation.CertificateLabel,
+                commandOptions);
             var result = await RunProcessAsync(processInfo, cancellationToken);
 
             if (!result.Success)
@@ -173,14 +180,16 @@ public class JsignSigningTool : ISigningTool
                     result.CombinedOutput);
             }
 
-            // Sign succeeded with timestamp URL configured
-            _lastSignSucceededWithTimestampUrl = !string.IsNullOrEmpty(_options.TimestampUrl);
+            _lastSignSucceededWithTimestampUrl = !string.IsNullOrEmpty(timestampUrl);
 
+            // Native target metadata; the output signer is independently verified later.
             return new SigningResult(
                 filePath,
                 true,
-                CertificateThumbprint: _options.CertificateThumbprint,
-                TimestampUrl: _options.TimestampUrl);
+                CertificateThumbprint: target.CertificateThumbprint,
+                TimestampUrl: timestampUrl,
+                CertificateFingerprint: target.CertificateFingerprint,
+                KeyId: validation.KeyId);
         }
         catch (OperationCanceledException)
         {
@@ -261,16 +270,33 @@ public class JsignSigningTool : ISigningTool
         return Task.FromResult(new TimestampResult(filePath, true));
     }
 
+    /// <summary>
+    /// Runs Jsign and guarantees that cancellation terminates the child process
+    /// tree before the lease and the temporary configuration are cleaned up.
+    /// </summary>
     private static async Task<ProcessResult> RunProcessAsync(
         ProcessStartInfo startInfo, CancellationToken cancellationToken)
     {
         using var process = new Process { StartInfo = startInfo };
         process.Start();
 
-        var stdOutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stdErrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        // Drain both pipes while Jsign runs; a full pipe buffer would deadlock
+        // a process that is only waited on.
+        var stdOutTask = process.StandardOutput.ReadToEndAsync();
+        var stdErrTask = process.StandardError.ReadToEndAsync();
 
-        await process.WaitForExitAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            KillProcessTree(process);
+            await process.WaitForExitAsync(CancellationToken.None);
+            _ = await stdOutTask;
+            _ = await stdErrTask;
+            throw;
+        }
 
         var stdOut = await stdOutTask;
         var stdErr = await stdErrTask;
@@ -279,6 +305,24 @@ public class JsignSigningTool : ISigningTool
             process.ExitCode == 0,
             stdOut ?? string.Empty,
             stdErr ?? string.Empty);
+    }
+
+    private static void KillProcessTree(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // The process exited between the check and the kill.
+        }
+        catch (NotSupportedException)
+        {
+            // Process tree kill is unavailable on this platform; the direct
+            // process was already covered by the check above.
+        }
     }
 
     private static SigningResult Failure(

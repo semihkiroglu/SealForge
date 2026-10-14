@@ -1,205 +1,82 @@
-# SealForge Operations Guide
+# SealForge operasyon rehberi
 
-## Health Endpoints
+## Health ve izleme
 
-### Public Health Endpoint (`GET /health`)
-
-SealForge exposes a health endpoint at `GET /health` backed by a **background snapshot**
-service that collects health data every 30 seconds. Requests do not trigger live checks
-— they read from the in-memory cache.
-
-The endpoint operates in two modes:
-
-- **Anonymous / unauthenticated** — returns `{"status":"Healthy","checkedAt":"..."}`.
-  Suitable for Docker HEALTHCHECK and orchestrator liveness probes.
-- **Authenticated via Bearer token** — when the API key holds `health:read` scope,
-  returns the full component breakdown with `status`, `duration`, `components[]`, and
-  `checkedAt`.
-
-HTTP status: 200 for `Healthy`/`Degraded`, 503 for `Unhealthy`. Never returns 401/403
-— unauthenticated callers always receive the minimal response.
+`GET /health`, her 30 saniyede toplanan snapshot'ı okur; istek başına native kontrol çalıştırmaz. Anonim yanıt `status` ve `checkedAt` içerir; `health:read` scope'lu API anahtarı aynı uçtan bileşen ayrıntısı alabilir. Healthy/Degraded HTTP 200, Unhealthy HTTP 503 döner. Yetkisiz ayrıntı isteği minimal yanıta düşer; rate limit 429 üretebilir. Admin → Health 25 saniyede yenilenir; Refresh yeni snapshot toplar.
 
 ```bash
-# Minimal (anonymous)
-curl -k https://localhost/health
-
-# Detailed (authenticated)
-curl -k https://localhost/health -H "Authorization: Bearer <api-key>"
+curl https://sealforge.example.com/health
+# Özel CA kullanılıyorsa:
+curl --cacert /path/to/https-ca.pem https://sealforge.example.com/health
 ```
 
-### Admin Health Warnings UI (`/admin/health`)
+Health başarısı signing permission veya fiziksel token E2E kanıtı değildir. Global signing sertifikası yoktur. PIN/API key'i komut argümanı, log veya destek çıktısına eklemeyin. [API kontratı](api.md) bağlayıcıdır.
 
-The Admin UI at `/admin/health` displays the latest health snapshot (refreshed in the
-background every 30 seconds) and security warnings. The page auto-refreshes every 25
-seconds without user interaction; a **Refresh** button forces an immediate re-check.
+## Başlangıç
 
-Warnings reported:
+1. PostgreSQL ve migration'ları doğrulayın. `SEALFORGE_UPGRADE_REQUIRED` hatasında veri silmeyin; [yükseltme prosedürünü](signing-permissions-upgrade.md) izleyin.
+2. Internal auth secret'ı `sealforge-secret-init` provision eder. Worker genel port açmaz; tam `/health` dışında her yol shared-secret ister.
+3. Vendor `.so` dosyasını salt okunur mount ile sağlayın; Admin → Settings → Signing içinde `pkcs11.modules` ve `signing.timestamp_url` değerlerini yönetin. OpenSC discovery varsayılanıdır, signing hedefi değildir.
+4. Admin → Tokens → Add Token ile fiziksel kimliği seçin. PIN isteyen veya public sertifika göstermeyen token seçilebilir. Önce browser-encrypted PIN'i provision edin; sonra Verify & Save authenticated tam envanteri kaydeder.
+5. Admin → Signing Permissions'ta user/API Client ve kayıtlı sertifikayı dropdown'dan seçin. Aktivasyon fresh MFA ve canlı private-key proof gerektirir. Web/API signing talebi permission'ı açıkça seçmelidir.
+6. PIN availability, Jsign, final verifier ve timestamp erişimini doğrulayın. Boş timestamp URL signing'i engeller. Kuyrukta revoke/disable, principal disable/expiry ve token retirement yeniden değerlendirilir.
+7. USB kurulumunda pcscd sidecar ve `/run/pcscd/pcscd.comm` erişimini kontrol edin. PIN'siz smoke yalnız discovery/hardening kontrolüdür.
 
-- **Critical** — Token soft-lock, PIN secret missing, PKCS#11 module unavailable, Jsign unavailable, timestamp unavailable, verification unavailable, HTTPS misconfiguration, missing admin MFA setup
-- **Warning** — NoOp scanner active, debug retention enabled, unexpected worker privilege/hardening drift, missing API client IP allowlist, long output retention, break-glass local admin
-- **Info** — General system information
+UI runtime ayarlarının tek kaynağı PostgreSQL'dir; token/modül/slot/sertifika/PIN persistence için ENV override yoktur. DB/auth/secret yolları gibi bootstrap değerleri kalır. Plaintext PIN dosyası veya geliştirme fallback'i yoktur.
 
-## Startup Checks
+### CA importer hatası
 
-When starting the worker, verify:
-
-1. **PIN availability** — production: the encrypted PIN blob exists in the `pin-store` volume (or the admin enters the PIN via Admin → Tokens); local dev with the legacy fallback: the PIN file is present at the configured path, owned by UID 1654 with mode 0400 (owner-read only).
-2. **PKCS#11 module** is accessible at the configured path.
-3. **Jsign executable** is available and runnable.
-4. **Timestamp server** is reachable.
-5. **PostgreSQL** is reachable and migrations are applied.
-6. **USB deployments only:** `sealforge-pcscd` is healthy, the worker can see `/run/pcscd/pcscd.comm`, and the PIN-free USB smoke test passes.
-
-The CA importer is fail-closed. If any trust input is rejected,
-`sealforge-worker-ca-init` exits non-zero and the worker remains blocked on its
-`service_completed_successfully` dependency while web/nginx/postgres may still
-be running. Diagnose and recover with the same Compose file list used by the
-deployment:
+Trust girdisi reddedilirse `sealforge-worker-ca-init` non-zero çıkar; Worker dependency kapısında kalır. Web/nginx'in çalışması bu sorunu gidermez. Deployment'ın aynı Compose dosya listesini koruyarak:
 
 ```bash
 docker compose ps --all
 docker compose logs sealforge-worker-ca-init
-# Correct trust/ input, then:
+# Trust girdisini düzelttikten sonra:
 docker compose up --no-deps sealforge-worker-ca-init
 docker compose up -d sealforge-worker-jsign
 ```
 
-Do not treat a healthy public `/health` response alone as proof that physical
-token signing is available.
+Hotplug yalnız pcscd sidecar'ını restart eder; Worker restart ephemeral PIN key'ini kaybettirir. [PIN yaşam döngüsü](pin-file-guide.md) ve [deployment](deployment-docker-compose.md) rehberlerini kullanın.
 
-When starting the web container, verify:
+## Log ve audit
 
-1. **PostgreSQL** is reachable.
-2. **Public URL** is correctly configured for HTTPS.
-3. **Admin user** exists for first login.
+- `ILogger` → stdout/stderr: satır başına yapılandırılmış JSON; timestamp, level, correlationId, sourceContext, message ve gerektiğinde exception. Uygulama istekleri Information, framework/static/health gürültüsü Debug seviyesindedir.
+- `IAuditService` → PostgreSQL `audit_events`: login/MFA, admin mutation, signing, retention, rate limit ve session olayları.
+- `IAuditService` → PostgreSQL `access_events`: endpoint, yöntem, HTTP durum, IP, request/client/job/correlation kimlikleri.
 
-## Logging
+Metadata sanitize edilir. Normal loglar API key, parola, setup/recovery/TOTP/LDAP sırrı, PIN, özel anahtar, artifact byte'ları veya tam request body içermez. İlk setup kodu ve açık operator recovery çıktısı normal ILogger/audit'ten ayrı bootstrap istisnalarıdır; destek loglarına eklenmez.
 
-SealForge uses three independent logging layers with distinct purposes:
-
-### 1. ILogger → stdout (Docker diagnostic)
-
-Application logs are written as one structured JSON object per line to
-stdout/stderr via `SealForgeJsonConsoleFormatter`. Each line contains:
-`timestamp`, `level`, `correlationId`, `sourceContext`, `message`, and
-`exception` (when present).
-
-**Per-request logging policy:**
-- Application routes (`/login`, `/setup`, `/admin/*`, `/api/*`, etc.) → `Information`
-- Diagnostic-noise paths (static assets, Blazor framework, health, favicon) → `Debug`
-- Noise paths: `/_framework/*`, `/_content/*`, `/_blazor/*`, `/health`,
-  `/app.js`, `/app.css`, `/favicon*`
-
-Requests to noise paths are invisible in normal `docker logs` output.
-Set `Logging:LogLevel:Default=Debug` in `appsettings.Development.json` to
-make them visible during development.
-
-**Secrets policy:** stdout must not contain API keys, passwords, setup codes,
-recovery codes, TOTP secrets, LDAP bind secrets, token PIN, private keys,
-artifact content, or full request bodies.
-
-**Bootstrap exception:** the initial setup code is printed once directly to
-container stdout via `Console.WriteLine`, not through `ILogger`. It must not
-be written through `ILogger` or audit/access records.
-
-**Getting the initial setup code:**
 ```bash
-docker logs sealforge-web 2>&1 | grep "setup code"
+docker compose logs --follow sealforge-worker-jsign
+docker compose logs --follow sealforge-web
 ```
 
-### 2. IAuditService → PostgreSQL `audit_events` (security audit)
+## Yedek, retention ve güncelleme
 
-Security audit events are stored in PostgreSQL `audit_events` (append-only).
-Covers: login success/failure, MFA events, admin actions, signing pipeline
-lifecycle, retention sweeps, rate-limit triggers, session expiry.
-~35 event types defined in `AuditEventTypes`. All metadata is sanitized
-through `SensitiveDataSanitizer` before persistence.
+Admin → Backup & Restore veya `pg_dump` ile düzenli DB yedeği alın; ayrı geçici DB'de restore ederek doğrulayın. DB yedeği artifact/secret volume'lerini içermez; protector, DataProtection ve gereken Worker key/blob yedeklerini ayrıca koruyun. Uyumsuz eski DB restore'u migration guard'ını geçersiz kılmaz. Canlı volume'lerde `down -v` bakım kısayolu değildir.
 
-### 3. IAuditService → PostgreSQL `access_events` (API access)
+Retention/session eşikleri Admin → Settings'ten yönetilir. Debug retention otomatik artifact temizliğini durdurur. Worker source build'i yalnız geliştirme kurulumudur; production güncellemesi korumalı release register, exact image digest ve [image preflight](release-signing.md) gerektirir.
 
-High-volume API/access activity is stored separately in PostgreSQL
-`access_events` (append-only). Includes endpoint, method, status code,
-source IP, request id, API client id (when authenticated), job id, and
-client correlation id when available. Same sanitization contract as audit.
+### Admin kurtarma
 
-## Backup
-
-PostgreSQL database contains all operational state. Backup regularly:
+Yetkili operator, Web DLL'inin bulunduğu ortamda:
 
 ```bash
-docker compose exec postgres pg_dump -U postgres sealforge > sealforge-backup-$(date +%Y%m%d).sql
-```
-
-## Maintenance
-
-### Apply Database Migrations
-
-Migrations are applied automatically on first run via EF Core.
-
-### Admin Recovery
-
-If an admin loses access to their account (e.g. forgotten password, locked out due to MFA loss), a one-time recovery code can be generated at the host/container level without the web server running:
-
-```bash
-# Inside the sealforge-web container:
 dotnet SealForge.Web.dll recover-admin --user admin@example.com
 ```
 
-If exactly one enabled local admin exists, `--user` can be omitted:
+Tek etkin local admin varsa `--user` atlanabilir. Birden fazla admin açık seçim ister. Komut yüksek entropili, tek kullanımlık, 30 dakika geçerli reset kodunu yalnız operator stdout'una yazar; DB'de ASP.NET Core PasswordHasher hash'i tutulur. MFA yeniden kayıt zorunluluğu, kullanılmamış recovery kodlarının temizlenmesi ve security-stamp rotasyonu mevcut session'ları iptal eder; secret'sız audit üretilir. Reset sayfasında yeni parola/MFA oluşturulur.
 
-```bash
-dotnet SealForge.Web.dll recover-admin
-```
+## Sorun giderme
 
-If multiple local admins exist, the command lists them and requires `--user` to specify which one.
+| Belirti | Kontrol |
+|---|---|
+| İş Queued kalıyor | Worker, PostgreSQL ve lease durumu |
+| Yetki reddi | Açık assignmentId, principal sahipliği/etkinliği, permission revision, token registration |
+| Soft-lock / AwaitingAdminApproval | Admin → Tokens; PIN re-entry, fresh MFA, onay ifadesiyle re-enable |
+| PIN unavailable | Restart/persistence, yanlış PIN veya zeroization; native login'i otomatik tekrar ettirmeyin |
+| Modül/token yok | Mimari, readonly `.so` mount, UI pkcs11.modules, USB sidecar/socket |
+| Yabancı job 404 | Owner sınırı; UUID erişim yetkisi değildir |
+| İndirme reddi | Client'ın kendi işi, download scope, ReadyForDownload ve retention |
 
-What the command does:
-1. Generates a high-entropy, single-use, short-lived (30 min) password reset code.
-2. Prints the plaintext code only to the explicit operator command stdout (only shown once).
-3. Does not write the plaintext code through `ILogger`, audit events, access events, or the database.
-4. Marks MFA reset required — the admin must re-enroll MFA after password reset.
-5. Deletes all unused recovery codes for that admin.
-6. Rotates the security stamp, invalidating any existing sessions.
-7. Creates an audit event with secret-free metadata only.
-
-The admin then uses the code at the password reset page to set a new password and re-enroll MFA.
-
-**Security notes:**
-- The plaintext code is only displayed once and is never stored in the database, audit events, access events, or normal application logs.
-- Only a cryptographic hash of the code is persisted (using ASP.NET Core PasswordHasher).
-- The code expires after 30 minutes.
-- MFA reset ensures the admin must re-establish MFA enrollment.
-- Unused recovery codes are purged to prevent backdoor access.
-
-### Clean Up Old Artifacts
-
-Artifact cleanup follows retention policy:
-- Output after first download: 30 minutes TTL
-- Output never downloaded: 24 hours TTL
-- Debug failed artifacts: 120 minutes (disabled by default)
-
-### Update Worker (Jsign)
-
-Worker image bundles Jsign. To update Jsign, rebuild the worker image:
-
-```bash
-docker compose build sealforge-worker-jsign
-docker compose up -d sealforge-worker-jsign
-```
-
-## Troubleshooting
-
-| Symptom | Possible Cause | Check |
-|---------|---------------|-------|
-| Job stays `Queued` | Worker not running | `docker compose ps` |
-| Job fails immediately | PIN/PKCS#11 module missing | Worker logs |
-| `403` on download | Job not yet `ReadyForDownload` | Check job status |
-| Worker logs "permission denied" | PIN lease tmpfs permission issue (rare) | Check `/dev/shm/sealforge-leases` inside the worker |
-| Health page shows critical token warning | Token soft-locked | Admin UI → Tokens |
-
-## Monitoring
-
-- **Health endpoint** — Poll `/health` (minimal); use `/admin/api/health` (authenticated) for detailed component health. The Admin dashboard's Hardware Token Status card reads the worker's internal `/api/v1/token-status` endpoint.
-- **Worker logs** — `docker compose logs sealforge-worker-jsign -f`
-- **Web logs** — `docker compose logs sealforge-web -f`
-- **PostgreSQL** — Standard PostgreSQL monitoring practices
+[Fiziksel E2E](physical-token-smoke-test.md), [güvenlik modeli](security-model.md) ve [yükseltme](signing-permissions-upgrade.md) ayrıca doğrulanmalıdır.

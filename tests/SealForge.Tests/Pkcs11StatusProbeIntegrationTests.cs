@@ -22,8 +22,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         await using var workspace = await ProbeWorkspace.CreateAsync();
         var status = await RunStatusProbeAsync(
             workspace,
-            workspace.SoftHsmModulePath,
-            certificateThumbprint: "AA");
+            workspace.SoftHsmModulePath);
 
         Assert.Equal(HardwareTokenStatus.NotDetected, status.Status);
         Assert.Equal(Pkcs11ModuleState.Loaded, status.Pkcs11Module?.State);
@@ -42,8 +41,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
 
         var status = await RunStatusProbeAsync(
             workspace,
-            workspace.SoftHsmModulePath,
-            workspace.CertificateThumbprint);
+            workspace.SoftHsmModulePath);
 
         Assert.Equal(HardwareTokenStatus.Detected, status.Status);
         Assert.Equal(Pkcs11ModuleState.Loaded, status.Pkcs11Module?.State);
@@ -51,10 +49,11 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         Assert.Equal(HardwareTokenState.TokenPresent, status.Token?.State);
         Assert.Equal(workspace.TokenLabel, status.Token?.Label);
         Assert.False(string.IsNullOrWhiteSpace(status.Token?.SerialNumber));
+        // The full certificate inventory is reported; no global certificate is
+        // selected or matched any more (choice belongs to the signing target),
+        // and token identity comes only from PostgreSQL registration.
         Assert.Contains(workspace.CertificateThumbprint, status.TokenCertificateThumbprints);
-        Assert.Equal(workspace.CertificateThumbprint, status.TokenCertificateThumbprint);
-        Assert.True(status.CertificateThumbprintMatches);
-        Assert.True(status.SigningCertificate?.Valid);
+        Assert.Null(status.RegisteredTokenId);
         Assert.Equal(SigningReadinessState.Blocked, status.SigningReadiness?.State);
         Assert.NotEqual("TOKEN_NOT_DETECTED", status.SigningReadiness?.ReasonCode);
     }
@@ -66,7 +65,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         var modulePath = Path.Combine(workspace.Root, "readable-not-elf.so");
         await File.WriteAllTextAsync(modulePath, "not an ELF shared library\n");
 
-        var status = await RunStatusProbeAsync(workspace, modulePath, "AA");
+        var status = await RunStatusProbeAsync(workspace, modulePath);
 
         AssertLoadFailure(status, Pkcs11ModuleFailureCode.InvalidBinary);
     }
@@ -80,7 +79,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
             "missing-get-function-list",
             "int sealforge_fixture_marker(void) { return 0; }\n");
 
-        var status = await RunStatusProbeAsync(workspace, modulePath, "AA");
+        var status = await RunStatusProbeAsync(workspace, modulePath);
 
         AssertLoadFailure(status, Pkcs11ModuleFailureCode.MissingPkcs11EntryPoint);
     }
@@ -94,7 +93,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
             "c-initialize-failure",
             BuildCInitializeFailureModuleSource());
 
-        var status = await RunStatusProbeAsync(workspace, modulePath, "AA");
+        var status = await RunStatusProbeAsync(workspace, modulePath);
 
         AssertLoadFailure(status, Pkcs11ModuleFailureCode.InitializationFailed);
     }
@@ -117,7 +116,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
             "-Wl,-rpath,$ORIGIN");
         File.Delete(dependencyPath);
 
-        var status = await RunStatusProbeAsync(workspace, modulePath, "AA");
+        var status = await RunStatusProbeAsync(workspace, modulePath);
 
         AssertLoadFailure(status, Pkcs11ModuleFailureCode.DependencyMissing);
     }
@@ -132,7 +131,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         var modulePath = Path.Combine(workspace.Root, "wrong-machine.so");
         await File.WriteAllBytesAsync(modulePath, CreateMismatchedElfHeader());
 
-        var status = await RunStatusProbeAsync(workspace, modulePath, "AA");
+        var status = await RunStatusProbeAsync(workspace, modulePath);
 
         AssertLoadFailure(status, Pkcs11ModuleFailureCode.ArchitectureMismatch);
     }
@@ -152,7 +151,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
     private static async Task<HardwareTokenStatusResponse> RunStatusProbeAsync(
         ProbeWorkspace workspace,
         string modulePath,
-        string? certificateThumbprint)
+        string? ignored = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -166,7 +165,6 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         startInfo.ArgumentList.Add("--status");
         startInfo.ArgumentList.Add(modulePath);
         startInfo.ArgumentList.Add(workspace.PinValue ?? string.Empty);
-        startInfo.ArgumentList.Add(certificateThumbprint ?? string.Empty);
         startInfo.Environment["SOFTHSM2_CONF"] = workspace.ConfigurationPath;
 
         using var process = Process.Start(startInfo)

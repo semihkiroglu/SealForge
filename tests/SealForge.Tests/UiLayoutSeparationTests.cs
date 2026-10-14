@@ -157,7 +157,7 @@ public class UiLayoutSeparationTests
             "/admin/health",
             "/admin/users",
             "/admin/api-clients",
-            "/admin/signing-assignments",
+            "/admin/signing-permissions",
             "/admin/jobs",
             "/admin/audit",
             "/admin/ldap-realms",
@@ -197,11 +197,16 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
+            new UiSigningPermissionAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard()));
 
         var cut = context.Render<SignPage>();
         cut.WaitForAssertion(() => Assert.Contains("Upload", cut.Markup));
-        Assert.NotEmpty(cut.FindAll("input[type='file']"));
+        Assert.Empty(cut.FindAll("input[type='file']"));
         Assert.Contains("/api-docs", cut.Markup);
+        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input[type='file']")));
     }
 
     // ── Public pages use PublicLayout ───────────────────────
@@ -771,6 +776,9 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
+            new UiSigningPermissionAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard()));
         return context;
     }
 

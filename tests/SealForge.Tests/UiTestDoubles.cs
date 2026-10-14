@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
@@ -51,19 +52,46 @@ internal sealed class UiTlsCertificateMetadataService : ITlsCertificateMetadataS
 
 internal sealed class UiTokenConfigurationService : ITokenConfigurationService
 {
-    public TokenSelection? Selection { get; set; }
+    public TokenRegistration? Registration { get; set; }
 
-    public Task<TokenSelection?> GetSelectionAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(Selection);
+    public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(Registration);
 
-    public Task<TokenConfigurationResult> SaveSelectionAsync(
+    public Task<TokenConfigurationResult> RegisterAsync(
         TokenSlotInfo token,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(TokenConfigurationResult.Success());
+    {
+        Registration = new TokenRegistration(
+            Guid.NewGuid(),
+            token.SlotId,
+            token.Label ?? string.Empty,
+            token.SourceLib,
+            token.Serial ?? string.Empty,
+            token.Manufacturer ?? string.Empty,
+            token.Certificates ?? []);
+        return Task.FromResult(TokenConfigurationResult.Success());
+    }
 
-    public Task<TokenConfigurationResult> ClearSelectionAsync(
+    public Task<TokenConfigurationResult> RemoveAsync(
         CancellationToken cancellationToken = default)
         => Task.FromResult(TokenConfigurationResult.Success());
+}
+
+internal sealed class UiSigningPermissionAuthorizationService : ISigningPermissionAuthorizationService
+{
+    public SigningPermissionDecision Decision { get; set; } = SigningPermissionDecision.Denied();
+
+    public Task<SigningPermissionDecision> AuthorizeAsync(
+        Guid assignmentId,
+        Guid? userId,
+        Guid? apiClientId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(Decision);
+
+    public Task<SigningPermissionDecision> AuthorizeJobAsync(
+        SigningJob job,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(Decision);
 }
 
 internal sealed class UiRuntimeConfigurationService : IRuntimeConfigurationService
@@ -206,6 +234,10 @@ internal sealed class UiHttpMessageHandler : HttpMessageHandler
 
 internal static class UiTestData
 {
+    /// <summary>
+    /// Current worker contract: full certificate inventory plus structured
+    /// component state, and the DB token registration identity.
+    /// </summary>
     public static HardwareTokenStatusResponse DetectedToken() => new(
         HardwareTokenStatus.Detected,
         ModuleConfigured: true,
@@ -215,9 +247,6 @@ internal static class UiTestData
         TokenLabel: "Test token",
         TokenSerialNumber: "SERIAL-001",
         TokenCertificateThumbprints: ["ABC123"],
-        TokenCertificateThumbprint: "ABC123",
-        ConfiguredCertificateThumbprint: "ABC123",
-        CertificateThumbprintMatches: true,
         PinSecretFileConfigured: true,
         PinSecretFileExists: true,
         PinSecretFileReadable: true,
@@ -230,5 +259,14 @@ internal static class UiTestData
         EncryptedPinBlobPresent: true,
         PinPersistenceEnabled: true,
         ToolsReady: true,
-        TimestampReachable: true);
+        TimestampReachable: true,
+        Pkcs11Module: new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+        Token: new HardwareTokenDetails(
+            HardwareTokenState.TokenPresent, "Test token", "SERIAL-001", null),
+        SigningReadiness: new SigningReadinessStatus(
+            SigningReadinessState.Ready, null, null),
+        RegisteredTokenId: RegisteredTokenId);
+
+    /// <summary>Stable fake DB registration identity for UI tests.</summary>
+    public static Guid RegisteredTokenId { get; } = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
 }

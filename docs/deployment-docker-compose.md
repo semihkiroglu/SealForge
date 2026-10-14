@@ -1,151 +1,165 @@
-# SealForge Deployment — Docker Compose
+# SealForge deployment — Docker Compose
 
-## Overview
+## Genel bakış
 
-SealForge ships with a reference Docker Compose configuration for single-host deployment.
-Hardware-token signing is the primary production path. For a physical USB
-token, the USB override is required for physical-token deployments; the base
-stack without it is intended for development and CI with a software token.
+SealForge, tek-host deployment için referans bir Docker Compose yapılandırması
+ile gelir. Donanım token ile imzalama birincil production yoludur. Fiziksel
+USB token için USB override'ı zorunludur; onsuz temel stack, yazılım token'lı
+geliştirme ve CI içindir.
 
-| Path | Use case |
+| Dosya | Kullanım |
 |------|----------|
-| `docker-compose.yml` (base) | Development, testing, custom builds |
-| `docker-compose.prod.yml` (override) | Production — immutable pre-built Docker Hub image digests |
-| `docker-compose.usb.yml` (physical-token override) | Required least-privilege USB token passthrough via a dedicated pcscd sidecar |
+| `docker-compose.yml` (temel) | Geliştirme, test, özel build'ler |
+| `docker-compose.prod.yml` (override) | Production — değiştirilemez pre-built Docker Hub imaj digest'leri |
+| `docker-compose.usb.yml` (fiziksel token override) | Ayrı bir pcscd sidecar üzerinden zorunlu least-privilege USB token erişimi |
 
-**Usage:**
+**Kullanım:**
 
 ```bash
-# Development / CI with a software token (build from source)
+# Yazılım token'lı geliştirme / CI (kaynaktan build)
 docker compose up -d
 
-# Local validation with a physical USB token
+# Fiziksel USB token ile yerel doğrulama
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
-# Production with a physical USB token after image-register preflight
+# İmaj-register ön kontrolünden sonra fiziksel USB token ile production
 bash deploy/scripts/verify-production-images.sh
-# The script requires the three digest variables from the protected register.
+# Script, korumalı register'daki üç digest değişkenini gerektirir.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
-## Services
+## Servisler
 
-| Service | Image | Public port | Purpose |
+| Servis | İmaj | Public port | Amaç |
 |---------|-------|-------------|---------|
-| `nginx` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS termination, routing to web |
-| `sealforge-web` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
-| `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
-| `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager; activated by the physical-token override |
-| `sealforge-worker-jsign` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<register-digest>` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
-| `postgres` | postgres:16-alpine | none (internal) | Database |
+| `nginx` | Build (lokal) / değiştirilemez `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS sonlandırma, web'e yönlendirme |
+| `sealforge-web` | Build (lokal) / değiştirilemez `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<register-digest>` (production) | yok (iç) | REST API, Admin UI |
+| `sealforge-worker-ca-init` | Aynı değiştirilemez worker imajı | yok; `network_mode: none` | Yalnız root, one-shot CA doğrulama/import (paylaşılan trust volume'üne) |
+| `sealforge-pcscd` | Aynı değiştirilemez worker imajı | yok; `network_mode: none` | Fiziksel token override'ıyla etkinleşen özel USB/CCID kaynak yöneticisi |
+| `sealforge-worker-jsign` | Build (lokal) / değiştirilemez `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<register-digest>` (production) | yok (yalnız iç 8081) | Non-root Jsign imzalama/doğrulama ve token durumu; pcscd'ye yalnız Unix socket üzerinden erişir |
+| `postgres` | postgres:16-alpine | yok (iç) | Veritabanı |
 
-## Proxy Trust Boundary
+## Proxy trust sınırı
 
-Both Compose files put the services on the dedicated `172.30.0.0/24` network. The reverse proxy uses the fixed address `172.30.0.2`, and the Web service trusts that address as its only non-loopback forwarded-header proxy. The Web service is not published directly to the host.
+İki Compose dosyası da servisleri özel `172.30.0.0/24` ağına koyar. Reverse
+proxy sabit `172.30.0.2` adresini kullanır ve Web servisi bu adresi tek
+non-loopback forwarded-header proxy'si olarak güvenilir sayar. Web servisi
+host'a doğrudan yayınlanmaz.
 
-Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) instead of appending to a client-supplied chain. ASP.NET Core then applies the forwarded headers only when the direct peer matches the configured trusted proxy boundary. Do not add broad private-network ranges to `ForwardedHeaders:KnownNetworks` unless every address in that range is an operator-controlled proxy.
+Nginx, `X-Forwarded-For` başlığını istemcinin verdiği zincire eklemek yerine
+socket peer adresiyle (`$remote_addr`) değiştirir. ASP.NET Core ardından
+forwarded headers'ı yalnız doğrudan peer, yapılandırılmış güvenilen proxy
+sınırıyla eşleştiğinde uygular. `ForwardedHeaders:KnownNetworks` içine geniş
+özel ağ aralıkları eklemeyin — meğer ki o aralıktaki her adres operatör
+kontrollü bir proxy olsun.
 
-## Prerequisites
+## Ön koşullar
 
-1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The signed local-build installer path supports x86_64 and arm64. The currently registered pre-built production images support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
-2. **Physical USB security token** — required for production signing.
-3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
-4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
-   are auto-provisioned by `sealforge-secret-init` on first start (see
-   [SecretProtector Key](#secretprotector-key)).
-5. **SecretProtector key** — auto-provisioned (see below).
-6. **Trust certificates** — CA certificates for certificate chain building.
-7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+1. **Linux Docker Engine** 24+ ve **Docker Compose** 2.24.4+ (`!reset` merge
+   tag'leri production ve USB override'larında kullanılır). İmzalı local-build
+   installer yolu x86_64 ve arm64 destekler. Şu an register'a kayıtlı
+   pre-built production imajları **yalnız linux/arm64** destekler; amd64
+   manifesti yayınlanıp register'a eklenene kadar production override'ını
+   amd64'te kullanmayın. Fiziksel USB token hotplug, systemd ve udev bulunan
+   bir Linux host gerektirir.
+2. **Fiziksel USB güvenlik token'ı** — production imzalama için gereklidir.
+3. **PKCS#11 middleware** (operatörün sağladığı `.so` dosyası) — paketlenmez.
+4. **`.env` sırrı gerekmez** — `INTERNAL_API_SECRET` ve SecretProtector
+   anahtarı ilk açılışta `sealforge-secret-init` tarafından otomatik
+   provision edilir (bkz. [SecretProtector anahtarı](#secretprotector-anahtarı)).
+5. **SecretProtector anahtarı** — otomatik provision edilir (aşağı bakın).
+6. **Trust sertifikaları** — sertifika zinciri kurulumu için CA sertifikaları.
+7. **Reverse proxy için HTTPS sertifikası** — bkz.
+   [TLS/HTTPS yapılandırması](#tlshttps-yapılandırması).
 
-> **PIN handling:** production does **not** require a PIN file. The PIN is
-> entered once in the Admin → Tokens UI and stored as a browser-encrypted
-> blob on the worker's `pin-store` volume. The plaintext
-> `token_pin` file flow was **removed** — there is no PIN file, no `secrets/`
-> mount, and no development fallback (see [PIN File Guide](pin-file-guide.md)).
+> **PIN yönetimi:** production **PIN dosyası gerektirmez**. PIN bir kez
+> Admin → Tokens UI'sinde girilir ve worker'ın `pin-store` volume'ünde
+> tarayıcı-şifreli zarf olarak saklanır. Düz metin `token_pin` dosya akışı
+> **kaldırılmıştır** — PIN dosyası yok, `secrets/` mount'u yok ve geliştirme
+> fallback'i yok (bkz. [PIN rehberi](pin-file-guide.md)).
 
-## Directory Layout
+## Dizin yerleşimi
 
 ```
 sealforge-deployment/
 ├── docker-compose.yml
-├── docker-compose.prod.yml    (override — Docker Hub images)
-├── docker-compose.usb.yml     (required — physical USB token sidecar)
+├── docker-compose.prod.yml    (override — Docker Hub imajları)
+├── docker-compose.usb.yml     (zorunlu — fiziksel USB token sidecar)
 ├── .env
 ├── certs/
-│   ├── fullchain.pem        (HTTPS certificate — production; see TLS section)
-│   └── key.pem              (HTTPS certificate private key — production)
+│   ├── fullchain.pem        (HTTPS sertifikası — production; TLS bölümüne bakın)
+│   └── key.pem              (HTTPS sertifika özel anahtarı — production)
 ├── deploy/
 │   └── nginx/
 │       └── default.conf
 ├── deploy/scripts/
-│   └── verify-production-images.sh  (authenticated immutable-image preflight)
+│   └── verify-production-images.sh  (kimlik doğrulamalı değiştirilemez-imaj ön kontrolü)
 ├── pkcs11/
-│   └── your-module.so       (your PKCS#11 middleware — optional)
+│   └── your-module.so       (PKCS#11 middleware'iniz — isteğe bağlı)
 ├── trust/
 │   ├── ca-bundle.crt
-│   └── ...                  (additional CA certificates — optional; empty = system CAs only)
+│   └── ...                  (ek CA sertifikaları — isteğe bağlı; boş = yalnız sistem CA'ları)
 ├── tests/ci/
 │   └── smoke-test-usb-token.sh
-└── artifacts/                (shared volume)
+└── artifacts/                (paylaşılan volume)
 
-> Secrets (`INTERNAL_API_SECRET`, `sealforge_protector_key`) live in the
-> `app-secrets` **named volume**, provisioned automatically by the one-shot
-> `sealforge-secret-init` service — no `secrets/` host directory needed.
+> Sırlar (`INTERNAL_API_SECRET`, `sealforge_protector_key`) `app-secrets`
+> **named volume**'ünde yaşar ve one-shot `sealforge-secret-init` servisi
+> tarafından otomatik provision edilir — `secrets/` host dizini gerekmez.
 ```
 
-## Configuration
+## Yapılandırma
 
-Create a `.env` file in the deployment directory:
+Deployment dizininde bir `.env` dosyası oluşturun:
 
 ```env
-# INTERNAL_API_SECRET and the SecretProtector key are generated automatically
-# by the one-shot sealforge-secret-init service on first start — no entries
-# needed here (see "SecretProtector Key" below).
+# INTERNAL_API_SECRET ve SecretProtector anahtarı ilk açılışta one-shot
+# sealforge-secret-init servisi tarafından otomatik üretilir — buraya girdi
+# gerekmez (aşağıdaki "SecretProtector anahtarı" bölümüne bakın).
 
 # PostgreSQL
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 
-# Worker: optional vendor middleware discovery (module is mounted via PKCS11_DIR)
-PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/your-module.so
-# Token, slot, certificate and PIN are selected through Admin -> Tokens.
-# PKCS11_MODULE is an optional explicit override for unattended deployments.
-WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
-
-# Worker: directory mount overrides (paths on Docker host)
+# Worker: dizin mount override'ları (Docker host yolları)
+# Satıcı PKCS#11 modüllerini ./pkcs11/ altına koyun ve container içi yollarını
+# Admin → Settings → Signing (pkcs11.modules) ayarına yazın. Modül, slot,
+# sertifika, PIN ve timestamp URL environment değişkeni DEĞİLDİR; bunlar
+# PostgreSQL'deki runtime configuration kayıtlarıdır ve Admin arayüzünden
+# yönetilir (PKCS11_DIR yalnızca read-only mount yolunu seçer).
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust
 
-# Immutable Docker Hub production image contract (values come from the
-# protected release register; the preflight rejects missing or malformed values)
+# Değiştirilemez Docker Hub production imaj sözleşmesi (değerler korumalı
+# release register'ından gelir; ön kontrol eksik/bozuk değerleri reddeder)
 # SEALFORGE_IMAGE_VERSION=<current-release-tag>
 # SEALFORGE_WEB_IMAGE_DIGEST=<64 lowercase hex characters>
 # SEALFORGE_WORKER_IMAGE_DIGEST=<64 lowercase hex characters>
 # SEALFORGE_NGINX_IMAGE_DIGEST=<64 lowercase hex characters>
 ```
 
-> **PIN in production:** the production path stores only a
-> browser-encrypted PIN envelope. The operator enters the PIN once in the
-> Admin → Tokens page (WebCrypto → worker's RSA public key → encrypted
-> blob on the `pin-store` volume). The plaintext `token_pin` file flow was
-> **removed** — no PIN file, no `secrets/` mount, no development fallback.
+> **Production'da PIN:** production yolu yalnız tarayıcı-şifreli PIN zarfı
+> saklar. Operatör PIN'i bir kez Admin → Tokens sayfasında girer
+> (WebCrypto → worker'ın RSA açık anahtarı → `pin-store` volume'ünde şifreli
+> zarf). Düz metin `token_pin` dosya akışı **kaldırılmıştır** — PIN dosyası
+> yok, `secrets/` mount'u yok, geliştirme fallback'i yok.
 
-## Production Deployment Checklist
+## Production deployment kontrol listesi
 
-The production override (`docker-compose.prod.yml`) is **fail-closed on
-secrets**: `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `WORKER_DB_PASSWORD`
-use the Compose `${VAR:?error}` syntax, so `docker compose config` aborts
-with a clear error if any of them is unset or empty. The stack can never
-start with the known development defaults (`postgres` / `sealforge_worker_pw`)
-from `docker-compose.yml`. (`INTERNAL_API_SECRET` is no longer in this list —
-it is auto-provisioned by `sealforge-secret-init`.)
+Production override'ı (`docker-compose.prod.yml`) **sırlar konusunda
+fail-closed**'dur: `POSTGRES_USER`, `POSTGRES_PASSWORD` ve `WORKER_DB_PASSWORD`
+Compose'un `${VAR:?error}` sözdizimini kullanır; bu nedenle biri ayarsız veya
+boşsa `docker compose config` açık bir hatayla durur. Stack, asla
+`docker-compose.yml`'deki bilinen geliştirme varsayılanlarıyla (`postgres` /
+`sealforge_worker_pw`) başlayamaz. (`INTERNAL_API_SECRET` artık bu listede
+değildir — `sealforge-secret-init` tarafından otomatik provision edilir.)
 
-Checklist before every production deploy:
+Her production deploy öncesi kontrol listesi:
 
-1. **Verify the protected image register** — the repository does not contain
-   Docker Hub credentials or live digest values. On the operator-controlled
-   deployment host, authenticate without putting the token in a workflow or
-   command argument:
+1. **Korumalı imaj register'ını doğrulayın** — repo, Docker Hub kimlik
+   bilgisi veya canlı digest değeri içermez. Operatör kontrollü deployment
+   host'unda, token'ı bir workflow'a ya da komut argümanına koymadan kimlik
+   doğrulayın:
    ```bash
    docker login docker.io
    export SEALFORGE_IMAGE_VERSION=<current-release-tag>
@@ -154,157 +168,166 @@ Checklist before every production deploy:
    export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
    bash deploy/scripts/verify-production-images.sh
    ```
-   The preflight verifies authenticated registry access, exact tag-to-register
-   digest binding, and a platform set containing only `linux/arm64`. It rejects
-   amd64 hosts and any non-arm64 manifest for the current register. Never
-   replace a digest with a tag-only reference in the production Compose file.
-2. **No secret files to generate** — `INTERNAL_API_SECRET` and the
-   SecretProtector key are provisioned automatically by `sealforge-secret-init`
-   on first start. For rotation/automation you may pin values before the first
-   start (see [SecretProtector Key](#secretprotector-key)).
-3. **Set real DB credentials in `.env`** — never the dev defaults. Generate
-   strong random passwords:
+   Ön kontrol; kimlik doğrulamalı registry erişimini, exact tag-to-register
+   digest bağını ve yalnız `linux/arm64` içeren platform kümesini doğrular.
+   amd64 host'ları ve mevcut register için arm64 dışı manifestleri reddeder.
+   Production Compose dosyasında bir digest'i asla tag-only referansla
+   değiştirmeyin.
+2. **Üretilecek sır dosyası yok** — `INTERNAL_API_SECRET` ve SecretProtector
+   anahtarı ilk açılışta `sealforge-secret-init` tarafından otomatik provision
+   edilir. Rotasyon/otomasyon için ilk başlatmadan önce değer sabitleyebilirsiniz
+   (bkz. [SecretProtector anahtarı](#secretprotector-anahtarı)).
+3. **`.env`'de gerçek DB kimlik bilgilerini ayarlayın** — asla dev
+   varsayılanlarını kullanmayın. Güçlü rastgele parolalar üretin:
    ```bash
-   openssl rand -base64 24   # use for POSTGRES_PASSWORD and WORKER_DB_PASSWORD
+   openssl rand -base64 24   # POSTGRES_PASSWORD ve WORKER_DB_PASSWORD için kullanın
    ```
-   Both web and worker must agree on `WORKER_DB_PASSWORD` (the web creates
-   the least-privilege `sealforge_worker` role on startup).
-4. **Verify the merged production model** (aborts if any image digest or
-   secret is missing):
+   Web ve worker, `WORKER_DB_PASSWORD` üzerinde anlaşmalıdır (web, başlangıçta
+   least-privilege `sealforge_worker` rolünü oluşturur).
+4. **Birleştirilmiş production modelini doğrulayın** (herhangi bir imaj
+   digest'i veya sır eksikse durur):
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
    ```
-   Expected: exit code 0 with register values and secrets set; non-zero with a
-   required interpolation error when any value is unset/empty.
-5. **Back up the `app-secrets` volume** after first start — it holds
-   `INTERNAL_API_SECRET` and the SecretProtector key (see
-   [SecretProtector Key](#secretprotector-key)).
-6. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
-   per [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
-7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+   Beklenen: register değerleri ve sırlar ayarlıyken exit code 0; herhangi bir
+   değer ayarsız/boşken zorunlu interpolation hatasıyla sıfırdan farklı.
+5. **İlk açılıştan sonra `app-secrets` volume'ünü yedekleyin** —
+   `INTERNAL_API_SECRET` ve SecretProtector anahtarını tutar (bkz.
+   [SecretProtector anahtarı](#secretprotector-anahtarı)).
+6. **PKCS#11 modülünü ve trust sertifikalarını yerleştirin** — `pkcs11/` ve
+   `trust/`, [Hassas mount sınırları](#hassas-mount-sınırları) başlığına göre.
+7. **Reverse proxy için HTTPS sertifikası** — bkz.
+   [TLS/HTTPS yapılandırması](#tlshttps-yapılandırması).
 
-## SecretProtector Key
+## SecretProtector anahtarı
 
-The `sealforge_protector_key` file protects DB-stored secrets (MFA TOTP secrets, LDAP bind credentials, etc.).
+`sealforge_protector_key` dosyası, DB'de saklanan sırları (MFA TOTP sırları,
+LDAP bind kimlik bilgileri vb.) korur.
 
-**Automatic provisioning (default):** the one-shot `sealforge-secret-init`
-service generates the key on first start into the `app-secrets` named volume
-(alongside `Worker__InternalApiSecret`). The key is **exactly 32 raw random
-bytes** (PEM, Base64, hex, or text formats are rejected). Both Web and worker
-mount the volume read-only; only Web reads the protector key.
+**Otomatik provisioning (varsayılan):** one-shot `sealforge-secret-init`
+servisi anahtarı ilk açılışta `app-secrets` named volume'üne üretir
+(`Worker__InternalApiSecret` ile birlikte). Anahtar **tam olarak 32 ham rastgele
+byte**'tır (PEM, Base64, hex veya metin formatları reddedilir). Web ve worker
+volume'ü salt okunur mount eder; protector anahtarını yalnız Web okur.
 
-**Pinning / rotation (optional):** to supply your own key, create the volume
-content before the first start:
+**Sabitleme / rotasyon (isteğe bağlı):** kendi anahtarınızı vermek için ilk
+başlatmadan önce volume içeriğini oluşturun:
 
 ```bash
-# Seed the app-secrets volume with your own values (idempotent — existing
-# files are never overwritten by the bootstrap)
+# app-secrets volume'ünü kendi değerlerinizle tohumlayın (idempotent —
+# mevcut dosyaların üzerine bootstrap asla yazmaz)
 docker run --rm -v sealforge_app-secrets:/run/sealforge-secrets \
   -e SECRETS_DIR=/run/sealforge-secrets \
   --entrypoint /bin/sh mcr.microsoft.com/dotnet/sdk:10.0 -c \
   'mkdir -p /run/sealforge-secrets && openssl rand -out /run/sealforge-secrets/sealforge_protector_key 32 && chmod 0400 /run/sealforge-secrets/sealforge_protector_key'
 ```
 
-### Verification
+### Doğrulama
 
 ```bash
-# Confirm the key file is exactly 32 bytes inside the running web container
+# Çalışan web container'ı içinde anahtar dosyasının tam 32 byte olduğunu doğrulayın
 docker compose exec sealforge-web wc -c /run/sealforge-secrets/sealforge_protector_key
-# Expected output: 32 /run/sealforge-secrets/sealforge_protector_key
+# Beklenen çıktı: 32 /run/sealforge-secrets/sealforge_protector_key
 ```
 
-This key is mounted into the web container only — the worker does not access
-it. **Keep the `app-secrets` volume backed up** (e.g. `docker run --rm -v
+Bu anahtar yalnız web container'ına mount edilir — worker ona erişmez.
+**`app-secrets` volume'ünü yedekte tutun** (örn. `docker run --rm -v
 sealforge_app-secrets:/src -v "$PWD":/dst alpine cp -a /src /dst/app-secrets`).
-If lost, existing TOTP secrets and LDAP bind credentials become unrecoverable.
+Kaybolursa mevcut TOTP sırları ve LDAP bind kimlik bilgileri kurtarılamaz.
 
-## DataProtection Key Persistence
+## DataProtection anahtarı kalıcılığı
 
-ASP.NET DataProtection keys are stored at `/var/lib/sealforge/dataprotection-keys` inside the web container. In production, mount a persistent volume at this path to avoid the "ephemeral key" warning on restart and preserve encrypted authentication/session cookies across container restarts. The development compose file uses the container's ephemeral filesystem by default — keys regenerate on restart, which is acceptable for local/testing workflows.
+ASP.NET DataProtection anahtarları web container'ı içinde
+`/var/lib/sealforge/dataprotection-keys` altında saklanır. Production'da bu
+yola kalıcı bir volume mount edin; böylece yeniden başlatmada "ephemeral key"
+uyarısı oluşmaz ve şifreli kimlik doğrulama/oturum cookie'leri container
+yeniden başlatmaları arasında korunur. Geliştirme compose dosyası varsayılan
+olarak container'ın geçici dosya sistemini kullanır — anahtarlar yeniden
+başlatmada yeniden üretilir; bu local/test akışları için kabul edilebilir.
 
-## Deployment Steps
+## Deployment adımları
 
-### Development / CI with a Software Token (build from source)
+### Yazılım token ile geliştirme / CI (kaynaktan build)
 
 ```bash
-# 1. Clone deployment files
+# 1. Deployment dosyalarını klonlayın
 git clone <repo> sealforge
 cd sealforge
 
-# 2. Prepare environment
+# 2. Ortamı hazırlayın
 cp .env.example .env
-nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector key are auto-generated)
+nano .env   # parolaları ve ayarları yapılandırın (INTERNAL_API_SECRET + protector anahtarı otomatik üretilir)
 
-# 3. No secret files to create — the one-shot sealforge-secret-init service
-#    provisions INTERNAL_API_SECRET and sealforge_protector_key into the
-#    app-secrets volume on first start. (The PIN is never a file: enter it in
-#    Admin → Tokens; the worker stores the browser-encrypted blob.)
+# 3. Üretilecek sır dosyası yok — one-shot sealforge-secret-init servisi
+#    INTERNAL_API_SECRET ve sealforge_protector_key'i ilk açılışta app-secrets
+#    volume'üne provision eder. (PIN asla dosya değildir: Admin → Tokens'ta
+#    girin; worker tarayıcı-şifreli zarfı saklar.)
 
-# 4. Place PKCS#11 middleware
-cp /path/to/your-module.so pkcs11/   # your PKCS#11 module
+# 4. PKCS#11 middleware'i yerleştirin
+cp /path/to/your-module.so pkcs11/   # PKCS#11 modülünüz
 
-# 5. Place trust certificates (public CA material; readable by capless CA init)
+# 5. Trust sertifikalarını yerleştirin (public CA malzemesi; capless CA init tarafından okunabilir)
 cp /path/to/ca-bundle.crt trust/
 chmod 0755 trust && chmod 0644 trust/*.crt
 
-# 6. TLS mode: default is external (requires ./certs/fullchain.pem + ./certs/key.pem).
-#    For local/demo/lab without production certs, set explicitly:
+# 6. TLS modu: varsayılan external'dır (./certs/fullchain.pem + ./certs/key.pem gerekir).
+#    Production sertifikası olmayan local/demo/lab için açıkça ayarlayın:
 #    export SEALFORGE_TLS_MODE=local-self-signed
-#    See TLS/HTTPS Configuration section for details.
+#    Ayrıntılar için TLS/HTTPS yapılandırması bölümüne bakın.
 
-# 7. Start (builds images locally)
+# 7. Başlatın (imajları lokalde build eder)
 docker compose up -d --build
 
-# 8. Verify
+# 8. Doğrulayın
 docker compose ps
 curl -k https://localhost/health
 ```
 
-> Local SoftHSM development uses the same stack with no override file:
-> `docker compose up -d --build`, then enter the SoftHSM token PIN once in
-> Admin → Tokens. See [Local Development & Debugging](development.md)
-> for the SoftHSM token setup steps.
+> Local SoftHSM geliştirmesi aynı stack'i override dosyası olmadan kullanır:
+> `docker compose up -d --build`, ardından SoftHSM token PIN'ini bir kez
+> Admin → Tokens'ta girin. SoftHSM token kurulum adımları için
+> [Yerel geliştirme ve hata ayıklama](development.md) bölümüne bakın.
 
-### Production with a Physical USB Token (operator-published immutable images)
+### Fiziksel USB token ile production (operatörün yayınladığı değiştirilemez imajlar)
 
-The repository intentionally does not publish Docker Hub images from GitHub
-Actions. The release operator builds and pushes images from a separately
-controlled machine, records each image index digest in the protected release
-register, and distributes the digest values with the deployment bundle.
+Repo, Docker Hub imajlarını GitHub Actions'tan bilinçli olarak yayınlamaz.
+Release operatörü imajları ayrı kontrol edilen bir makinede build edip push
+eder, her imaj index digest'ini korumalı release register'ına kaydeder ve
+digest değerlerini deployment bundle'ıyla dağıtır.
 
 ```bash
-# 1. Clone deployment files
+# 1. Deployment dosyalarını klonlayın
 git clone <repo> sealforge
 cd sealforge
 
-# 2. Prepare environment, secrets, middleware, and trust (same as above)
-#    Attach the physical token using the host procedure below.
+# 2. Ortamı, sırları, middleware'i ve trust'ı hazırlayın (yukarıdakiyle aynı)
+#    Fiziksel token'ı aşağıdaki host prosedürüyle takın.
 
-# 3. Authenticate to the private Docker Hub repository on the operator host.
-#    Do not put this credential in GitHub Actions or a command argument.
+# 3. Operatör host'unda private Docker Hub reposuna kimlik doğrulayın.
+#    Bu kimlik bilgisini GitHub Actions'a veya komut argümanına koymayın.
 docker login docker.io
 
-# 4. Load the exact values from the protected release register.
+# 4. Değerleri korumalı release register'ından yükleyin.
 export SEALFORGE_IMAGE_VERSION=<current-release-tag>
 export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest>'
 export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
 export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest>'
 
-# 5. Fail-closed authenticated digest and platform preflight.
+# 5. Fail-closed kimlik doğrulamalı digest ve platform ön kontrolü.
 bash deploy/scripts/verify-production-images.sh
 
-# 6. Start using immutable image references and USB-token passthrough.
+# 6. Değiştirilemez imaj referansları ve USB token passthrough ile başlatın.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.usb.yml up -d
 
-# 7. Verify
+# 7. Doğrulayın
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.usb.yml ps
 tests/ci/smoke-test-usb-token.sh --prod
 curl -k https://localhost/health
 ```
 
-Production image references are always of this form:
+Production imaj referansları her zaman bu biçimdedir:
 
 ```text
 docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>
@@ -313,117 +336,121 @@ docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>
 ```
 
 `SEALFORGE_IMAGE_VERSION` is mandatory in production mode; all three digest
-variables remain mandatory. A tag without its release-register digest is
-rejected by Compose interpolation. The current register contains
-linux/arm64 manifests only; amd64 support must not be claimed or enabled until
-an amd64 manifest is published and the register is independently updated.
+variables remain mandatory. Bir tag, release-register digest'i olmadan Compose
+interpolation'ı tarafından reddedilir. Mevcut register yalnız linux/arm64
+manifestleri içerir; amd64 desteği bir amd64 manifesti yayınlanıp register
+bağımsız olarak güncellenene kadar iddia edilmemeli veya etkinleştirilmemelidir.
 
-The default installer path is intentionally unchanged: it uses the signed
-base Compose source and performs a local build. The production override is a
-separate, explicit operator path.
+Varsayılan installer yolu bilinçli olarak değişmemiştir: imzalı temel Compose
+kaynağını kullanır ve lokal build yapar. Production override'ı ayrı ve açık
+bir operatör yoludur.
 
-Available immutable image components:
+Mevcut değiştirilemez imaj bileşenleri:
 
-| Image | Immutable reference shape |
+| İmaj | Değiştirilemez referans biçimi |
 |-------|----------------------------|
 | `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>` |
 | `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>` |
 | `sealforge-nginx` | `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>` |
 
-The Docker Hub repository is private in the current release contract. A
-consumer must authenticate with `docker login docker.io` before the preflight;
-anonymous pulls are not a supported fallback. The preflight fails if registry
-authentication, digest lookup, or the registered linux/arm64 platform is
-missing.
+Docker Hub reposu mevcut release sözleşmesinde private'tır. Tüketici, ön
+kontrolden önce `docker login docker.io` ile kimlik doğrulamalıdır; anonim
+pull desteklenen bir fallback değildir. Ön kontrol; registry kimlik
+doğrulaması, digest lookup veya kayıtlı linux/arm64 platformu eksikse
+başarısız olur.
 
-## Sensitive Mount Boundaries
+## Hassas mount sınırları
 
-Security-sensitive resources are deliberately split across the one-shot CA
-importer, the long-running non-root worker, and the dedicated pcscd sidecar:
+Güvenlik açısından hassas kaynaklar bilinçli olarak one-shot CA importer,
+uzun ömürlü non-root worker ve özel pcscd sidecar arasında bölünmüştür:
 
-| Resource | Service | Container path | Mode |
+| Kaynak | Servis | Container yolu | Mod |
 |----------|---------|----------------|------|
-| `app-secrets` (provisioned by `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
-| `pin-store` (encrypted PIN blob) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
-| `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
-| `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
+| `app-secrets` (`sealforge-secret-init` provision eder) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
+| `pin-store` (şifreli PIN zarfı) | yalnız `sealforge-worker-jsign` | `/var/lib/sealforge/pin` | `rw` |
+| `${PKCS11_DIR:-./pkcs11}` | yalnız `sealforge-worker-jsign` | `/usr/lib/pkcs11` | `ro` |
+| `${TRUST_DIR:-./trust}` | yalnız `sealforge-worker-ca-init` | `/etc/ssl/certs/sealforge` | `ro` |
 | `ca-store` | CA init / worker | `/etc/ssl/certs` | init `rw`; worker `ro` |
-| `/dev/bus/usb` | `sealforge-pcscd` only | `/dev/bus/usb` | device `rwm` |
+| `/dev/bus/usb` | yalnız `sealforge-pcscd` | `/dev/bus/usb` | device `rwm` |
 | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
-The root-only `sealforge-worker-ca-init` service has no network, drops every
-Linux capability, runs `/usr/local/bin/sealforge-import-trust.sh` as its actual
-entrypoint, rebuilds the shared CA store, and exits. Approved certificates are
-stored in the shared volume with mode `0644`. The worker then mounts that store
-read-only and starts directly as UID/GID `1654:1654`; it never imports trust and
-never runs as root.
+Yalnız root çalışan `sealforge-worker-ca-init` servisinin ağı yoktur, tüm Linux
+capability'lerini düşürür, gerçek entrypoint'i olarak
+`/usr/local/bin/sealforge-import-trust.sh` çalıştırır, paylaşılan CA store'u
+yeniden oluşturur ve çıkar. Onaylanan sertifikalar paylaşılan volume'de mode
+`0644` ile saklanır. Worker ardından bu store'u salt okunur mount eder ve
+doğrudan UID/GID `1654:1654` olarak başlar; trust import etmez ve asla root
+çalışmaz.
 
-Docker does not expose a portable per-container `noexec` flag for named-volume
-mounts (`ro,noexec` is rejected by Docker). SealForge therefore combines a
-read-only worker mount, root-owned `0644` certificate files, a read-only root
-filesystem, `cap_drop: ALL`, and `no-new-privileges:true`. On Linux hosts whose
-policy requires the kernel `MS_NOEXEC` flag, back `ca-store` with an
-operator-managed filesystem mounted `noexec,nodev,nosuid`; this host-specific
-mount is host-specific and must be configured by the operator on each host.
+Docker, named volume mount'ları için taşınabilir bir per-container `noexec`
+bayrağı sunmaz (`ro,noexec` Docker tarafından reddedilir). Bu nedenle
+SealForge; salt-okunur worker mount'unu, root sahipli `0644` sertifika
+dosyalarını, salt-okunur root dosya sistemini, `cap_drop: ALL` ve
+`no-new-privileges:true` kombinasyonunu kullanır. Politikası çekirdek
+`MS_NOEXEC` bayrağını gerektiren Linux host'larda `ca-store`'u
+`noexec,nodev,nosuid` mount edilmiş operatör yönetimli bir dosya sistemiyle
+destekleyin; bu mount host'a özgüdür ve her host'ta operatör tarafından
+yapılandırılmalıdır.
 
-See [Trust Store Guide](trust-store-guide.md) for import, refresh, and
-verification procedures.
+Import, yenileme ve doğrulama prosedürleri için
+[Trust Store rehberi](trust-store-guide.md)'ne bakın.
 
-## Physical USB Token Passthrough
+## Fiziksel USB token passthrough
 
-### Architecture and security boundary
+### Mimari ve güvenlik sınırı
 
-The user's PKCS#11 module remains mounted only in the signing worker. For
-compatible CCID USB security tokens, the module uses the PC/SC client interface;
-`libccid` and `pcscd` own the actual USB reader. SealForge supports any physical
-token and module pair that exposes the required PKCS#11 interface, and uses this
-path:
+Kullanıcının PKCS#11 modülü yalnız imzalama worker'ında mount kalır. Uyumlu
+CCID USB güvenlik token'ları için modül PC/SC client arayüzünü kullanır;
+gerçek USB okuyucuya `libccid` ve `pcscd` sahiptir. SealForge, gerekli PKCS#11
+arayüzünü sunan her fiziksel token/modül çiftini destekler ve şu yolu kullanır:
 
 ```text
-USB security token
-        │  /dev/bus/usb (character-device major 189 only)
+USB güvenlik token'ı
+        │  /dev/bus/usb (yalnız character-device major 189)
         ▼
-sealforge-pcscd (root UID, ALL capabilities dropped, read-only rootfs,
-                  no network, no PIN, no vendor PKCS#11 module)
-        │  /run/pcscd/pcscd.comm on pcscd-socket
+sealforge-pcscd (root UID, ALL capability düşürülmüş, salt-okunur rootfs,
+                  ağ yok, PIN yok, vendor PKCS#11 modülü yok)
+        │  /run/pcscd/pcscd.comm, pcscd-socket üzerinde
         ▼
 sealforge-worker-jsign (UID 1654, socket volume ro, cap_drop ALL,
-                         read-only rootfs, no USB device mapping)
+                         salt-okunur rootfs, USB aygıt eşlemesi yok)
 ```
 
-`docker-compose.usb.yml` maps the complete `/dev/bus/usb` directory into the
-sidecar and adds `c 189:* rwm` to its device cgroup. The directory mapping keeps
-new bus/device nodes visible after unplug/replug, while the wildcard minor rule
-allows those newly allocated USB minors. Device cgroups are an allowlist, not a
-Unix-mode bypass: a typical root-owned USB node cannot be opened read/write by
-UID 1654. The dedicated sidecar therefore runs as UID 0 so normal owner bits
-apply, but drops **all** capabilities; the signing worker stays non-root and has
-no device mapping.
+`docker-compose.usb.yml`, `/dev/bus/usb` dizinini bütünüyle sidecar'a map eder
+ve device cgroup'una `c 189:* rwm` ekler. Dizin düzeyindeki eşleme,
+çıkar/tak sonrasında yeni bus/device node'larının görünür kalmasını sağlarken
+wildcard minor kuralı yeni atanan USB minor'larına izin verir. Device
+cgroup'ları bir allowlist'tir, Unix-mode bypass'ı değildir: tipik bir root
+sahipli USB node'u UID 1654 tarafından okuma/yazma açılamaz. Bu nedenle özel
+sidecar normal owner bit'lerinin geçerli olması için UID 0 olarak çalışır,
+ancak **tüm** capability'leri düşürür; imzalama worker'ı non-root kalır ve
+aygıt eşlemesi almaz.
 
-This grants the sidecar access to all USB devices visible to the Docker host,
-not just the token; the compensating controls are its dedicated process, no
-network namespace, no secrets, no artifacts, zero capabilities, and read-only
-root filesystem.
+Bu, sidecar'a Docker host'unda görünen tüm USB aygıtlarına erişim verir,
+yalnızca token'a değil; telafi edici kontroller özel süreci, ağ namespace'inin
+olmaması, sır ve artifact'ların bulunmaması, sıfır capability ve salt-okunur
+root dosya sistemidir.
 
-`privileged: true` is not used by any service and is not a supported fallback.
-The signing worker must never receive `/dev/bus/usb` directly.
+`privileged: true` hiçbir servis tarafından kullanılmaz ve desteklenen bir
+fallback değildir. İmzalama worker'ı asla doğrudan `/dev/bus/usb` almamalıdır.
 
-> **Physical acceptance gate:** repository CI validates the merged Compose model,
-> pcscd socket boundary, and non-root client without a token. It does not prove
-> compatibility with the operator's physical token or PKCS#11 module. Before
-> production, the operator must run the PIN-free smoke test below once on a
-> Linux Docker Engine host with the production token attached.
+> **Fiziksel kabul kapısı:** repo CI'ı token olmadan birleştirilmiş Compose
+> modelini, pcscd socket sınırını ve non-root client'ı doğrular. Operatörün
+> fiziksel token'ı veya PKCS#11 modülüyle uyumluluğu kanıtlamaz. Production
+> öncesi operatör, PIN'siz smoke testi aşağıdaki adımlarla production token'ı
+> takılı bir Linux Docker Engine host'unda bir kez çalıştırmalıdır.
 
-### Linux host procedure
+### Linux host prosedürü
 
-1. Confirm the engine and Compose versions:
+1. Engine ve Compose sürümlerini doğrulayın:
 
    ```bash
    docker version
-   docker compose version   # must be 2.24.4 or newer
+   docker compose version   # 2.24.4 veya üzeri olmalı
    ```
 
-2. Attach the token and confirm Linux created USB character-device nodes:
+2. Token'ı takın ve Linux'un USB character-device node'ları oluşturduğunu
+   doğrulayın:
 
    ```bash
    lsusb
@@ -431,37 +458,37 @@ The signing worker must never receive `/dev/bus/usb` directly.
    find /dev/bus/usb -type c -print
    ```
 
-3. Place the user's PKCS#11 module that matches the worker architecture at
-   `./pkcs11/your-module.so`, then set
-   `PKCS11_MODULE=/usr/lib/pkcs11/your-module.so`. It is not bundled with
-   SealForge.
+3. Worker mimarisiyle eşleşen PKCS#11 modülünü `./pkcs11/your-module.so`
+   konumuna koyun (SealForge ile birlikte gelmez) ve container içi yolunu
+   Admin → Settings → Signing (`pkcs11.modules`) ayarına ekleyin —
+   `/usr/lib/pkcs11/your-module.so`. Environment override yoktur.
 
-4. If the host's own `pcscd` has already claimed the reader, stop it for the
-   duration of the container deployment (do not disable it on shared hosts):
+4. Host'un kendi `pcscd`'si okuyucuyu zaten almışsa, container deployment'ı
+   süresince durdurun (paylaşılan host'larda kalıcı devre dışı bırakmayın):
 
    ```bash
    sudo systemctl stop pcscd.socket pcscd.service
    ```
 
-5. Start the USB stack and run the PIN-free physical-token smoke test:
+5. USB stack'i başlatın ve PIN'siz fiziksel-token smoke testini çalıştırın:
 
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
    tests/ci/smoke-test-usb-token.sh
    ```
 
-6. When SealForge no longer owns the reader, restore the host service if it was
-   stopped:
+6. SealForge okuyucuyu artık kullanmıyorsa, durdurulmuşsa host servisini geri
+   açın:
 
    ```bash
    sudo systemctl start pcscd.socket pcscd.service
    ```
 
-### Production images
+### Production imajları
 
-Keep the USB override last so its explicit profile reset activates pcscd, while
-the production override supplies the pre-built worker image to the worker, CA
-init, and pcscd services:
+USB override'ını en sonda tutun; böylece açık profile reset'i pcscd'yi
+etkinleştirir ve production override'ı worker, CA init ve pcscd servislerine
+pre-built worker imajını verir:
 
 ```bash
 docker compose \
@@ -473,87 +500,91 @@ docker compose \
 tests/ci/smoke-test-usb-token.sh --prod
 ```
 
-`tests/ci/verify-compose-usb.py` can be run without a token to validate the
-merged security contract and confirm that production services contain no local
-`build` definitions.
+`tests/ci/verify-compose-usb.py` token olmadan çalıştırılarak birleştirilmiş
+güvenlik sözleşmesi doğrulanabilir ve production servislerinin lokal `build`
+tanımı içermediği teyit edilebilir.
 
 ### Hot-plug behavior
 
-The directory-level device mapping and major-189 cgroup rule survive changing
-USB minor numbers. Reattach the token at the host layer first.
+Dizin düzeyindeki aygıt eşlemesi ve major-189 cgroup kuralı değişen USB minor
+numaralarında da geçerlidir. Token'ı önce host katmanında yeniden takın.
 
-**Bounded direct pcscd restart (primary):** USB reader reattachment is recovered by
-restarting only the running `sealforge-pcscd` container. The host udev/systemd
-helper selects exactly one running target by its pinned Compose project/service
-labels and executes a direct, bounded Docker restart:
+**Sınırlı doğrudan pcscd restart (birincil):** USB reader yeniden takılması,
+yalnızca çalışan `sealforge-pcscd` container'ı yeniden başlatılarak toparlanır.
+Host udev/systemd helper'ı, sabitlenmiş Compose project/service etiketleriyle
+tam olarak bir çalışan hedef seçer ve doğrudan, sınırlı bir Docker restart
+çalıştırır:
 
 ```text
 timeout 5s docker --host unix:///run/docker.sock restart <pcscd-container-id>
 ```
 
-This is intentionally a direct container action, not a Compose operation. It
-starts pcscd again so it re-enumerates every USB bus at startup, while Docker
-does not propagate `depends_on` restart behavior to the signing worker. The
-worker container, its process-local key, and the PIN lease therefore remain
-untouched when the worker is idle. After the restart, the helper runs the
-active `--pcsc-reachability-child` probe at most twice and emits
-`SEALFORGE_HOTPLUG_RESULT=verified|failed|timeout`.
+Bu bilinçli olarak doğrudan bir container işlemidir, Compose işlemi değildir.
+pcscd'yi yeniden başlatır; böylece açılışta tüm USB bus'ları yeniden
+numaralandırır ve Docker `depends_on` restart davranışını signing worker'ına
+yaymaz. Worker container'ı, süreç-yerel anahtarı ve PIN lease'i worker boştayken
+dolayısıyla dokunulmamış kalır. Restart sonrası helper aktif
+`--pcsc-reachability-child` probe'unu en fazla iki kez çalıştırır ve
+`SEALFORGE_HOTPLUG_RESULT=verified|failed|timeout` yayar.
 
-The helper stays below the systemd `TimeoutStartSec=15` budget: 2 seconds for
-target discovery + 5 seconds for the restart + 2 attempts at 2 seconds for
-verification + 0.5 seconds of timeout grace is approximately 11.5 seconds.
+Helper, systemd `TimeoutStartSec=15` bütçesinin altında kalır: hedef keşfi için
+2 saniye + restart için 5 saniye + doğrulama için 2'şer saniyelik 2 deneme +
+0.5 saniye timeout payı yaklaşık 11.5 saniyedir.
 
-**Manual recovery (without udev/systemd):** restart the pcscd container
-directly, never through a dependency-propagating Compose restart:
+**Manuel toparlama (udev/systemd olmadan):** pcscd container'ını doğrudan
+yeniden başlatın, asla bağımlılık yayan bir Compose restart ile değil:
 
 ```bash
 timeout 5s docker restart sealforge-pcscd-1
 ```
 
-A direct restart is the supported USB recovery mechanism because pcsc-lite's
-signal-based reader path only covers serial readers; it does not rescan USB
-buses in this container deployment. The pcsc-lite `2.4.1` source build remains
-pinned for the worker runtime, but it does not change that signal behavior.
+Doğrudan restart desteklenen USB toparlama mekanizmasıdır; çünkü pcsc-lite'ın
+sinyal tabanlı reader yolu yalnız seri okuyucuları kapsar ve bu container
+deployment'ında USB bus'larını yeniden taramaz. pcsc-lite `2.4.1` kaynak
+build'i worker runtime'ı için pinlenmiş kalır, ancak bu sinyal davranışını
+değiştirmez.
 
-> **Do NOT use `docker compose restart sealforge-pcscd`.** The worker declares
-> `depends_on.sealforge-pcscd.restart: true`, so a plain Compose restart
-> propagates to the signing worker. In default ephemeral PIN mode, a worker
-> restart discards the process-local RSA key and requires PIN re-entry. The
-> helper's direct restart, or `docker compose restart --no-deps sealforge-pcscd`,
-> keeps the worker untouched.
+> **`docker compose restart sealforge-pcscd` KULLANMAYIN.** Worker
+> `depends_on.sealforge-pcscd.restart: true` bildirir; bu nedenle düz bir
+> Compose restart signing worker'ına yayılır. Varsayılan geçici PIN modunda
+> worker restart'ı süreç-yerel RSA anahtarını kaybeder ve PIN'in yeniden
+> girilmesini gerektirir. Helper'ın doğrudan restart'ı veya
+> `docker compose restart --no-deps sealforge-pcscd` worker'ı dokunulmamış
+> tutar.
 
-### udev/systemd hotplug installation
+### udev/systemd hotplug kurulumu
 
-SealForge ships a root-owned udev rule, systemd oneshot service, and a
-standalone helper script. Together they detect CCID USB-device add events and
-run a bounded direct restart of exactly one running pcscd sidecar. This
-eliminates the need for manual intervention after physical token reattachment
-without restarting the signing worker.
+SealForge; root sahipli bir udev kuralı, systemd oneshot servisi ve bağımsız
+bir helper scripti içerir. Birlikte CCID USB-device add olaylarını algılar ve
+tam olarak bir çalışan pcscd sidecar'ını sınırlı bir doğrudan restart ile
+yeniler. Bu, signing worker'ı yeniden başlatmadan fiziksel token yeniden
+takıldıktan sonra manuel müdahale ihtiyacını ortadan kaldırır.
 
-**What is installed:**
+**Kurulan dosyalar:**
 
-| Artifact | Target path | Owner / Mode |
+| Artifact | Hedef yol | Sahip / Mod |
 |----------|-------------|-------------|
 | Hotplug helper | `/usr/local/libexec/sealforge/pcscd-hotplug-rescan` | `root:root 0750` |
-| udev rule | `/etc/udev/rules.d/99-sealforge-token.rules` | `root:root 0644` |
+| udev kuralı | `/etc/udev/rules.d/99-sealforge-token.rules` | `root:root 0644` |
 | systemd unit | `/etc/systemd/system/sealforge-pcscd-hotplug.service` | `root:root 0644` |
-| Project file | `/etc/sealforge/pcscd-project` | `root:root 0644` |
+| Proje dosyası | `/etc/sealforge/pcscd-project` | `root:root 0644` |
 
-**Installation:**
+**Kurulum:**
 
 ```bash
 sudo deploy/scripts/sealforge-hotplug-install.sh install
 ```
 
-The installer:
-- requires root privileges
-- rejects symlinked target paths
-- rejects a parent chain that is world-writable or not root-owned
-- installs each artifact with the fixed ownership and mode shown above
-- runs `udevadm control --reload-rules` and `systemctl daemon-reload`
-- prints the installed paths and the initial service status
+Installer:
 
-**Verification:**
+- root ayrıcalığı gerektirir
+- symlink'lenmiş hedef yolları reddeder
+- dünya-yazılabilir veya root sahipli olmayan üst zinciri reddeder
+- her artifact'ı yukarıdaki sabit sahiplik ve modla kurar
+- `udevadm control --reload-rules` ve `systemctl daemon-reload` çalıştırır
+- kurulan yolları ve başlangıç servis durumunu basar
+
+**Doğrulama:**
 
 ```bash
 systemctl status sealforge-pcscd-hotplug.service
@@ -561,166 +592,214 @@ journalctl -u sealforge-pcscd-hotplug.service --no-pager -n 20
 tests/ci/verify-hotplug-contracts.sh
 ```
 
-**Uninstall / rollback:**
+**Kaldırma / geri alma:**
 
 ```bash
 sudo deploy/scripts/sealforge-hotplug-install.sh uninstall
 ```
 
-This removes all four artifacts and reloads udev and systemd.
+Bu, dört artifact'ı da kaldırır ve udev ile systemd'i yeniden yükler.
 
-**Minimum pcsc-lite version:** SealForge keeps pcsc-lite 2.4.1 or later pinned
-in the worker image. The source build provides the supported PC/SC runtime for
-the sidecar; the direct restart re-enumerates USB readers when pcscd starts,
-independently of signal-based reader handling. The Dockerfile pins both the
-release tag and a SHA256 hash. Verify the runtime version:
+**Minimum pcsc-lite sürümü:** SealForge, worker imajında pcsc-lite 2.4.1 veya
+üzerini pinli tutar. Kaynak build, sidecar için desteklenen PC/SC runtime'ı
+sağlar; doğrudan restart, pcscd başlarken USB okuyucuları yeniden
+numaralandırır — sinyal tabanlı reader işlemesinden bağımsız olarak. Dockerfile
+hem release tag'ini hem SHA256 hash'ini pinler. Runtime sürümünü doğrulayın:
 
 ```bash
 tests/ci/verify-pcscd-version.sh
 ```
 
-**USB override requirement:** physical USB deployments REQUIRE the
-`docker-compose.usb.yml` override. The pcscd sidecar is profile-gated
-(`profiles: [usb]` in the base compose) — it is not started without
-the USB override. Always include `-f docker-compose.usb.yml` on every
-Compose command for physical-token deployments.
+**USB override zorunluluğu:** fiziksel USB deployment'ları
+`docker-compose.usb.yml` override'ını GEREKTİRİR. pcscd sidecar'ı profile ile
+kapılıdır (temel compose'da `profiles: [usb]`) — USB override olmadan
+başlamaz. Fiziksel-token deployment'larında her Compose komutuna her zaman
+`-f docker-compose.usb.yml` ekleyin.
 
-### USB troubleshooting
+### USB sorun giderme
 
-- **`/dev/bus/usb` does not exist:** verify the host detects the device
-  (`lsusb`) before starting Compose.
-- **pcscd sidecar is unhealthy:** inspect
-  `docker compose -f docker-compose.yml -f docker-compose.usb.yml logs --tail 100 sealforge-pcscd`.
-  The health check requires `/run/pcscd/pcscd.comm`.
-- **`LIBUSB_ERROR_BUSY`, `Resource busy`, or reader claim failure:** stop the
-  host `pcscd`/smart-card service or detach the device from the other consumer.
-  One USB interface cannot be claimed by two resource managers.
-- **Socket exists but no reader is listed:** confirm `libccid` exists with
-  `docker compose -f docker-compose.yml -f docker-compose.usb.yml exec sealforge-pcscd dpkg-query -W libccid`,
-  then reattach the token and restart the sidecar.
-- **Reader is visible but PKCS#11 slot enumeration fails:** verify
-  `PKCS11_MODULE`, use a module build matching the container architecture, and
-  inspect dependencies with `ldd ./pkcs11/your-module.so` from a compatible
-  Linux environment. Do not copy a Windows DLL into the Linux container.
-- **Compose reports an unknown `!reset` tag:** upgrade Docker Compose to 2.24.4
-  or newer. Do not replace the tag with `privileged: true`.
-- **Smoke test reports no present token:** reseat/reattach the token and rerun
-  the test. The script deliberately does not use the PIN and never logs in.
+- **`/dev/bus/usb` yok:** Compose'u başlatmadan önce host'un aygıtı gördüğünü
+  (`lsusb`) doğrulayın.
+- **pcscd sidecar unhealthy:** `docker compose -f docker-compose.yml -f
+  docker-compose.usb.yml logs --tail 100 sealforge-pcscd` inceleyin. Health
+  check `/run/pcscd/pcscd.comm` gerektirir.
+- **`LIBUSB_ERROR_BUSY`, `Resource busy` veya reader claim hatası:** host
+  `pcscd`/akıllı kart servisini durdurun ya da aygıtı diğer tüketiciden ayırın.
+  Bir USB arayüzü iki kaynak yöneticisi tarafından sahiplenilemez.
+- **Socket var ama reader listelenmiyor:** `docker compose -f
+  docker-compose.yml -f docker-compose.usb.yml exec sealforge-pcscd dpkg-query
+  -W libccid` ile `libccid` varlığını doğrulayın; ardından token'ı yeniden
+  takın ve sidecar'ı yeniden başlatın.
+- **Reader görünüyor ama PKCS#11 slot numaralandırması başarısız:** modülün
+  container içi yolunu (Admin → Settings → `pkcs11.modules`) ve mimarisini
+  doğrulayın; bağımlılıkları uyumlu bir Linux ortamında
+  `ldd ./pkcs11/your-module.so` ile inceleyin. Windows DLL'i Linux
+  container'a kopyalamayın.
+- **Compose bilinmeyen `!reset` tag'i bildiriyor:** Docker Compose'u 2.24.4
+  veya üzerine yükseltin. Tag'i `privileged: true` ile değiştirmeyin.
+- **Smoke test "no present token" bildiriyor:** token'ı yeniden takın ve
+  testi tekrar çalıştırın. Script bilinçli olarak PIN kullanmaz ve hiçbir
+  zaman login olmaz.
 
-### Upstream References
+### Üst kaynak referansları
 
-- [Docker Compose: `devices` and `device_cgroup_rules`](https://docs.docker.com/reference/compose-file/services/#devices)
-- [Docker Engine: runtime privilege and Linux devices](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
+- [Docker Compose: `devices` ve `device_cgroup_rules`](https://docs.docker.com/reference/compose-file/services/#devices)
+- [Docker Engine: runtime privilege ve Linux devices](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
 - [pcsc-lite `pcscd(8)`](https://manpages.debian.org/bookworm/pcscd/pcscd.8.en.html)
 
-## TLS/HTTPS Configuration
+## TLS/HTTPS yapılandırması
 
-SealForge uses Nginx for TLS termination. The reverse proxy validates, copies, and injects certificate metadata at startup.
+SealForge, TLS sonlandırma için Nginx kullanır. Reverse proxy başlangıçta
+sertifika metadata'sını doğrular, kopyalar ve enjekte eder.
 
-### TLS Modes
+### TLS modları
 
-| Mode | Env value | Default | Use case |
+| Mod | Env değeri | Varsayılan | Kullanım |
 |------|-----------|---------|----------|
-| External (production) | `external` | **Yes** | Production certificates from a CA (public, private, or internal AD CS). |
-| Local self-signed | `local-self-signed` | No | Local dev, demo, or lab environments. Generates a self-signed cert automatically. |
+| External (production) | `external` | **Evet** | Bir CA'dan production sertifikaları (public, private veya kurumsal AD CS). |
+| Local self-signed | `local-self-signed` | Hayır | Local dev, demo veya lab ortamları. Otomatik self-signed sertifika üretir. |
 
-Set via `SEALFORGE_TLS_MODE`:
+`SEALFORGE_TLS_MODE` ile ayarlanır:
 
 ```bash
-# Default (external):
+# Varsayılan (external):
 docker compose up -d
 
-# Explicit opt-in to local self-signed:
+# Local self-signed'a açık geçiş:
 SEALFORGE_TLS_MODE=local-self-signed docker compose up -d
 ```
 
-In `local-self-signed` mode, Nginx generates a self-signed certificate valid for 365 days, stored in the persistent `nginx-local-certs` volume. On container restart, the same certificate is reused if it already exists. **This mode is for local development, demo, or lab environments only — not for production use.**
+`local-self-signed` modunda Nginx, 365 gün geçerli bir self-signed sertifika
+üretir ve kalıcı `nginx-local-certs` volume'ünde saklar. Container yeniden
+başlatıldığında sertifika zaten varsa aynısı kullanılır. **Bu mod yalnız local
+geliştirme, demo veya lab ortamları içindir — production'da kullanılmaz.**
 
-### Certificate Provisioning (Production)
+### Sertifika sağlama (production)
 
-For `external` (production) mode, place your certificate and private key in `./certs/`:
+`external` (production) modu için sertifikanızı ve özel anahtarınızı
+`./certs/` altına koyun:
 
-| File | Default path | Purpose |
+| Dosya | Varsayılan yol | Amaç |
 |------|-------------|---------|
-| Full chain cert | `./certs/fullchain.pem` | X.509 certificate including any intermediate CA chains |
-| Private key | `./certs/key.pem` | TLS private key (must match the certificate) |
+| Full chain sertifikası | `./certs/fullchain.pem` | Ara CA zincirleri dahil X.509 sertifikası |
+| Özel anahtar | `./certs/key.pem` | TLS özel anahtarı (sertifikayla eşleşmelidir) |
 
-**Legacy fallback:** If `fullchain.pem` is not found, Nginx falls back to `./certs/sealforge.crt` and `./certs/sealforge.key` for backward compatibility.
+**Eski fallback:** `fullchain.pem` bulunamazsa Nginx geriye dönük uyumluluk
+için `./certs/sealforge.crt` ve `./certs/sealforge.key` dosyalarına düşer.
 
-**Private/internal CA support:** SealForge is designed for internal deployments. Certificates issued by AD CS, other private/internal CAs, or enterprise PKI are fully supported. A public/global CA is not required.
+**Private/internal CA desteği:** SealForge iç deployment'lar için
+tasarlanmıştır. AD CS, diğer private/internal CA'lar veya kurumsal PKI
+tarafından verilen sertifikalar tamamen desteklenir. Public/global CA gerekmez.
 
-**Client browser trust:** SealForge **cannot verify** that clients trust the issuing CA. The operator must deploy the issuing CA's root certificate to all client machines (browsers, CI/CD runners, API consumers). This is standard for internal PKI deployments.
+**İstemci tarayıcı trust'ı:** SealForge, istemcilerin sertifikayı veren CA'ya
+güvendiğini **doğrulayamaz**. Operatör, sertifikayı veren CA'nın kök
+sertifikasını tüm istemci makinelere (tarayıcılar, CI/CD runner'ları, API
+tüketicileri) kurmalıdır. Bu, internal PKI deployment'ları için standarttır.
 
-### Certificate Validation (Fail-Closed)
+### Sertifika doğrulama (fail-closed)
 
-At startup, the Nginx entrypoint performs these checks and **exits with failure** if any fail:
+Başlangıçta Nginx entrypoint'i şu kontrolleri yapar ve herhangi biri
+başarısızsa **hatayla çıkar**:
 
-1. **File existence** — cert and key files exist at the configured paths.
-2. **Parse validity** — certificate parses as valid X.509; key parses as RSA or EC.
-3. **Public-key match** — the certificate and key share the same public key (SHA-256 digest comparison).
-4. **Validity period** — `notBefore` is in the past; `notAfter` is in the future.
-5. **SAN match** — subjectAltName contains `DNS:<SEALFORGE_PUBLIC_URL_HOST>`. Mismatch is a fatal error.
+1. **Dosya varlığı** — sertifika ve anahtar dosyaları yapılandırılmış
+   yollarda var.
+2. **Parse geçerliliği** — sertifika geçerli X.509 olarak parse edilir;
+   anahtar RSA veya EC olarak parse edilir.
+3. **Public-key eşleşmesi** — sertifika ve anahtar aynı public key'i paylaşır
+   (SHA-256 digest karşılaştırması).
+4. **Geçerlilik dönemi** — `notBefore` geçmişte; `notAfter` gelecekte.
+5. **SAN eşleşmesi** — subjectAltName, `DNS:<SEALFORGE_PUBLIC_URL_HOST>`
+   içerir. Uyuşmazlık ölümcül hatadır.
 
-All checks are **fail-closed**: any failure prevents Nginx from starting, ensuring no unsecured or misconfigured TLS state.
+Tüm kontroller **fail-closed**'dur: herhangi bir hata Nginx'in başlamasını
+engeller; güvensiz veya yanlış yapılandırılmış TLS durumu oluşamaz.
 
-### Runtime Certificates
+### Runtime sertifikaları
 
-At startup, Nginx copies the validated certificate and key to `/run/nginx-certs/` (a tmpfs mount). Nginx uses these runtime copies, **not** the live-mounted input files. This means:
+Başlangıçta Nginx, doğrulanmış sertifika ve anahtarı `/run/nginx-certs/`
+(tmpfs mount) altına kopyalar. Nginx bu runtime kopyalarını kullanır, canlı
+mount edilen girdi dosyalarını **değil**. Bu şu anlama gelir:
 
-- **File changes after startup are not hot-applied.** If you replace the certificate files in `./certs/`, Nginx does not pick them up automatically.
-- **To replace a certificate:** restart the nginx container **and** the sealforge-web container. If only Nginx restarts with a new certificate, the Web/API detects the changed TLS fingerprint and blocks signing jobs until sealforge-web also restarts (see [TLS Metadata Cache](#tls-metadata-cache)).
+- **Başlangıçtan sonra dosya değişiklikleri hot-apply edilmez.** `./certs/`
+  içindeki sertifika dosyalarını değiştirirseniz Nginx bunları otomatik
+  almaz.
+- **Sertifikayı değiştirmek için:** nginx container'ını **ve** sealforge-web
+  container'ını yeniden başlatın. Yalnız Nginx yeni sertifikayla yeniden
+  başlarsa, Web/API değişen TLS fingerprint'ini algılar ve sealforge-web de
+  yeniden başlatılana kadar imzalama işlerini engeller (bkz.
+  [TLS metadata önbelleği](#tls-metadata-önbelleği)).
 
-### TLS Private Key Boundary
+### TLS özel anahtar sınırı
 
-**Only the nginx container** mounts the TLS private key:
+TLS özel anahtarını **yalnız nginx container'ı** mount eder:
 
-| Container | TLS cert/key access |
+| Container | TLS sertifika/anahtar erişimi |
 |-----------|-------------------|
-| `nginx` | Mounts `./certs/` (read-only). Accesses cert and key for TLS termination. |
-| `sealforge-web` | **Never** mounts TLS cert or key files. Receives only public metadata via proxy headers. |
-| `sealforge-worker-jsign` | **Never** mounts TLS cert or key files. No TLS key access. |
+| `nginx` | `./certs/` mount eder (salt okunur). TLS sonlandırma için sertifika ve anahtara erişir. |
+| `sealforge-web` | TLS sertifika veya anahtar dosyalarını **asla** mount etmez. Yalnız proxy başlıklarıyla public metadata alır. |
+| `sealforge-worker-jsign` | TLS sertifika veya anahtar dosyalarını **asla** mount etmez. TLS anahtar erişimi yoktur. |
 
-This isolation ensures that if the Web or Worker containers are compromised, the TLS private key remains protected.
+Bu izolasyon, Web veya Worker container'ları ele geçirilse bile TLS özel
+anahtarının korunmasını sağlar.
 
-### Proxy Metadata Headers
+### Proxy metadata başlıkları
 
-Nginx injects the following headers to pass **public-only** TLS metadata to the Web container:
+Nginx, Web container'ına **yalnız public** TLS metadata'sını geçirmek için
+şu başlıkları enjekte eder:
 
-| Header | Content | Contains secrets? |
+| Başlık | İçerik | Sır içerir mi? |
 |--------|---------|-------------------|
-| `X-SealForge-Tls-Mode` | `external` or `local-self-signed` | No |
-| `X-SealForge-Tls-Subject` | Certificate subject DN | No |
-| `X-SealForge-Tls-Issuer` | Certificate issuer DN | No |
-| `X-SealForge-Tls-Not-Before` | Validity start timestamp | No |
-| `X-SealForge-Tls-Not-After` | Validity end timestamp | No |
-| `X-SealForge-Tls-Fingerprint-Sha256` | SHA-256 fingerprint of the DER certificate | No |
-| `X-SealForge-Tls-San-Matches-Public-Url` | `true`/`false` | No |
-| `X-SealForge-Tls-Self-Signed` | `true`/`false` | No |
+| `X-SealForge-Tls-Mode` | `external` veya `local-self-signed` | Hayır |
+| `X-SealForge-Tls-Subject` | Sertifika subject DN'i | Hayır |
+| `X-SealForge-Tls-Issuer` | Sertifika issuer DN'i | Hayır |
+| `X-SealForge-Tls-Not-Before` | Geçerlilik başlangıcı | Hayır |
+| `X-SealForge-Tls-Not-After` | Geçerlilik bitişi | Hayır |
+| `X-SealForge-Tls-Fingerprint-Sha256` | DER sertifikasının SHA-256 parmak izi | Hayır |
+| `X-SealForge-Tls-San-Matches-Public-Url` | `true`/`false` | Hayır |
+| `X-SealForge-Tls-Self-Signed` | `true`/`false` | Hayır |
 
-**These headers contain no secrets.** The private key is never exposed in HTTP headers or environment variables.
+**Bu başlıklar sır içermez.** Özel anahtar hiçbir zaman HTTP başlıklarında
+veya ortam değişkenlerinde açığa çıkmaz.
 
-The Web container accepts these headers **only from trusted IPs** (loopback, RFC 1918 private ranges, link-local, and unique-local IPv6). Headers from public IPs are silently ignored.
+Web container'ı bu başlıkları **yalnız güvenilen IP'lerden** kabul eder
+(loopback, RFC 1918 özel aralıkları, link-local ve unique-local IPv6). Public
+IP'lerden gelen başlıklar sessizce yok sayılır.
 
-### TLS Metadata Cache
+### TLS metadata önbelleği
 
-The Web container caches TLS certificate metadata from the first trusted proxied request after startup. Once cached:
+Web container'ı, başlangıçtan sonraki ilk güvenilen proxied istekten TLS
+sertifika metadata'sını önbelleğe alır. Önbelleğe alındıktan sonra:
 
-- The fingerprint is compared on every incoming proxied request.
-- If the fingerprint changes (certificate replaced without restarting sealforge-web), the service sets a **blocker** that prevents new signing jobs.
-- The blocker message reads: *"TLS certificate changed after SealForge Web startup. Restart sealforge-web so the application can re-validate and cache the active TLS certificate before signing resumes."*
-- To clear the blocker, restart both:
+- Her gelen proxied istekte fingerprint karşılaştırılır.
+- Fingerprint değişirse (sertifika sealforge-web yeniden başlatılmadan
+  değiştirilmişse), servis yeni imzalama işlerini engelleyen bir **blocker**
+  ayarlar.
+- Blocker mesajı şudur: *"TLS certificate changed after SealForge Web startup. Restart sealforge-web so the application can re-validate and cache the active TLS certificate before signing resumes."*
+- Blocker'ı temizlemek için ikisini birlikte yeniden başlatın:
   ```bash
   docker compose restart nginx sealforge-web
   ```
-- Certificate expiry within 30 days also produces a health dashboard warning (non-blocking).
+- 30 gün içindeki sertifika expiry'si ayrıca health panelinde uyarı üretir
+  (engelleyici değil).
 
-## Important Notes
+## Önemli notlar
 
-- The web container **must not** mount the PIN file, PKCS#11 module, or Jsign.
-- The worker exposes **no public ports**.
-- The reverse proxy is the only public-facing service.
-- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, hard cap `4096m`). Invalid or over-cap values cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB overhead for multipart headers).
-- No vendor PKCS#11 middleware is bundled — deployers mount theirs.
-- Jsign is bundled in the worker image with version pinning.
-- Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [Release Signing and Bootstrap Trust](release-signing.md) for the buildx publication boundary.
-- Production consumers must supply the three image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; anonymous registry access and mutable tag-only references are not supported.
+- Web container'ı PIN dosyasını, PKCS#11 modülünü veya Jsign'i **mount
+  etmemelidir**.
+- Worker **hiçbir public port** yayınlamaz.
+- Reverse proxy tek public servistir.
+- Upload boyutu `SEALFORGE_MAX_UPLOAD_SIZE` ile ayarlanır (varsayılan `1024m`,
+  üst sınır `4096m`). Geçersiz veya üst sınırı aşan değerler web container'ının
+  başlangıçta çıkmasına neden olur. Nginx reverse proxy'si uyumlu limit ile ön
+  yapılandırılmıştır (`client_max_body_size 1029m` — 1024m + multipart
+  başlıkları için 5 MiB pay).
+- Hiçbir vendor PKCS#11 middleware'i paketlenmez — deployment kendisi mount eder.
+- Jsign, worker imajında sürüm pinlemesiyle paketlenir.
+- Production Docker Hub imajları yalnız ayrı kontrol edilen çevrimdışı operatör
+  süreci tarafından yayınlanır; GitHub workflow'u secret'sız bir bildirimdir.
+  buildx yayın sınırı için [Release Signing and Bootstrap Trust](release-signing.md)
+  dosyasına bakın.
+- Production tüketicileri korumalı release register'ından üç imaj index
+  digest'ini sağlamalı ve `deploy/scripts/verify-production-images.sh`
+  çalıştırmalıdır; anonim registry erişimi ve değiştirilebilir tag-only
+  referanslar desteklenmez.

@@ -38,7 +38,8 @@ copied into every image under /usr/share/doc/sealforge/.
 
 4. OpenSC + opensc-pkcs11 (Debian packages)
    - Purpose: PKCS#11 middleware for smart cards / USB tokens (opensc-pkcs11
-     provides the module the operator may point PKCS11_MODULE at)
+     provides the default module the worker scans; additional vendor modules
+     are listed in the Admin UI setting "pkcs11.modules")
    - License: LGPL-2.1+
    - Source: https://github.com/OpenSC/OpenSC
    - Debian copyright: /usr/share/doc/opensc/copyright,

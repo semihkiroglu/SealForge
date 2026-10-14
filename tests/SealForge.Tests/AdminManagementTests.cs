@@ -68,12 +68,15 @@ public sealed class SigningAssignmentDomainManagementTests
     {
         var assignment = new SigningAssignment("Windows signing");
         var userId = Guid.NewGuid();
+        var certificateId = Guid.NewGuid();
 
-        assignment.Configure("Windows signing", userId, null, " AB-CD ", enabled: true);
+        assignment.Configure(" Windows signing ", userId, null, certificateId, enabled: true);
 
         Assert.Equal(userId, assignment.UserId);
         Assert.Null(assignment.ApiClientId);
-        Assert.Equal("AB-CD", assignment.CertificateThumbprint);
+        Assert.Equal("Windows signing", assignment.Name);
+        Assert.Equal(certificateId, assignment.TokenCertificateId);
+        Assert.NotEqual(Guid.Empty, assignment.Revision);
         Assert.True(assignment.Enabled);
     }
 
@@ -81,15 +84,21 @@ public sealed class SigningAssignmentDomainManagementTests
     public void Configure_ReassignsUserAssignmentToApiClient()
     {
         var assignment = new SigningAssignment("Windows signing");
-        assignment.Configure("Windows signing", Guid.NewGuid(), null, "CERT-1", enabled: true);
+        var firstCertificateId = Guid.NewGuid();
+        var firstRevision = Guid.Empty;
+        assignment.Configure("Windows signing", Guid.NewGuid(), null, firstCertificateId, enabled: true);
+        firstRevision = assignment.Revision;
         var apiClientId = Guid.NewGuid();
+        var secondCertificateId = Guid.NewGuid();
 
-        assignment.Configure("Release signing", null, apiClientId, "CERT-2", enabled: false);
+        assignment.Configure("Release signing", null, apiClientId, secondCertificateId, enabled: false);
 
         Assert.Equal("Release signing", assignment.Name);
         Assert.Null(assignment.UserId);
         Assert.Equal(apiClientId, assignment.ApiClientId);
-        Assert.Equal("CERT-2", assignment.CertificateThumbprint);
+        Assert.Equal(secondCertificateId, assignment.TokenCertificateId);
+        Assert.NotEqual(firstCertificateId, assignment.TokenCertificateId);
+        Assert.NotEqual(firstRevision, assignment.Revision);
         Assert.False(assignment.Enabled);
     }
 
@@ -103,7 +112,7 @@ public sealed class SigningAssignmentDomainManagementTests
         Guid? apiClientId = hasApiClient ? Guid.NewGuid() : null;
 
         Assert.Throws<ArgumentException>(() =>
-            assignment.Configure("Windows signing", userId, apiClientId, null, enabled: true));
+            assignment.Configure("Windows signing", userId, apiClientId, Guid.NewGuid(), enabled: true));
     }
 
     [Fact]
@@ -112,7 +121,16 @@ public sealed class SigningAssignmentDomainManagementTests
         var assignment = new SigningAssignment("Windows signing");
 
         Assert.Throws<ArgumentException>(() =>
-            assignment.Configure(" ", Guid.NewGuid(), null, null, enabled: true));
+            assignment.Configure(" ", Guid.NewGuid(), null, Guid.NewGuid(), enabled: true));
+    }
+
+    [Fact]
+    public void Configure_RejectsMissingEnrolledCertificate()
+    {
+        var assignment = new SigningAssignment("Windows signing");
+
+        Assert.Throws<ArgumentException>(() =>
+            assignment.Configure("Windows signing", Guid.NewGuid(), null, Guid.Empty, enabled: true));
     }
 
     [Fact]
@@ -121,7 +139,7 @@ public sealed class SigningAssignmentDomainManagementTests
         var assignment = new SigningAssignment("Windows signing");
 
         Assert.Throws<ArgumentException>(() =>
-            assignment.Configure("Windows signing", Guid.Empty, null, null, enabled: true));
+            assignment.Configure("Windows signing", Guid.Empty, null, Guid.NewGuid(), enabled: true));
     }
 }
 

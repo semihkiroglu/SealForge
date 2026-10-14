@@ -12,44 +12,45 @@ public sealed class Pkcs11ProbeMarker;
 
 internal static class Program
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length == 4 && string.Equals(args[0], "--status", StringComparison.Ordinal))
-            return await RunStatusProbeAsync(args[1], args[2], args[3]);
+        if (args.Length == 3 && string.Equals(args[0], "--status", StringComparison.Ordinal))
+            return await RunStatusProbeAsync(args[1], args[2]);
 
-        if (args.Length != 3)
+        if (args.Length == 3 && string.Equals(args[0], "--target", StringComparison.Ordinal))
+            return await RunTargetValidationAsync(args[1], args[2]);
+
+        return 2;
+    }
+
+    /// <summary>
+    /// Validates one authorized SigningTarget held in a JSON file. args[1] is
+    /// the raw PIN VALUE (never a file path — the legacy plaintext token_pin
+    /// file flow was removed); the probe wraps it in an EncryptedPinStore so
+    /// consumers exercise the production lease path.
+    /// </summary>
+    private static async Task<int> RunTargetValidationAsync(string targetJsonPath, string pinValue)
+    {
+        var target = JsonSerializer.Deserialize<SigningTarget>(
+            await File.ReadAllTextAsync(targetJsonPath), JsonOptions);
+        if (target is null)
             return 2;
 
-        // args[1] is the raw PIN VALUE (never a file path — the legacy
-        // plaintext token_pin file flow was removed). The probe wraps it in
-        // an EncryptedPinStore so consumers exercise the production lease
-        // path (encrypted blob -> short-lived RAM lease).
         using var store = CreatePinStore();
-        await StorePinAsync(store, args[1]);
+        await StorePinAsync(store, pinValue);
 
-        var provider = new Pkcs11KeyAccessProvider(new JsignOptions
-        {
-            Pkcs11ModulePath = args[0],
-            CertificateThumbprint = args[2]
-        }, store);
+        var provider = new Pkcs11KeyAccessProvider(store);
+        var result = await provider.SelectKeyAsync(target, CancellationToken.None);
 
-        var result = await provider.SelectKeyAsync(
-            new KeySelector.ThumbprintSelector(args[2]),
-            CancellationToken.None);
-
-        if (!result.Success || !string.Equals(result.KeyId, args[2], StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine(result.Message ?? "PKCS#11 session probe failed.");
-            return 1;
-        }
-
-        return 0;
+        Console.WriteLine(JsonSerializer.Serialize(result, JsonOptions));
+        return result.Success ? 0 : 1;
     }
 
     private static async Task<int> RunStatusProbeAsync(
         string modulePath,
-        string pinValue,
-        string certificateThumbprint)
+        string pinValue)
     {
         var services = new ServiceCollection();
         services.AddHttpClient("TimestampProbe");
@@ -64,10 +65,7 @@ internal static class Program
         var probe = new HardwareTokenStatusProbe(
             new JsignOptions
             {
-                Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = string.IsNullOrWhiteSpace(certificateThumbprint)
-                    ? null
-                    : certificateThumbprint
+                Pkcs11ModulePath = modulePath
             },
             new AuthenticodeVerificationOptions(),
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
@@ -78,9 +76,7 @@ internal static class Program
                 serviceProvider.GetRequiredService<IServiceScopeFactory>()));
 
         var status = await probe.GetStatusAsync();
-        Console.WriteLine(JsonSerializer.Serialize(
-            status,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Console.WriteLine(JsonSerializer.Serialize(status, JsonOptions));
         return 0;
     }
 

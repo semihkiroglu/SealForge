@@ -9,7 +9,9 @@ public class SigningAssignment
     public string Name { get; private set; } = null!;
     public Guid? ApiClientId { get; private set; }
     public Guid? UserId { get; private set; }
-    public string? CertificateThumbprint { get; private set; }
+    public Guid TokenCertificateId { get; private set; }
+    public TokenCertificate TokenCertificate { get; private set; } = null!;
+    public Guid Revision { get; private set; } = Guid.NewGuid();
     public bool Enabled { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -28,7 +30,7 @@ public class SigningAssignment
         string name,
         Guid? userId,
         Guid? apiClientId,
-        string? certificateThumbprint,
+        Guid tokenCertificateId,
         bool enabled)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -39,12 +41,13 @@ public class SigningAssignment
         if (hasUser == hasApiClient)
             throw new ArgumentException("Exactly one user or API client must be assigned.");
 
+        if (tokenCertificateId == Guid.Empty)
+            throw new ArgumentException("An enrolled certificate is required.", nameof(tokenCertificateId));
         Name = name.Trim();
         UserId = hasUser ? userId : null;
         ApiClientId = hasApiClient ? apiClientId : null;
-        CertificateThumbprint = string.IsNullOrWhiteSpace(certificateThumbprint)
-            ? null
-            : certificateThumbprint.Trim();
+        TokenCertificateId = tokenCertificateId;
         Enabled = enabled;
+        Revision = Guid.NewGuid();
     }
 }

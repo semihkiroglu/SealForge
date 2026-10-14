@@ -50,11 +50,7 @@ public sealed class HardwareTokenStatusProbe
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Refresh the runtime token selection (env/DB) before evaluating the
-        // module path — the Admin UI persists the selection to the DB and the
-        // status probe must observe it without a worker restart. A DB outage
-        // must not kill the status endpoint: fall back to the last known
-        // configuration.
+        // PostgreSQL registration is the status source; a DB outage clears runtime metadata.
         try
         {
             await _configurationResolver.RefreshAsync(cancellationToken);
@@ -65,7 +61,6 @@ public sealed class HardwareTokenStatusProbe
         }
 
         var resolvedModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath);
-        var configuredThumbprint = NormalizeThumbprint(_options.CertificateThumbprint);
         var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
             "token_pin",
             cancellationToken);
@@ -101,14 +96,12 @@ public sealed class HardwareTokenStatusProbe
                     Label: null,
                     SerialNumber: null,
                     Reason: reason),
-                configuredThumbprint,
                 pinStatus,
                 pinConfigured,
                 toolsReady,
                 tools,
                 timestampReachable,
                 timestampUrl,
-                signingCertificate: null,
                 lockedInstances,
                 swapActive,
                 pkcs11ModulePath: resolvedModulePath);
@@ -131,14 +124,12 @@ public sealed class HardwareTokenStatusProbe
                     Label: null,
                     SerialNumber: null,
                     Reason: fileFailureReason),
-                configuredThumbprint,
                 pinStatus,
                 pinConfigured,
                 toolsReady,
                 tools,
                 timestampReachable,
                 timestampUrl,
-                signingCertificate: null,
                 lockedInstances,
                 swapActive,
                 pkcs11ModulePath: resolvedModulePath);
@@ -168,8 +159,7 @@ public sealed class HardwareTokenStatusProbe
                 TokenReason: null,
                 Label: null,
                 Serial: null,
-                CertificateThumbprints: Array.Empty<string>(),
-                SigningCertificate: null);
+                CertificateThumbprints: Array.Empty<string>());
         }
         finally
         {
@@ -179,16 +169,6 @@ public sealed class HardwareTokenStatusProbe
         var certificateThumbprints = childResponse.CertificateThumbprints is null
             ? new List<string>()
             : childResponse.CertificateThumbprints.ToList();
-        bool? matches = configuredThumbprint is null || certificateThumbprints.Count == 0
-            ? null
-            : certificateThumbprints.Any(
-                thumbprint => string.Equals(
-                    NormalizeThumbprint(thumbprint),
-                    configuredThumbprint,
-                    StringComparison.OrdinalIgnoreCase));
-        var signingCertificate = childResponse.SigningCertificate is null
-            ? null
-            : childResponse.SigningCertificate with { ThumbprintMatch = matches };
 
         return CreateStatus(
             new Pkcs11ModuleStatus(
@@ -200,19 +180,15 @@ public sealed class HardwareTokenStatusProbe
                 childResponse.Label,
                 childResponse.Serial,
                 childResponse.TokenReason),
-            configuredThumbprint,
             pinStatus,
             pinConfigured,
             toolsReady,
             tools,
             timestampReachable,
             timestampUrl,
-            signingCertificate,
             lockedInstances,
             swapActive,
             certificateThumbprints,
-            SelectCertificateThumbprint(certificateThumbprints, configuredThumbprint),
-            matches,
             resolvedModulePath);
     }
 
@@ -279,42 +255,33 @@ public sealed class HardwareTokenStatusProbe
         }
     }
 
-    private static HardwareTokenStatusResponse CreateStatus(
+    private HardwareTokenStatusResponse CreateStatus(
         Pkcs11ModuleStatus pkcs11Module,
         HardwareTokenDetails token,
-        string? configuredThumbprint,
         SecretFileLeaseStatus pinStatus,
         bool pinConfigured,
         bool toolsReady,
         ToolsStatus tools,
         bool timestampReachable,
         string? timestampUrl,
-        SigningCertificateStatus? signingCertificate,
         IReadOnlyList<LockedInstanceEntry> lockedInstances,
         bool swapActive,
         IReadOnlyList<string>? certificateThumbprints = null,
-        string? selectedCertificateThumbprint = null,
-        bool? matches = null,
         string? pkcs11ModulePath = null)
     {
         var normalizedCertificates = certificateThumbprints ?? Array.Empty<string>();
-        var certificateThumbprintConfigured = configuredThumbprint is not null;
         var moduleConfigured = pkcs11Module.State != Pkcs11ModuleState.NotConfigured;
-        var configurationComplete = moduleConfigured && certificateThumbprintConfigured;
+        // A global signing certificate no longer exists; readiness can only
+        // describe the worker (module/token/PIN/tools/TSA), never one certificate.
+        var configurationComplete = moduleConfigured;
         var signingReadiness = DeriveSigningReadiness(
             pkcs11Module,
             token,
-            certificateThumbprintConfigured,
-            matches,
             pinStatus,
             tools,
             timestampReachable,
-            signingCertificate,
             lockedInstances);
-        var status = DeriveLegacyStatus(
-            pkcs11Module.State,
-            token.State,
-            certificateThumbprintConfigured);
+        var status = DeriveTokenStatus(pkcs11Module.State, token.State);
 
         return new HardwareTokenStatusResponse(
             status,
@@ -325,9 +292,6 @@ public sealed class HardwareTokenStatusProbe
             TokenLabel: token.Label,
             TokenSerialNumber: token.SerialNumber,
             TokenCertificateThumbprints: normalizedCertificates,
-            TokenCertificateThumbprint: selectedCertificateThumbprint,
-            ConfiguredCertificateThumbprint: configuredThumbprint,
-            CertificateThumbprintMatches: matches,
             PinSecretFileConfigured: pinStatus.Configured,
             PinSecretFileExists: pinStatus.Exists,
             PinSecretFileReadable: pinStatus.Readable,
@@ -343,24 +307,22 @@ public sealed class HardwareTokenStatusProbe
             Tools: tools,
             TimestampReachable: timestampReachable,
             TimestampUrl: timestampUrl,
-            SigningCertificate: signingCertificate,
             LockedInstances: lockedInstances,
             Pkcs11Module: pkcs11Module,
             Token: token,
-            CertificateThumbprintConfigured: certificateThumbprintConfigured,
             SigningReadiness: signingReadiness,
             Pkcs11ModulePath: pkcs11ModulePath,
             SwapActive: swapActive,
             PinPersistenceEnabled: pinStatus.IsPersistent,
-            PinLifecycleReason: GetPinLifecycleReason(pinStatus));
+            PinLifecycleReason: GetPinLifecycleReason(pinStatus),
+            RegisteredTokenId: _options.RegisteredTokenId);
     }
 
-    private static HardwareTokenStatus DeriveLegacyStatus(
+    private static HardwareTokenStatus DeriveTokenStatus(
         Pkcs11ModuleState moduleState,
-        HardwareTokenState tokenState,
-        bool certificateThumbprintConfigured)
+        HardwareTokenState tokenState)
     {
-        if (moduleState == Pkcs11ModuleState.NotConfigured || !certificateThumbprintConfigured)
+        if (moduleState == Pkcs11ModuleState.NotConfigured)
             return HardwareTokenStatus.NotConfigured;
 
         if (moduleState is Pkcs11ModuleState.Missing or Pkcs11ModuleState.PresentButNotLoadable ||
@@ -381,12 +343,9 @@ public sealed class HardwareTokenStatusProbe
     private static SigningReadinessStatus DeriveSigningReadiness(
         Pkcs11ModuleStatus pkcs11Module,
         HardwareTokenDetails token,
-        bool certificateThumbprintConfigured,
-        bool? certificateThumbprintMatches,
         SecretFileLeaseStatus pinStatus,
         ToolsStatus tools,
         bool timestampReachable,
-        SigningCertificateStatus? signingCertificate,
         IReadOnlyList<LockedInstanceEntry> lockedInstances)
     {
         if (pkcs11Module.State == Pkcs11ModuleState.NotConfigured)
@@ -421,27 +380,6 @@ public sealed class HardwareTokenStatusProbe
                 return Blocked(
                     "TOKEN_STATUS_UNAVAILABLE",
                     token.Reason ?? "PKCS#11 token state was not queried.");
-        }
-
-        if (!certificateThumbprintConfigured)
-        {
-            return Blocked(
-                "TOKEN_NOT_CONFIGURED",
-                "Certificate thumbprint is not configured.");
-        }
-
-        if (certificateThumbprintMatches == false)
-        {
-            return Blocked(
-                "CERT_THUMBPRINT_MISMATCH",
-                "Token certificate thumbprint does not match the configured signing certificate.");
-        }
-
-        if (certificateThumbprintMatches is null)
-        {
-            return Blocked(
-                "CERTIFICATE_MATCH_UNVERIFIED",
-                "Configured certificate thumbprint could not be verified on the PKCS#11 token.");
         }
 
         if (pinStatus.Exists && !pinStatus.OwnerOnly)
@@ -490,13 +428,6 @@ public sealed class HardwareTokenStatusProbe
                 "Timestamp authority is unreachable or not configured.");
         }
 
-        if (signingCertificate is { Valid: false })
-        {
-            return Blocked(
-                "SIGNING_CERTIFICATE_INVALID",
-                "Signing certificate is expired or invalid.");
-        }
-
         if (lockedInstances.Count > 0)
         {
             return Blocked(
@@ -535,26 +466,6 @@ public sealed class HardwareTokenStatusProbe
             : "PIN required — re-enter.";
     }
 
-    private static string? SelectCertificateThumbprint(
-        IReadOnlyList<string> certificateThumbprints,
-        string? configuredThumbprint)
-    {
-        if (certificateThumbprints.Count == 0)
-            return null;
-
-        if (configuredThumbprint is not null)
-        {
-            var match = certificateThumbprints.FirstOrDefault(thumbprint =>
-                string.Equals(
-                    NormalizeThumbprint(thumbprint),
-                    configuredThumbprint,
-                    StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-                return match;
-        }
-
-        return certificateThumbprints[0];
-    }
 
     private static bool TryInspectPkcs11ModuleFile(
         string path,
@@ -684,18 +595,4 @@ public sealed class HardwareTokenStatusProbe
             _ => "PKCS#11 module could not be loaded."
         };
     }
-
-    private static string? NormalizeThumbprint(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-
-        return value
-            .Replace(" ", string.Empty, StringComparison.Ordinal)
-            .Replace(":", string.Empty, StringComparison.Ordinal)
-            .Replace("-", string.Empty, StringComparison.Ordinal)
-            .Trim()
-            .ToUpperInvariant();
-    }
-
 }

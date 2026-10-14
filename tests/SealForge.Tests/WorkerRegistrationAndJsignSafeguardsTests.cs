@@ -182,8 +182,6 @@ public class WorkerServiceRegistrationTests
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "test-thumbprint",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         services.AddSingleton(jsignOptions);
@@ -197,8 +195,6 @@ public class WorkerServiceRegistrationTests
         services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
         services.AddSingleton<IPkcs11TokenSlotChildProcess, IsolatedPkcs11TokenSlotChildProcess>();
         services.AddSingleton<Pkcs11TokenSlotScanner>();
-        services.AddSingleton<KeySelector>(
-            new KeySelector.ThumbprintSelector(jsignOptions.CertificateThumbprint!));
         services.AddSingleton<ISigningTool, JsignSigningTool>();
         services.AddSingleton<IVerificationTool, AuthenticodeVerificationTool>();
         services.AddSingleton<ISecretFileLeaseProvider>(
@@ -311,164 +307,133 @@ public class WorkerSingleConcurrencyTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 4. Jsign command construction — supports correct types, no PIN
+// 4. Jsign command construction — target-bound, no PIN, no fallback
 // ──────────────────────────────────────────────────────────────
 
 public class JsignCommandBuilderTests
 {
+    private const string GeneratedConfigPath = "/run/secrets/sealforge/generated-pkcs11.cfg";
+
     private static readonly JsignOptions DefaultOptions = new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
         Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
         Pkcs11Slot = "0",
-        CertificateLabel = "sealforge-test-cert",
-        CertificateThumbprint = "ABC123DEF456",
+        Pkcs11ConfigPath = GeneratedConfigPath,
         PinSecretFilePath = "/dev/shm/sealforge-leases/pin-test.lease",
         TimestampUrl = "http://timestamp.digicert.com"
     };
 
+    private static SigningTarget DefaultTarget => new(
+        RegisteredTokenId: Guid.NewGuid(),
+        TokenCertificateId: Guid.NewGuid(),
+        ModulePath: "/usr/lib/pkcs11/libpkcs11.so",
+        SlotId: 7,
+        TokenSerial: "TOKEN-SERIAL-1",
+        TokenManufacturer: "Vendor",
+        CertificateThumbprint: new string('A', 40),
+        CertificateFingerprint: new string('B', 64),
+        CertificateLabel: "sealforge-test-cert",
+        KeyId: "A1B2");
+
+    private static IReadOnlyList<string> BuildArgs(
+        string filePath = "file.exe",
+        ArtifactType artifactType = ArtifactType.Exe,
+        string? alias = "sealforge-test-cert",
+        JsignOptions? options = null)
+        => new JsignCommandBuilder().BuildSignArgs(
+            filePath,
+            artifactType,
+            DefaultTarget,
+            alias!,
+            options ?? DefaultOptions);
+
     [Fact]
-    public void BuildSignCommand_IncludesExecutablePath()
+    public void BuildSignProcess_IncludesExecutablePath()
     {
-        var builder = new JsignCommandBuilder();
-        var process = builder.BuildSignProcess("file.exe", ArtifactType.Exe, DefaultOptions);
+        var process = new JsignCommandBuilder().BuildSignProcess(
+            "file.exe", ArtifactType.Exe, DefaultTarget, "sealforge-test-cert", DefaultOptions);
 
         Assert.Contains("jsign", process.FileName, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void BuildSignCommand_IncludesKeystoreFlag()
+    public void BuildSignArgs_IncludesKeystoreConfigStoretypeAndAlias()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs();
 
         Assert.Contains("--keystore", args);
-        Assert.Contains("--name=SealForge", args);
-        Assert.Contains($"library={DefaultOptions.Pkcs11ModulePath}", args);
-        Assert.Contains("slot=0", args);
-        Assert.DoesNotContain("--keystore \"/usr/lib/pkcs11/libpkcs11.so\"", args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_UsesProvidedSunPkcs11ConfigPath()
-    {
-        var options = new JsignOptions
-        {
-            ExecutablePath = "/usr/local/bin/jsign",
-            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
-            Pkcs11ConfigPath = "/run/secrets/pkcs11.cfg",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123DEF456",
-            TimestampUrl = "http://timestamp.digicert.com"
-        };
-
-        var args = new JsignCommandBuilder()
-            .BuildSignArgs("file.exe", ArtifactType.Exe, options);
-
-        Assert.Contains("--keystore \"/run/secrets/pkcs11.cfg\"", args);
-        Assert.DoesNotContain("--name=SealForge", args);
-        Assert.DoesNotContain(options.Pkcs11ModulePath!, args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_IncludesStoretypePKCS11()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
-
+        Assert.Contains(GeneratedConfigPath, args);
         Assert.Contains("--storetype", args);
         Assert.Contains("PKCS11", args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_IncludesAlias()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
-
         Assert.Contains("--alias", args);
-        Assert.Contains(DefaultOptions.CertificateLabel!, args);
-        Assert.DoesNotContain(DefaultOptions.CertificateThumbprint!, args);
+        Assert.Contains("sealforge-test-cert", args);
+        // The raw PKCS#11 module path is never the keystore, and the certificate
+        // fingerprint never becomes the alias.
+        Assert.DoesNotContain(DefaultOptions.Pkcs11ModulePath!, args);
+        Assert.DoesNotContain(DefaultTarget.CertificateFingerprint, args);
     }
 
     [Fact]
-    public void BuildSignCommand_IncludesTimestampUrl()
+    public void BuildSignArgs_IncludesTimestampUrl()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs();
 
         Assert.Contains("--tsaurl", args);
         Assert.Contains(DefaultOptions.TimestampUrl!, args);
     }
 
     [Fact]
-    public void BuildSignCommand_IncludesStorePassAsFileReference()
+    public void BuildSignArgs_IncludesStorePassAsFileReference()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs();
 
         Assert.Contains("--storepass", args);
         Assert.Contains($"file:{DefaultOptions.PinSecretFilePath}", args);
     }
 
     [Fact]
-    public void BuildSignCommand_NeverContainsRawPinValueInStorepass()
+    public void BuildSignArgs_NeverContainsRawPinValueInStorepass()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs();
 
-        // The --storepass value must use file: prefix (never a raw PIN value)
-        var storepassIdx = args.IndexOf("--storepass", StringComparison.OrdinalIgnoreCase);
-        if (storepassIdx >= 0)
+        var storePassIndex = args.ToList().IndexOf("--storepass");
+        Assert.True(storePassIndex >= 0);
+        Assert.StartsWith("file:", args[storePassIndex + 1]);
+    }
+
+    [Theory]
+    [InlineData("app.exe", ArtifactType.Exe)]
+    [InlineData("lib.dll", ArtifactType.Dll)]
+    [InlineData("installer.msi", ArtifactType.Msi)]
+    [InlineData("package.nupkg", ArtifactType.Nupkg)]
+    public void BuildSignArgs_IncludesTargetFilePath(string filePath, ArtifactType artifactType)
+    {
+        var args = BuildArgs(filePath, artifactType);
+
+        Assert.Equal(filePath, args[^1]);
+    }
+
+    [Fact]
+    public void BuildSignArgs_WithoutGeneratedConfigPath_ThrowsInsteadOfFallingBack()
+    {
+        var options = new JsignOptions
         {
-            var afterStorepass = args.Substring(storepassIdx + "--storepass".Length).Trim();
-            Assert.StartsWith("\"file:", afterStorepass);
-        }
+            ExecutablePath = "/usr/local/bin/jsign",
+            Pkcs11ModulePath = DefaultTarget.ModulePath,
+            Pkcs11ConfigPath = null,
+            TimestampUrl = "http://timestamp.digicert.com"
+        };
+
+        Assert.Throws<InvalidOperationException>(
+            () => BuildArgs(options: options));
     }
 
     [Fact]
-    public void BuildSignCommand_IncludesTargetFilePath()
+    public void BuildSignArgs_WithoutValidatedAlias_Throws()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("file.exe", ArtifactType.Exe, DefaultOptions);
-
-        Assert.Contains("file.exe", args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_SupportsExe()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("app.exe", ArtifactType.Exe, DefaultOptions);
-
-        Assert.Contains("app.exe", args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_SupportsDll()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("lib.dll", ArtifactType.Dll, DefaultOptions);
-
-        Assert.Contains("lib.dll", args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_SupportsMsi()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("installer.msi", ArtifactType.Msi, DefaultOptions);
-
-        Assert.Contains("installer.msi", args);
-    }
-
-    [Fact]
-    public void BuildSignCommand_SupportsNupkg()
-    {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("package.nupkg", ArtifactType.Nupkg, DefaultOptions);
-
-        Assert.Contains("package.nupkg", args);
+        Assert.Throws<InvalidOperationException>(
+            () => BuildArgs(alias: " "));
     }
 
     [Fact]
@@ -484,24 +449,46 @@ public class JsignCommandBuilderTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 5. JsignSigningTool — returns failure when unconfigured
+// 5. JsignSigningTool — target validation at the trust boundary
 // ──────────────────────────────────────────────────────────────
 
 public class JsignSigningToolExecutionTests
 {
-    private static async Task<JsignSigningTool> CreateToolAsync(JsignOptions options)
+    private const string ValidatedAlias = "sf-token-certificate-label";
+
+    private static SigningTarget Target(string modulePath = "/usr/lib/pkcs11/libpkcs11.so") => new(
+        RegisteredTokenId: Guid.NewGuid(),
+        TokenCertificateId: Guid.NewGuid(),
+        ModulePath: modulePath,
+        SlotId: 7,
+        TokenSerial: "TOKEN-SERIAL-1",
+        TokenManufacturer: "Vendor",
+        CertificateThumbprint: new string('A', 40),
+        CertificateFingerprint: new string('B', 64),
+        CertificateLabel: "database-copy-label",
+        KeyId: "A1B2");
+
+    private static async Task<JsignSigningTool> CreateToolAsync(
+        JsignOptions options,
+        IKeyAccessProvider? keyAccessProvider = null,
+        EncryptedPinStore? store = null)
     {
         // The encrypted PIN store is the only lease provider (legacy
         // token_pin file flow removed). Seed it with a blob so signing
         // can materialize a lease.
         var root = Directory.CreateTempSubdirectory("sealforge-jsign-exec-");
-        var store = new EncryptedPinStore(new EncryptedPinStoreOptions
+        store ??= new EncryptedPinStore(new EncryptedPinStoreOptions
         {
             BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
             LeaseDirectory = Path.Combine(root.FullName, "leases")
         });
         await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, "jsign-tool-test-pin"));
-        return new JsignSigningTool(options, new JsignCommandBuilder(), store);
+
+        return new JsignSigningTool(
+            options,
+            new JsignCommandBuilder(),
+            keyAccessProvider: keyAccessProvider ?? new AllowingKeyAccessProvider(),
+            secretFileLeaseProvider: store);
     }
 
     private static EncryptedPinBlob Encrypt(PinPublicKeyResponse publicKey, string pin)
@@ -539,6 +526,21 @@ public class JsignSigningToolExecutionTests
         }
     }
 
+    private sealed class AllowingKeyAccessProvider : IKeyAccessProvider
+    {
+        public Task<KeyAccessResult> SelectKeyAsync(
+            SigningTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult(new KeyAccessResult(true, target.KeyId, "validated", ValidatedAlias));
+    }
+
+    private sealed class RejectingKeyAccessProvider : IKeyAccessProvider
+    {
+        public Task<KeyAccessResult> SelectKeyAsync(
+            SigningTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult(new KeyAccessResult(
+                false, null, "The private key for the authorized certificate is not present on the PKCS#11 token."));
+    }
+
     [Fact]
     public async Task SignAsync_WhenExecutableMissing_ReturnsFailure()
     {
@@ -547,13 +549,11 @@ public class JsignSigningToolExecutionTests
             ExecutablePath = "/nonexistent/path/to/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         var tool = await CreateToolAsync(options);
 
-        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
 
         Assert.False(result.Success);
         Assert.Equal("TOOL_UNAVAILABLE", result.ErrorCode?.ToString());
@@ -568,38 +568,76 @@ public class JsignSigningToolExecutionTests
             ExecutablePath = null,
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         var tool = await CreateToolAsync(options);
 
-        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
 
         Assert.False(result.Success);
         Assert.Equal("SIGNING_CONFIGURATION_INVALID", result.ErrorCode?.ToString());
         Assert.Contains("configured", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [UnixFact]
-    public async Task SignAsync_MaterializesSunPkcs11ConfigForJsign_AndCleansItUp()
+    [Fact]
+    public async Task SignAsync_WhenTargetValidationFails_DoesNotInvokeJsign()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"sealforge-jsign-config-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
-        var executablePath = Path.Combine(directory, "jsign-success.sh");
-        var capturePath = Path.Combine(directory, "config-path.txt");
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-reject-");
+        var markerPath = Path.Combine(directory.FullName, "jsign-ran.marker");
+        var executablePath = Path.Combine(directory.FullName, "jsign-reject.sh");
+        await File.WriteAllTextAsync(
+            executablePath,
+            $"#!/bin/sh\ntouch '{markerPath}'\nexit 0\n");
+        File.SetUnixFileMode(
+            executablePath,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         try
         {
-            var escapedCapturePath = capturePath.Replace("'", "'\\\"'\\\"'", StringComparison.Ordinal);
+            var tool = await CreateToolAsync(
+                new JsignOptions
+                {
+                    ExecutablePath = executablePath,
+                    Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                    Pkcs11Slot = "0",
+                    TimestampUrl = "http://timestamp.example.test"
+                },
+                new RejectingKeyAccessProvider());
+
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
+
+            Assert.False(result.Success);
+            Assert.Equal("SIGNING_CREDENTIAL_UNAVAILABLE", result.ErrorCode?.ToString());
+            Assert.Contains("not present", result.Detail, StringComparison.OrdinalIgnoreCase);
+            Assert.False(File.Exists(markerPath), "Jsign must not run when target validation fails.");
+        }
+        finally
+        {
+            Directory.Delete(directory.FullName, recursive: true);
+        }
+    }
+
+    [UnixFact]
+    public async Task SignAsync_AlwaysUsesGeneratedConfigForTheTarget_AndCleansItUp()
+    {
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-config-");
+        var executablePath = Path.Combine(directory.FullName, "jsign-success.sh");
+        var capturePath = Path.Combine(directory.FullName, "config-path.txt");
+        var aliasCapturePath = Path.Combine(directory.FullName, "alias.txt");
+
+        try
+        {
             await File.WriteAllTextAsync(
                 executablePath,
                 $"#!/bin/sh\n"
                 + "previous=''\n"
                 + "for arg in \"$@\"; do\n"
                 + "  if [ \"$previous\" = \"--keystore\" ]; then\n"
-                + $"    if [ ! -f \"$arg\" ]; then exit 31; fi\n"
-                + $"    printf '%s' \"$arg\" > '{escapedCapturePath}'\n"
+                + "    if [ ! -f \"$arg\" ]; then exit 31; fi\n"
+                + $"    printf '%s' \"$arg\" > '{capturePath}'\n"
+                + "  fi\n"
+                + "  if [ \"$previous\" = \"--alias\" ]; then\n"
+                + $"    printf '%s' \"$arg\" > '{aliasCapturePath}'\n"
                 + "  fi\n"
                 + "  previous=\"$arg\"\n"
                 + "done\n"
@@ -613,38 +651,113 @@ public class JsignSigningToolExecutionTests
                 ExecutablePath = executablePath,
                 Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
                 Pkcs11Slot = "0",
-                CertificateLabel = "sealforge-test-cert",
-                CertificateThumbprint = "ABC123",
-                    TimestampUrl = "http://timestamp.example.test"
+                // A supplied configuration path must never reroute signing.
+                Pkcs11ConfigPath = "/run/secrets/attacker-supplied.cfg",
+                TimestampUrl = "http://timestamp.example.test"
             };
 
             var tool = await CreateToolAsync(options);
-            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
 
             Assert.True(result.Success, result.Message);
             var generatedConfigPath = await File.ReadAllTextAsync(capturePath);
-            Assert.StartsWith("/tmp/sealforge-pkcs11-", generatedConfigPath);
-            Assert.False(File.Exists(generatedConfigPath));
+            Assert.StartsWith(Path.GetTempPath(), generatedConfigPath, StringComparison.Ordinal);
+            Assert.StartsWith("sealforge-pkcs11-", Path.GetFileName(generatedConfigPath), StringComparison.Ordinal);
+            Assert.NotEqual(options.Pkcs11ConfigPath, generatedConfigPath);
+            Assert.False(File.Exists(generatedConfigPath), "Generated configuration must be deleted.");
+            Assert.Equal(ValidatedAlias, await File.ReadAllTextAsync(aliasCapturePath));
         }
         finally
         {
-            if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+            Directory.Delete(directory.FullName, recursive: true);
+        }
+    }
+
+    [UnixFact]
+    public async Task SignAsync_OnSuccess_ReturnsValidatedTargetEvidence()
+    {
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-evidence-");
+        var executablePath = Path.Combine(directory.FullName, "jsign-success.sh");
+        await File.WriteAllTextAsync(executablePath, "#!/bin/sh\nexit 0\n");
+        File.SetUnixFileMode(
+            executablePath,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        try
+        {
+            var target = Target();
+            var tool = await CreateToolAsync(new JsignOptions
+            {
+                ExecutablePath = executablePath,
+                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11Slot = "0",
+                TimestampUrl = "http://timestamp.example.test"
+            });
+
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, target);
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(target.CertificateThumbprint, result.CertificateThumbprint);
+            Assert.Equal(target.CertificateFingerprint, result.CertificateFingerprint);
+            Assert.Equal(target.KeyId, result.KeyId);
+            Assert.Equal("http://timestamp.example.test", result.TimestampUrl);
+        }
+        finally
+        {
+            Directory.Delete(directory.FullName, recursive: true);
+        }
+    }
+
+    [UnixFact]
+    public async Task SignAsync_OnCancellation_TerminatesJsignAndReturnsCancelled()
+    {
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-cancel-");
+        var executablePath = Path.Combine(directory.FullName, "jsign-hang.sh");
+        var readyPath = Path.Combine(directory.FullName, "ready.txt");
+        await File.WriteAllTextAsync(
+            executablePath,
+            $"#!/bin/sh\nprintf 'ready' > '{readyPath}'\nsleep 60\nexit 0\n");
+        File.SetUnixFileMode(
+            executablePath,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        try
+        {
+            var tool = await CreateToolAsync(new JsignOptions
+            {
+                ExecutablePath = executablePath,
+                Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+                Pkcs11Slot = "0",
+                TimestampUrl = "http://timestamp.example.test"
+            });
+
+            using var cancellation = new CancellationTokenSource();
+            var signTask = tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target(), cancellation.Token);
+            await WaitForFileAsync(readyPath, TimeSpan.FromSeconds(10));
+            cancellation.Cancel();
+
+            var result = await signTask;
+
+            Assert.False(result.Success);
+            Assert.Equal("OPERATION_CANCELLED", result.ErrorCode?.ToString());
+        }
+        finally
+        {
+            Directory.Delete(directory.FullName, recursive: true);
         }
     }
 
     [UnixFact]
     public async Task SignAsync_WhenJsignWritesTokenPinToStandardOutput_RedactsMessage()
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"sealforge-jsign-output-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
-        var executablePath = Path.Combine(directory, "jsign-failure.sh");
+        var directory = Directory.CreateTempSubdirectory("sealforge-jsign-output-");
+        var executablePath = Path.Combine(directory.FullName, "jsign-failure.sh");
 
         try
         {
             await File.WriteAllTextAsync(
                 executablePath,
-                "#!/bin/sh\nprintf '%s\\n' 'PKCS#11 ProviderException: tokenPin=jsign-tool-test-pin CKR_PIN_LOCKED'\nprintf '%s\n' 'artifact=/var/lib/sealforge/artifacts/customer.exe'\nexit 1\n");
+                "#!/bin/sh\nprintf '%s\\n' 'PKCS#11 ProviderException: tokenPin=jsign-tool-test-pin CKR_PIN_LOCKED'\nprintf '%s\\n' 'artifact=/var/lib/sealforge/artifacts/customer.exe'\nexit 1\n");
             File.SetUnixFileMode(
                 executablePath,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -653,12 +766,10 @@ public class JsignSigningToolExecutionTests
                 ExecutablePath = executablePath,
                 Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
                 Pkcs11Slot = "0",
-                CertificateLabel = "sealforge-test-cert",
-                CertificateThumbprint = "ABC123",
                 TimestampUrl = "http://timestamp.example.test"
             });
 
-            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+            var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
 
             Assert.False(result.Success);
             Assert.Equal("SIGNING_CREDENTIAL_UNAVAILABLE", result.ErrorCode?.ToString());
@@ -670,9 +781,25 @@ public class JsignSigningToolExecutionTests
         }
         finally
         {
-            if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+            Directory.Delete(directory.FullName, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task SignAsync_WhenTimestampUrlIsNotConfigured_ReturnsFailure()
+    {
+        var tool = await CreateToolAsync(new JsignOptions
+        {
+            ExecutablePath = "/bin/true",
+            Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
+            Pkcs11Slot = "0",
+            TimestampUrl = null
+        });
+
+        var result = await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
+
+        Assert.False(result.Success);
+        Assert.Equal("SIGNING_CONFIGURATION_INVALID", result.ErrorCode?.ToString());
     }
 
     [Fact]
@@ -683,8 +810,6 @@ public class JsignSigningToolExecutionTests
             ExecutablePath = "/nonexistent/path",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         var tool = new JsignSigningTool(options, new JsignCommandBuilder());
@@ -707,18 +832,28 @@ public class JsignSigningToolExecutionTests
             ExecutablePath = "/nonexistent/path", // will cause SignAsync to fail
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
             TimestampUrl = "http://timestamp.digicert.com"
         };
         var tool = new JsignSigningTool(options, new JsignCommandBuilder());
 
         // Even if we called SignAsync first (which would fail), TimestampAsync
         // should not fake success — it should return a failure result
-        await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, CancellationToken.None);
+        await tool.SignAsync("/tmp/test.exe", ArtifactType.Exe, Target());
         var timestampResult = await tool.TimestampAsync("/tmp/test.exe", CancellationToken.None);
 
         Assert.False(timestampResult.Success);
+    }
+
+    private static async Task WaitForFileAsync(string path, TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (!File.Exists(path))
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+                throw new TimeoutException($"Timed out waiting for {Path.GetFileName(path)}.");
+
+            await Task.Delay(50);
+        }
     }
 }
 
@@ -742,7 +877,7 @@ public class AuthenticodeVerificationToolExecutionTests
             };
             var tool = new AuthenticodeVerificationTool(options, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-            var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+            var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, new string('A', 64), CancellationToken.None);
 
             Assert.False(result.IsSigned);
             Assert.Contains("unavailable", result.Message, StringComparison.OrdinalIgnoreCase);
@@ -767,7 +902,7 @@ public class AuthenticodeVerificationToolExecutionTests
             };
             var tool = new AuthenticodeVerificationTool(options, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-            var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+            var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, new string('A', 64), CancellationToken.None);
 
             Assert.False(result.IsSigned);
             Assert.Contains("unavailable", result.Message, StringComparison.OrdinalIgnoreCase);

@@ -34,7 +34,6 @@ public sealed class HealthWarningServiceTokenTests
         PinSecretFileReadable: true,
         PinSecretFileOwnerOnly: true,
         PinSecretFileHasContent: true,
-        CertificateThumbprintMatches: true,
         SoftLockedKeyCount: 0,
         EndpointReachable: true,
         UnreachableMessage: null,
@@ -42,7 +41,16 @@ public sealed class HealthWarningServiceTokenTests
         // (fail-closed) so a missing field is never silently treated as ok.
         JsignAvailable: true,
         VerificationAvailable: true,
-        TimestampReachable: true);
+        TimestampReachable: true,
+        // Full structured component state is required; a snapshot without it
+        // is reported as TOKEN_STATUS_UNAVAILABLE.
+        Pkcs11Module: new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+        Token: new HardwareTokenDetails(
+            HardwareTokenState.TokenPresent, "Test token", "SERIAL-001", null),
+        SigningReadiness: new SigningReadinessStatus(
+            SigningReadinessState.Ready, null, null),
+        // PIN warnings key off the DB token registration, not any certificate.
+        TokenRegistered: true);
 
     [Fact]
     public void TokenHealthSnapshot_ExposesStructuredPkcs11Contract()
@@ -53,8 +61,11 @@ public sealed class HealthWarningServiceTokenTests
 
         Assert.Equal(typeof(Pkcs11ModuleStatus), properties["Pkcs11Module"]);
         Assert.Equal(typeof(HardwareTokenDetails), properties["Token"]);
-        Assert.Equal(typeof(bool?), properties["CertificateThumbprintConfigured"]);
+        Assert.Equal(typeof(bool), properties["TokenRegistered"]);
         Assert.Equal(typeof(SigningReadinessStatus), properties["SigningReadiness"]);
+        // The global signing-certificate selection contract is gone: the
+        // snapshot carries no certificate-match state at all.
+        Assert.DoesNotContain(properties.Keys, key => key.Contains("CertificateThumbprint"));
     }
 
     [Fact]
@@ -68,7 +79,7 @@ public sealed class HealthWarningServiceTokenTests
                 null,
                 null,
                 "PKCS#11 token information could not be queried."),
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "TOKEN_STATUS_UNAVAILABLE",
@@ -92,7 +103,7 @@ public sealed class HealthWarningServiceTokenTests
                 null,
                 null,
                 "No initialized PKCS#11 token is present."),
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "TOKEN_NOT_DETECTED",
@@ -118,7 +129,7 @@ public sealed class HealthWarningServiceTokenTests
                 null,
                 null,
                 "PKCS#11 module initialization failed."),
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "PKCS11_MODULE_MISSING_UNLOADABLE",
@@ -132,19 +143,18 @@ public sealed class HealthWarningServiceTokenTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_WithoutCertificateConfiguration_DoesNotEmitNotConfiguredWarning()
+    public async Task GetWarningsAsync_LoadedModuleWithoutTokenRegistration_DoesNotEmitNotConfiguredWarning()
     {
-        // No token selected (thumbprint absent) — the system is intentionally
-        // not signing; "not configured" warning noise must not appear.
+        // A loaded module without a DB token registration is a permission
+        // concern, not broken worker configuration — "not configured" warning
+        // noise must not appear.
         var snapshot = HealthySnapshot with
         {
-            Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
-            Token = new HardwareTokenDetails(HardwareTokenState.TokenPresent, "Test", "1234", null),
-            CertificateThumbprintConfigured = false,
+            TokenRegistered = false,
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "TOKEN_NOT_CONFIGURED",
-                "Certificate thumbprint is not configured.")
+                "No physical token is registered.")
         };
 
         var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
@@ -164,7 +174,7 @@ public sealed class HealthWarningServiceTokenTests
                 null,
                 "PKCS#11 module is unavailable."),
             Token = new HardwareTokenDetails(HardwareTokenState.NotQueried, null, null, null),
-            CertificateThumbprintConfigured = true
+            TokenRegistered = true
         };
 
         var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
@@ -175,15 +185,20 @@ public sealed class HealthWarningServiceTokenTests
     // ── Fallback (no provider) ─────────────────────────────────
 
     [Fact]
-    public async Task GetWarningsAsync_WithoutTokenHealthProvider_EmitsStaticTokenWarnings()
+    public async Task GetWarningsAsync_WithoutTokenHealthProvider_EmitsOnlyTokenStatusUnavailable()
     {
         var service = CreateService(tokenHealth: null);
 
         var warnings = await service.GetWarningsAsync();
 
-        Assert.Contains(warnings, w => w.Code == "TOKEN_SOFT_LOCK_ADMIN_REVIEW");
-        Assert.Contains(warnings, w => w.Code == "PIN_SECRET_MISSING");
-        Assert.Contains(warnings, w => w.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
+        // Static fake token warnings were removed: with no provider the only
+        // truthful statement is that token status could not be determined.
+        Assert.Contains(warnings, w =>
+            w.Code == "TOKEN_STATUS_UNAVAILABLE"
+            && w.Severity == HealthWarningSeverity.Warning);
+        Assert.DoesNotContain(warnings, w => w.Code == "TOKEN_SOFT_LOCK_ADMIN_REVIEW");
+        Assert.DoesNotContain(warnings, w => w.Code == "PIN_SECRET_MISSING");
+        Assert.DoesNotContain(warnings, w => w.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
     }
 
     // ── Endpoint unreachable ───────────────────────────────────
@@ -229,7 +244,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             PinSecretFileConfigured = false,
             PinSecretFileExists = false,
             PinSecretFileReadable = false,
@@ -251,7 +266,7 @@ public sealed class HealthWarningServiceTokenTests
         // while no token is configured.
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = false,
+            TokenRegistered = false,
             PinZeroized = true,
             PinStorageMode = "encrypted-blob",
             EncryptedPinBlobPresent = false
@@ -269,7 +284,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             PinSecretFileConfigured = true,
             PinSecretFileExists = false,
             PinSecretFileReadable = false,
@@ -289,7 +304,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             PinSecretFileConfigured = true,
             PinSecretFileExists = true,
             PinSecretFileReadable = false,
@@ -307,7 +322,7 @@ public sealed class HealthWarningServiceTokenTests
     {
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             PinSecretFileConfigured = true,
             PinSecretFileExists = true,
             PinSecretFileReadable = true,
@@ -326,7 +341,7 @@ public sealed class HealthWarningServiceTokenTests
         // File exists, readable, has content — but not owner-only
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             PinSecretFileOwnerOnly = false
         };
         var service = CreateService(CreateMockProvider(snapshot));
@@ -345,11 +360,15 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_TokenNotDetected_EmitsWarning()
     {
-        // Token IS selected but the device is not detected.
+        // A physical token is registered but the device is not detected.
         var snapshot = HealthySnapshot with
         {
             Status = HardwareTokenStatus.NotDetected,
-            CertificateThumbprintConfigured = true
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NoTokenPresent,
+                null,
+                null,
+                "No PKCS#11 token is present in the configured module.")
         };
         var service = CreateService(CreateMockProvider(snapshot));
 
@@ -363,12 +382,19 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_TokenNotConfigured_EmitsCritical()
     {
-        // Token IS selected but the worker reports the legacy NotConfigured
-        // aggregate status (module unavailable on the worker side).
+        // No PKCS#11 module is resolved on the worker — the strongest config gap.
         var snapshot = HealthySnapshot with
         {
             Status = HardwareTokenStatus.NotConfigured,
-            CertificateThumbprintConfigured = true
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.NotConfigured,
+                null,
+                "PKCS#11 module is unavailable."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "PKCS#11 module is unavailable.")
         };
         var service = CreateService(CreateMockProvider(snapshot));
 
@@ -382,12 +408,20 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_TokenUnavailable_EmitsPkcs11Warning()
     {
-        // Token IS selected but the module is unavailable on the worker side.
+        // The configured module exists but cannot be loaded.
         var snapshot = HealthySnapshot with
         {
             Status = HardwareTokenStatus.Unavailable,
             EndpointReachable = true, // endpoint reachable but token unavailable
-            CertificateThumbprintConfigured = true
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.PresentButNotLoadable,
+                Pkcs11ModuleFailureCode.InitializationFailed,
+                "PKCS#11 module initialization failed."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "PKCS#11 module initialization failed.")
         };
         var service = CreateService(CreateMockProvider(snapshot));
 
@@ -411,37 +445,37 @@ public sealed class HealthWarningServiceTokenTests
             || w.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
     }
 
-    // ── Certificate thumbprint ─────────────────────────────────
+    // ── Certificate selection contract removed ─────────────────
 
     [Fact]
-    public async Task GetWarningsAsync_CertThumbprintMismatch_EmitsCritical()
+    public async Task GetWarningsAsync_HealthWarningsNeverClaimCertificateProblems()
     {
-        var snapshot = HealthySnapshot with
-        {
-            CertificateThumbprintMatches = false
-        };
-        var service = CreateService(CreateMockProvider(snapshot));
+        // Certificate choice belongs to the signing target (permission), not to
+        // health: a fully detected token produces no certificate warning even
+        // though the snapshot carries no certificate-selection state.
+        var service = CreateService(CreateMockProvider(HealthySnapshot));
 
         var warnings = await service.GetWarningsAsync();
 
-        Assert.Contains(warnings, w =>
-            w.Code == "CERT_THUMBPRINT_MISMATCH"
-            && w.Severity == HealthWarningSeverity.Critical);
+        Assert.DoesNotContain(warnings, w => w.Code.Contains("CERT", StringComparison.Ordinal));
+        Assert.DoesNotContain(warnings, w => w.Code.Contains("THUMBPRINT", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task GetWarningsAsync_CertThumbprintNull_NoMismatchWarning()
+    public async Task GetWarningsAsync_RegisteredTokenWithZeroizedPin_EmitsPinRequiredReentry()
     {
-        // null means not evaluated — don't warn
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintMatches = null
+            PinZeroized = true,
+            PinStorageMode = "encrypted-blob",
+            EncryptedPinBlobPresent = false
         };
         var service = CreateService(CreateMockProvider(snapshot));
 
         var warnings = await service.GetWarningsAsync();
 
-        Assert.DoesNotContain(warnings, w => w.Code == "CERT_THUMBPRINT_MISMATCH");
+        var reentryWarning = Assert.Single(warnings, w => w.Code == "PIN_REQUIRED_REENTRY");
+        Assert.Equal(HealthWarningSeverity.Critical, reentryWarning.Severity);
     }
 
     // ── Soft-locked keys ───────────────────────────────────────
@@ -501,7 +535,6 @@ public sealed class HealthWarningServiceTokenTests
             PinSecretFileReadable: false,
             PinSecretFileOwnerOnly: false,
             PinSecretFileHasContent: false,
-            CertificateThumbprintMatches: null,
             SoftLockedKeyCount: 2,
             EndpointReachable: false,
             UnreachableMessage: "Worker status endpoint timed out.");
@@ -699,25 +732,27 @@ public sealed class HealthWarningServiceTokenTests
             PinSecretFileHasContent = false,
             Token = new HardwareTokenDetails(HardwareTokenState.TokenPresent, "Token-A", "SN-A", null),
             Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
-            CertificateThumbprintConfigured = true
+            TokenRegistered = true
         };
 
-        // Token B: certificate thumbprint mismatch
+        // Token B: device not detected
         var snapshotB = HealthySnapshot with
         {
-            CertificateThumbprintMatches = false,
-            Token = new HardwareTokenDetails(HardwareTokenState.TokenPresent, "Token-B", "SN-B", null),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NoTokenPresent, "Token-B", "SN-B",
+                "No PKCS#11 token is present in the configured module."),
             Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
-            CertificateThumbprintConfigured = true
+            TokenRegistered = true
         };
 
         var provider = new MultiTokenHealthProvider(new[] { snapshotA, snapshotB });
         var service = CreateService(provider);
         var warnings = await service.GetWarningsAsync();
 
-        // Both warnings must appear
+        // Both warnings must appear, each keyed to its own token
         Assert.Contains(warnings, w => w.Code == "PIN_SECRET_MISSING");
-        Assert.Contains(warnings, w => w.Code == "CERT_THUMBPRINT_MISMATCH");
+        Assert.Contains(warnings, w =>
+            w.Code == "TOKEN_NOT_DETECTED" && w.Message.Contains("[Token-B]", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -729,7 +764,7 @@ public sealed class HealthWarningServiceTokenTests
             UnreachableMessage = "Worker A timed out.",
             Token = new HardwareTokenDetails(HardwareTokenState.NotQueried, "Token-A", null, null),
             Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.NotConfigured, null, null),
-            CertificateThumbprintConfigured = true
+            TokenRegistered = true
         };
 
         var snapshotB = HealthySnapshot with
@@ -738,7 +773,7 @@ public sealed class HealthWarningServiceTokenTests
             UnreachableMessage = "Worker B connection refused.",
             Token = new HardwareTokenDetails(HardwareTokenState.NotQueried, "Token-B", null, null),
             Pkcs11Module = new Pkcs11ModuleStatus(Pkcs11ModuleState.NotConfigured, null, null),
-            CertificateThumbprintConfigured = true
+            TokenRegistered = true
         };
 
         var provider = new MultiTokenHealthProvider(new[] { snapshotA, snapshotB });
@@ -756,7 +791,7 @@ public sealed class HealthWarningServiceTokenTests
         // Verify the single-token flow is identical to before the multi-token refactor.
         var snapshot = HealthySnapshot with
         {
-            CertificateThumbprintConfigured = true,
+            TokenRegistered = true,
             PinSecretFileConfigured = false,
             PinSecretFileExists = false,
             PinSecretFileReadable = false,

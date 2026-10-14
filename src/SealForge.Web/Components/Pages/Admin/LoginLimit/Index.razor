@@ -8,9 +8,18 @@
 @inject IPasswordResetRateLimiter PasswordResetRateLimiter
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Rate Limits</MudText>
-<div class="d-flex justify-space-between align-center gap-3 mb-4">
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Review and clear temporarily blocked IP addresses and users.</MudText>
-    <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="@RefreshAsync">Refresh</MudButton>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="login-limits-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="@RefreshAsync">Refresh</MudButton>
+    </div>
 </div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
@@ -20,12 +29,23 @@
     </MudAlert>
 }
 
-<MudPaper Class="pa-4 mb-4">
-    <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search blocked entries"
-                  Placeholder="IP address or username" Variant="Variant.Outlined"
-                  FullWidth="true" Clearable="true"
-                  UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
-</MudPaper>
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="login-limits-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search blocked entries"
+                          Placeholder="IP address or username" Variant="Variant.Outlined"
+                          Clearable="true" Class="sf-filter-field"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="login-limits-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
 
 <MudText Typo="Typo.h5" GutterBottom="true">Login Rate Limits</MudText>
 
@@ -62,9 +82,11 @@ else
                     <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
-                                   OnClick="@(() => UnlockLoginEntry(entry.Type, entry.Key))">
-                            Unlock
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => OpenEntryDialog(entry))"
+                                   data-testid="login-limit-details">
+                            Details
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
@@ -111,9 +133,11 @@ else
                     <MudTd DataLabel="Failures/Requests">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
-                                   OnClick="@(() => UnlockPasswordResetEntry(entry.Type, entry.Ip))">
-                            Unlock
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => OpenPasswordResetEntryDialog(entry))"
+                                   data-testid="password-reset-limit-details">
+                            Details
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
@@ -125,12 +149,113 @@ else
     </MudPaper>
 }
 
+@if (showEntryDialog && _selectedEntry is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="pa-6 sf-dialog-card" data-testid="blocked-entry-dialog">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">@_selectedEntry.Title</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="@CloseEntryDialog" aria-label="Close blocked entry details" />
+            </div>
+
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@_selectedEntry.Key" Label="@_selectedEntry.KeyLabel"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@_selectedEntry.TypeLabel" Label="Type"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@_selectedEntry.FailureCount.ToString()" Label="Failures / requests"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@_selectedEntry.BlockedUntil.ToString("g")" Label="Blocked until"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+            </MudGrid>
+
+            <MudDivider Class="my-4" />
+            <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
+            <div class="d-flex flex-wrap" style="gap: 8px;">
+                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.LockOpen"
+                           OnClick="@UnlockSelectedEntryAsync"
+                           data-testid="blocked-entry-unlock">
+                    Unlock
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
 @code {
     private List<BlockedEntry>? loginEntries;
     private List<PasswordResetBlockedEntry>? passwordResetEntries;
     private string entryFilter = string.Empty;
+    private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
+
+    // Row details dialog state
+    private bool showEntryDialog;
+    private BlockedEntryKind _selectedEntryKind;
+    private BlockedEntry? _selectedLoginEntry;
+    private PasswordResetBlockedEntry? _selectedPasswordResetEntry;
+    private BlockedEntryView? _selectedEntry;
+
+    private int ActiveFilterCount => string.IsNullOrWhiteSpace(entryFilter) ? 0 : 1;
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private void ClearFilters() => entryFilter = string.Empty;
+
+    private void OpenEntryDialog(BlockedEntry entry)
+    {
+        _selectedEntryKind = BlockedEntryKind.Login;
+        _selectedLoginEntry = entry;
+        _selectedPasswordResetEntry = null;
+        _selectedEntry = new BlockedEntryView(
+            "Login rate limit entry", entry.Key, "Key", entry.Type.ToString(), entry.FailureCount, entry.BlockedUntil);
+        showEntryDialog = true;
+    }
+
+    private void OpenPasswordResetEntryDialog(PasswordResetBlockedEntry entry)
+    {
+        _selectedEntryKind = BlockedEntryKind.PasswordReset;
+        _selectedLoginEntry = null;
+        _selectedPasswordResetEntry = entry;
+        _selectedEntry = new BlockedEntryView(
+            "Password reset rate limit entry", entry.Ip, "IP", entry.Type.ToString(), entry.FailureCount, entry.BlockedUntil);
+        showEntryDialog = true;
+    }
+
+    private void CloseEntryDialog()
+    {
+        showEntryDialog = false;
+        _selectedEntry = null;
+        _selectedLoginEntry = null;
+        _selectedPasswordResetEntry = null;
+    }
+
+    private async Task UnlockSelectedEntryAsync()
+    {
+        if (_selectedEntryKind == BlockedEntryKind.Login && _selectedLoginEntry is not null)
+        {
+            var entry = _selectedLoginEntry;
+            CloseEntryDialog();
+            await UnlockLoginEntry(entry.Type, entry.Key);
+        }
+        else if (_selectedEntryKind == BlockedEntryKind.PasswordReset && _selectedPasswordResetEntry is not null)
+        {
+            var entry = _selectedPasswordResetEntry;
+            CloseEntryDialog();
+            await UnlockPasswordResetEntry(entry.Type, entry.Ip);
+        }
+    }
 
     private IEnumerable<BlockedEntry> FilteredLoginEntries
         => loginEntries is null || string.IsNullOrWhiteSpace(entryFilter)
@@ -185,4 +310,18 @@ else
         LoadEntries();
         await Task.CompletedTask;
     }
+
+    private enum BlockedEntryKind
+    {
+        Login,
+        PasswordReset
+    }
+
+    private sealed record BlockedEntryView(
+        string Title,
+        string Key,
+        string KeyLabel,
+        string TypeLabel,
+        int FailureCount,
+        DateTimeOffset BlockedUntil);
 }

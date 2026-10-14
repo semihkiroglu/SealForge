@@ -21,13 +21,22 @@
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
 
-<div class="d-flex justify-space-between align-center gap-3 mb-4">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage user access, roles, and MFA enrollment.</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.PersonAdd"
-               OnClick="@OpenCreateUserDialog">
-        Create User
-    </MudButton>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="users-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                   OnClick="@OpenCreateUserDialog">
+            Create User
+        </MudButton>
+    </div>
 </div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
@@ -130,40 +139,41 @@
     </MudOverlay>
 }
 
-<MudPaper Class="pa-4 mb-4">
-    <MudGrid>
-        <MudItem xs="12" md="6" lg="6">
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="users-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
                           Placeholder="Display name or email" Variant="Variant.Outlined"
-                          FullWidth="true" Clearable="true"
+                          Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
-        </MudItem>
-        <MudItem xs="12" sm="4" md="2" lg="2">
             <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
-                       Variant="Variant.Outlined" FullWidth="true">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enabled only</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Disabled only</MudSelectItem>
             </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="4" md="2" lg="2">
             <MudSelect T="UserFlagFilter" @bind-Value="adminFilter" Label="Admin"
-                       Variant="Variant.Outlined" FullWidth="true">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Admin only</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Non-admin only</MudSelectItem>
             </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="4" md="2" lg="2">
             <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="MFA"
-                       Variant="Variant.Outlined" FullWidth="true">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enrolled</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Not enrolled</MudSelectItem>
             </MudSelect>
-        </MudItem>
-    </MudGrid>
-</MudPaper>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="users-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
 
 @if (users is null)
 {
@@ -430,6 +440,7 @@ else
     private UserFlagFilter enabledFilter = UserFlagFilter.All;
     private UserFlagFilter adminFilter = UserFlagFilter.All;
     private UserFlagFilter mfaFilter = UserFlagFilter.All;
+    private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
     private bool showResetCodeDialog;
@@ -479,6 +490,22 @@ else
 
             return filteredUsers;
         }
+    }
+
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
+        (enabledFilter != UserFlagFilter.All ? 1 : 0) +
+        (adminFilter != UserFlagFilter.All ? 1 : 0) +
+        (mfaFilter != UserFlagFilter.All ? 1 : 0);
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private void ClearFilters()
+    {
+        searchText = string.Empty;
+        enabledFilter = UserFlagFilter.All;
+        adminFilter = UserFlagFilter.All;
+        mfaFilter = UserFlagFilter.All;
     }
 
     protected override async Task OnInitializedAsync()

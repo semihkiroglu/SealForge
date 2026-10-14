@@ -1,0 +1,697 @@
+using Bunit;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using MudBlazor;
+using MudBlazor.Extensions;
+using SealForge.Application;
+using SealForge.Application.Dtos;
+using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Services;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using PermissionsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
+using SettingsPage = SealForge.Web.Components.Pages.Admin.Settings.Index;
+using SignPage = SealForge.Web.Components.Pages.Sign;
+using TokensPage = SealForge.Web.Components.Pages.Admin.Tokens.Index;
+
+namespace SealForge.Tests;
+
+/// <summary>
+/// UI contract for the core signing pages (Admin → Tokens, Admin → Signing
+/// Permissions, Sign) standardized on the admin list-page pattern: a top-right
+/// creation button that opens a modal, row-end Details/Edit buttons that open
+/// the same modal prefilled, a collapsed filter bar only where a real listing
+/// needs one, and explicit certificate selection that never auto-selects a
+/// default. The Tokens page keeps its registration inventory semantics: key
+/// access rows belong to the currently registered token only.
+/// </summary>
+public sealed class CoreSigningUiConsistencyTests
+{
+    [Fact]
+    public async Task SigningPermissionsPage_CreationAndEditHappenInModal_WithExplicitCertificateSelect()
+    {
+        await using var context = CreateAdminContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var seed = SeedPermissionData(options);
+        AddPermissionFakes(context);
+
+        var cut = context.Render<PermissionsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+
+        // Long identifiers carry dedicated wrap classes for narrow layouts.
+        Assert.NotEmpty(cut.FindAll("tbody .sf-permission-id"));
+        Assert.NotEmpty(cut.FindAll("tbody .sf-permission-thumbprint"));
+        Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']"));
+        Assert.DoesNotContain("New Permission", cut.Markup);
+        Assert.Empty(cut.FindAll("[data-testid='permission-certificate']"));
+
+        await cut.Find("[data-testid='signing-permission-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        Assert.Contains("New Permission", cut.Find("[data-testid='signing-permission-dialog']").TextContent);
+
+        // The certificate is chosen from the enrolled inventory select; ineligible
+        // certificates stay visible but disabled, and nothing is preselected.
+        var createCertificateSelect = FindCertificateSelect(cut);
+        Assert.Null(createCertificateSelect.Instance.GetState(x => x.Value));
+        var createOptions = cut.FindComponents<MudSelectItem<Guid?>>();
+        Assert.Equal(2, createOptions.Count);
+        Assert.Equal(
+            seed.InvalidCertificateId,
+            createOptions.Single(option => option.Instance.Disabled).Instance.Value);
+        Assert.Equal(
+            seed.ValidCertificateId,
+            createOptions.Single(option => !option.Instance.Disabled).Instance.Value);
+
+        await cut.Find("[data-testid='signing-permission-dialog-close']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+
+        // Row-end Details opens the editable modal prefilled with this row's
+        // permission — including its own certificate, even when ineligible.
+        var sampleRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Sample permission"));
+        await sampleRow.QuerySelector("button[data-testid='signing-permission-details']")!
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+
+        var nameField = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label == "Name");
+        Assert.Equal("Sample permission", nameField.Instance.GetState(x => x.Value));
+        var editCertificateSelect = FindCertificateSelect(cut);
+        Assert.Equal(seed.InvalidCertificateId, editCertificateSelect.Instance.GetState(x => x.Value));
+        Assert.DoesNotContain(cut.FindComponents<MudSelectItem<Guid?>>(), option => option.Instance.Disabled);
+    }
+
+    [Fact]
+    public async Task SigningPermissionsPage_FilterBarToggles_AndNarrowsThePermissionList()
+    {
+        await using var context = CreateAdminContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        SeedPermissionData(options);
+        AddPermissionFakes(context);
+
+        var cut = context.Render<PermissionsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+
+        // Collapsed by default; a desktop row of one search plus three selects.
+        Assert.Empty(cut.FindAll("[data-testid='signing-permissions-filter-bar']"));
+        await cut.Find("[data-testid='signing-permissions-filter-toggle']").ClickAsync(new MouseEventArgs());
+        var bar = cut.Find("[data-testid='signing-permissions-filter-bar']");
+        Assert.Equal(4, bar.QuerySelectorAll(".sf-filter-field, .sf-filter-field--sm").Length);
+
+        var search = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label == "Search");
+        await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("CI pipeline"));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Sample permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains(
+            "Filter (1)", cut.Find("[data-testid='signing-permissions-filter-toggle']").TextContent));
+
+        await cut.Find("[data-testid='signing-permissions-filter-clear']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+
+        // Principal filter keeps only API-client permissions.
+        var principal = cut.FindComponents<MudSelect<string>>()
+            .Single(select => select.Instance.Label == "Principal");
+        await cut.InvokeAsync(() => principal.Instance.ValueChanged.InvokeAsync("api-client"));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Sample permission", cut.Markup));
+        Assert.Contains("CI pipeline permission", cut.Markup);
+
+        // State filter keeps only disabled permissions.
+        var state = cut.FindComponents<MudSelect<string>>()
+            .Single(select => select.Instance.Label == "State");
+        await cut.InvokeAsync(() => state.Instance.ValueChanged.InvokeAsync("enabled"));
+        cut.WaitForAssertion(() =>
+            Assert.Contains("No signing permissions match the selected filters.", cut.Markup));
+
+        await cut.Find("[data-testid='signing-permissions-filter-clear']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
+        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='signing-permissions-filter-toggle']").TextContent);
+    }
+
+    [Fact]
+    public async Task SignPage_RequestFormOpensInTopRightModal_AndNeverPreselectsAPermission()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: false);
+        UiRenderTestHelpers.AddConfiguration(context);
+        context.Services.AddLogging();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        SeedSignablePermission(options, userId, out var permissionId);
+
+        var authorization = new CoreUiSigningPermissionAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(authorization));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new CoreUiSessionAuthorizationGuard()));
+        context.Services.Add(ServiceDescriptor.Singleton<IArtifactStorage>(new CoreUiArtifactStorage()));
+        context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new CoreUiArtifactTypeDetector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new CoreUiTlsCertificateMetadataService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new CoreUiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<AuthenticationStateProvider>(
+            new CoreUiAuthenticationStateProvider(userId)));
+        authorization.Resolver = assignmentId => assignmentId == permissionId
+            ? new SigningPermissionDecision(
+                new SigningAssignment("Interactive permission"),
+                new TokenCertificate(Guid.NewGuid(), "Interactive permission", CreateCertificateDer("CN=Interactive"), "aabb01"))
+            : SigningPermissionDecision.Denied();
+
+        var cut = context.Render<SignPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Signing Requests", cut.Markup));
+
+        // Creation (the upload form) lives behind the top-right modal.
+        Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']"));
+        Assert.Empty(cut.FindAll("[data-testid='signing-permission-selector']"));
+        Assert.Contains("New Signing Request", cut.Markup);
+
+        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-request-dialog']")));
+
+        // The permission selector is explicit: the page never preselects one for the
+        // user, and every authorized permission is offered as an option.
+        var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
+            .Single(select => select.Instance.Label == "Signing Permission");
+        Assert.Null(permissionSelect.Instance.GetState(x => x.Value));
+        Assert.Contains(
+            permissionId,
+            cut.FindComponents<MudSelectItem<Guid?>>().Select(option => option.Instance.Value));
+
+        // The API steps stay informational prose — no synthetic filter or listing.
+        Assert.Contains("How to Submit a Signing Request via API", cut.Markup);
+        Assert.Empty(cut.FindAll("[data-testid='sign-filter-toggle']"));
+        Assert.Empty(cut.FindAll("[data-testid='signing-result-summary']"));
+
+        // Idle modal closes normally; results are reached through the details modal button.
+        await cut.Find("[data-testid='signing-request-close']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']")));
+    }
+
+    [Fact]
+    public async Task TokensPage_KeepsRegistrationInventory_AndScopesKeyAccessToTheRegisteredToken()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var registeredTokenId = Guid.NewGuid();
+        var retiredTokenId = Guid.NewGuid();
+        using (var db = new SealForgeDbContext(options))
+        {
+            var currentLock = new KeyAccessState($"token:{registeredTokenId:N}", "Registered PKCS#11 Token");
+            currentLock.SoftLock("PIN attempts exceeded.");
+            var retiredLock = new KeyAccessState($"token:{retiredTokenId:N}", "Retired PKCS#11 Token");
+            retiredLock.SoftLock("PIN attempts exceeded.");
+            db.KeyAccessStates.AddRange(currentLock, retiredLock);
+            db.SaveChanges();
+        }
+
+        var adminAuth = new CoreUiAdminAuthorizationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new CoreUiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(
+            new CoreUiTokenConfigurationService(registeredTokenId)));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(
+            new CoreUiRuntimeConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(
+            CoreUiHttp.SlotsClient(CoreUiHttp.EmptySlots))));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(
+            CoreUiHttp.Client(new CoreUiHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(DetectedTokenStatus())
+            })))));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CoreUiHttp.Client(), adminAuth)));
+
+        var cut = context.Render<TokensPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
+
+        // The inventory UX invents no page-level filter and no auto/default certificate.
+        Assert.Empty(cut.FindAll("[data-testid='tokens-filter-toggle']"));
+        Assert.Contains("mud-button-filled", cut.Find("[data-testid='tokens-add']").ClassList);
+
+        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+
+        // A registered token lock opens the modal on the key-access tab; the
+        // General tab hosts the read-only certificate inventory.
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("General"))
+            .ClickAsync(new MouseEventArgs());
+        var inventory = cut.Find(".sf-token-inventory");
+        Assert.NotNull(inventory.QuerySelector(".mud-table-container"));
+        Assert.Contains("Signing certificate", inventory.TextContent);
+        Assert.Contains("Backup certificate", inventory.TextContent);
+
+        // Key access shows the registered token's own lock only — never retired/historical locks.
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Key access"))
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-key-access-states']")));
+        Assert.NotEmpty(cut.FindAll("table .sf-key-instance"));
+        Assert.Contains($"token:{registeredTokenId:N}", cut.Markup);
+        Assert.DoesNotContain($"token:{retiredTokenId:N}", cut.Markup);
+
+        await cut.Find("[data-testid='tokens-details-close']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='tokens-details-overlay']")));
+    }
+
+    [Fact]
+    public async Task SettingsPage_StaysASingleConfigForm_WithoutSyntheticListActions_AndEnglishCopy()
+    {
+        await using var context = CreateAdminContext();
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(
+            new CoreUiRuntimeConfigurationService()));
+
+        var cut = context.Render<SettingsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Admin — Runtime Settings", cut.Markup));
+
+        // A single configuration form is not a listing: no Add/Filter affordances.
+        Assert.Empty(cut.FindAll("[data-testid='settings-filter-toggle']"));
+        Assert.Empty(cut.FindAll("[data-testid='settings-add']"));
+        Assert.DoesNotContain("Filter (", cut.Markup);
+
+        var pinTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Token PIN"));
+        await pinTab.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-pin-persist']")));
+        Assert.Contains("stored encrypted", cut.Markup);
+        Assert.DoesNotContain("zarfı", cut.Markup);
+        Assert.DoesNotContain("Kapalı", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(TokenSlotStatus.Operable, true)]
+    [InlineData(TokenSlotStatus.PinRequired, true)]
+    [InlineData(TokenSlotStatus.Error, false)]
+    public async Task TokensWizard_AllowsPinProtectedInventoryWithoutPublicCertificates(TokenSlotStatus status, bool selectable)
+    {
+        await using var context = CreateAdminContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        var candidate = new TokenSlotInfo(42, "PIN-protected token", "SERIAL-001", "Test vendor",
+            "/usr/lib/pkcs11/vendor.so", status, Certificates: []);
+        AddWizardServices(context, candidate, new WizardRegistrationService([]));
+        var cut = context.Render<TokensPage>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-wizard-select']")));
+        var select = cut.Find("[data-testid='tokens-wizard-select']");
+        Assert.Equal(!selectable, select.HasAttribute("disabled"));
+        if (selectable)
+        {
+            await select.ClickAsync(new MouseEventArgs());
+            Assert.False(cut.Find("[data-testid='tokens-wizard-scan-next']").HasAttribute("disabled"));
+            await cut.Find("[data-testid='tokens-wizard-scan-next']").ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => Assert.Contains("Provision the token PIN", cut.Markup));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TokensWizard_ProvisionsEncryptedPinBeforeAuthenticatedEnrollment(bool pinStorageSucceeds)
+    {
+        await using var context = CreateAdminContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        var events = new List<string>();
+        var registration = new WizardRegistrationService(events);
+        var candidate = new TokenSlotInfo(42, "PIN-protected token", "SERIAL-001", "Test vendor",
+            "/usr/lib/pkcs11/vendor.so", TokenSlotStatus.Operable, Certificates: []);
+        var encrypted = new EncryptedPinBlob("test-key", "wrapped-test-key", "nonce", "ciphertext");
+        context.JSInterop.Setup<bool>("SealForge.tokenPinHasInput", _ => true).SetResult(true);
+        context.JSInterop.Setup<EncryptedPinBlob>("SealForge.encryptPinFromInput", _ => true).SetResult(encrypted);
+        var pinClient = CoreUiHttp.Client(new CoreUiHttpMessageHandler(request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/v1/pin/public-key")
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new PinPublicKeyResponse("test-key", "RSA-OAEP-256", 2048, "public-test-key")) };
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal("/api/v1/pin/blob", request.RequestUri?.AbsolutePath);
+            events.Add("pin-store");
+            registration.PinProvisioned = pinStorageSucceeds;
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(
+                new PinStoreOperationResponse(pinStorageSucceeds, pinStorageSucceeds ? null : "PIN provisioning rejected.")) };
+        }));
+        AddWizardServices(context, candidate, registration, pinClient);
+        var cut = context.Render<TokensPage>();
+        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-wizard-select']")));
+        await cut.Find("[data-testid='tokens-wizard-select']").ClickAsync(new MouseEventArgs());
+        await cut.Find("[data-testid='tokens-wizard-scan-next']").ClickAsync(new MouseEventArgs());
+        await cut.Find("[data-testid='tokens-wizard-pin-next']").ClickAsync(new MouseEventArgs());
+        await cut.Find("[data-testid='tokens-wizard-save']").ClickAsync(new MouseEventArgs());
+        Assert.Equal(pinStorageSucceeds ? new[] { "pin-store", "enroll" } : new[] { "pin-store" }, events);
+        if (!pinStorageSucceeds)
+        {
+            Assert.NotEmpty(cut.FindAll("[data-testid='tokens-wizard-save-message']"));
+            Assert.Contains("PIN provisioning rejected.", cut.Markup);
+        }
+    }
+
+    private static void AddWizardServices(BunitContext context, TokenSlotInfo candidate,
+        ITokenConfigurationService registration, HttpClient? pinClient = null)
+    {
+        context.Services.AddSingleton(registration);
+        context.Services.AddSingleton<IRuntimeConfigurationService>(new CoreUiRuntimeConfigurationService());
+        context.Services.AddSingleton(new WorkerTokenSlotsService(CoreUiHttp.SlotsClient(() =>
+            new TokenSlotsResponse([candidate], [], DateTimeOffset.UtcNow, PcscDiagnosticStatus.Reachable))));
+        context.Services.AddSingleton(new WorkerTokenStatusService(CoreUiHttp.Client(new CoreUiHttpMessageHandler(_ =>
+            new(HttpStatusCode.OK) { Content = JsonContent.Create(DetectedTokenStatus()) }))));
+        context.Services.AddSingleton(new WorkerPinSecretService(pinClient ?? CoreUiHttp.Client(),
+            new CoreUiAdminAuthorizationService()));
+    }
+
+    private sealed class WizardRegistrationService(List<string> events) : ITokenConfigurationService
+    {
+        public bool PinProvisioned { get; set; }
+        public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<TokenRegistration?>(null);
+        public Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo token, CancellationToken cancellationToken = default)
+        {
+            events.Add("enroll");
+            return Task.FromResult(PinProvisioned ? TokenConfigurationResult.Success()
+                : TokenConfigurationResult.Failure("Authenticated inventory requires the encrypted PIN."));
+        }
+        public Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(TokenConfigurationResult.Success());
+    }
+
+    // ── helpers ─────────────────────────────────────────────
+
+    private static BunitContext CreateAdminContext()
+    {
+        var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new CoreUiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new CoreUiAuditService()));
+        return context;
+    }
+
+    private static void AddPermissionFakes(BunitContext context)
+    {
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningAssignmentManagementService>(
+            new CoreUiSigningAssignmentManagementService()));
+    }
+
+    private static IRenderedComponent<MudSelect<Guid?>> FindCertificateSelect(
+        IRenderedComponent<PermissionsPage> cut)
+        => cut.FindComponents<MudSelect<Guid?>>()
+            .Single(select => select.Instance.Label == "Certificate");
+
+    private static PermissionSeed SeedPermissionData(DbContextOptions<SealForgeDbContext> options)
+    {
+        using var db = new SealForgeDbContext(options);
+        var token = new RegisteredToken(42, "/usr/lib/pkcs11/vendor.so", "Registered token", "SERIAL-001", "Test vendor");
+        var validCertificate = new TokenCertificate(
+            token.Id, "Signing certificate", CreateCertificateDer("CN=Signing certificate"), "aabb01");
+        var invalidCertificate = new TokenCertificate(
+            token.Id,
+            "Backup certificate",
+            CreateCertificateDer("CN=Backup certificate", "1.3.6.1.5.5.7.3.1"),
+            "ccdd02");
+        db.RegisteredTokens.Add(token);
+        db.TokenCertificates.AddRange(validCertificate, invalidCertificate);
+
+        var user = new User("Alice Example", "alice@example.com");
+        var apiClient = new ApiClient("CI Pipeline", "ci-pipe-01", "hash-ci");
+        db.Users.Add(user);
+        db.ApiClients.Add(apiClient);
+
+        // The editable permission points at the non-code-signing certificate on
+        // purpose: the row's own certificate must stay selectable on edit even
+        // though fresh grants would disable it.
+        var userPermission = new SigningAssignment("Sample permission");
+        userPermission.Configure("Sample permission", user.Id, null, invalidCertificate.Id, enabled: true);
+        var apiPermission = new SigningAssignment("CI pipeline permission");
+        apiPermission.Configure("CI pipeline permission", null, apiClient.Id, validCertificate.Id, enabled: false);
+        db.SigningAssignments.AddRange(userPermission, apiPermission);
+        db.SaveChanges();
+
+        return new PermissionSeed(validCertificate.Id, invalidCertificate.Id);
+    }
+
+    private static void SeedSignablePermission(
+        DbContextOptions<SealForgeDbContext> options,
+        Guid signerUserId,
+        out Guid permissionId)
+    {
+        using var db = new SealForgeDbContext(options);
+        var token = new RegisteredToken(42, "/usr/lib/pkcs11/vendor.so", "Registered token", "SERIAL-001", "Test vendor");
+        var certificate = new TokenCertificate(
+            token.Id, "Interactive permission", CreateCertificateDer("CN=Interactive permission"), "eeff03");
+        db.RegisteredTokens.Add(token);
+        db.TokenCertificates.Add(certificate);
+
+        var permission = new SigningAssignment("Interactive permission");
+        permission.Configure("Interactive permission", signerUserId, null, certificate.Id, enabled: true);
+        db.SigningAssignments.Add(permission);
+        db.SaveChanges();
+        permissionId = permission.Id;
+    }
+
+    private static byte[] CreateCertificateDer(string subject, string ekuOid = "1.3.6.1.5.5.7.3.3")
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new(ekuOid) },
+            true));
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
+        return certificate.RawData;
+    }
+
+    private static HardwareTokenStatusResponse DetectedTokenStatus() => new(
+        HardwareTokenStatus.Detected,
+        ModuleConfigured: true,
+        ModuleAvailable: true,
+        ConfigurationComplete: true,
+        TokenDetected: true,
+        TokenLabel: "Registered token",
+        TokenSerialNumber: "SERIAL-001",
+        TokenCertificateThumbprints: [],
+        PinSecretFileConfigured: true,
+        PinSecretFileExists: true,
+        PinSecretFileReadable: true,
+        PinSecretFileOwnerOnly: true,
+        PinSecretFileHasContent: true,
+        Message: "Token ready",
+        CheckedAtUtc: DateTimeOffset.UtcNow,
+        PinConfigured: true,
+        PinStorageMode: "encrypted-blob",
+        EncryptedPinBlobPresent: true,
+        PinPersistenceEnabled: true,
+        ToolsReady: true,
+        TimestampReachable: true,
+        Pkcs11Module: new(Pkcs11ModuleState.Loaded, null, null),
+        Token: new(HardwareTokenState.TokenPresent, "Registered token", "SERIAL-001", null),
+        SigningReadiness: new(SigningReadinessState.Ready, null, "Ready"));
+
+    private sealed record PermissionSeed(Guid ValidCertificateId, Guid InvalidCertificateId);
+
+    // ── fixtures ────────────────────────────────────────────
+
+    private sealed class CoreUiAdminAuthorizationService : IAdminActionAuthorizationService
+    {
+        public Task<AdminActionAuthorization> GetCurrentAsync() => Task.FromResult(new AdminActionAuthorization
+        {
+            IsAdmin = true,
+            IsMfaAuthenticated = true,
+            IsMfaFresh = true,
+            AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        });
+    }
+
+    private sealed class CoreUiAuditService : IAuditService
+    {
+        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+    }
+
+    private sealed class CoreUiSigningAssignmentManagementService : ISigningAssignmentManagementService
+    {
+        public Task<SigningAssignmentManagementResult> CreateAsync(
+            SigningAssignmentChange change,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(SigningAssignmentManagementResult.Success(Guid.NewGuid(), true));
+
+        public Task<SigningAssignmentManagementResult> UpdateAsync(
+            Guid assignmentId,
+            SigningAssignmentChange change,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(SigningAssignmentManagementResult.Success(assignmentId, true));
+    }
+
+    private sealed class CoreUiTokenConfigurationService : ITokenConfigurationService
+    {
+        private readonly Guid _registeredTokenId;
+
+        public CoreUiTokenConfigurationService(Guid registeredTokenId) => _registeredTokenId = registeredTokenId;
+
+        public Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<TokenRegistration?>(new TokenRegistration(
+                _registeredTokenId,
+                42,
+                "Registered token",
+                "/usr/lib/pkcs11/vendor.so",
+                "SERIAL-001",
+                "Test vendor",
+                new[]
+                {
+                    new TokenCertificateInfo("AAAA111122223333444455556666777788889999", "Signing certificate", KeyId: "aabb01"),
+                    new TokenCertificateInfo("BBBB111122223333444455556666777788889999", "Backup certificate", KeyId: "ccdd02")
+                }));
+
+        public Task<TokenConfigurationResult> RegisterAsync(
+            TokenSlotInfo token,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(TokenConfigurationResult.Success());
+
+        public Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(TokenConfigurationResult.Success());
+    }
+
+    private sealed class CoreUiRuntimeConfigurationService : IRuntimeConfigurationService
+    {
+        public RuntimeConfigurationSnapshot Current { get; private set; } = RuntimeConfigurationSnapshot.Defaults;
+
+        public Task<RuntimeConfigurationSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(Current);
+
+        public Task<RuntimeConfigurationChange> SetValueAsync(
+            string key,
+            string value,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.Equals(key, RuntimeConfigurationDefaults.PinPersistKey, StringComparison.Ordinal))
+                Current = Current with { PinPersist = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) };
+            return Task.FromResult(new RuntimeConfigurationChange(key, string.Empty, value, true));
+        }
+    }
+
+    private sealed class CoreUiSigningPermissionAuthorizationService : ISigningPermissionAuthorizationService
+    {
+        public Func<Guid, SigningPermissionDecision> Resolver { get; set; } =
+            _ => SigningPermissionDecision.Denied();
+
+        public Task<SigningPermissionDecision> AuthorizeAsync(
+            Guid assignmentId,
+            Guid? userId,
+            Guid? apiClientId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(Resolver(assignmentId));
+
+        public Task<SigningPermissionDecision> AuthorizeJobAsync(
+            SigningJob job,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(SigningPermissionDecision.Denied());
+    }
+
+    private sealed class CoreUiSessionAuthorizationGuard : ISessionAuthorizationGuard
+    {
+        public Task<SessionGuardResult> AuthorizeAsync(
+            string category,
+            bool requireAdmin = true,
+            bool requireMfaFresh = true,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new SessionGuardResult(true, null));
+
+        public Task<SessionGuardResult> AuthorizeAsync(
+            ClaimsPrincipal principal,
+            string category,
+            bool requireAdmin = true,
+            bool requireMfaFresh = true,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new SessionGuardResult(true, null));
+    }
+
+    private sealed class CoreUiArtifactStorage : IArtifactStorage
+    {
+        public Task<string> StoreAsync(string sourcePath, string category, CancellationToken cancellationToken = default)
+            => Task.FromResult("artifact-reference");
+
+        public Task<string> StoreInputAsync(Stream stream, string fileName, CancellationToken cancellationToken = default)
+            => Task.FromResult("artifact-reference");
+
+        public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
+            => Task.FromResult(Path.GetTempFileName());
+
+        public Task<Stream> RetrieveAsync(string artifactReference, CancellationToken cancellationToken = default)
+            => Task.FromResult<Stream>(new MemoryStream());
+
+        public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task<long> GetAvailableFreeSpaceAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(long.MaxValue);
+    }
+
+    private sealed class CoreUiArtifactTypeDetector : IArtifactTypeDetector
+    {
+        public Task<ArtifactTypeDetectionResult> DetectAsync(
+            string fileName,
+            Stream contentStream,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+    }
+
+    private sealed class CoreUiTlsCertificateMetadataService : ITlsCertificateMetadataService
+    {
+        public TlsCertificateMetadataStatus Status { get; set; } = new();
+
+        public void Observe(TlsCertificateMetadata metadata) { }
+
+        public TlsCertificateMetadataStatus GetStatus() => Status;
+    }
+
+    private sealed class CoreUiAuthenticationStateProvider : AuthenticationStateProvider
+    {
+        private readonly AuthenticationState _state;
+
+        public CoreUiAuthenticationStateProvider(Guid userId)
+            => _state = new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity(
+                new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+                    new Claim(ClaimTypes.Name, "Interactive User")
+                },
+                "Test")));
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(_state);
+    }
+
+    private sealed class CoreUiHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;
+
+        public CoreUiHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage>? handler = null)
+            => _handler = handler ?? (_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+            => Task.FromResult(_handler(request));
+    }
+
+    private static class CoreUiHttp
+    {
+        public static HttpClient Client(HttpMessageHandler? handler = null)
+            => new(handler ?? new CoreUiHttpMessageHandler()) { BaseAddress = new Uri("http://localhost/") };
+
+        public static HttpClient SlotsClient(Func<TokenSlotsResponse> responseFactory)
+            => Client(new CoreUiHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(responseFactory())
+            }));
+
+        public static TokenSlotsResponse EmptySlots()
+            => new([], [], DateTimeOffset.UtcNow, PcscDiagnosticStatus.Reachable);
+    }
+}

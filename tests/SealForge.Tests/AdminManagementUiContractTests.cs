@@ -82,14 +82,16 @@ public sealed class AdminManagementUiContractTests
             new UiSigningAssignmentManagementService()));
 
         var cut = context.Render<AssignmentsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Create", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Add Permission", cut.Markup));
+        Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']"));
+        await cut.Find("[data-testid='signing-permission-add']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
         Assert.Contains("User", cut.Markup);
-        Assert.Contains("API client", cut.Markup);
-        Assert.Contains("Create", cut.FindAll("button").Select(button => button.TextContent));
+        Assert.Contains("API Client", cut.Markup);
 
-        var saveButton = cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Create");
-        await saveButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        await cut.Find("[data-testid='signing-permission-save']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Fresh MFA verification required", cut.Markup));
     }
 

@@ -37,6 +37,12 @@ public class ApiIntegrationTests : IAsyncLifetime
     private string _submitOnlyPlaintextKey = null!;
     private string _statusOnlyPlaintextKey = null!;
     private string _tempDir = null!;
+    private Guid _primaryPermissionId;
+    private Guid _primaryCertificateId;
+    private string _primaryCertificateFingerprint = null!;
+    private Guid _disabledPermissionId;
+    private Guid _foreignPermissionId;
+    private string _otherClientPlaintextKey = null!;
 
     public ApiIntegrationTests()
     {
@@ -79,6 +85,10 @@ public class ApiIntegrationTests : IAsyncLifetime
         _statusOnlyPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var statusOnlyPrefix = _statusOnlyPlaintextKey[..10];
         var statusOnlyHash = hasher.Hash(_statusOnlyPlaintextKey);
+
+        _otherClientPlaintextKey = "sf_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var otherClientPrefix = _otherClientPlaintextKey[..10];
+        var otherClientHash = hasher.Hash(_otherClientPlaintextKey);
 
         // Create a temp directory for artifact storage
         _tempDir = Path.Combine(Path.GetTempPath(), "sf_test_" + Guid.NewGuid().ToString("N"));
@@ -152,11 +162,12 @@ public class ApiIntegrationTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
             db.Database.EnsureCreated();
-            db.ApiClients.Add(new ApiClient(
+            var primaryClient = new ApiClient(
                 "integration-test-client",
                 prefix,
                 hash,
-                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}"));
+                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}");
+            db.ApiClients.Add(primaryClient);
 
             var disabledClient = new ApiClient("disabled-test-client", disabledPrefix, disabledHash);
             disabledClient.Disable();
@@ -171,17 +182,44 @@ public class ApiIntegrationTests : IAsyncLifetime
             typeof(ApiClient).GetProperty("IpAllowlist")
                 ?.SetValue(allowlistClient, "192.0.2.123");
             db.ApiClients.Add(allowlistClient);
-            db.ApiClients.Add(new ApiClient(
+            var submitOnlyClient = new ApiClient(
                 "submit-only-test-client",
                 submitOnlyPrefix,
                 submitOnlyHash,
-                scopes: ApiScope.Submit.GetName()));
+                scopes: ApiScope.Submit.GetName());
+            db.ApiClients.Add(submitOnlyClient);
             db.ApiClients.Add(new ApiClient(
                 "status-only-test-client",
                 statusOnlyPrefix,
                 statusOnlyHash,
                 scopes: ApiScope.Status.GetName()));
+
+            // A second fully-scoped client that owns no permission: it passes scope checks and
+            // must still be denied by the ownership checks.
+            db.ApiClients.Add(new ApiClient(
+                "other-integration-test-client",
+                otherClientPrefix,
+                otherClientHash,
+                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}"));
+
+            // Enrolled token + certificate inventory and the signing permissions used by the
+            // explicit-assignment contract: one usable permission for the primary client, one
+            // revoked permission for that client, and one foreign permission (same certificate,
+            // a different principal).
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token, "Integration");
+            var otherCertificate = SigningTestInventory.Certificate(token, "Integration-Alt");
+            var primaryPermission = SigningTestInventory.Permission(certificate, apiClientId: primaryClient.Id);
+            var disabledPermission = SigningTestInventory.Permission(otherCertificate, apiClientId: primaryClient.Id);
+            disabledPermission.Configure(disabledPermission.Name, null, primaryClient.Id, otherCertificate.Id, enabled: false);
+            var foreignPermission = SigningTestInventory.Permission(certificate, apiClientId: submitOnlyClient.Id);
+            db.AddRange(token, certificate, otherCertificate, primaryPermission, disabledPermission, foreignPermission);
             db.SaveChanges();
+            _primaryPermissionId = primaryPermission.Id;
+            _primaryCertificateId = certificate.Id;
+            _primaryCertificateFingerprint = certificate.Fingerprint;
+            _disabledPermissionId = disabledPermission.Id;
+            _foreignPermissionId = foreignPermission.Id;
         }
     }
 
@@ -250,6 +288,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "scope-test.exe");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
@@ -281,6 +320,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("bridge-083-test"), "clientCorrelationId");
 
@@ -295,6 +335,13 @@ public class ApiIntegrationTests : IAsyncLifetime
             Assert.Equal("test.exe", job.FileName);
             Assert.Equal("bridge-083-test", job.ClientCorrelationId);
             Assert.Equal(SigningJobStatus.Queued, job.Status);
+            // The job carries the immutable owner/permission/certificate binding.
+            Assert.Null(job.UserId);
+            Assert.NotNull(job.ApiClientId);
+            Assert.Equal(_primaryPermissionId, job.SigningAssignmentId);
+            Assert.Equal(_primaryCertificateId, job.TokenCertificateId);
+            Assert.Equal(_primaryCertificateFingerprint, job.CertificateFingerprint);
+            Assert.NotNull(job.PermissionRevision);
 
             Assert.Contains(db.AccessEvents, e =>
                 e.EventType == AuditEventTypes.ApiAuthentication &&
@@ -320,6 +367,7 @@ public class ApiIntegrationTests : IAsyncLifetime
 
         var corrId = "st-085-" + Guid.NewGuid().ToString("N")[..8];
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(corrId), "clientCorrelationId");
 
@@ -363,6 +411,7 @@ public class ApiIntegrationTests : IAsyncLifetime
 
         var corrId = "dl-091-" + Guid.NewGuid().ToString("N")[..8];
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(corrId), "clientCorrelationId");
 
@@ -398,6 +447,7 @@ public class ApiIntegrationTests : IAsyncLifetime
 
         var corrId = "ccu-101-" + Guid.NewGuid().ToString("N")[..8];
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent(corrId), "clientCorrelationId");
 
@@ -471,6 +521,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("unauth-submit-112"), "clientCorrelationId");
 
@@ -490,6 +541,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("inv-submit-113"), "clientCorrelationId");
 
@@ -505,6 +557,7 @@ public class ApiIntegrationTests : IAsyncLifetime
             new AuthenticationHeaderValue("Bearer", _plaintextKey);
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(new StringContent("missing-artifact-115"), "clientCorrelationId");
 
         var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
@@ -522,6 +575,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         emptyContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(emptyContent, "artifact", "empty.exe");
         formContent.Add(new StringContent("empty-artifact-118"), "clientCorrelationId");
 
@@ -557,6 +611,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
 
         var submitResponse = await client.PostAsync("/api/v1/signing-jobs", formContent);
@@ -582,6 +637,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "unknown.xyz");
         formContent.Add(new StringContent("unsupported-121"), "clientCorrelationId");
 
@@ -605,6 +661,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "mismatch.bin");
         formContent.Add(new StringContent("mismatch-123"), "clientCorrelationId");
 
@@ -624,6 +681,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("disabled-key-126"), "clientCorrelationId");
 
@@ -643,6 +701,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("expired-key-128"), "clientCorrelationId");
 
@@ -662,6 +721,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("malformed-key-130"), "clientCorrelationId");
 
@@ -682,6 +742,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("wrong-scheme-131"), "clientCorrelationId");
 
@@ -701,6 +762,7 @@ public class ApiIntegrationTests : IAsyncLifetime
         artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
         var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
         formContent.Add(artifactContent, "artifact", "test.exe");
         formContent.Add(new StringContent("allowlist-key-132"), "clientCorrelationId");
 
@@ -756,6 +818,154 @@ public class ApiIntegrationTests : IAsyncLifetime
         var client = _factory.CreateClient();
         var response = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithoutAssignmentId_ReturnsBadRequestBeforeStoringTheArtifact()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(artifactContent, "artifact", "no-assignment.exe");
+
+        var storedBefore = Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length;
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+        Assert.Equal(storedBefore, Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithForeignAssignmentId_ReturnsForbiddenBeforeStoringTheArtifact()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_foreignPermissionId.ToString()), "assignmentId");
+        formContent.Add(artifactContent, "artifact", "foreign-assignment.exe");
+
+        var storedBefore = Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length;
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+        Assert.Equal(storedBefore, Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithRevokedPermission_ReturnsForbidden()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_disabledPermissionId.ToString()), "assignmentId");
+        formContent.Add(artifactContent, "artifact", "revoked-permission.exe");
+
+        var storedBefore = Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length;
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+        Assert.Equal(storedBefore, Directory.GetFiles(_tempDir, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task GetStatusAndDownload_ForForeignClient_ReturnNotFoundWhileTheOwnerKeepsAccess()
+    {
+        Guid queuedJobId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var permission = db.SigningAssignments.Single(p => p.Id == _primaryPermissionId);
+            var certificate = db.TokenCertificates.Single(c => c.Id == _primaryCertificateId);
+            var job = new SigningJob(
+                "owner-" + Guid.NewGuid().ToString("N")[..8], "owner.exe", ArtifactType.Exe);
+            job.BindPermission(permission, certificate, db.RegisteredTokens.Single());
+            job.SetInputArtifactReference("input/owner-reference");
+            job.Enqueue();
+            db.SigningJobs.Add(job);
+            db.SaveChanges();
+            queuedJobId = job.Id;
+        }
+
+        // Another fully-scoped API client still cannot see or download the job.
+        var foreignClient = _factory.CreateClient();
+        foreignClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _otherClientPlaintextKey);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await foreignClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await foreignClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}/download")).StatusCode);
+
+        var ownerClient = _factory.CreateClient();
+        ownerClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        var ownerStatus = await ownerClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}");
+        Assert.Equal(HttpStatusCode.OK, ownerStatus.StatusCode);
+        var body = await ownerStatus.Content.ReadFromJsonAsync<SigningJobStatusResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(queuedJobId, body.JobId);
+        Assert.Equal(SigningJobStatus.Queued.ToString(), body.Status);
+        // The owner passes the ownership check and then hits the download gate (queued, not ready).
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await ownerClient.GetAsync($"/api/v1/signing-jobs/{queuedJobId}/download")).StatusCode);
+    }
+
+    [Fact]
+    public async Task SigningPermissions_RequireSubmitScopeAndListOnlyOwnUsablePermissions()
+    {
+        var statusOnly = _factory.CreateClient();
+        statusOnly.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _statusOnlyPlaintextKey);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await statusOnly.GetAsync("/api/v1/signing-permissions")).StatusCode);
+
+        var owner = _factory.CreateClient();
+        owner.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        var response = await owner.GetAsync("/api/v1/signing-permissions");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var document = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var listedIds = document.RootElement.EnumerateArray()
+            .Select(entry => Guid.Parse(entry.GetProperty("assignmentId").GetString()!))
+            .ToList();
+        Assert.Contains(_primaryPermissionId, listedIds);
+        Assert.DoesNotContain(_disabledPermissionId, listedIds);
+        Assert.DoesNotContain(_foreignPermissionId, listedIds);
+        Assert.All(listedIds, id => Assert.NotEqual(Guid.Empty, id));
+
+        var other = _factory.CreateClient();
+        other.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _otherClientPlaintextKey);
+        var otherResponse = await other.GetAsync("/api/v1/signing-permissions");
+        Assert.Equal(HttpStatusCode.OK, otherResponse.StatusCode);
+        Assert.Equal(
+            "[]",
+            (await otherResponse.Content.ReadAsStringAsync()).Replace(" ", string.Empty));
     }
 }
 

@@ -43,7 +43,15 @@ public sealed class DashboardPerUserStatisticsTests
     {
         var content = ReadWebFile("Components/Pages/Sign.razor");
 
-        Assert.Contains("job.AssignToUser(userId.Value);", content, StringComparison.Ordinal);
+        // The interactive job gets its owner from the authenticated principal through the
+        // explicit permission binding; there is no anonymous or default owner path.
+        Assert.Contains("var userId = await GetCurrentUserIdAsync();", content, StringComparison.Ordinal);
+        Assert.Contains("job.BindPermission(", content, StringComparison.Ordinal);
+        Assert.Contains(
+            "currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken",
+            content,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("job.AssignToUser(Guid.Empty)", content, StringComparison.Ordinal);
         Assert.Contains("The authenticated user identity could not be resolved.", content, StringComparison.Ordinal);
     }
 

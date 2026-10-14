@@ -121,8 +121,12 @@ public sealed class TokenSlotsResponseSerializationTests
                 new TokenSlotInfo(
                     1, "TestToken", "SERIAL-001", "Vendor",
                     "/usr/lib/pkcs11/opensc-pkcs11.so",
-                    "AA:BB", "cert-label",
-                    TokenSlotStatus.Operable)
+                    TokenSlotStatus.Operable,
+                    Certificates:
+                    [
+                        new TokenCertificateInfo("AA:BB", "cert-label"),
+                        new TokenCertificateInfo(null, "unreadable-cert", Error: "CKR_FUNCTION_FAILED")
+                    ])
             },
             LoadedLibraries: new[]
             {
@@ -145,6 +149,18 @@ public sealed class TokenSlotsResponseSerializationTests
 
         // SourceLib preserves the library path (deploy-time setting — non-secret)
         Assert.Contains("/usr/lib/pkcs11/opensc-pkcs11.so", json);
+
+        // The token slot carries its status as a defined enum name and its whole
+        // certificate inventory (readable objects and read failures alike).
+        Assert.Contains("\"status\":\"Operable\"", json);
+        Assert.Contains("\"certificates\"", json);
+        Assert.Contains("cert-label", json);
+        Assert.Contains("unreadable-cert", json);
+        Assert.Contains("CKR_FUNCTION_FAILED", json);
+
+        // The removed single-selection fields must never reappear
+        Assert.DoesNotContain("certificateThumbprint", json);
+        Assert.DoesNotContain("certificateLabel", json);
     }
 
     [Fact]

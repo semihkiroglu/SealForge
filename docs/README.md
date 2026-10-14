@@ -1,22 +1,25 @@
-# SealForge Documentation
+# SealForge dokümantasyonu
 
-Welcome to the SealForge documentation. This is the internal code signing gateway for automated, auditable, hardware-backed signing of software artifacts.
+SealForge, açık sertifika kullanma yetkileriyle çalışan, denetlenebilir PKCS#11 kod imzalama altyapısıdır.
 
-## Contents
+## İçerik
 
-- **[Architecture](architecture.md)** — System design, components, and data flow
-- **[Security Model](security-model.md)** — Security boundaries, threat model, and hardening
-- **[Docker Compose Deployment](deployment-docker-compose.md)** — Deployment guide with Compose
-- **[API Reference](api.md)** — REST API specification with examples
-- **[Operations Guide](operations.md)** — Day-2 operations, health checks, and troubleshooting
-- **[PIN File Guide](pin-file-guide.md)** — Token PIN creation, permissions, and mounting
-- **[Trust Store Guide](trust-store-guide.md)** — CA trust certificate provisioning and import
-- **[Testing](testing.md)** — Test policy, full verification, and Docker requirements
-- **[Local Development & Debugging](development.md)** — Local dev setup, debugging, SoftHSM signing, and troubleshooting
+- [Mimari](architecture.md) — Bileşenler ve veri akışı
+- [Signing Permissions tasarımı](signing-permissions-design.md) — Token envanteri, sertifika yetkileri ve fail-closed imzalama
+- [Uyumsuz kurulumları yükseltme](signing-permissions-upgrade.md) — Backup, migration ön koşulları ve açık sıfırlama prosedürü
+- [Güvenlik modeli](security-model.md) — Yetki sınırları, sahiplik, MFA, PIN ve hardening
+- [Docker Compose deployment](deployment-docker-compose.md) — Altyapı ve bootstrap kurulumu; runtime ayarları UI + PostgreSQL'dedir
+- [API referansı](api.md) — Explicit assignmentId, iş durumları ve sahibi tarafından indirme
+- [Operasyon](operations.md) — Health kontrolleri ve sorun giderme
+- [Şifreli PIN yaşam döngüsü](pin-file-guide.md) — Browser encryption, encrypted store ve kısa ömürlü RAM lease
+- [Trust store](trust-store-guide.md) — CA sertifikalarını sağlama ve import
+- [Testler](testing.md) — Unit, PostgreSQL integration, security, regression ve SoftHSM kapsamı
+- [Fiziksel token E2E](physical-token-smoke-test.md) — Gerçek API/Worker akışı; fiziksel donanım olmadan başarılı sayılmaz
+- [Yerel geliştirme](development.md) — Build, debug ve SoftHSM fixture'ları
 
-## Quick Links
+## Hızlı bağlantılar
 
-- [Root README](../README.md) — Project overview and quick start
-- [Changelog](../CHANGELOG.md) — Release history and version notes
-- [Docker Compose File](../docker-compose.yml) — Canonical deployment definition
-- [Reverse Proxy Config](../deploy/nginx/default.conf) — Example nginx configuration
+- [Ana README](../README.md)
+- [Changelog](../CHANGELOG.md)
+- [Canonical Compose](../docker-compose.yml)
+- [Nginx yapılandırması](../deploy/nginx/default.conf)
