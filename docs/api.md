@@ -439,6 +439,7 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
         "pkcs11Module": { "state": "Loaded", "failureCode": "", "reason": "" },
         "token": { "state": "TokenPresent", "label": "Example EV Code Signing Token", "serialNumber": "0123456789ABCDEF", "reason": "" },
         "signingReadiness": { "state": "Ready", "reasonCode": "", "reason": "" },
+        "checkedAtUtc": "2026-06-15T10:29:59.0000000+00:00",
         "lockedInstanceCount": 0,
         "jsignAvailable": true,
         "verificationAvailable": true
@@ -496,6 +497,7 @@ Anonim (Mod 1) yanıt yalnız `status` ve `checkedAt` içerir.
 | `components[].data.timestampReachable` | bool | **token-health** — timestamp authority erişilebilir mi |
 | `components[].data.timestampUrl` | string | **token-health** — yapılandırılmış timestamp authority URL'i |
 | `components[].data.pkcs11ModulePath` | string | **token-health** — kayıtlı token'ın PKCS#11 modül yolu (boş olabilir) |
+| `components[].data.checkedAtUtc` | string | **token-health** — Worker'ın token durumunu topladığı ISO 8601 UTC zaman damgası; üst düzey `checkedAt` ise Web health snapshot zamanıdır |
 | `components[].data.lockedInstanceCount` | number | **token-health** — kilitli anahtar erişim örneği sayısı |
 | `components[].data.jsignAvailable` | bool | **token-health** — Jsign aracı mevcut mu |
 | `components[].data.verificationAvailable` | bool | **token-health** — doğrulama aracı mevcut mu |
@@ -682,7 +684,7 @@ biçimini izler:
 }
 ```
 
-## Generic CI entegrasyon örneği
+## Genel CI entegrasyon örneği
 
 ```yaml
 # Generic CI pipeline adımı — kendi CI sisteminize uyarlayın

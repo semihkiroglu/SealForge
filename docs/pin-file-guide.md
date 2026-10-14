@@ -2,7 +2,7 @@
 
 PIN'in tek provisioning yolu browser WebCrypto → şifreli zarf → Worker encrypted store → kısa ömürlü RAM lease'idir. Düz metin PIN dosyası, `secrets/` PIN mount'u veya geliştirme fallback'i yoktur. `token_pin` yalnız Worker içindeki mantıksal secret adıdır; kalıcı plaintext dosya değildir.
 
-## Provisioning
+## PIN sağlama
 
 1. Admin → Tokens'a HTTPS üzerinden girin. Add Token wizard'ında fiziksel kimliği seçin; PIN isteyen veya public sertifika göstermeyen token da seçilebilir.
 2. PIN'i yalnız tarayıcıdaki password input'una girin. Input Blazor/.NET modeline bağlı değildir.
@@ -34,7 +34,7 @@ Başarısız native PIN oturumu stored blob'u native session gate bırakılmadan
 
 Signing/permission validation hatası token-kapsamlı soft-lock ve audit yolunu kullanır; hardware token'ı sıfırlamaz. `PIN_REQUIRED_REENTRY` durumunda Admin → Tokens detay modalından PIN yeniden provision edilir. Soft-lock için fresh MFA ve açık onay ifadesiyle re-enable gerekir. Eski registration'ın kilidi yeni token kimliğine aktarılmaz.
 
-## PC/SC restart
+## PC/SC yeniden başlatma
 
 USB hotplug, tam bir çalışan pcscd sidecar'ını sınırlı süreli helper ile doğrudan restart eder; Worker'a dokunmaz. Ardından bounded active reachability probe çalışır. Helper başarısızlığı `failed`/`timeout`, başarı `verified` sonucu verir.
 

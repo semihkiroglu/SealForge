@@ -59,7 +59,7 @@
 - **Admin Tokens polish**: Simplified header and empty-state copy, single persistent Add Token button in the page header (removed the duplicate from the empty-state card), and the Add Token wizard now opens as a modal overlay (MudOverlay) instead of an inline page section.
 - **Admin Tokens redesign**: The configured token now renders as a Users-style non-dense table; Details opens a MudOverlay with General, Key access, and Actions tabs while preserving MFA gates, encrypted PIN provisioning, re-enable auditing, selection removal, and worker PIN zeroization.
 - **Admin Tokens bUnit tests**: Added 6 new bUnit contract tests for the redesigned table + modal tabs (table row, empty state, Details modal, Key access locked states, Actions two-step remove, PIN/Key access chip status precedence). Existing wizard, health card, and worker program tests unchanged.
-- **Test suite cleanup Phase 1+2**: Removed ~23 archaeology tests and merged ~10 redundant tests into 3 consolidated tests per audit report `docs/test-audit-report.md`. Net test count ~1415 (was ~1438). No behavioral impact.
+- **Test suite cleanup Phase 1+2**: Removed ~23 archaeology tests and merged ~10 redundant tests into 3 consolidated tests per audit report `docs/test-audit-report.md`. Runtime behavior unchanged; current test totals come from the actual verification output, not this historical cleanup note.
 - **Test suite cleanup Phase 4**: Refactored ~34 compose/Dockerfile/doc string-scan tests to structured parsing (YAML deserialization via YamlDotNet for compose files, structural Dockerfile ARG extraction, markdown section parsing for doc tests). Removed manual line-scanning helpers (`GetWebSection`, `GetProdWebSection`). All assertions preserved; probe method changed from raw `string.Contains` to type-safe structural queries.
 - **Test suite cleanup Phase 3**: Replaced the targeted UI source scans in layout, hardware-token, admin-management, and admin-jobs contract tests with bUnit render and interaction coverage. Shared MudBlazor/auth/database test doubles now exercise rendered navigation, wizard, dialog, form, and authorization behavior; critical endpoint and routing guards remain intentionally structural.
 
@@ -93,7 +93,7 @@
 ### Documentation
 - **Admin recovery docs hash wording corrected**: `docs/operations.md` no longer claims raw SHA-256 for password reset code hashing. The docs now correctly reference ASP.NET Core `PasswordHasher` (cryptographic hash with per-entry salt).
 - **Known V1 limitations** centralized in `README.md`.
-- **CHANGELOG, PIN File Guide, and Trust Store Guide** added to README documentation index.
+- **Documentation index**: README links to CHANGELOG, the encrypted PIN lifecycle guide, and the CA trust-store guide.
 - **Quick Start**: automatic secret bootstrap, UI-only runtime settings, authenticated all-certificate inventory, explicit permissions and incompatible-installation upgrade instructions.
 
 ## v1.0.0-beta.3 (2026-06-18)
