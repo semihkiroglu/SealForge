@@ -1,358 +1,368 @@
-# SealForge — Kendi Sunucunuzda Kod İmzalama Altyapısı
+# SealForge — Self-Hosted Code Signing Infrastructure
 
-**SealForge**, PKCS#11 çevresinde kurulmuş açık kaynak, kendi sunucunuzda çalışan bir kod
-imzalama platformudur. Operatörün sağladığı kriptografik aygıt ve modüllerle
-yazılım artifact'larını imzalamak için merkezi, kontrollü ve audit'lenebilir
-bir iş akışı sunar.
+**SealForge** is an open-source, self-hosted code signing platform built around
+PKCS#11. It provides a centralized, controlled, and auditable workflow for
+signing software artifacts with operator-supplied cryptographic devices and
+modules.
 
-SealForge vendor-bağımsız PKCS#11 provider'larla çalışır: USB güvenlik
-token'ları, akıllı kartlar, donanım güvenlik modülleri (HSM) ve yazılım tabanlı
-PKCS#11 uygulamaları. Özel anahtarlar yapılandırılmış token veya provider
-içinde kalır; SealForge erişim kontrolünü, imzalama isteklerini, yürütmeyi,
-timestamp'lamayı, doğrulamayı ve audit kayıtlarını yönetir.
+SealForge works with vendor-agnostic PKCS#11 providers: USB security tokens,
+smart cards, hardware security modules (HSMs), and software-based PKCS#11
+implementations. Private keys stay inside the configured token or provider;
+SealForge manages access control, signing requests, execution, timestamping,
+verification, and audit records.
 
-## Özellikler
+## Features
 
-* **PKCS#11 tabanlı imzalama** — USB güvenlik token'ları, akıllı kartlar,
-  HSM'ler veya yazılım tabanlı PKCS#11 provider'ları kullanın; özel anahtar
-  malzemesi açığa çıkmaz.
-* **Merkezi yetkilendirme** — hangi kullanıcı ve API Client'ın hangi kayıtlı
-  sertifikayı kullanabileceğini **Signing Permissions** ile kontrol edin.
-* **REST API** — imzalama işi gönderin, durumunu izleyin ve doğrulanmış
-  imzalı artifact'ı indirin.
-* **Yönetim arayüzü** — kullanıcıları, API client'ları, signing
-  permission'ları, kimlik doğrulama politikalarını, token sağlığını, işleri ve
-  audit kayıtlarını yönetin.
-* **İzole imzalama worker'ı** — imzalama ve imza doğrulamasını ayrı bir worker
-  sürecinde Jsign üzerinden yürütün.
-* **Timestamp ve doğrulama** — imzalı artifact'ları timestamp'layın ve
-  indirmeye sunmadan önce imzaları doğrulayın.
-* **Audit'lenebilir işlemler** — imzalama etkinliğini ve güvenlikle ilgili
-  yönetim işlemlerini izlenebilirlik için kaydedin.
-* **Docker Compose deployment** — reverse proxy, web uygulaması, imzalama
-  worker'ı ve PostgreSQL veritabanını kendi kendine yeten bir deployment
-  olarak çalıştırın.
+* **PKCS#11-based signing** — use USB security tokens, smart cards, HSMs, or
+  software-based PKCS#11 providers; private key material is never exposed.
+* **Centralized authorization** — control which user or API client may use
+  which registered certificate through **Signing Permissions**.
+* **REST API** — submit signing jobs, track their status, and download the
+  verified signed artifact.
+* **Admin UI** — manage users, API clients, signing permissions,
+  authentication policies, token health, jobs, and audit records.
+* **Isolated signing worker** — perform signing and signature verification in
+  a separate worker process through Jsign.
+* **Timestamping and verification** — timestamp signed artifacts and verify
+  signatures before offering them for download.
+* **Auditable operations** — record signing activity and security-relevant
+  administrative operations for traceability.
+* **Docker Compose deployment** — run the reverse proxy, web application,
+  signing worker, and PostgreSQL database as a self-contained deployment.
 
-## Nasıl çalışır
+## How it works
 
-1. Bir kullanıcı veya API Client imzalanacak artifact'ı gönderir.
-2. SealForge kimlik doğrulamayı, yetkiyi ve açıkça seçilen signing
-   permission'ı değerlendirir.
-3. İmzalama worker'ı işlemi yapılandırılmış PKCS#11 provider üzerinden
-   gerçekleştirir.
-4. İmzalı artifact timestamp'lanır ve imzası doğrulanır.
-5. Doğrulanmış artifact indirmeye sunulur.
-6. İlgili etkinlik audit izine kaydedilir.
+1. A user or API client submits the artifact to be signed.
+2. SealForge evaluates authentication, authorization, and the explicitly
+   selected signing permission.
+3. The signing worker performs the operation through the configured PKCS#11
+   provider.
+4. The signed artifact is timestamped and its signature is verified.
+5. The verified artifact is offered for download.
+6. The related activity is recorded in the audit trail.
 
 ```text
-Kullanıcı / CI / API Client
+User / CI / API Client
           │
           ▼
       SealForge
- Kimlik doğrulama · Yetki · Audit
+ Authentication · Authorization · Audit
           │
           ▼
-    İmzalama Worker’ı
+    Signing Worker
           │
           ▼
  PKCS#11 Token / HSM
           │
           ▼
- Timestamp · Doğrulama · İndirme
+ Timestamp · Verification · Download
 ```
 
-## Dağıtım
+## Deployment
 
-SealForge, kontrol ettiğiniz altyapıda çalışacak şekilde tasarlanmıştır.
-Standart bir deployment şunlardan oluşur:
+SealForge is designed to run on infrastructure you control. A standard
+deployment consists of:
 
 * Reverse proxy
-* SealForge web uygulaması ve REST API
-* Ayrı imzalama worker'ı
-* PostgreSQL veritabanı
-* Operatörün sağladığı PKCS#11 aygıtı veya modülü
+* SealForge web application and REST API
+* A separate signing worker
+* PostgreSQL database
+* Operator-supplied PKCS#11 device or module
 
-İmzalama aygıtı ve özel anahtarları operatörün kontrolünde kalır. SealForge,
-yapılandırılmış PKCS#11 provider dışında imzalama özel anahtarı üretmez,
-dışa aktarmaz veya saklamaz.
+The signing device and private keys remain under the operator's control.
+SealForge does not generate, export, or store signing private keys outside
+the configured PKCS#11 provider.
 
-> **Platform desteği:** SealForge **Linux Docker Engine** üzerinde çalışır
-> (x86_64 veya arm64 host — worker imajı ve operatörün sağladığı PKCS#11
-> modülü host mimarisiyle eşleşmelidir). Fiziksel USB token hotplug, systemd
-> ve udev bulunan bir Linux host gerektirir. Bkz.
-> [Docker Compose dağıtımı](docs/deployment-docker-compose.md).
+> **Platform support:** SealForge runs on the **Linux Docker Engine**
+> (x86_64 or arm64 host — the worker image and the operator-supplied PKCS#11
+> module must match the host architecture). Physical USB token hotplug
+> requires a Linux host with systemd and udev. See
+> [Docker Compose deployment](docs/deployment-docker-compose.md).
 
 ---
 
-## Hızlı başlangıç
+## Quick start
 
-SealForge imzalı-release deployment modeli kullanır. Installer, release
-asset'lerini GitHub Releases'ten çözer (public release'ler için token
-gerekmez; `GITHUB_TOKEN` yalnız private fork/aynalar için ayarlanır),
-tarball'ı indirmeden önce `install-manifest.sha256`'nın minisign imzasını,
-sonra tarball'ı ve manifest'teki her regular dosyayı doğrular. Doğrulanmış
-bundle root sahipli, grup-yazılamaz bir yola terfi ettirilir: varsayılan
-olarak `/opt/sealforge/releases/<tarball-sha256>`. Release modunda geçerli
-çalışma dizinindeki hiçbir dosyaya güvenilmez.
+SealForge uses a signed-release deployment model. The installer resolves
+release assets from GitHub Releases (no token is required for public
+releases; `GITHUB_TOKEN` is only set for private forks/mirrors), verifies the
+minisign signature of `install-manifest.sha256` before downloading the
+tarball, then verifies the tarball and every regular file listed in the
+manifest. The verified bundle is promoted to a root-owned,
+group-non-writable path: by default
+`/opt/sealforge/releases/<tarball-sha256>`. In release mode, no file in the
+current working directory is trusted.
 
-### Kurulum betiğini doğrulama
+### Verifying the install script
 
-Kurulum betiğinin SHA-256 değerini indirme kanalından bağımsız, korumalı
-sürüm kaydından alın. Betiği doğrudan indirme akışından çalıştırmayın:
+Obtain the install script's SHA-256 value from the protected release
+register, independent of the download channel. Do not run the script
+directly from the download stream:
 
 ```bash
-EXPECTED_INSTALL_SHA256='<korumalı sürüm kaydındaki install.sh SHA-256 değeri>'
+EXPECTED_INSTALL_SHA256='<install.sh SHA-256 value from the protected release register>'
 curl -fsSL -o install.sh https://github.com/semihkiroglu/SealForge/releases/latest/download/install.sh
 printf '%s  %s\n' "$EXPECTED_INSTALL_SHA256" install.sh | sha256sum --check --strict && bash ./install.sh
 ```
 
-Hash eşleşmezse betiği çalıştırmayın. Otomasyonda aynı doğrulama kapısını
-koruyup son komutu `bash ./install.sh --yes` kullanın; USB desteği varsayılan
-kapalıdır. İndirilen dosyanın hash'ini yine aynı indirme kanalından kopyalamak
-bağımsız doğrulama değildir. Ayrıntılar: [başlangıç güveni](docs/release-signing.md).
+If the hash does not match, do not run the script. In automation, keep the
+same verification gate and use `bash ./install.sh --yes` as the final
+command; USB support is disabled by default. Copying the downloaded file's
+hash from the same download channel is not independent verification.
+Details: [bootstrap trust](docs/release-signing.md).
 
-Yerel kaynak kurulumu yalnız geliştirme içindir; temiz çalışma ağacı, beklenen
-`origin` ve açık commit kimliği gerektirir:
+Local source installation is for development only; it requires a clean
+working tree, the expected `origin`, and an explicit commit identity:
 
 ```bash
 COMMIT_SHA="$(git -C /path/to/cloned/repo rev-parse HEAD)"
 bash ./install.sh --local /path/to/cloned/repo --expected-commit "$COMMIT_SHA"
 ```
 
-Installer şunları yapar:
+The installer:
 
-- GitHub Release asset'lerini resmî release URL'leri üzerinden indirir (raw
-  `raw.githubusercontent.com` fallback'i yok; public release'ler token istemez)
-- Tarball indirmeden önce manifest'in minisign doğrulamasını yapar
-- Tarball ve tüm regular dosya kümesi için SHA-256 doğrulaması yapar
-- Tar çıkarmadan önce yol/link/aygıt girdilerini reddeder
-- Root sahipli, değiştirilemez release girdileriyle `/opt/sealforge/releases/<sha256>` içine terfi ettirir
-- Ön kontroller (Docker, Linux, mimari, Compose)
-- `.env.example` → `.env` serileştirmesi ve etkin Compose doğrulaması
-- Etkileşimli USB hotplug zinciri kurulumu (udev + systemd + helper)
-- Docker Compose başlatması (`--project-directory` + sabitlenmiş proje adı)
-- Root sahipli `/etc/sealforge/install-state` metadata'sı (mode 0644; sır yok)
-- Sağlık doğrulaması (fail-closed; atlamak için `--allow-unhealthy`)
+- Downloads GitHub Release assets through the official release URLs (no raw
+  `raw.githubusercontent.com` fallback; public releases require no token)
+- Performs the manifest's minisign verification before downloading the tarball
+- Performs SHA-256 verification of the tarball and the full set of regular files
+- Rejects path/link/device entries before extracting the tar
+- Promotes into `/opt/sealforge/releases/<sha256>` with root-owned, immutable release entries
+- Preflight checks (Docker, Linux, architecture, Compose)
+- `.env.example` → `.env` serialization and effective Compose validation
+- Interactive USB hotplug chain setup (udev + systemd + helper)
+- Docker Compose startup (`--project-directory` + pinned project name)
+- Root-owned `/etc/sealforge/install-state` metadata (mode 0644; no secrets)
+- Health verification (fail-closed; `--allow-unhealthy` to skip)
 
-Installer hiçbir PIN, parola veya GitHub token'ı toplamaz ve diske yazmaz.
-`INTERNAL_API_SECRET` ile SecretProtector anahtarı, ilk açılışta one-shot
-`sealforge-secret-init` servisi tarafından otomatik provision edilir.
+The installer never collects or writes any PIN, password, or GitHub token to
+disk. `INTERNAL_API_SECRET` and the SecretProtector key are automatically
+provisioned on first start by the one-shot `sealforge-secret-init` service.
 
-### Kaldırma
+### Uninstall
 
-Uninstaller, root sahipli durum dosyasını okur ve yalnızca onun doğrulanmış,
-SHA-pinli release kökünü kullanır. Geçerli çalışma dizinine güvenmez ve
-değiştirilmiş bir hotplug installer'ı çalıştırmaz.
+The uninstaller reads the root-owned state file and uses only its verified,
+SHA-pinned release root. It does not trust the current working directory and
+will not run a modified hotplug installer.
 
-Kaldırma betiğini de çalıştırmadan önce bağımsız sürüm kaydına göre doğrulayın:
+Verify the uninstall script against the independent release register before
+running it as well:
 
 ```bash
-EXPECTED_UNINSTALL_SHA256='<korumalı sürüm kaydındaki uninstall.sh SHA-256 değeri>'
+EXPECTED_UNINSTALL_SHA256='<uninstall.sh SHA-256 value from the protected release register>'
 curl -fsSL -o uninstall.sh https://github.com/semihkiroglu/SealForge/releases/latest/download/uninstall.sh
 printf '%s  %s\n' "$EXPECTED_UNINSTALL_SHA256" uninstall.sh | sha256sum --check --strict && bash ./uninstall.sh
 ```
 
-Hash eşleşmediyse aşağıdaki komutları da çalıştırmayın. Aynı doğrulanmış
-kaldırma betiğiyle isteğe bağlı işlemler:
+If the hash does not match, do not run the commands below either. Optional
+operations with the same verified uninstall script:
 
 ```bash
-# Varsayılan olarak root sahipli deployment .env yedeği release kökü dışında
-# /etc/sealforge/env-backups/<artifact-sha256>.env.bak altında tutulur.
-# Bu yedeği yalnızca artık gerekmediğinde açıkça silin:
+# By default, the root-owned deployment .env backup is kept outside the
+# release root under /etc/sealforge/env-backups/<artifact-sha256>.env.bak.
+# Delete this backup explicitly only when it is no longer needed:
 bash ./uninstall.sh --remove-env-bak
 
-# Tüm veri volume'lerini kaldır (yıkıcı; --yes yoksa onay ister):
+# Remove all data volumes (destructive; prompts for confirmation unless --yes):
 bash ./uninstall.sh --remove-all-data
 ```
 
-### Manuel (adım adım)
+### Manual (step by step)
 
-> **Otomatik uygulama sırları:** `INTERNAL_API_SECRET` (Web→Worker iç API'si)
-> ve SecretProtector anahtarı ilk açılışta `sealforge-secret-init` tarafından
-> sağlanır. Veritabanı bağlantısı, HTTPS sertifikası ve host yolları gibi altyapı
-> girdilerini dağıtım rehberine göre ayarlayın; token ve diğer arayüz ayarları
-> yalnız PostgreSQL'den okunur. Aşağıdaki komutlar kaynakla yerel geliştirme içindir;
-> üretimde korumalı sürüm kaydındaki digest ile sabitlenmiş imajları kullanın.
+> **Automatic application secrets:** `INTERNAL_API_SECRET` (Web→Worker
+> internal API) and the SecretProtector key are provisioned on first start
+> by `sealforge-secret-init`. Configure infrastructure inputs such as the
+> database connection, HTTPS certificate, and host paths according to the
+> deployment guide; the token and other UI settings are read only from
+> PostgreSQL. The commands below are for local development from source; in
+> production, use the digest-pinned images from the protected release
+> register.
 
 ```bash
-# 1. Ortamı hazırlayın
+# 1. Prepare the environment
 install -m 600 .env.example .env
-# 2. .env yalnızca host'a özel yollar için düzenlenir:
-#    PKCS11_DIR=./pkcs11        (satıcı modülü kullanılacaksa; read-only mount)
-# Token modül listesi, slot/sertifika seçimi, timestamp URL ve PIN Admin
-# arayüzünden yönetilir (Admin → Settings → Signing ve Admin → Tokens).
-# PKCS#11 modül/slot/sertifika ve timestamp environment override'ları kaldırıldı.
+# 2. .env is edited only for host-specific paths:
+#    PKCS11_DIR=./pkcs11        (if a vendor module is used; read-only mount)
+# The token module list, slot/certificate selection, and timestamp URL are
+# managed from the Admin UI (Admin → Settings → Signing and Admin → Tokens).
+# PKCS#11 module/slot/certificate and timestamp environment overrides have been removed.
 
-# 3. Yerel kaynak imajlarıyla başlatın:
+# 3. Start with local source images:
 docker compose -f docker-compose.yml up -d --build
 
-# 4. Doğrulayın
+# 4. Verify
 docker compose ps
 curl --cacert /path/to/https-ca.pem https://localhost/health
 
-# 5. İlk kurulum: başlangıç kurulum kodu Web loglarına bir kez basılır:
+# 5. First setup: the initial setup code is printed once to the Web logs:
 docker compose logs sealforge-web
 ```
 
-HTTPS adresi sertifika adıyla eşleşmelidir; `--cacert` yolunu güvenilen CA'nızla
-doldurun. SoftHSM test kurulumu için [yerel geliştirme rehberini](docs/development.md)
-ve [test doğrulamasını](docs/testing.md) izleyin. Host'ta üretilen SoftHSM
-fixture'ı tek başına container içinde kullanılabilir bir token kurulumu değildir.
+The HTTPS address must match the certificate name; fill the `--cacert` path
+with your trusted CA. For a SoftHSM test setup, follow the
+[local development guide](docs/development.md) and
+[test verification](docs/testing.md). A SoftHSM fixture generated on the
+host is not by itself a usable token setup inside the container.
 
-> **Not:** PIN hiçbir zaman düz metin dosya olarak saklanmaz. Yönetici PIN'i
-> Admin → Tokens sayfasında bir kez girer; WebCrypto, PIN'i herhangi bir
-> sunucu isteğinden önce worker'ın RSA açık anahtarıyla şifreler. Worker,
-> Jsign/PKCS#11 için `/dev/shm` altında kısa ömürlü, yalnız owner erişimli bir
-> lease oluşturur ve kullanım sonrası siler.
+> **Note:** The PIN is never stored as a plaintext file. The administrator
+> enters the PIN once on the Admin → Tokens page; WebCrypto encrypts it with
+> the worker's RSA public key before any server request. For Jsign/PKCS#11,
+> the worker creates a short-lived, owner-only lease under `/dev/shm` and
+> deletes it after use.
 
 ---
 
-## Donanım token ile imzalama
+## Signing with a hardware token
 
-Donanım token ile imzalama, SealForge'un birincil production yoludur.
-Fiziksel USB token'da `docker-compose.usb.yml` kullanılır; root olmayan
-imzalama worker'ı hiçbir zaman ayrıcalıklı değildir ve aygıt mount'u almaz.
-Ağdan izole, ayrı bir `sealforge-pcscd` sidecar'ı USB character device'larını
-(Linux major 189) alır ve worker'a yalnızca Unix socket'ini sunar.
+Hardware-token signing is SealForge's primary production path. For a
+physical USB token, `docker-compose.usb.yml` is used; the non-root signing
+worker is never privileged and receives no device mount. A network-isolated,
+separate `sealforge-pcscd` sidecar receives the USB character devices
+(Linux major 189) and exposes only its Unix socket to the worker.
 
-Aşağıdaki kaynak imajı komutu yerel doğrulama içindir. Üretimde [dağıtım
-rehberindeki](docs/deployment-docker-compose.md) production override ve imaj
-digest kontrolünü kullanın.
+The source-image command below is for local verification. In production, use
+the production override and image digest checks from the
+[deployment guide](docs/deployment-docker-compose.md).
 
 ```bash
 # Linux
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
 
-# Token algılama ve hardening smoke testi (PIN istemez)
+# Token detection and hardening smoke test (does not require a PIN)
 bash tests/ci/smoke-test-usb-token.sh
 ```
 
-Çalışan bir deployment'a karşı, gerçek permission-yetkili API → Worker
-zincirini uçtan uca test eden (imzalama, zorunlu timestamp ve bağımsız
-`osslsigncode` doğrulaması) owner tarafından çalıştırılan test için
-`tests/ci/smoke-test-physical-token.sh` kullanılır — bkz.
-[Fiziksel token uçtan uca testi](docs/physical-token-smoke-test.md). Script
-stack'i başlatmaz/kapatmaz ve PIN kullanmaz.
+For an owner-run test that exercises the real permission-authorized API →
+Worker chain end to end against a running deployment (signing, mandatory
+timestamp, and independent `osslsigncode` verification), use
+`tests/ci/smoke-test-physical-token.sh` — see the
+[Physical token end-to-end test](docs/physical-token-smoke-test.md). The
+script does not start or stop the stack and does not use a PIN.
 
-Linux host hazırlığı, production override sırası, hotplug davranışı ve sorun
-giderme için
-[Fiziksel USB token passthrough](docs/deployment-docker-compose.md#fiziksel-usb-token-passthrough).
+For Linux host preparation, production override ordering, hotplug behavior,
+and troubleshooting, see
+[Physical USB token passthrough](docs/deployment-docker-compose.md#physical-usb-token-passthrough).
 
-### PKCS#11 modülü (satıcı tarafından sağlanır)
+### PKCS#11 module (vendor-supplied)
 
-SealForge **PKCS#11-agnostiktir** — hiçbir satıcı modülü paketlenmez,
-adlandırılmaz veya onaylanmaz. Worker imajı OpenSC'yi (`opensc-pkcs11.so`)
-**keşif modülü** olarak içerir; kaydedilecek token kimliği Admin → Tokens
-arayüzünde seçilir. Fiziksel token uyumluluğu ayrıca doğrulanmalıdır. Satıcı modülü kullanmak için Linux `.so` dosyasını
-`./pkcs11/` altına koyun (worker'a `/usr/lib/pkcs11` olarak **read-only** mount
-edilir) ve container içindeki tam yolu (örn.
-`/usr/lib/pkcs11/<satici-modulu>.so`) Admin → Settings → Signing bölümündeki
-**pkcs11.modules** ayarına ekleyin. Admin → Tokens bu modülleri OpenSC ile
-birlikte tarar ve kaydedilen token'ın modül/slot/seri/üretici kimliğini,
-kaynak kütüphaneyi ve okunabilir bütün sertifikaların tam envanterini
-veritabanına yazar. Modül, slot, sertifika ve timestamp URL için environment
-override **yoktur**; bu ayarlar PostgreSQL'deki runtime configuration
-kayıtlarıdır (`pkcs11.modules`, `signing.timestamp_url`).
+SealForge is **PKCS#11-agnostic** — no vendor module is bundled, named, or
+endorsed. The worker image includes OpenSC (`opensc-pkcs11.so`) as a
+**discovery module**; the token identity to be registered is selected in the
+Admin → Tokens interface. Physical token compatibility must be verified
+separately. To use a vendor module, place the Linux `.so` file under
+`./pkcs11/` (mounted into the worker at `/usr/lib/pkcs11` as **read-only**)
+and add its full path inside the container (e.g.
+`/usr/lib/pkcs11/<vendor-module>.so`) to the **pkcs11.modules** setting under
+Admin → Settings → Signing. Admin → Tokens scans these modules together with
+OpenSC and writes the registered token's module/slot/serial/manufacturer
+identity, the source library, and the complete inventory of all readable
+certificates into the database. There are **no** environment overrides for
+module, slot, certificate, or timestamp URL; these settings are runtime
+configuration records in PostgreSQL (`pkcs11.modules`,
+`signing.timestamp_url`).
 
-- **Doğrulama:** SoftHSM otomatik testlerde kullanılan yazılım token'ıdır;
-  fiziksel donanımın çalıştığını kanıtlamaz. Satıcı modülü ve donanım
-  uyumluluğunu [fiziksel uçtan uca prosedür](docs/physical-token-smoke-test.md)
-  ile, çalışan API → Worker → token zincirinde doğrulayın.
-- **Açık kaynak seçenek:** [OpenSC](https://github.com/OpenSC/OpenSC) birçok
-  akıllı kart ve USB token'ı destekleyen `opensc-pkcs11.so` modülünü sağlar.
-  Worker imajı `opensc-pkcs11` paketini zaten içerir — varsayılan OpenSC için
-  hiçbir ek ayar gerekmez. Üçüncü taraf modüller ve satıcıları için
-  **sorumluluk kabul edilmez**; bağlantı yalnızca kolaylık amacıyla verilir.
-- **Ticari middleware:** uyumluluk operatörün sağladığı modüle bağlıdır;
-  SealForge hiçbir satıcı modülünü paketlemez, adlandırmaz veya onaylamaz.
+- **Verification:** SoftHSM is the software token used in automated tests; it
+  does not prove that physical hardware works. Verify vendor module and
+  hardware compatibility with the
+  [physical end-to-end procedure](docs/physical-token-smoke-test.md), in a
+  running API → Worker → token chain.
+- **Open-source option:** [OpenSC](https://github.com/OpenSC/OpenSC) provides
+  the `opensc-pkcs11.so` module, which supports many smart cards and USB
+  tokens. The worker image already includes the `opensc-pkcs11` package — no
+  extra configuration is needed for the default OpenSC setup. For third-party
+  modules and their vendors, **no responsibility is accepted**; the link is
+  provided for convenience only.
+- **Commercial middleware:** compatibility depends on the operator-supplied
+  module; SealForge does not bundle, name, or endorse any vendor module.
 
-> **Modül mimarisi:** operatör modülü bir Linux paylaşımlı kütüphanesi olmalıdır
-> (`.so`, Windows `.dll` değil) ve **Docker Engine mimarisiyle** eşleşmelidir
-> (x86_64 host → x86_64 `.so`; arm64 host → arm64 `.so`). Varsayılan OpenSC
-> modülü imajla birlikte geldiği için mimarisi her zaman uyumludur. Uyumsuz
-> modül, Health sayfasında nedeniyle birlikte modül yükleme hatası olarak
-> gösterilir (örn. *wrong architecture*, *not a valid shared library*) — token
-> kartı ayrıntılarına bakın.
-
----
-
-## Dokümantasyon
-
-- [Mimari](docs/architecture.md)
-- [Güvenlik modeli](docs/security-model.md)
-- [Docker Compose dağıtımı](docs/deployment-docker-compose.md)
-- [API referansı](docs/api.md)
-- [Signing Permissions tasarımı ve sözleşmesi](docs/signing-permissions-design.md)
-- [Signing Permissions yükseltme rehberi](docs/signing-permissions-upgrade.md)
-- [Operasyon rehberi](docs/operations.md)
-- [Yerel geliştirme ve hata ayıklama](docs/development.md)
-- [PIN koruma ve yaşam döngüsü](docs/pin-file-guide.md)
-- [CA güven deposu](docs/trust-store-guide.md)
-- [Fiziksel token uçtan uca testi](docs/physical-token-smoke-test.md)
-- [Sürüm imzalama ve başlangıç güveni](docs/release-signing.md)
-- [Değişiklik günlüğü](CHANGELOG.md)
+> **Module architecture:** the operator module must be a Linux shared library
+> (`.so`, not a Windows `.dll`) and must match the **Docker Engine
+> architecture** (x86_64 host → x86_64 `.so`; arm64 host → arm64 `.so`). The
+> default OpenSC module ships with the image, so its architecture always
+> matches. An incompatible module is shown on the Health page as a module
+> load failure together with its cause (e.g. *wrong architecture*, *not a
+> valid shared library*) — see the token card details.
 
 ---
 
-## Güncel kapsam
+## Documentation
 
-| Alan | Yetenek |
-|------|-----------|
-| Artifact tipleri | `.exe` `.dll` `.msi` `.nupkg` |
-| İmzalama aracı | Jsign (worker imajında paketli) |
-| Anahtar erişimi | Kayıtlı PKCS#11 token + sertifika kullanma permission'ı (ENV'den seçilmez) |
-| Deployment | Docker Compose (4 uzun ömürlü servis + one-shot CA init; fiziksel USB erişimi için ayrı pcscd sidecar) |
-| API | Submit → durum yokla → indir (yalnız asenkron) |
-| Auth | Parola + TOTP MFA, LDAP realm'leri, API anahtarları (scope'lu) |
-| Admin UI | Kullanıcılar, MFA reset, LDAP realm'leri, API client'ları, Signing Permissions, işler, audit, Tokens, health, Settings |
-
-### Güncel sınırlar
-
-SealForge **tek-worker, tek-host**'tur ve kapsamı bilinçli olarak dar tutar:
-
-| Alan | Sınır |
-|------|-----------|
-| Zararlı yazılım taraması | Yalnız `NoOpScanner` placeholder'ı — gerçek AV entegrasyonu yok |
-| Worker | Tek worker; çoklu worker orkestrasyonu yok |
-| Depolama | Yalnız lokal dosya sistemi — S3/Azure Blob yok |
-| TLS | Container'lar arasında mTLS yok |
-| MFA | Yalnız TOTP — FIDO2/WebAuthn/passkey yok |
-| Token'lar | Tek etkin fiziksel token; token başına çoklu sertifika ve permission desteklenir, çoklu token V2 kapsamındadır |
-| NuGet | `.nupkg` içeriği için çıkarma/iç imzalama/yeniden paketleme yok |
-| CI eklentileri | Jenkins/GitLab/TeamCity'ye özel uç veya eklenti yok |
-| SignTool | Microsoft SignTool dahil değil (Windows-only araç; worker Linux) |
-
-### Planlanan
-
-| Alan | Yön |
-|------|-----------|
-| Zararlı yazılım taraması | Mevcut scanner arayüzü arkasında gerçek AV entegrasyonu |
-| Depolama | S3/Azure Blob artifact arka uçları |
-| Auth | FIDO2/WebAuthn/passkey desteği |
-| Token'lar | Çoklu token ve token başına çoklu anahtar |
+- [Architecture](docs/architecture.md)
+- [Security model](docs/security-model.md)
+- [Docker Compose deployment](docs/deployment-docker-compose.md)
+- [API reference](docs/api.md)
+- [Signing Permissions design and contract](docs/signing-permissions-design.md)
+- [Signing Permissions upgrade guide](docs/signing-permissions-upgrade.md)
+- [Operations guide](docs/operations.md)
+- [Local development and debugging](docs/development.md)
+- [PIN protection and lifecycle](docs/pin-file-guide.md)
+- [CA trust store](docs/trust-store-guide.md)
+- [Physical token end-to-end test](docs/physical-token-smoke-test.md)
+- [Release signing and bootstrap trust](docs/release-signing.md)
+- [Changelog](CHANGELOG.md)
 
 ---
 
-## Güvenlik sınırları
+## Current scope
 
-| Bileşen | Erişir | Erişmemeli |
-|-----------|----------|----------------|
-| `nginx` | HTTPS sonlandırma, yönlendirme | Token, PIN, PKCS#11, Jsign |
+| Area | Capability |
+|------|-----------|
+| Artifact types | `.exe` `.dll` `.msi` `.nupkg` |
+| Signing tool | Jsign (bundled in the worker image) |
+| Key access | Registered PKCS#11 token + certificate-use permission (not selected from ENV) |
+| Deployment | Docker Compose (4 long-running services + one-shot CA init; separate pcscd sidecar for physical USB access) |
+| API | Submit → poll status → download (asynchronous only) |
+| Auth | Password + TOTP MFA, LDAP realms, API keys (scoped) |
+| Admin UI | Users, MFA reset, LDAP realms, API clients, Signing Permissions, jobs, audit, Tokens, health, Settings |
+
+### Current limitations
+
+SealForge is **single-worker, single-host** and deliberately keeps its scope
+narrow:
+
+| Area | Limitation |
+|------|-----------|
+| Malware scanning | Only the `NoOpScanner` placeholder — no real AV integration |
+| Worker | Single worker; no multi-worker orchestration |
+| Storage | Local filesystem only — no S3/Azure Blob |
+| TLS | No mTLS between containers |
+| MFA | TOTP only — no FIDO2/WebAuthn/passkey |
+| Tokens | Single active physical token; multiple certificates and permissions per token are supported; multiple tokens are in V2 scope |
+| NuGet | No extraction, inner signing, or repackaging for `.nupkg` contents |
+| CI plugins | No Jenkins/GitLab/TeamCity-specific endpoints or plugins |
+| SignTool | Microsoft SignTool not included (Windows-only tool; the worker runs Linux) |
+
+### Planned
+
+| Area | Direction |
+|------|-----------|
+| Malware scanning | Real AV integration behind the existing scanner interface |
+| Storage | S3/Azure Blob artifact backends |
+| Auth | FIDO2/WebAuthn/passkey support |
+| Tokens | Multiple tokens and multiple keys per token |
+
+---
+
+## Security boundaries
+
+| Component | Accesses | Must not access |
+|-----------|----------|-----------------|
+| `nginx` | HTTPS termination, routing | Token, PIN, PKCS#11, Jsign |
 | `sealforge-web` | REST API, Admin UI, DB | Token, PIN, PKCS#11, Jsign |
-| `sealforge-worker-ca-init` | Operatör onaylı CA girdisi, üretilen CA store | Ağ, PIN, token, PKCS#11 |
-| `sealforge-pcscd` (fiziksel USB yolu) | `/dev/bus/usb`, PC/SC socket volume; güvenilen APDU yolu | Ağ, PIN dosyası, PKCS#11 middleware, artifact'lar |
-| `sealforge-worker-jsign` | Jsign, PKCS#11, şifreli PIN zarfı (pin-store) ve kısa ömürlü lease, artifact'lar, salt-okunur PC/SC socket | USB aygıtları, root, capability'ler, genel portlar |
-| `postgres` | İşler, audit, kullanıcılar, config | Token PIN'i |
+| `sealforge-worker-ca-init` | Operator-approved CA input, generated CA store | Network, PIN, token, PKCS#11 |
+| `sealforge-pcscd` (physical USB path) | `/dev/bus/usb`, PC/SC socket volume; trusted APDU path | Network, PIN file, PKCS#11 middleware, artifacts |
+| `sealforge-worker-jsign` | Jsign, PKCS#11, encrypted PIN envelope (pin-store) and short-lived lease, artifacts, read-only PC/SC socket | USB devices, root, capabilities, public ports |
+| `postgres` | Jobs, audit, users, config | Token PIN |
 
-Ayrıntılar için [Güvenlik modeli](docs/security-model.md).
+See the [Security model](docs/security-model.md) for details.
 
 ---
 
-## Lisans
+## License
 
-SealForge [Apache License 2.0](LICENSE) ile lisanslanmıştır.
+SealForge is licensed under the [Apache License 2.0](LICENSE).
 
-Üçüncü taraf bileşenler (örn. Jsign, OpenSC, SoftHSM, MudBlazor, .NET,
-PostgreSQL) kendi lisansları altında kalır — runtime'da dağıtılan bileşenler
-için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), tam malzeme listesi
-için [THIRD-PARTY-SBOM.md](THIRD-PARTY-SBOM.md) dosyasına bakın.
+Third-party components (e.g. Jsign, OpenSC, SoftHSM, MudBlazor, .NET,
+PostgreSQL) remain under their own licenses — see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for components distributed
+at runtime and [THIRD-PARTY-SBOM.md](THIRD-PARTY-SBOM.md) for the full
+material list.

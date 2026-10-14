@@ -1,120 +1,129 @@
-# Sürüm imzalama ve başlangıç güveni
+# Release Signing and Bootstrap Trust
 
-SealForge release doğrulaması iki katmanlıdır:
+SealForge release verification has two layers:
 
-1. Release manifesti, installer release tarball'ını indirmeden önce `install.sh`
-   içine gömülü minisign açık anahtarıyla doğrulanır.
-2. Bağımsız bootstrap script'leri çalıştırılmadan önce operatör tarafından,
-   GitHub dışı bir güven kaydına karşı doğrulanır.
+1. The release manifest is verified with the minisign public key embedded in
+   `install.sh` before the installer downloads the release tarball.
+2. The standalone bootstrap scripts are verified by the operator against an
+   out-of-band trust record before either script is executed.
 
-Gömülü anahtar, bootstrap başladıktan sonraki paketi korur. Bootstrap
-script'inin kendisinin değiştirilmiş gömülü anahtarla birlikte değiştirilmediğini
-kanıtlayamaz; bant dışı kayıt bu bootstrap köken boşluğunu kapatır.
+The embedded key protects the bundle after the bootstrap has started. It cannot
+prove that the bootstrap script itself was not replaced together with a
+modified embedded key; the out-of-band record closes that bootstrap provenance
+gap.
 
-## Zorunlu bant dışı güven kaydı
+## Required out-of-band trust record
 
-Her release için release operatörü aşağıdaki değerleri GitHub deposundan ve
-GitHub Release asset'lerinden ayrı bir kanaldan yayımlar (örn. kuruluşun
-korumalı release register'ı veya parola yöneticisi kaydı):
+For every release, the release operator publishes the following values through
+a channel separate from the GitHub repository and GitHub Release assets (for
+example, the organization's protected release register or password-manager
+record):
 
-- `install.sh` SHA-256 değeri.
-- `uninstall.sh` SHA-256 değeri.
-- Minisign açık anahtar parmak izi ve tam açık anahtar.
-- Release tag'i ve birebir işaret ettiği commit SHA'sı (imzalı derlemede tag tam
-  olarak HEAD'e işaret etmek zorundadır).
+- SHA-256 of `install.sh`.
+- SHA-256 of `uninstall.sh`.
+- Minisign public-key fingerprint and the complete public key.
+- Release tag and the commit SHA it points at exactly (in a signed build the
+  tag must point exactly at HEAD).
 
-GitHub Release sayfası bu değerlerin tek kopyası olmamalıdır. Kayıt, release
-asset'leri duyurulmadan önce yayımlanır ve operatör rollback ile olay incelemesi
-için bir önceki kaydın kopyasını saklar.
+The GitHub Release page must not be the only copy of these values. The record
+is published before the release assets are announced, and the operator keeps a
+copy of the previous record for rollback and incident investigation.
 
-## Bootstrap doğrulaması
+## Bootstrap verification
 
-Installer'ı önce indirin; yerel baytlarını korumalı release register'daki
-değerlerle karşılaştırın ve ancak karşılaştırma geçtikten sonra çalıştırın.
-Doğrudan boruya verilen çalıştırma (`curl ... | bash`) bu kontrolü atlar.
-Kimliği doğrulanmış release akışından indirilen script'ler için karşılaştırma:
+Download the installer first; compare its local bytes with the values in the
+protected release register, and run it only after the comparison passes.
+Running the script straight from a pipe (`curl ... | bash`) skips this check.
+For scripts downloaded from the authenticated release flow, the comparison is:
 
 ```bash
-EXPECTED_INSTALL_SHA256='<korumalı release register değeri>'
-EXPECTED_UNINSTALL_SHA256='<korumalı release register değeri>'
+EXPECTED_INSTALL_SHA256='<value from the protected release register>'
+EXPECTED_UNINSTALL_SHA256='<value from the protected release register>'
 
 test "$(sha256sum install.sh | awk '{print $1}')" = "$EXPECTED_INSTALL_SHA256"
 test "$(sha256sum uninstall.sh | awk '{print $1}')" = "$EXPECTED_UNINSTALL_SHA256"
 chmod 0755 install.sh uninstall.sh
 ```
 
-Değerleri aynı güvensiz indirme oturumundan kopyalanan hash'lerle değiştirmeyin.
-Karşılaştırmalardan biri başarısız olursa script'i çalıştırmayın; dosyaları
-saklayın ve uyuşmazlığı release operatörüne bildirin.
+Do not replace the values with hashes copied from the same untrusted download
+session. If either comparison fails, do not execute the script; preserve the
+files and report the mismatch to the release operator.
 
-Installer ardından `install-manifest.sha256` dosyasını gömülü minisign anahtarıyla
-bağımsız doğrular ve canonical release içerik digest'ini kontrol eder. Canonical
-manifest v2'de arşiv özeti, arşivdeki dosya (`f`) ve dizin (`d`) kayıtlarının
-sıralanmış `path\0type\0mode\0sha256\n` dizisinden hesaplanır. Manifestin `a`
-satırı bu özeti tutar; minisign imzası manifestin tamamını korur. Böylece yol,
-girdi türü, normalize edilmiş mod ve içerik SHA-256 birlikte bağlanır. Bu yüzden gzip ve tar konteyner baytları builder'lar arasında
-farklılaşabilir (`build-release.sh` gzip `mtime=0` ile deterministik üretir) ama
-dosya bütünlüğü kontrolü zayıflamaz.
+The installer then independently verifies `install-manifest.sha256` with the
+embedded minisign key and checks the canonical release content digest. In
+canonical manifest v2, the archive digest is computed from the sorted
+`path\0type\0mode\0sha256\n` sequence of the file (`f`) and directory (`d`)
+records in the archive. The `a` line of the manifest holds this digest; the
+minisign signature protects the entire manifest. Path, entry type, normalized
+mode, and content SHA-256 are therefore bound together. This is why gzip and
+tar container bytes may differ between builders (`build-release.sh` generates
+deterministically with gzip `mtime=0`) but the file-integrity check is not
+weakened.
 
-## Anahtar rotasyonu ve iptal
+## Key rotation and revocation
 
-1. Yerine geçecek minisign anahtarını çevrimdışı, operatörün kontrolündeki bir
-   ortamda üretin.
-2. Yeni açık anahtar parmak izini ve tam açık anahtarı bant dışı release
-   register'a kaydedin. Eski parmak izini "retiring" olarak işaretleyin; sessizce
-   değiştirmeyin.
-3. `install.sh` içindeki gömülü açık anahtarı güncelleyin; release'i HEAD'e
-   birebir işaret eden, sabitlenmiş operatör parmak iziyle GPG-imzalı annotated
-   tag'den derleyin ve imzalı manifesti yeni anahtarla doğrulayın.
-4. Yeni bootstrap checksum'larını ve tag/commit bağını release asset'leri
-   duyurulmadan önce ayrı kanaldan yayımlayın.
-5. Geçiş penceresinde yalnız rollback için gereken, açıkça listelenmiş eski
-   release kayıtlarını kabul edin. Listelenmeyen anahtarı veya parmak izi iptal
-   edilmiş anahtarı kabul etmeyin.
-6. Geçişten sonra eski anahtarı bant dışı register'da revoked işaretleyin, ilgili
-   release otomasyon sırrını döndürün, olay nedenini ve geçerlilik zamanını
-   kaydedin. İptal edilmiş anahtarı asla yeniden kullanmayın.
+1. Generate the replacement minisign key in an offline environment controlled
+   by the operator.
+2. Record the new public-key fingerprint and the complete public key in the
+   out-of-band release register. Mark the old fingerprint as retiring; never
+   replace it silently.
+3. Update the embedded public key in `install.sh`; build the release from an
+   annotated tag that points exactly at HEAD and is GPG-signed with the pinned
+   operator fingerprint, and verify the signed manifest with the new key.
+4. Publish the new bootstrap checksums and the tag/commit binding through the
+   separate channel before the release assets are announced.
+5. During the transition window, accept only the explicitly listed old release
+   records needed for rollback. Do not accept an unlisted key or a key whose
+   fingerprint has been revoked.
+6. After the transition, mark the old key revoked in the out-of-band register,
+   rotate the associated release-automation secret, and record the incident
+   reason and effective time. Never reuse a revoked key.
 
-Bootstrap veya imzalama anahtarının ele geçirildiği şüphesinde davranış
-fail-closed'dur: release yayınını durdurun, etkilenen parmak izini harici
-register'da iptal edin, olay kaydı yayımlayın ve yeni üretilmiş anahtarla yeni
-release çıkarın.
+A suspected bootstrap or signing-key compromise is fail-closed: stop release
+publication, revoke the affected fingerprint in the external register, publish
+an incident record, and issue a new release with a newly generated key.
 
-## Çevrimdışı Docker imaj yayını ve release register
+## Offline Docker image publication and release register
 
-Docker Hub imaj yayını, imzalı release yayınıyla aynı ayrı kontrol sınırını izler.
-İmaj yayın iş akışı yalnızca bildirim verir; registry'ye giriş yapmaz veya
-imaj yayımlamaz. Test iş akışı ise doğrulama için yerel imaj derler; bu imajları
-registry'ye göndermez. Operatör, yerel doğrulama paketi geçtikten sonra kontrollü bir makinede
-çalışır ve registry kimlik bilgisini depodan ve GitHub Actions'tan ayrı tutar.
+Docker Hub image publication follows the same separately controlled boundary
+as signed release publication. The image publish workflow only notifies; it
+does not log in to a registry or publish images. The test workflow builds local
+images for validation; it does not push those images to a registry. After the
+local verification package passes, the operator works on a controlled machine
+and keeps the registry credential separate from the repository and GitHub
+Actions.
 
-Güncel imaj sözleşmesi **yalnız linux/arm64** destekler. Bir amd64 manifesti
-build edilip push edilene ve bağımsız doğrulanana kadar `linux/amd64` desteğini
-yayımlamayın veya belgelemeyin.
+The current image contract supports **linux/arm64 only**. Do not publish or
+document `linux/amd64` support until an amd64 manifest is built, pushed, and
+independently verified.
 
-Sürüm etiketi ve imaj digest'leri bu dokümandan değil korumalı release
-register'dan okunur; `docker-compose.prod.yml` her imaj için
-`SEALFORGE_IMAGE_VERSION` ile `sha256:` digest'ini birlikte zorunlu tutar ve
-tag-only referansı kabul etmez. Repodaki `v1.0.0-beta.5` gibi değerler (örn.
-`deploy/scripts/verify-production-images.sh` içindeki varsayılan) kaynak içi
-varsayılanlardır; korumalı register'daki güncel kaydın yerine geçmez. Yayımlanacak
-sürümü ve digest'leri korumalı release register'dan okuyun; bu dokümandaki
-`<current-release-tag>` yer tutucusu register'daki güncel release etiketidir.
+The release tag and the image digests are read from the protected release
+register, not from this document; `docker-compose.prod.yml` requires
+`SEALFORGE_IMAGE_VERSION` together with the `sha256:` digest for every image
+and does not accept a tag-only reference. Values such as `v1.0.0-beta.5` in the
+repository (for example, the default inside
+`deploy/scripts/verify-production-images.sh`) are in-source defaults; they do
+not replace the current record in the protected register. Read the version and
+digests to publish from the protected release register; the
+`<current-release-tag>` placeholder in this document is the current release
+tag in the register.
 
-`SEALFORGE_IMAGE_VERSION` hem resmi SemVer hem Docker tag gramerini sağlamalıdır,
-çünkü bu bölümdeki her imaj referansına interpolate edilir. SemVer prerelease
-tanımlayıcısı tek tire olabilir (örn. `v1.2.3--`), ancak `+build` metadata'sı
-reddedilir çünkü Docker tag grameri `+` kabul etmez. Kural iki script'te ortaktır:
-`tests/ci/version-grammar.sh`.
+`SEALFORGE_IMAGE_VERSION` must satisfy both official SemVer and Docker tag
+grammar, because it is interpolated into every image reference in this section.
+A SemVer prerelease identifier may be a single hyphen (for example, `v1.2.3--`),
+but `+build` metadata is rejected because Docker tag grammar does not accept
+`+`. The rule is shared by two scripts: `tests/ci/version-grammar.sh`.
+
+Export `VERSION` with the verified release tag from the protected release
+register; the commands below only read that exported value:
 
 ```bash
-# Etkileşimli olarak veya operatörün credential helper'ıyla kimlik doğrulayın.
+# Authenticate interactively or through the operator's credential helper.
 docker login docker.io
 
-VERSION='<current-release-tag>'
 REPOSITORY=docker.io/semihkiroglu/sealforge
 
-# Üç bileşeni temiz, doğrulanmış release ağacından build edip yayımlayın.
+# Build and publish the three components from the clean, verified release tree.
 docker buildx build --platform linux/arm64 \
   --file deploy/docker/web/Dockerfile \
   --tag "${REPOSITORY}:web-${VERSION}" --push .
@@ -125,51 +134,51 @@ docker buildx build --platform linux/arm64 \
   --file deploy/nginx/Dockerfile \
   --tag "${REPOSITORY}:nginx-${VERSION}" --push .
 
-# Kimliği doğrulanmışken her yayımlanmış imajı inceleyin. Tam index digest'ini
-# ve listelenen linux/arm64 platformunu korumalı release register'a kaydedin.
+# While authenticated, inspect every published image. Record the exact index
+# digest and the listed linux/arm64 platform in the protected release register.
 for component in web worker-jsign nginx; do
   docker buildx imagetools inspect "${REPOSITORY}:${component}-${VERSION}"
 done
 ```
 
-Korumalı release register; release tag'ini ve commit'ini bu üç imaj index
-digest'ine, gözlenen platform kümesine ve private registry kimlik doğrulama
-gereksinimine bağlar. Deployment bu register değerlerini
-`SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST` ve
-`SEALFORGE_NGINX_IMAGE_DIGEST` olarak dışa aktarır;
-`deploy/scripts/verify-production-images.sh` Compose çalışmadan önce arm64 host
-üzerinde tam digest'i ve linux/arm64 manifestini doğrular (attestation
-`unknown/unknown` girdileri platform sayılmaz). Depo bilinçli olarak canlı
-registry kimlik bilgisi veya uydurulmuş digest değeri içermez.
+The protected release register binds the release tag and commit to these three
+image index digests, the observed platform set, and the private registry
+authentication requirement. Deployment exports those register values as
+`SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST`, and
+`SEALFORGE_NGINX_IMAGE_DIGEST`; `deploy/scripts/verify-production-images.sh`
+verifies the exact digest and the linux/arm64 manifest on an arm64 host before
+Compose runs (attestation `unknown/unknown` entries are not counted as a
+platform). The repository deliberately contains no live registry credential or
+invented digest value.
 
-## Yerel/çevrimdışı release yayını
+## Local/offline release publication
 
-Release imzalama ve yayını bilinçli olarak GitHub Actions dışındadır. Hiçbir depo
-workflow'u imzalama anahtarı sırrı almaz, tag kontrollü bir release workflow'unu
-checkout etmez veya imzalı asset yayımlamaz; `release.yml` ve
-`docker-hub-publish.yml` yalnız `workflow_dispatch` + `contents: read` ile
-çalışan, sır içermeyen bildirim workflow'larıdır. Operatör minisign özel
-anahtarını ve tag imzalama anahtarını çevrimdışı veya ayrı kontrol edilen bir
-ortamda tutar.
+Release signing and publication are deliberately outside GitHub Actions. No
+repository workflow receives a signing-key secret, checks out a tag-controlled
+release workflow, or publishes signed assets; `release.yml` and
+`docker-hub-publish.yml` are secret-free notification workflows that run only
+with `workflow_dispatch` + `contents: read`. The operator keeps the minisign
+private key and the tag-signing key in an offline or separately controlled
+environment.
 
-Derlemeden önce tag imzalayıcısının açık anahtarını korumalı release register'dan
-geçici bir GPG home'a import edin ve sabitlenmiş parmak izini kaydedin:
+Before building, import the tag signer's public key from the protected release
+register into a temporary GPG home and record the pinned fingerprint:
 
 ```bash
 export GNUPGHOME="$(mktemp -d)"
 chmod 0700 "$GNUPGHOME"
 gpg --import /path/to/protected/tag-signer-public-key.asc
-TAG_SIGNER_FINGERPRINT='<korumalı release register tam parmak izi>'
+TAG_SIGNER_FINGERPRINT='<full fingerprint from the protected release register>'
 git fetch --tags origin
 ```
 
-Release tag'i tam olarak HEAD'e (checkout edilen commit) işaret etmelidir; bir
-ataya işaret eden bayat tag'ler reddedilir. `tests/ci/build-release.sh` tag
-eksikse, lightweight ise, imzasızsa veya sabitlenmiş parmak izinden başka bir
-parmak iziyle imzalıysa hard-fail eder. İmzalı derleme temiz worktree ister;
-`assume-unchanged`/`skip-worktree` bayraklı index girdileri de reddedilir.
-Derleme ve imzalama yerelde yapılır; `--signing-key` yalnızca özel anahtar
-dosyasının **yolunu** alır:
+The release tag must point exactly at HEAD (the checked-out commit); stale tags
+that point at an ancestor are rejected. `tests/ci/build-release.sh` hard-fails
+if the tag is missing, lightweight, unsigned, or signed by any fingerprint
+other than the pinned fingerprint. A signed build also requires a clean
+worktree; index entries carrying the `assume-unchanged`/`skip-worktree` flags
+are rejected. Building and signing happen locally; `--signing-key` takes only
+the **path** to the private key file:
 
 ```bash
 bash tests/ci/build-release.sh \
@@ -179,29 +188,32 @@ bash tests/ci/build-release.sh \
   --output-dir ./dist/release
 ```
 
-Özel anahtarın kendisi (malzeme) hiçbir zaman depoya, CI değişkenlerine, kabuk
-geçmişine veya release asset'lerine kopyalanmaz; komut satırında da yalnızca
-dosya yolu görünür. İmzalı modda komut ayrıca üretilen minisign açık anahtarını
-`install.sh` içinde pinlenmiş açık anahtarla karşılaştırır ve eşleşmezse
-başarısız olur.
+The private key itself (the material) is never copied into the repository, CI
+variables, shell history, or release assets; on the command line only the file
+path appears. In signed mode the command also compares the generated minisign
+public key with the public key pinned inside `install.sh` and fails on a
+mismatch.
 
-`--version <current-release-tag>` şablonundaki etiketi korumalı sürüm kaydından
-alıp `VERSION` değişkenine yazın; yer tutucuyu aynen çalıştırmayın. Kaynak kayması
-kontrolü imzalı release akışından ayrı bir moddur:
+Take the tag in the `--version <current-release-tag>` template from the
+protected release register and assign it to the `VERSION` variable; do not run
+the placeholder as-is. The source-drift check is a separate mode from the
+signed release flow:
 
 ```bash
 bash tests/ci/build-release.sh --version "$VERSION" --check --output-dir ./dist/check
 ```
 
-Bu komut tarball ve manifesti üretir, repo kökünde izlenen `install-manifest.sha256` ile
-bayt bayt karşılaştırır ve fark varsa başarısız olur. `--check` tag
-doğrulamasını, minisign imzalamayı ve gömülü anahtar pin karşılaştırmasını
-atlar; bu nedenle imzalı release kanıtı değil, yalnızca kaynak/manifest kayması
-kontrolüdür. `--allow-dirty` yalnız yerel inceleme içindir; imzalı derlemede
-yasaktır. `--version` her modda açıkça verilmelidir; sürüm asla tahmin edilmez.
+This command builds an unsigned source tarball and canonical manifest, compares
+the generated manifest byte for byte with the tracked `install-manifest.sha256`
+at the repository root, and fails if they differ. `--check` skips tag verification,
+minisign signing, and the
+embedded-key pin comparison; it is therefore not signed-release evidence, only
+a source/manifest drift check. `--allow-dirty` is for local inspection only; it
+is forbidden in a signed build. `--version` must be given explicitly in every
+mode; the version is never guessed.
 
-Çıktı asset listesini ve checksum'ları gözden geçirin; ardından beş asset'i
-kontrollü release makinesinden yayımlayın:
+Review the output asset list and checksums; then publish the five assets from
+the controlled release machine:
 
 - `install.sh`
 - `uninstall.sh`
@@ -209,16 +221,15 @@ kontrollü release makinesinden yayımlayın:
 - `install-manifest.sha256.minisig`
 - `sealforge-<current-release-tag>.tar.gz`
 
-GitHub Release arayüzünü veya `gh release create` komutunu yalnızca bu kontrollü
-makineden, yerel derleme ve tam test paketi geçtikten sonra kullanın. Yayımlanan
-asset'leri aynı açık anahtarla doğrulayın ve rollback için release register
-kaydını saklayın. Özel anahtar malzemesini asla depoya, CI değişkenlerine, komut
-satırı argümanlarına (dosya yolu dışında), kabuk geçmişine veya release
-asset'lerine kopyalamayın.
+Use the GitHub Release UI or `gh release create` only from that controlled
+machine, after the local build and the full test suite pass. Verify the
+published assets with the same public key and retain the release register
+record for rollback. Never copy private key material into the repository, CI
+variables, command-line arguments (other than the file path), shell history, or
+release assets.
 
-Installer yalnızca canonical manifest v2 formatını kabul eder
-(`digest  mode  type  path` satırları; iki boşluk ayraçlı). Digest, yol + girdi
-türü + normalize edilmiş mod + içerik SHA-256 bağını taşır; çıkarma sonrası açık
-mod normalizasyonu ve imzalı yol/mod allowlist kontrolü yapılır. Bu, değiştirilmiş
-mod metadata'sı taşıyan bir tarball'ın Compose veya script semantiğini
-değiştirmesini engeller.
+The installer accepts only the canonical manifest v2 format (`digest  mode  type  path`
+lines; separated by two spaces). The digest binds path + entry type + normalized
+mode + content SHA-256; after extraction, explicit mode normalization and a
+signed path/mode allowlist check are performed. This prevents a tarball
+carrying altered mode metadata from changing Compose or script semantics.

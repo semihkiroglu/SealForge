@@ -1,32 +1,32 @@
-# Sertifika envanteri ve Signing Permissions
+# Certificate inventory and Signing Permissions
 
-Bu kontrat `feat/token-certificate-permissions` içindir; `main`e entegrasyon ayrı karardır.
+This contract applies to `feat/token-certificate-permissions`; integration into `main` is a separate decision.
 
-## Envanter
+## Inventory
 
-Token kaydı sertifika seçimi değildir. `registered_tokens` modül, slot, seri/üretici ve kalıcı fiziksel kayıt ID'sini; `token_certificates` tam X.509 DER, SHA-1 thumbprint, tam DER SHA-256 fingerprint ve PKCS#11 CKA_ID'yi saklar. Web kayıt sırasında Worker'ı yeniden tarar; bozuk, okunamayan veya belirsiz envanter sessizce eksik kaydedilmez. Uygunsuz sertifikalar envanterde kalır, ancak yetkilendirilemez. İlk/varsayılan sertifika yoktur.
+Token enrollment is not certificate selection. `registered_tokens` stores module, slot, serial/manufacturer, and persistent physical registration ID. `token_certificates` stores complete X.509 DER, SHA-1 thumbprint, full-DER SHA-256 fingerprint, and PKCS#11 CKA_ID. Web re-scans through the Worker during enrollment; malformed, unreadable, or ambiguous inventory is not silently recorded as complete. Ineligible certificates remain in inventory but cannot be authorized. There is no first/default certificate.
 
-Uygunluk kontrolü DER, açık code-signing EKU, varsa digital-signature key usage, geçerlilik zamanı, CA olmayan sertifika ve RSA en az 2048 bit veya desteklenen ECDSA eğrisini kapsar. Özel anahtar eşleşmesi CKA_ID yanında rastgele challenge imzasının sertifika açık anahtarıyla doğrulanmasıyla kanıtlanır.
+Eligibility checks cover DER, explicit code-signing EKU, digital-signature key usage when present, validity, non-CA status, and RSA of at least 2048 bits or a supported ECDSA curve. Private-key matching requires both CKA_ID and verification of a random challenge signature with the certificate's public key.
 
-## Permission ve iş hedefi
+## Permissions and job targets
 
-- UI: **Signing Permissions**, `/admin/signing-permissions`. Bir permission bir kullanıcı **veya** API Client'ı bir kayıtlı sertifikaya bağlar; seçim dropdown'dandır, thumbprint elle girilmez. Aynı sertifikaya birden fazla principal yetkilendirilebilir; aynı principal/sertifika çifti tekrar oluşturulmaz.
-- Etkinleştirme fresh-MFA admin oturumu, etkin principal, uygun sertifika ve Worker'ın canlı özel anahtar doğrulamasını gerektirir. PIN/token yokken bile mevcut yetki iptal edilebilir.
-- Admin rolü ve API `submit` scope'u tek başına imzalama yetkisi değildir. Web tek seçenek olsa bile açık permission seçer. API multipart isteğinde tek açık **`assignmentId`** gerekir; bu alan permission ID'sidir. `GET /api/v1/signing-permissions` (`submit` scope'u gerekir) yalnız API Client'ın etkin ve yetkilendirilmiş kendi izinlerini listeler; başka principal'ın izinleri dönmez.
-- Job principal, permission ID/revision, token/sertifika ID'leri ve SHA-1/SHA-256 kimliğini değişmez saklar. Upload sonunda ve Worker private-key erişiminden önce yeniden yetkilendirilir; scan/key-preflight sırasında değişen yetki de imzalamadan önce kontrol edilir.
-- Kuyruktaki revoke, principal disable/expiry, token retire veya permission değişikliği işi reddeder. Revoke/regrant önceki job'a yetkiyi geri vermez. API status/download yalnız kendi API Client'ının işine açıktır; yabancı ID 404 döner. Kullanıcı sahipliği ayrı korunur.
-- Native aşama tam slot/seri/üretici, tam DER hash, CKA_ID, tekil alias ve kriptografik key eşleşmesini doğrular. ENV, hazır config, subject veya ilk slot/sertifika fallback'i yoktur. Başarı kanıtı job hedefiyle eşleşmelidir; timestamp ve verification zorunludur ve boş `signing.timestamp_url` imzalamayı engeller — timestamp'i atlayan veya devre dışı bırakan bir yol yoktur.
+- UI: **Signing Permissions**, `/admin/signing-permissions`. A permission binds one user **or** API Client to one enrolled certificate. Selection is from the dropdown, not manual thumbprint entry. Multiple principals may be authorized for the same certificate; duplicate principal/certificate pairs are rejected.
+- Activation requires a fresh-MFA admin session, active principal, eligible certificate, and the Worker's live private-key verification. Existing permissions can still be revoked when PIN/token access is unavailable.
+- Admin role and API `submit` scope alone do not grant signing authority. Web requires explicit permission selection even with one option. API multipart requests require one explicit **`assignmentId`**, the permission ID. `GET /api/v1/signing-permissions` requires `submit` and lists only the API Client's own enabled, authorized permissions, never another principal's.
+- Jobs store immutable principal, permission ID/revision, token/certificate IDs, and SHA-1/SHA-256 identity. Authorization is rechecked after upload and before Worker private-key access; permission changes during scan/key preflight are also checked before signing.
+- Queued revocation, principal disablement/expiry, token retirement, or permission changes reject the job. Revoke/regrant does not restore authority to an old job. API status/download is restricted to the owning API Client; foreign IDs return 404. Interactive user ownership is preserved separately.
+- Native preflight verifies exact slot/serial/manufacturer, full DER hash, CKA_ID, unique alias, and cryptographic key match. There is no ENV, prebuilt-config, subject, or first-slot/certificate fallback. Success evidence must match the job target. Timestamping and verification are mandatory; empty `signing.timestamp_url` blocks signing, with no timestamp bypass/disable path.
 
-## Yapılandırma ve güvenlik
+## Configuration and security
 
-UI runtime ayarlarının tek kaynağı UI + PostgreSQL'dir. Token/slot/modül kaydı ilişkisel tablolardadır; ek tarama modülleri `pkcs11.modules`, TSA URL'i `signing.timestamp_url`, PIN persistence `token.pin_persist` ve diğer Settings alanları kanonik runtime kayıtlardır. ENV hiçbirini override etmez. OpenSC keşif için imajda bulunur; otomatik signing hedefi değildir. Vendor `.so` salt okunur mount'u deployment gereksinimi, kullanılacak modülün seçimi UI işlemidir.
+UI + PostgreSQL is the only source of UI-managed runtime settings. Token/slot/module registration is relational. Additional discovery modules `pkcs11.modules`, TSA URL `signing.timestamp_url`, PIN persistence `token.pin_persist`, and other Settings fields use canonical runtime records. ENV overrides none of them. OpenSC is bundled for discovery, not automatic signing selection. The vendor `.so` read-only mount is a deployment requirement; selecting the module is a UI operation.
 
-DB bağlantısı, internal authentication ve secret/lease yolları gibi altyapı/bootstrap değerleri gerektiğinde ENV/file kaynağında kalır. PIN yalnız browser WebCrypto → encrypted envelope → Worker'ın kısa ömürlü lease yolundadır; düz metin DB'ye veya runtime config'e taşınmaz. PIN zeroization, token-kapsamlı soft-lock, fresh-MFA re-enable ve audit korunur.
+Infrastructure/bootstrap values such as DB connections, internal authentication, and secret/lease paths remain in ENV/files where needed. PIN handling is browser WebCrypto → encrypted envelope → short-lived Worker lease; plaintext never moves into DB/runtime configuration. PIN zeroization, token-scoped soft-lock, fresh-MFA re-enable, and audit remain enforced.
 
-V1 bir **etkin fiziksel token**, birden fazla sertifika ve permission destekler. Tek-token sınırı `registered_tokens` etkin kayıt unique index'indedir; permission sayısında değildir. V2 çoklu token için kalıcı token/sertifika/job kimlikleri hazırdır; çoklu Worker/topoloji bu çalışmanın kapsamı değildir. Token removal kaydı emekli eder; audit/sertifika/permission geçmişini silmez. Yeniden kayıt yeni ID alır ve eski yetkileri devralmaz.
+V1 supports one **enabled physical token**, multiple certificates, and multiple permissions. The one-token limit is enforced by the enabled-registration unique index in `registered_tokens`, not by permission count. Persistent token/certificate/job identities prepare the data model for V2 multi-token support; multiple Workers/topologies are outside this work. Token removal retires its registration rather than deleting audit/certificate/permission history. Re-enrollment receives a new ID and inherits no old permissions.
 
-## Uyumluluk ve kabul
+## Compatibility and acceptance
 
-Geriye dönük uyumluluk yoktur. Eski global seçim ve runtime alias'ları okunmaz; migration bunları otomatik yetkiye dönüştürmez ve uyumsuz signing state varken DDL'den önce açık hata verir. [Güvenli yükseltme ve arşiv/reset talimatı](signing-permissions-upgrade.md) uygulanır; sessiz veri kaybı ve destructive downgrade yoktur.
+There is no backward compatibility. Old global selection/runtime aliases are not read or automatically converted to authority. Incompatible signing state causes an explicit pre-DDL migration error. Follow the [safe upgrade and archive/reset procedure](signing-permissions-upgrade.md); silent data loss and destructive downgrade are not allowed.
 
-Unit, integration, security/regression ve gerçek SoftHSM/Jsign testleri fiziksel SafeNet testi yerine geçmez. Build/test sonuçları ve fiziksel test durumu teslimde ayrı belirtilir. Kullanıcı talimatıyla commitler `[skip ci]` taşır; tetiklenmeyen CI için başarı iddiası yapılmaz.
+Unit, integration, security/regression, and real SoftHSM/Jsign tests do not replace physical SafeNet verification. Report build/test results and physical test status separately. Commits use `[skip ci]` when instructed; never claim CI success when no run was triggered.

@@ -1,71 +1,69 @@
-# SealForge API referansı
+# SealForge API Reference
 
-## Genel bakış
+## Overview
 
-SealForge; imzalama işi göndermek, iş durumunu sorgulamak, imzalı artifact
-indirmek ve sistemi yönetmek için bir REST API sunar.
+SealForge exposes a REST API for submitting signing jobs, checking job status,
+downloading signed artifacts, and administering the system.
 
 **Base URL**: `https://your-sealforge-host/api/v1`
-**Swagger UI**: Development modda çalışırken `/swagger` altında kullanılabilir.
+**Swagger UI**: Available at `/swagger` when running in development mode.
 
-## Kimlik doğrulama
+## Authentication
 
-### API anahtarı (Bearer token)
+### API Key (Bearer Token)
 
-Tüm `/api/v1/*` istekleri, `Authorization` başlığında Bearer şemasıyla
-gönderilen bir API anahtarı gerektirir:
+All `/api/v1/*` requests require an API key sent in the `Authorization` header
+using the Bearer scheme:
 
 ```http
 Authorization: Bearer ***
 ```
 
-API anahtarları Admin UI'dan yönetilir ve hash'lenmiş değerleriyle doğrulanır.
-`X-Api-Key` başlık desteği, fallback'i veya eski uyumluluk yolu **yoktur**.
-Geçerli bir Bearer token olmadan gelen istekler `401 Unauthorized` alır.
+API keys are managed through the Admin UI and validated by their hashed value.
+There is **no** `X-Api-Key` header support, fallback, or legacy compatibility
+path. Requests without a valid Bearer token receive `401 Unauthorized`.
 
-**Önemli**: API anahtarı kullanıcı parolası değildir. API anahtarları otomatik
-CI/CD istemcileri için tasarlanmış uzun ömürlü kimlik bilgileridir. Kullanıcı
-parolaları yalnız etkileşimli Admin UI login'inde kullanılır; bu login ayrıca
-TOTP MFA gerektirir.
+**Important**: The API key is not a user password. API keys are long-lived
+credentials intended for automated CI/CD clients. User passwords are used only
+for interactive Admin UI login, which also requires TOTP MFA.
 
-### Etkileşimli oturum (cookie)
+### Interactive Session (Cookie)
 
-Admin uçları, Blazor Admin UI login akışıyla kurulan cookie tabanlı kimlik
-doğrulamayı kullanır. Bu uçlar MFA'lı etkin bir etkileşimli oturum ve `Admin`
-rolü gerektirir.
+Admin endpoints use cookie-based authentication established through the Blazor
+Admin UI login flow. These endpoints require an active interactive session with
+MFA and the `Admin` role.
 
-## API akışı
+## API Flow
 
 ```
-GET  /api/v1/signing-permissions    → Kendi kullanılabilir permission'larınızı listeleyin
-POST /api/v1/signing-jobs           → Artifact'ı imzaya gönderin
-GET  /api/v1/signing-jobs/{jobId}   → İş durumunu sorgulayın
-GET  /api/v1/signing-jobs/{jobId}/download → İmzalı artifact'ı indirin
+GET  /api/v1/signing-permissions    → List your own available permissions
+POST /api/v1/signing-jobs           → Submit the artifact for signing
+GET  /api/v1/signing-jobs/{jobId}   → Check the job status
+GET  /api/v1/signing-jobs/{jobId}/download → Download the signed artifact
 ```
 
-**Eşzamanlı (synchronous) uç yoktur.** İstemciler gönderimden sonra durumu
-yoklamak zorundadır.
+There is **no synchronous endpoint**. Clients must poll status after submission.
 
-## İş durumları
+## Job Statuses
 
-| Durum | Açıklama |
+| Status | Description |
 |--------|-------------|
-| `Created` | İş alındı, henüz kuyruğa girmedi |
-| `Queued` | İş işleme kuyruğuna eklendi |
-| `AwaitingAdminApproval` | Worker işi bekletiyor: PIN mevcut değil (re-entry/kurulum gerekli) veya token erişimi başarısız olup PIN sıfırlandı. Admin müdahalesi gerekir |
-| `Processing` | Worker işi aldı |
-| `ReadyForDownload` | İmzalama, timestamp ve doğrulama başarılı |
-| `Failed` | İmzalama, timestamp veya doğrulama başarısız |
-| `Cancelled` | İş admin tarafından iptal edildi |
-| `Expired` | Çıktı TTL'i indirmeden önce doldu |
-| `BlockedByTokenState` | Token soft-lock'ta; admin incelemesi gerekir |
+| `Created` | Job received, not yet queued |
+| `Queued` | Job added to the processing queue |
+| `AwaitingAdminApproval` | Worker is holding the job: the PIN is not available (re-entry/setup required), or token access failed and the PIN was reset. Admin intervention is required |
+| `Processing` | Worker has claimed the job |
+| `ReadyForDownload` | Signing, timestamping, and verification succeeded |
+| `Failed` | Signing, timestamping, or verification failed |
+| `Cancelled` | Job cancelled by admin |
+| `Expired` | Output TTL expired before download |
+| `BlockedByTokenState` | Token soft-locked; admin review required |
 
-## Signing permission listesi
+## List Signing Permissions
 
-`GET /api/v1/signing-permissions`, API Client'ın **kendi** kullanılabilir
-izinlerini listeler. Yalnız etkin permission'lar ve yetkilendirmeyi geçenler
-döner; başka bir principal'ın izinleri asla dönmez. Bu uç `submit` scope'u
-gerektirir.
+`GET /api/v1/signing-permissions` lists the API client's **own** available
+permissions. Only active permissions that pass authorization are returned;
+another principal's permissions are never returned. This endpoint requires the
+`submit` scope.
 
 ```http
 GET /api/v1/signing-permissions
@@ -79,7 +77,7 @@ curl -s https://sealforge.example.com/api/v1/signing-permissions \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq .
 ```
 
-**Yanıt** `200 OK`:
+**Response** `200 OK`:
 
 ```json
 [
@@ -92,28 +90,29 @@ curl -s https://sealforge.example.com/api/v1/signing-permissions \
 ]
 ```
 
-`assignmentId`, imzalama gönderiminde `artifact` yanında açıkça seçilmesi
-zorunlu permission ID'sidir. Uygun izin yoksa boş dizi (`[]`) döner.
+`assignmentId` is the permission ID that must be explicitly selected alongside
+`artifact` when submitting a signing job. If no suitable permission exists, an
+empty array (`[]`) is returned.
 
-## İmzalama işi gönderme
+## Submit Signing Job
 
-Artifact'ı multipart form ile imzaya gönderir.
+Submit an artifact for signing via multipart form.
 
-**Önemli**: `artifactType` istemci tarafından gönderilen bir alan **değildir**.
-Sunucu, artifact tipini dosya uzantısından ve içerik yapısından algılar ve
-doğrular. Desteklenen tipler `.exe`, `.dll`, `.msi` ve `.nupkg`'dur.
-Desteklenmeyen uzantılar `415 Unsupported Artifact Type` döner. Uzantı/içerik
-uyuşmazlıkları (örn. PE içeriği taşıyan `.msi`) `400 Invalid Artifact` döner.
+**Important**: `artifactType` is **not** a client-supplied field. The server
+detects and validates the artifact type from the file extension and content
+structure. Supported types are `.exe`, `.dll`, `.msi`, and `.nupkg`.
+Unsupported extensions return `415 Unsupported Artifact Type`. Extension/content
+mismatches (e.g. a `.msi` containing PE content) return `400 Invalid Artifact`.
 
-**Önemli**: `assignmentId` zorunludur; tam olarak bir kez gönderilmeli ve
-kanonik bir UUID olmalıdır. Bu değer, Signing Permissions ekranındaki veya
-`GET /api/v1/signing-permissions` yanıtındaki permission ID'sidir. Eksik,
-boş, birden çok veya parse edilemeyen değer
-`400 Bad Request` ile `{"error":"An explicit assignmentId is required."}`
-döner. Permission yetkili değilse (pasif, süresi dolmuş, revoke edilmiş,
-uygunsuz sertifika vb.) istek `403 Forbidden` ile reddedilir. Permission,
-yükleme bitiminde yeniden doğrulanır; bu sırada değişmişse (revision farkı)
-istek yine `403 Forbidden` döner.
+**Important**: `assignmentId` is mandatory; it must be sent exactly once and
+must be a canonical UUID. This value is the permission ID shown on the Signing
+Permissions screen or in the `GET /api/v1/signing-permissions` response. A
+missing, empty, multiple, or unparseable value returns `400 Bad Request` with
+`{"error":"An explicit assignmentId is required."}`. If the permission is not
+authorized (inactive, expired, revoked, unsuitable certificate, etc.), the
+request is rejected with `403 Forbidden`. The permission is re-validated when
+the upload completes; if it has changed in the meantime (revision difference),
+the request also returns `403 Forbidden`.
 
 ```http
 POST /api/v1/signing-jobs
@@ -164,7 +163,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
   -Form $form
 ```
 
-**Yanıt** `201 Created`:
+**Response** `201 Created`:
 
 ```json
 {
@@ -180,20 +179,20 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 }
 ```
 
-## İş durumu sorgulama
+## Check Job Status
 
 ```http
 GET /api/v1/signing-jobs/{jobId}
 ```
 
-`jobId` bir GUID'dir (örn. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`). Bu uç
-`status` scope'u gerektirir.
+`jobId` is a GUID (e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`). This endpoint
+requires the `status` scope.
 
-**Sahiplik:** Yalnız işi gönderen API Client durumu sorgulayabilir. Başka bir
-API Client'ın işi için (ve hiç var olmayan bir job kimliği için) yanıt
-`404 Not Found` olur; job'ın varlığı sızdırılmaz. API Client işlerinde sahiplik
-eşleşmesi `ApiClientId` üzerindendir ve etkileşimli kullanıcı işleri
-(`UserId` dolu olanlar) API üzerinden sorgulanamaz.
+**Ownership:** Only the API client that submitted the job can query its status.
+For another API client's job (and for a job ID that does not exist at all), the
+response is `404 Not Found`; the job's existence is not leaked. For API client
+jobs, ownership matches on `ApiClientId`, and interactive user jobs (those with
+`UserId` set) cannot be queried through the API.
 
 **curl**:
 
@@ -210,7 +209,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
   -Headers $headers
 ```
 
-**Yanıt** `200 OK`:
+**Response** `200 OK`:
 
 ```json
 {
@@ -226,7 +225,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 }
 ```
 
-**`ReadyForDownload` yanıtı**:
+**`ReadyForDownload` response**:
 
 ```json
 {
@@ -242,7 +241,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 }
 ```
 
-**`Failed` yanıtı**:
+**`Failed` response**:
 
 ```json
 {
@@ -258,12 +257,12 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 }
 ```
 
-`failureReason` kısa bir mesajdır; `errorCode` kararlı, makine tarafından
-okunabilir bir sınıflandırmadır (örn. `SIGNING_PERMISSION_DENIED`,
-`SIGNING_TARGET_MISMATCH`, `SIGNING_CONFIGURATION_INVALID`). Ayrıntılı hata
-metni (`FailureDetail`) yalnız admin tarafında görülür, public yanıta konmaz.
+`failureReason` is a short message; `errorCode` is a stable, machine-readable
+classification (e.g. `SIGNING_PERMISSION_DENIED`, `SIGNING_TARGET_MISMATCH`,
+`SIGNING_CONFIGURATION_INVALID`). Detailed error text (`FailureDetail`) is
+visible only on the admin side and is not included in the public response.
 
-**Yanıt** `404 Not Found`:
+**Response** `404 Not Found`:
 
 ```json
 {
@@ -271,18 +270,19 @@ metni (`FailureDetail`) yalnız admin tarafında görülür, public yanıta konm
 }
 ```
 
-## İmzalı artifact indirme
+## Download Signed Artifact
 
-Yalnızca durum `ReadyForDownload` iken kullanılabilir. Diğer durumlar
-`403 Forbidden` (boş gövde) döner. Bu uç `download` scope'u gerektirir.
+Available only while the status is `ReadyForDownload`. Other statuses return
+`403 Forbidden` (empty body). This endpoint requires the `download` scope.
 
 ```http
 GET /api/v1/signing-jobs/{jobId}/download
 ```
 
-**Sahiplik:** Durum sorgusundaki gibi; başka bir API Client'ın işi veya
-olmayan bir job `404 Not Found` döner. `ReadyForDownload` dışındaki durumlar
-(yüklenmiş API Client'ın kendi işi olsa bile) `403 Forbidden` döner.
+**Ownership:** Same as for status queries; another API client's job or a
+non-existent job returns `404 Not Found`. Statuses other than
+`ReadyForDownload` return `403 Forbidden` (even when it is the submitting API
+client's own job).
 
 **curl**:
 
@@ -301,43 +301,43 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
   -OutFile "my-app-signed.exe"
 ```
 
-**Yanıt** `200 OK`, `application/octet-stream` ikili içerik.
+**Response** `200 OK`, `application/octet-stream` binary content.
 
-**Yanıt** `403 Forbidden` — durum `ReadyForDownload` değilken; boş gövde
-döner (ASP.NET Core varsayılan Forbid sonucu).
+**Response** `403 Forbidden` — when the status is not `ReadyForDownload`;
+returns an empty body (ASP.NET Core default Forbid result).
 
-**Yanıt** `404 Not Found` — job yoksa veya çıktı artifact'ı hazır değilse
-(`{"error":"Artifact not available."}`).
+**Response** `404 Not Found` — when the job does not exist or the output
+artifact is not ready (`{"error":"Artifact not available."}`).
 
-## Health ucu
+## Health Endpoint
 
-Health check ucu, **30 saniyede bir çalışan arka plan health toplama
-servisinin** son anlık görüntüsünü döner. İstek başına canlı health check
-**çalıştırmaz**; snapshot bayatlığı en fazla ~30 saniyedir.
+The health check endpoint returns the latest snapshot from a **background health
+collection service that runs every 30 seconds**. It does **not** run a live
+health check per request; snapshot staleness is at most ~30 seconds.
 
-Uç, kimlik doğrulamaya göre iki modda çalışır. `401 Unauthorized` veya
-`403 Forbidden` **dönmez** — kimliksiz çağıranlar her zaman geçerli bir yanıt
-alır.
+The endpoint operates in two modes depending on authentication. It does **not**
+return `401 Unauthorized` or `403 Forbidden` — unauthenticated callers always
+receive a valid response.
 
-### Amaç
+### Purpose
 
-- **Docker / orkestratör liveness probe'ları** — kimlik doğrulamasız çağırın;
-  `checkedAt` içeren minimal durum kontrolü alırsınız.
-- **Operasyonel panolar** — `health:read` scope'una sahip bir API anahtarıyla
-  çağırın; `checkedAt` ile tam bileşen düzeyinde döküm alırsınız.
+- **Docker / orchestrator liveness probes** — call without authentication; you
+  receive a minimal status check that includes `checkedAt`.
+- **Operational dashboards** — call with an API key that has the `health:read`
+  scope; you receive a full component-level breakdown with `checkedAt`.
 
-### İstek
+### Request
 
 ```http
 GET /health
 ```
 
-### Mod 1 — Anonim / kimliksiz (minimal)
+### Mode 1 — Anonymous / Unauthenticated (Minimal)
 
-Kimlik doğrulama gerekmez. `status` ve `checkedAt` (arka plan servisinin bu
-veriyi topladığı ISO 8601 UTC zaman damgası) döner. Cookie tabanlı etkileşimli
-oturumlar da (login olmuş admin tarayıcısı) minimal yanıtı alır — uç yalnız
-`Authorization` başlığını inceler.
+No authentication required. Returns `status` and `checkedAt` (the ISO 8601 UTC
+timestamp of when the background service collected this data). Cookie-based
+interactive sessions (a logged-in admin browser) also receive the minimal
+response — the endpoint only inspects the `Authorization` header.
 
 **curl**:
 
@@ -345,20 +345,21 @@ oturumlar da (login olmuş admin tarayıcısı) minimal yanıtı alır — uç y
 curl https://sealforge.example.com/health
 ```
 
-**Yanıt** `200 OK`:
+**Response** `200 OK`:
 
 ```json
 {"status":"Healthy","checkedAt":"2026-06-15T10:30:00.0000000+00:00"}
 ```
 
-`status` olası değerleri `Healthy`, `Degraded` ve `Unhealthy`'dir. `checkedAt`
-değeri en son arka plan health toplamasının UTC zaman damgasıdır (en fazla
-~30 saniye eski).
+Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`. The
+`checkedAt` value is the UTC timestamp of the most recent background health
+collection (at most ~30 seconds old).
 
-### Mod 2 — Kimlikli (ayrıntılı)
+### Mode 2 — Authenticated (Detailed)
 
-İstek geçerli bir `Authorization: Bearer ***` başlığı içeriyorsa ve anahtar
-`health:read` scope'una sahipse, uç `checkedAt` ile tam bileşen dökümünü döner.
+If the request contains a valid `Authorization: Bearer ***` header and the key
+has the `health:read` scope, the endpoint returns a full component breakdown
+with `checkedAt`.
 
 **curl**:
 
@@ -366,7 +367,7 @@ değeri en son arka plan health toplamasının UTC zaman damgasıdır (en fazla
 curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
 ```
 
-**Yanıt** `200 OK`:
+**Response** `200 OK`:
 
 ```json
 {
@@ -461,167 +462,168 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
 }
 ```
 
-#### Alanlar (ayrıntılı yanıt — yalnız Mod 2)
+#### Fields (detailed response — Mode 2 only)
 
-Aşağıdaki tablodaki tüm alanlar **yalnız** kimlikli (Mod 2) yanıtlarda döner.
-Anonim (Mod 1) yanıt yalnız `status` ve `checkedAt` içerir.
+All fields in the table below are returned **only** in authenticated (Mode 2)
+responses. The anonymous (Mode 1) response contains only `status` and
+`checkedAt`.
 
-| Alan | Tip | Açıklama |
+| Field | Type | Description |
 |-------|------|-------------|
-| `status` | string | Toplu durum: `Healthy`, `Degraded` veya `Unhealthy` |
-| `duration` | number | Toplam kontrol süresi (milisaniye) |
-| `components` | array | Bileşen başına health kayıtları |
-| `components[].name` | string | Bileşen anahtarı (`disk-space`, `postgres`, `tls_certificate`, `token-health`, `worker`) |
-| `components[].status` | string | Bileşen durumu: `Healthy`, `Degraded` veya `Unhealthy` |
-| `components[].duration` | number | Bileşen kontrol süresi (milisaniye) |
-| `components[].description` | string | İnsan okunur bileşen health açıklaması |
-| `components[].data` | object | Bileşene ve yapılandırmaya göre değişen veri sözlüğü |
-| `components[].data.volumes` | object | **disk-space** — volume adı → volume bilgisi eşlemesi (path, totalBytes, availableBytes, usedPercentage) |
-| `components[].data.thresholdPercentage` | number | **disk-space** — Degraded durumunu tetikleyen kullanım yüzdesi |
-| `components[].data.provider` | string | **postgres** — bağlantı provider'ı (`"Npgsql"`) |
-| `components[].data.pgdataVolume` | object | **postgres** — yalnız `HealthChecks__PgDataPath` yapılandırılmışsa bulunur. Alanlar: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. Yapılandırılmadığında postgres `data` nesnesi yalnız `provider` içerir |
-| `components[].data.observed` | bool | **tls_certificate** — TLS metadata'sı güvenilen bir proxy isteğiyle gözlenmiş mi |
-| `components[].data.fingerprintChanged` | bool | **tls_certificate** — TLS sertifika fingerprint'i değiştiyse true |
-| `components[].data.expiryWarning` | bool | **tls_certificate** — sertifika 30 gün içinde dolacaksa true |
-| `components[].data.notAfter` | string | **tls_certificate** — sertifika bitiş tarihi (ISO 8601) |
-| `components[].data.mode` | string | **tls_certificate** — TLS çalışma modu |
-| `components[].data.tokenStatus` | string | **token-health** — donanım token durumu (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
-| `components[].data.moduleConfigured` | bool | **token-health** — PKCS#11 modül yolu yapılandırılmış mı |
-| `components[].data.moduleAvailable` | bool | **token-health** — PKCS#11 modülü diskte erişilebilir mi |
-| `components[].data.configurationComplete` | bool | **token-health** — gerekli token yapılandırmasının tamamı mevcut mu |
-| `components[].data.tokenDetected` | bool | **token-health** — donanım token'ı algılandı mı |
-| `components[].data.tokenLabel` | string | **token-health** — insan okunur token label'ı |
-| `components[].data.tokenSerialNumber` | string | **token-health** — token seri numarası |
-| `components[].data.pinConfigured` | bool | **token-health** — token PIN'i yapılandırılmış mı |
-| `components[].data.toolsReady` | bool | **token-health** — imzalama ve doğrulama araçları hazır mı |
-| `components[].data.timestampReachable` | bool | **token-health** — timestamp authority erişilebilir mi |
-| `components[].data.timestampUrl` | string | **token-health** — yapılandırılmış timestamp authority URL'i |
-| `components[].data.pkcs11ModulePath` | string | **token-health** — kayıtlı token'ın PKCS#11 modül yolu (boş olabilir) |
-| `components[].data.checkedAtUtc` | string | **token-health** — Worker'ın token durumunu topladığı ISO 8601 UTC zaman damgası; üst düzey `checkedAt` ise Web health snapshot zamanıdır |
-| `components[].data.lockedInstanceCount` | number | **token-health** — kilitli anahtar erişim örneği sayısı |
-| `components[].data.jsignAvailable` | bool | **token-health** — Jsign aracı mevcut mu |
-| `components[].data.verificationAvailable` | bool | **token-health** — doğrulama aracı mevcut mu |
-| `components[].data.activeLeases` | number | **worker** — etkin lease'li imzalama işi sayısı |
-| `components[].data.staleLeases` | number | **worker** — süresi geçmiş lease sayısı (yanıt vermeyen worker işareti) |
-| `components[].data.lastHeartbeat` | string | **worker** — en son worker lease zamanı (ISO 8601; lease yoksa boş string) |
-| `checkedAt` | string | Arka plan servisinin bu snapshot'ı topladığı ISO 8601 UTC zaman damgası (en fazla ~30 saniye eski) |
+| `status` | string | Aggregate status: `Healthy`, `Degraded`, or `Unhealthy` |
+| `duration` | number | Total check duration in milliseconds |
+| `components` | array | Per-component health entries |
+| `components[].name` | string | Component key (`disk-space`, `postgres`, `tls_certificate`, `token-health`, `worker`) |
+| `components[].status` | string | Component status: `Healthy`, `Degraded`, or `Unhealthy` |
+| `components[].duration` | number | Component check duration in milliseconds |
+| `components[].description` | string | Human-readable component health description |
+| `components[].data` | object | Data dictionary that varies by component and configuration |
+| `components[].data.volumes` | object | **disk-space** — map of volume name → volume info (path, totalBytes, availableBytes, usedPercentage) |
+| `components[].data.thresholdPercentage` | number | **disk-space** — usage percentage that triggers Degraded status |
+| `components[].data.provider` | string | **postgres** — connection provider (`"Npgsql"`) |
+| `components[].data.pgdataVolume` | object | **postgres** — present only when `HealthChecks__PgDataPath` is configured. Fields: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. When not configured, the postgres `data` object contains only `provider` |
+| `components[].data.observed` | bool | **tls_certificate** — whether TLS metadata has been observed via a trusted proxy request |
+| `components[].data.fingerprintChanged` | bool | **tls_certificate** — true if the TLS certificate fingerprint has changed |
+| `components[].data.expiryWarning` | bool | **tls_certificate** — true if the certificate will expire within 30 days |
+| `components[].data.notAfter` | string | **tls_certificate** — certificate expiry date (ISO 8601) |
+| `components[].data.mode` | string | **tls_certificate** — TLS operation mode |
+| `components[].data.tokenStatus` | string | **token-health** — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
+| `components[].data.moduleConfigured` | bool | **token-health** — whether the PKCS#11 module path is configured |
+| `components[].data.moduleAvailable` | bool | **token-health** — whether the PKCS#11 module is accessible on disk |
+| `components[].data.configurationComplete` | bool | **token-health** — whether all required token configuration is present |
+| `components[].data.tokenDetected` | bool | **token-health** — whether the hardware token has been detected |
+| `components[].data.tokenLabel` | string | **token-health** — human-readable token label |
+| `components[].data.tokenSerialNumber` | string | **token-health** — token serial number |
+| `components[].data.pinConfigured` | bool | **token-health** — whether the token PIN has been configured |
+| `components[].data.toolsReady` | bool | **token-health** — whether the signing and verification tools are ready |
+| `components[].data.timestampReachable` | bool | **token-health** — whether the timestamp authority is reachable |
+| `components[].data.timestampUrl` | string | **token-health** — configured timestamp authority URL |
+| `components[].data.pkcs11ModulePath` | string | **token-health** — PKCS#11 module path of the enrolled token (may be empty) |
+| `components[].data.checkedAtUtc` | string | **token-health** — ISO 8601 UTC timestamp of when the Worker collected the token status; the top-level `checkedAt` is the Web health snapshot time |
+| `components[].data.lockedInstanceCount` | number | **token-health** — number of locked key access instances |
+| `components[].data.jsignAvailable` | bool | **token-health** — whether the Jsign tool is available |
+| `components[].data.verificationAvailable` | bool | **token-health** — whether the verification tool is available |
+| `components[].data.activeLeases` | number | **worker** — number of signing jobs with an active lease |
+| `components[].data.staleLeases` | number | **worker** — number of expired leases (indicates an unresponsive worker) |
+| `components[].data.lastHeartbeat` | string | **worker** — most recent worker lease time (ISO 8601; empty string when there is no lease) |
+| `checkedAt` | string | ISO 8601 UTC timestamp of when the background service collected this snapshot (at most ~30 seconds old) |
 
-Bazı bileşenler ek veri sağlar ve bu sözlük bileşen/yapılandırmaya göre
-değişir (örn. `pkcs11Module`, `loadedLibraries`, `pcscDiagnostic`, `token`,
-`signingReadiness`, `lockedInstances`).
+Some components provide additional data, and this dictionary varies by
+component/configuration (e.g. `pkcs11Module`, `loadedLibraries`,
+`pcscDiagnostic`, `token`, `signingReadiness`, `lockedInstances`).
 
-### HTTP durum semantiği
+### HTTP Status Semantics
 
-HTTP durum kodu, özel ResponseWriter çalışmadan **önce** ASP.NET Core'un
-varsayılan health-check middleware'i tarafından ayarlanır:
+The HTTP status code is set by ASP.NET Core's default health-check middleware
+**before** the custom ResponseWriter runs:
 
-- `200 OK` — toplu durum `Healthy` veya `Degraded`
-- `503 Service Unavailable` — toplu durum `Unhealthy`
+- `200 OK` — aggregate status `Healthy` or `Degraded`
+- `503 Service Unavailable` — aggregate status `Unhealthy`
 
-`Degraded` bir bileşen HTTP durumunu değiştirmez — uç yine `200` döner.
+A `Degraded` component does not change the HTTP status — the endpoint still
+returns `200`.
 
-### Arka plan toplama
+### Background Collection
 
-Health verisi, bir arka plan servisi (`HealthSnapshotService`) tarafından her
-**30 saniyede** toplanır ve bellekte önbelleğe alınır. `/health` ve Admin
-Health sayfasına yapılan tüm istekler bu önbellekten okur. Admin Health
-sayfasındaki manuel **Refresh**, hemen yeni bir kontrol ve önbellek güncellemesi
-zorlar.
+Health data is collected every **30 seconds** by a background service
+(`HealthSnapshotService`) and cached in memory. All requests to `/health` and
+the Admin Health page read from this cache. A manual **Refresh** on the Admin
+Health page forces an immediate re-check and cache update.
 
-### Hata yanıtları
+### Error Responses
 
-Rate limit'e takılan API anahtarları `429 Too Many Requests` ve
-`{"error":"Rate limit exceeded"}` alır. Başka hata yanıtı dönmez — uç hiçbir
-zaman `401` veya `403` üretmez.
+Rate-limited API keys receive `429 Too Many Requests` with
+`{"error":"Rate limit exceeded"}`. No other error responses are returned — the
+endpoint never produces `401` or `403`.
 
-Yanıt ayrıca `Cache-Control: no-store` içerir.
+The response also includes `Cache-Control: no-store`.
 
-### Veritabanı kapalıyken davranış
+### Behavior When the Database Is Down
 
-PostgreSQL erişilemezse toplu health durumu `Unhealthy` olur ve uç HTTP
-`503 Service Unavailable` döner. `/health` ucunun kendisi erişilebilir kalır —
-etkileşimli UI yollarına uygulanan `DatabaseUnavailableMiddleware`
-yönlendirmesinden muaftır.
+If PostgreSQL is unreachable, the aggregate health status becomes `Unhealthy`
+and the endpoint returns HTTP `503 Service Unavailable`. The `/health` endpoint
+itself remains available — it is exempt from the `DatabaseUnavailableMiddleware`
+redirect applied to interactive UI paths.
 
-`/api/*` uçlarını çağıran API istemcileri `/database-unavailable`'a
-**yönlendirilmez**. Veritabanı kapalıyken API uçları kendi yapılandırılmış
-hata yanıtlarını döner (örn. restore ucu `503 Service Unavailable` ve
-`{"error":"..."}` döner).
+API clients calling `/api/*` endpoints are **not** redirected to
+`/database-unavailable`. When the database is down, API endpoints return their
+own configured error responses (e.g. the restore endpoint
+returns `503 Service Unavailable` with `{"error":"..."}`).
 
-Veritabanı erişilemez hale geldiğinde veya toparlandığında, health ucunun
-arka plan snapshot servisi bir sonraki toplama döngüsüne kadar (en fazla 30
-saniye) bayat veri dönebilir. Toparlanma sonrası snapshot otomatik güncellenir.
+When the database becomes unreachable or recovers, the health endpoint's
+background snapshot service may return stale data until the next collection
+cycle (at most 30 seconds). After recovery, the snapshot updates automatically.
 
-## Admin uçları
+## Admin Endpoints
 
-Admin uçları MFA'lı etkileşimli oturum ve `Admin` rolü gerektirir. `/api/v1`
-grubunun parçası değildir ve API key kimlik doğrulaması kullanmaz.
+Admin endpoints require an interactive session with MFA and the `Admin` role.
+They are not part of the `/api/v1` group and do not use API key authentication.
 
-Aşağıdakiler **Blazor Server sayfalarıdır** (JSON API değil, HTML UI):
+The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 
-| Sayfa | Rota | Amaç |
+| Page | Route | Purpose |
 |------|-------|---------|
-| Admin Tokens | `/admin/tokens` | Token envanteri + Add Token wizard'ı: Scan & Select → PIN → Verify & Save (token'lar wizard açıkken otomatik görünür; manuel Detect adımı yok); tarayıcı-şifreli PIN girişi, `token.pin_persist` anahtarı, soft-lock sonrası MFA'lı key re-enable ve tam sertifika envanteri (varsayılan sertifika seçilmez) |
-| Admin Settings | `/admin/settings` | PostgreSQL tabanlı runtime yapılandırması: retention/session eşikleri ve önerilen varsayılanlar, RFC 3161 timestamp URL'i (`signing.timestamp_url`) ve ek PKCS#11 modülleri (`pkcs11.modules`) |
-| Signing Permissions | `/admin/signing-permissions` | Kayıtlı sertifikayı bir kullanıcıya veya API Client'a yetkilendirme (dropdown'dan seçim; fresh-MFA admin) |
-| Health | `/admin/health` | Health snapshot + güvenlik uyarıları (25 sn arka plan yenilemesi) |
-| Users / API Clients / Jobs / Audit / LDAP Realms / Backup / Rate Limits | `/admin/*` | Standart yönetim sayfaları |
+| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save (tokens appear automatically while the wizard is open; no manual Detect step); browser-encrypted PIN entry, `token.pin_persist` setting, MFA-protected key re-enable after soft-lock, and a complete certificate inventory (no default certificate is selected) |
+| Admin Settings | `/admin/settings` | PostgreSQL-backed runtime configuration: retention/session thresholds with recommended defaults, RFC 3161 timestamp URL (`signing.timestamp_url`), and additional PKCS#11 modules (`pkcs11.modules`) |
+| Signing Permissions | `/admin/signing-permissions` | Grant an enrolled certificate to a user or API client (selected from a dropdown; fresh-MFA admin) |
+| Health | `/admin/health` | Health snapshot + security warnings (25s background refresh) |
+| Users / API Clients / Jobs / Audit / LDAP Realms / Backup / Rate Limits | `/admin/*` | Standard administration pages |
 
-### Audit log dışa aktarma
+### Audit Log Export
 
 ```http
 GET /admin/audit/export?startDate=...&endDate=...&format=...&eventType=...&outcome=...&limit=...&offset=...
 ```
 
-Sorgu parametreleri:
+Query parameters:
 
-| Parametre | Gerekli | Açıklama |
+| Parameter | Required | Description |
 |-----------|----------|-------------|
-| `startDate` | Hayır | Başlangıç tarihi (ISO 8601). Eski `from` da kabul edilir. |
-| `endDate` | Hayır | Bitiş tarihi (ISO 8601). Eski `to` da kabul edilir. |
-| `format` | Hayır | Çıktı formatı: `json` (varsayılan) veya `csv` |
-| `eventType` | Hayır | Event tipine göre filtre |
-| `outcome` | Hayır | Outcome'a göre filtre |
-| `limit` | Hayır | Dönecek maksimum kayıt (sunucu tarafından sınırlanır) |
-| `offset` | Hayır | Sayfalama için kayıt offset'i |
+| `startDate` | No | Start date (ISO 8601). Legacy `from` is also accepted. |
+| `endDate` | No | End date (ISO 8601). Legacy `to` is also accepted. |
+| `format` | No | Output format: `json` (default) or `csv` |
+| `eventType` | No | Filter by event type |
+| `outcome` | No | Filter by outcome |
+| `limit` | No | Maximum records to return (capped by the server) |
+| `offset` | No | Record offset for pagination |
 
-### PostgreSQL yedek indirme
+### PostgreSQL Backup Download
 
 ```http
 GET /admin/backup/download
 ```
 
-Geçici bir PostgreSQL custom-format dump oluşturur ve doğrudan admin
-tarayıcısına akıtır. `200 OK` ve `application/octet-stream` içerik döner.
+Creates a temporary PostgreSQL custom-format dump and streams it directly to
+the admin browser. Returns `200 OK` with `application/octet-stream` content.
 
-Olası hata yanıtları: `504 Gateway Timeout` (yedek zaman aşımı),
-`503 Service Unavailable` (yedek başarısız).
+Possible error responses: `504 Gateway Timeout` (backup timed out),
+`503 Service Unavailable` (backup failed).
 
-### PostgreSQL restore
+### PostgreSQL Restore
 
 ```http
 POST /admin/restore
 Content-Type: multipart/form-data
 ```
 
-Restore için PostgreSQL custom-format `.dump` dosyası yükleyin. Restore
-sırasında uygulama maintenance moduna girer.
+Upload a PostgreSQL custom-format `.dump` file to restore. The application
+enters maintenance mode during the restore.
 
-Olası yanıtlar: `200 OK` (başarılı), `400 Bad Request` (geçersiz dosya),
-`409 Conflict` (zaten süren bir maintenance işlemi), `413 Payload Too Large`
-(dosya maksimum restore boyutunu aşıyor), `422 Unprocessable Entity` (restore
-başarısız), `504 Gateway Timeout` (restore zaman aşımı).
+Possible responses: `200 OK` (success), `400 Bad Request` (invalid file),
+`409 Conflict` (a maintenance operation is already in progress),
+`413 Payload Too Large` (file exceeds the maximum restore size),
+`422 Unprocessable Entity` (restore failed), `504 Gateway Timeout` (restore
+timed out).
 
-### Rate limit listesi
+### Rate Limit List
 
 ```http
 GET /admin/rate-limits
 ```
 
-Kilitli tüm IP ve kullanıcı adlarını, kilit expiry'si ve hata sayılarıyla
-listeler.
+Lists all locked IPs and usernames with their lock expiry and failure counts.
 
-### Rate limit kaldırma
+### Rate Limit Unlock
 
 ```http
 POST /admin/rate-limits/unlock
@@ -633,18 +635,18 @@ Content-Type: application/json
 }
 ```
 
-Kilitli bir IP veya kullanıcı adını manuel olarak açar. Bu işlem
-`LoginRateLimitUnlocked` audit event'i olarak kaydedilir.
+Manually unlocks a locked IP or username. This action is recorded as a
+`LoginRateLimitUnlocked` audit event.
 
-## İlk kurulum restore
+## Initial Setup Restore
 
-İlk kurulum sırasında (ilk admin yapılandırılmadan önce), bir PostgreSQL
-yedeğini geri yüklemek için public bir uç kullanılabilir. API key kimlik
-doğrulaması gerekmez; ancak bu yıkıcı işlem için **tek kullanımlık setup
-kodu** zorunludur: `X-Setup-Code` başlığı eksik veya geçersizse `401
-Unauthorized` (`SetupCodeMissing`/`SetupCodeInvalid`) döner. Setup kodu
-ilk başarılı doğrulamada tüketilir; `SetupCodeExpired` `409 Conflict`,
-`SetupCodeRateLimited` `429 Too Many Requests` döner.
+During initial setup (before the first admin is configured), a public endpoint
+is available to restore a PostgreSQL backup. API key authentication is not
+required; however, a **one-time setup code** is mandatory for this destructive
+operation: if the `X-Setup-Code` header is missing or invalid, `401
+Unauthorized` (`SetupCodeMissing`/`SetupCodeInvalid`) is returned. The setup
+code is consumed on the first successful validation; `SetupCodeExpired` returns
+`409 Conflict`, and `SetupCodeRateLimited` returns `429 Too Many Requests`.
 
 ```http
 POST /api/setup/restore
@@ -652,31 +654,31 @@ Content-Type: multipart/form-data
 X-Setup-Code: <one-time setup code>
 ```
 
-Form alanı: `file` veya `backup` (`.dump` restore dosyası).
+Form field: `file` or `backup` (the `.dump` restore file).
 
-Başarıda `200 OK`; geçersiz dosyada `400 Bad Request`; kurulum zaten
-tamamlanmışsa veya bir restore sürüyorsa `409 Conflict`; veritabanı
-erişilemezse `503 Service Unavailable`; restore timeout aşıyorsa
-`504 Gateway Timeout` döner.
+Returns `200 OK` on success; `400 Bad Request` for an invalid file;
+`409 Conflict` if setup is already complete or a restore is in progress;
+`503 Service Unavailable` if the database is unreachable; `504 Gateway Timeout`
+if the restore exceeds the timeout.
 
-## Hata yanıtları
+## Error Responses
 
-| HTTP durumu | Anlamı |
+| HTTP Status | Meaning |
 |-------------|---------|
-| `400 Bad Request` | Eksik/geçersiz alanlar, `assignmentId` eksik veya uzantı/içerik uyuşmazlığı |
-| `401 Unauthorized` | API key yok/geçersiz; setup kodunda eksik/geçersiz `X-Setup-Code` |
-| `403 Forbidden` | Signing permission reddedildi, artifact indirmeye hazır değil veya erişim reddedildi |
-| `404 Not Found` | Job ID yok, job sahibi başka bir API Client veya çıktı artifact'ı hazır değil |
-| `409 Conflict` | İş durumu çatışması (örn. zaten tamamlanmış) veya setup kodu süresi dolmuş |
-| `413 Payload Too Large` | Artifact yapılandırılan maksimum upload boyutunu aşıyor (`SEALFORGE_MAX_UPLOAD_SIZE`, varsayılan 1024 MiB) |
-| `415 Unsupported Artifact Type` | Dosya uzantısı desteklenmiyor (yalnız .exe, .dll, .msi, .nupkg) |
-| `429 Too Many Requests` | Rate limit aşıldı |
-| `500 Internal Server Error` | Beklenmeyen sunucu hatası |
-| `503 Service Unavailable` | TLS fingerprint blocker aktif veya geçici servis sorunu |
-| `507 Insufficient Storage` | Depolama volume'ü bu artifact'ı işlemek için yeterli kapasiteye sahip değil |
+| `400 Bad Request` | Missing/invalid fields, missing `assignmentId`, or extension/content mismatch |
+| `401 Unauthorized` | API key missing/invalid; missing/invalid `X-Setup-Code` for the setup code |
+| `403 Forbidden` | Signing permission denied, artifact not ready for download, or access denied |
+| `404 Not Found` | Job ID does not exist, the job belongs to another API client, or the output artifact is not ready |
+| `409 Conflict` | Job state conflict (e.g. already completed) or setup code expired |
+| `413 Payload Too Large` | Artifact exceeds the configured maximum upload size (`SEALFORGE_MAX_UPLOAD_SIZE`, default 1024 MiB) |
+| `415 Unsupported Artifact Type` | File extension is not supported (.exe, .dll, .msi, .nupkg only) |
+| `429 Too Many Requests` | Rate limit exceeded |
+| `500 Internal Server Error` | Unexpected server error |
+| `503 Service Unavailable` | TLS fingerprint blocker active, or a temporary service issue |
+| `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
-İndirme ucundaki `403 Forbidden` dışında tüm hata yanıtları tutarlı JSON
-biçimini izler:
+All error responses except the `403 Forbidden` on the download endpoint follow a
+consistent JSON format:
 
 ```json
 {
@@ -684,10 +686,10 @@ biçimini izler:
 }
 ```
 
-## Genel CI entegrasyon örneği
+## Generic CI Integration Example
 
 ```yaml
-# Generic CI pipeline adımı — kendi CI sisteminize uyarlayın
+# Generic CI pipeline step — adapt to your CI system
 steps:
   - name: Submit signing job
     run: |
@@ -700,15 +702,15 @@ steps:
 
   - name: Wait for signing
     run: |
-      # ReadyForDownload veya Failed olana kadar yokla
+      # Poll until ReadyForDownload or Failed
       while true; do
         STATUS=$(curl -s "${SEALFORGE_URL}/api/v1/signing-jobs/${JOB_ID}" \
           -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq -r '.status')
         case "$STATUS" in
           ReadyForDownload) break ;;
           Failed) exit 1 ;;
-          AwaitingAdminApproval) echo "Admin müdahalesi gerekli (PIN)"; exit 1 ;;
-          BlockedByTokenState) echo "Token soft-lock; admin incelemesi gerekli"; exit 1 ;;
+          AwaitingAdminApproval) echo "Admin intervention required (PIN)"; exit 1 ;;
+          BlockedByTokenState) echo "Token soft-locked; admin review required"; exit 1 ;;
           *) sleep 5 ;;
         esac
       done
@@ -720,57 +722,56 @@ steps:
         -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 
-> **Not**: Yukarıdaki örnek generic'tir. Jenkins, GitLab CI, TeamCity ve diğer
-> sistemlerin değişken, sır ve koşul sözdizimi farklıdır; kendi CI
-> sisteminizin dokümantasyonuna göre uyarlayın. `SEALFORGE_ASSIGNMENT_ID`
-> değeri, API Client'a yetkilendirilmiş permission ID'sidir
+> **Note**: The above example is generic. Jenkins, GitLab CI, TeamCity, and
+> other systems each have their own syntax for variables, secrets, and
+> conditionals; adapt it according to your CI system's documentation. The
+> `SEALFORGE_ASSIGNMENT_ID` value is the permission ID granted to the API client
 > (`GET /api/v1/signing-permissions`).
 
-## Yoklama (polling) ve geri çekilme rehberi
+## Polling and Backoff Guidance
 
-SealForge eşzamanlı bir submit-and-poll ucu **sunmadığı** için istemciler iş
-tamamlanmasını **yoklamak** zorundadır. Sunucu yükünü azaltmak ve geçici
-hataları yönetmek için şu kurallara uyun.
+Because SealForge does **not** provide a synchronous submit-and-poll endpoint,
+clients **must** poll for job completion. Follow these guidelines to reduce
+server load and handle transient errors.
 
-### Önerilen yoklama aralığı
+### Recommended Polling Interval
 
-| İş yaşı | Yoklama aralığı | Gerekçe |
+| Job Age | Poll Interval | Rationale |
 |---------|--------------|-----------|
-| 0–30 saniye | Her 5 saniye | Tipik imzalama işleri hızlı tamamlanır |
-| 30–120 saniye | Her 10 saniye | Uzun süren işleme (büyük artifact'lar, yavaş token'lar) |
-| > 120 saniye | Her 20 saniye | V1 için olası değil; gereksiz yükten kaçının |
+| 0–30 seconds | Every 5 seconds | Typical signing jobs complete quickly |
+| 30–120 seconds | Every 10 seconds | Extended processing (large artifacts, slow tokens) |
+| > 120 seconds | Every 20 seconds | Unlikely for V1; avoid unnecessary load |
 
-### HTTP hatalarında exponential backoff
+### Exponential Backoff on HTTP Errors
 
-Bir yoklama 2xx dışı durum dönerse (ağ hatası, 429 Too Many Requests,
-503 Service Unavailable), exponential backoff uygulayın:
+If a poll returns a non-2xx status (network error, 429 Too Many Requests,
+503 Service Unavailable), apply exponential backoff:
 
 ```
-2 sn bekle → 4 sn → 8 sn → 16 sn → en fazla 30 sn
+Wait 2s → 4s → 8s → 16s → max 30s
 ```
 
-5 ardışık hatadan sonra işi başarısız sayın ve operasyonu uyarın.
+After 5 consecutive errors, fail the job and alert operations.
 
 ### Idempotency
 
-Tüm durum sorguları idempotenttir ve güvenle tekrarlanabilir. Sonraki tüm
-yoklamalarda gönderimde dönen `jobId` değerini kullanın.
+All status queries are idempotent and safe to repeat. Use the `jobId` returned
+at submission for all subsequent polls.
 
 ### Timeout
 
-Bir iş **30 dakika** içinde terminal duruma ulaşmazsa (`ReadyForDownload`,
-`Failed`, `Cancelled`, `Expired`, `BlockedByTokenState`) takılmış kabul edin
-ve operasyonla iletişime geçin.
+If a job has not reached a terminal status (`ReadyForDownload`, `Failed`,
+`Cancelled`, `Expired`, `BlockedByTokenState`) within **30 minutes**, consider
+it stalled and contact operations.
 
-### Yoklamayı durdurulacak terminal durumlar
+### Terminal Statuses to Stop Polling
 
-Şu durumlardan birinde yoklamayı durdurun:
+Stop polling when the status is any of:
 
-- `ReadyForDownload` — indirmeye geçin
-- `Failed` — `failureReason` ve `errorCode` inceleyin; yeni bir iş göndererek
-  yeniden deneyin
-- `Cancelled` — iş admin tarafından iptal edildi
-- `Expired` — çıktı TTL'i indirmeden önce doldu
-- `BlockedByTokenState` — token soft-lock'ta; admin ile iletişime geçin
-- `AwaitingAdminApproval` — PIN kurulumu/re-entry gerekiyor; admin ile
-  iletişime geçin
+- `ReadyForDownload` — proceed to download
+- `Failed` — inspect `failureReason` and `errorCode`; retry by submitting a new
+  job
+- `Cancelled` — job was cancelled by an admin
+- `Expired` — output TTL expired before download
+- `BlockedByTokenState` — token soft-locked; contact an admin
+- `AwaitingAdminApproval` — PIN setup/re-entry is required; contact an admin

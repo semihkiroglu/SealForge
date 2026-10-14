@@ -1,37 +1,37 @@
-# Signing Permissions mimarisine yükseltme
+# Upgrading to Signing Permissions
 
-## Önemli sınır
+## Important boundary
 
-Eski tek-sertifika modeliyle geriye dönük uyumluluk yoktur. Yeni sürüm eski thumbprint seçiminden permission üretmez; token label/slot benzerliğinden yetki devralmaz. PIN/özel anahtar için veri taşıma yapılmaz. Eski veritabanını yeni sürüme bağlayıp otomatik başarı beklemeyin.
+There is no backward compatibility with the single-certificate model. The new version does not create permissions from old thumbprint selection or infer authority from similar token labels/slots. PIN/private-key data is not migrated. Do not connect the old database and expect automatic success.
 
-`CertificateSigningPermissions` migration'ı şu durumların herhangi birinde **DDL başlamadan** `SEALFORGE_UPGRADE_REQUIRED` hatası verir:
+The `CertificateSigningPermissions` migration raises **`SEALFORGE_UPGRADE_REQUIRED` before DDL starts** if any of these conditions holds:
 
-- Eski signing assignment kaydı bulunması.
-- Eski global token/sertifika seçim anahtarları (`token.selected_*`, `token.source_lib`, `token.registered_*`, `token.certificate_inventory`), eski modül-listesi anahtarları (`PKCS11_EXTRA_LIBS` varyantları) veya eski adlandırmalı ayar anahtarlarından birinin runtime configuration'da bulunması.
-- Eski iş kuyruğunda Created, Queued, Processing, BlockedByTokenState veya AwaitingAdminApproval durumunda iş bulunması (permission bağı kurulmamış, bekleyen işler).
+- An old signing assignment exists.
+- Runtime configuration contains old global token/certificate selection keys (`token.selected_*`, `token.source_lib`, `token.registered_*`, `token.certificate_inventory`), old module-list keys (`PKCS11_EXTRA_LIBS` variants), or other legacy-named setting keys.
+- The old job queue contains Created, Queued, Processing, BlockedByTokenState, or AwaitingAdminApproval jobs: pending work without a permission binding.
 
-İşlem PostgreSQL migration transaction'ı içinde geri alınır; assignment, envanter ve iş geçmişi sessizce silinmez. Uygulama bu uyumsuzlukta başlamaz. Migration downgrade desteklemez; permission, sahiplik veya envanteri düşüren bir `Down` işlemi yerine açık hata verir.
+PostgreSQL rolls back the migration transaction; assignments, inventory, and job history are not silently deleted. The application does not start with incompatible state. Downgrade is unsupported: `Down` raises an explicit error rather than dropping permissions, ownership, or inventory.
 
-## Önerilen yol: eski kurulumu arşivle, yeni veritabanı aç
+## Recommended path: archive the old installation and create a new database
 
-1. Eski uygulamayla yeni iş kabulünü durdurun. Çalışan işleri tamamlayın; bekleyenleri açıkça iptal edin. Worker'ın durduğunu doğrulayın.
-2. Eski sürümün Admin → Backup & Restore ekranından PostgreSQL yedeğini alın. Audit/job geçmişini gerekiyorsa ayrıca dışa aktarın. PostgreSQL yedeği artifact volume ve şifreleme anahtarlarını içermez: artifact, protector/data-protection secret volume'ları ve gereken şifreli PIN-store yedeğini de ayrı koruyun.
-3. Yedeğin okunabildiğini ve **ayrı, geçici bir veritabanına geri yüklenebildiğini** doğrulayın. Eski veri volume'larını silmeyin; `docker compose down -v` kullanmayın. Veri saklama politikanız tamamlanmadan eski volume'ları kaldırmayın.
-4. Yeni kurulum için farklı Compose project/veritabanı/volume adları kullanın. Eski `.env`'i kopyalamak yerine yeni `.env.example` üzerinden yalnız altyapı/bootstrap/deployment değerlerini hazırlayın. Mevcut secret'ları eski yedeğin decryption ihtiyacı için saklayın; yeni kuruluma eski runtime seçim değerlerini aktarmayın.
-5. Yeni DB'ye migration'ları uygulayıp initial setup'ı tamamlayın. Admin → Settings → Signing ekranında timestamp URL'ini ve ek Linux `.so` tarama yollarını yönetin. Modül dosyalarını salt okunur deployment mount'u ile sağlayın.
-6. Admin → Tokens → Add Token wizard'ında fiziksel kimliği seçin; PIN isteyen veya public sertifika göstermeyen token seçilebilir. Önce PIN'i browser-encrypted akışla sağlayın, ardından Verify & Save ile Worker'ın authenticated tam envanterini kaydedin. Tek varsayılan sertifika yoktur. Admin → Signing Permissions içinde her principal için sertifikayı açıkça dropdown'dan seçip yetki verin.
-7. Web/API'de açık permission seçerek test edin. API Client'ın yalnız kendi işini sorgulayıp indirebildiğini ve revoke edilen kuyruk işinin imzalanmadığını doğrulayın. Fiziksel SafeNet E2E'yi ayrıca çalıştırın.
+1. Stop new submissions in the old application. Finish running jobs and explicitly cancel pending work. Confirm the Worker has stopped.
+2. Back up PostgreSQL using the old version's Admin → Backup & Restore. Export audit/job history separately if needed. PostgreSQL backups exclude artifact volumes and encryption keys: protect artifact, protector/data-protection secret volumes, and required encrypted PIN-store backups separately.
+3. Verify the backup can be read and **restored into a separate temporary database**. Do not delete old data volumes or run `docker compose down -v`. Keep old volumes until the retention policy is satisfied.
+4. Use distinct Compose project/database/volume names for the new installation. Prepare infrastructure/bootstrap/deployment values from the new `.env.example` instead of copying the old `.env`. Retain existing secrets for old-backup decryption; do not transfer old runtime selection settings.
+5. Apply migrations to the new database and complete initial setup. Manage the timestamp URL and additional Linux `.so` discovery paths in Admin → Settings → Signing. Supply module files through a read-only deployment mount.
+6. Select the physical identity in Admin → Tokens → Add Token. Tokens requiring a PIN or exposing no public certificates remain selectable. Provision the browser-encrypted PIN first, then use Verify & Save to record the Worker's complete authenticated inventory. There is no default certificate. In Admin → Signing Permissions, explicitly select a certificate from the dropdown for each principal and grant authority.
+7. Test explicit permission selection in Web/API. Verify that an API Client can query/download only its own jobs and revoked queued work is not signed. Run physical SafeNet E2E separately.
 
-Eski veritabanını yeni kurulumda restore etmek reset değildir: eski signing state migration guard'ına tekrar takılır. Eski sürüm/yedek ayrı arşiv olarak erişilebilir kalmalıdır.
+Restoring the old database into the new installation is not a reset: old signing state triggers the migration guard again. Keep the old version/backup accessible as a separate archive.
 
-## Yerinde yükseltme hangi durumda mümkündür?
+## When is an in-place upgrade possible?
 
-Yalnız eski signing assignment ve global token/alias kayıtları olmayan, bekleyen imzalama işi olmayan kurulumlar doğrudan migration'dan geçer. Kullanıcılar, kanonik Settings değerleri, audit ve tamamlanmış job geçmişi korunur; yeni envanter/permission tabloları ve iki yeni runtime ayarı eklenir.
+Only installations with no old assignments/global token aliases and no pending signing jobs pass migration directly. Users, canonical Settings values, audit, and completed job history are retained; new inventory/permission tables and two runtime settings are added.
 
-Eski API işlerinde API Client sahipliği tutulmadığından bu sahiplik tahmin edilmez: bunlar yeni API üzerinden indirilemez/sorgulanamaz, admin arşivinde kalır. Önceki etkileşimli işlerin mevcut UserId sahipliği korunur. Historical job'lar yeni yetkiyle tekrar imzalanmaz.
+Old API jobs did not record API Client ownership, so ownership is not guessed: these jobs cannot be queried/downloaded through the new API and remain in the admin archive. Existing UserId ownership on historical interactive jobs is retained. Historical jobs are not re-signed using newly granted permissions.
 
-İçinde eski kayıtlar bulunan veritabanı için otomatik dönüştürme veya delete/trim script'i sağlanmaz. Bunları yerinde kaldırmak istiyorsanız ayrı bir yedek/retention planı ve açık operator veri-silme kararı gerekir; en güvenli seçenek arşiv + yeni DB'dir.
+No automatic conversion or delete/trim script is provided for databases containing old state. Removing that state in place requires a separate backup/retention plan and explicit operator authorization to delete data; archive + new DB is the safest option.
 
-## Geri dönüş
+## Rollback
 
-Yeni tabloları düşürüp eski uygulamayı aynı DB üzerinde başlatmayın. Eski uygulama imajını, doğrulanmış eski veritabanı yedeğini ve onun eşleşen secret/artifact yedeklerini **ayrı kurulumda** restore edin. Yeni sürümde oluşturulmuş permission/job verileri geri dönüş sırasında sessizce silinmez; yeni kurulumu da arşiv olarak koruyun.
+Do not drop the new tables and start the old application against the same database. Restore the old application image, verified old database backup, and matching secret/artifact backups **into a separate installation**. Do not silently delete permissions/jobs created by the new version; retain the new installation as an archive too.

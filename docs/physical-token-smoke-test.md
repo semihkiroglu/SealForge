@@ -1,80 +1,79 @@
-# Fiziksel token uçtan uca testi
+# Physical-token end-to-end test
 
-Fiziksel SafeNet veya başka PKCS#11 token testi, SoftHSM testi değildir. Bu
-hostta fiziksel token bulunmadığında fiziksel E2E **yapılmadı** olarak
-raporlanır; başarılı simülasyon onun yerine sayılmaz.
+A physical SafeNet or other PKCS#11 token test is not a SoftHSM test. When no
+physical token is attached to the host, report physical E2E as **not performed**;
+a successful simulation does not replace it.
 
-## Ön koşullar
+## Prerequisites
 
-- Linux hostta çalışan Web + Worker + PostgreSQL ve USB/pcscd deployment'ı.
-- Admin → Tokens'ta kayıtlı fiziksel token ve tam sertifika envanteri.
-- Browser-encrypted PIN provisioning tamamlanmış olmalı. Script PIN istemez,
-  PIN ENV/file akışı oluşturmaz ve token'a doğrudan Jsign komutu göndermez.
-- Admin → Signing Permissions'ta API Client'a ilgili sertifika açıkça
-  yetkilendirilmiş olmalı. Client `submit`, `status`, `download` scope'larına
-  sahip olmalı.
-- Admin → Settings → Signing'de timestamp URL'i; gerekli vendor `.so` dosyası
-  salt okunur deployment mount'unda, modül seçimi UI'da.
-- Test makinesinde `python3` ve `osslsigncode`; HTTPS ve imzalama/TSA trust
-  kökleri.
+- Web + Worker + PostgreSQL and USB/pcscd deployment running on a Linux host.
+- An enrolled physical token and complete certificate inventory in Admin → Tokens.
+- Completed browser-encrypted PIN provisioning. The script requests no PIN,
+  creates no PIN ENV/file path, and sends no direct Jsign command to the token.
+- An API Client explicitly authorized for the relevant certificate in Admin →
+  Signing Permissions, with `submit`, `status`, and `download` scopes.
+- Timestamp URL in Admin → Settings → Signing; the required vendor `.so` is
+  available through a read-only deployment mount and selected through the UI.
+- `python3` and `osslsigncode` on the test machine; HTTPS and signing/TSA trust roots.
 
-Önce PIN'siz bağlantı/hardening kontrolü için
-`bash tests/ci/smoke-test-usb-token.sh` kullanılabilir. Bu tanılama imzalama
-izni veya imza başarısı kanıtı değildir.
+For PIN-free connectivity/hardening diagnostics, first use
+`bash tests/ci/smoke-test-usb-token.sh`. These diagnostics prove neither signing
+permission nor signing success.
 
-## Gerçek API/Worker akışı
+## Actual API/Worker flow
 
-API credential'ını shell argument veya ENV'ye yazmayın. Kendi kullanıcınıza
-ait, yalnız owner erişimli (regular file, grup/diğer izni yok, içinde `sf_`
-önekli tek credential bulunan) bir credential dosyası hazırlayın; bu dosya
-**PIN değildir**. Credential'ı chat/log'a koymayın. Permission ID'sini UI'dan
-veya `GET /api/v1/signing-permissions` sonucundan alın.
+Do not put the API credential in shell arguments or ENV. Prepare a regular file
+owned by your user, with owner-only access, no group/other permissions, and exactly
+one credential prefixed with `sf_`. This file is **not a PIN**. Keep credentials
+out of chat/logs. Obtain the permission ID from the UI or
+`GET /api/v1/signing-permissions`.
 
 ```bash
+ASSIGNMENT_ID='<permission-uuid>'
 bash tests/ci/smoke-test-physical-token.sh \
   --base-url https://sealforge.example.com \
-  --assignment-id <permission-uuid> \
+  --assignment-id "$ASSIGNMENT_ID" \
   --api-key-file /secure/path/client.key \
   --test-file /path/unsigned.exe \
   --ca-file /path/https-ca.pem \
   --signing-ca-file /path/signing-and-tsa-ca.pem
 ```
 
-Güvenilir public HTTPS/signing CA'ları sistem trust'ında varsa ilgili CA
-argümanı atlanabilir; TLS doğrulamasını kapatan seçenek yoktur.
-`--base-url` credential'sız bir HTTPS origin olmalıdır (path/query/fragment
-kabul edilmez). `--assignment-id` Signing Permissions ekranındaki tam kanonik
-UUID olmalıdır. `--test-file` en fazla 16 MiB, EXE/DLL uzantılı ve güvenli
-dosya adlı olmalıdır. İş bekleme süresi `--timeout` ile 1–900 saniye arasında
-ayarlanır (varsayılan 180). Parametreler için `--help` kullanın.
+Fill the placeholder with the exact canonical UUID. If trusted public
+HTTPS/signing CAs are already in the system store, the corresponding CA argument
+can be omitted; no TLS-verification bypass option exists. `--base-url` must be an
+HTTPS origin without credentials, path/query/fragment. `--assignment-id` is the
+full canonical UUID shown in Signing Permissions. `--test-file` is at most
+16 MiB, has an EXE/DLL extension, and uses a safe filename. `--timeout` sets a
+1–900 second job wait, default 180. Use `--help` for parameters.
 
-Script:
+The script:
 
-1. Credential dosyasının owner/mode ve açık assignment UUID'sini doğrular;
-   sonra `GET /api/v1/signing-permissions` ile yalnız bu client'a ait
-   kullanılabilir permission'ı kabul eder.
-2. Artifact'ı explicit `assignmentId` ile gerçek API'ye yükler.
-3. Kuyruk → Worker → native hedef/key eşleşmesi → Jsign → zorunlu timestamp →
-   verification sonucunu bounded süreyle takip eder.
-4. Yalnız `ReadyForDownload` işini aynı API Client'la indirir, bağımsız
-   `osslsigncode verify` çalıştırır.
-5. Geçici test çıktılarını temizler. Stack'i başlatmaz/kapatmaz, token'ı
-   yeniden yapılandırmaz, başarısız imzayı tekrar denemez.
+1. Validates credential-file owner/mode and the explicit assignment UUID, then
+   accepts only a usable permission owned by this client from
+   `GET /api/v1/signing-permissions`.
+2. Uploads the artifact to the actual API with explicit `assignmentId`.
+3. Tracks queue → Worker → exact native target/key match → Jsign → mandatory
+   timestamp → verification within a bounded wait.
+4. Downloads only a `ReadyForDownload` job using the same API Client and runs
+   independent `osslsigncode verify`.
+5. Removes temporary test output. It does not start/stop the stack, reconfigure
+   the token, or retry failed signing.
 
-Script yalnız EXE/DLL test örneklerini kabul eder. MSI/NUPKG kapsamı otomatik
-SoftHSM regression testlerinde ayrıca doğrulanır. Donanım token kimliği ve
-takılı olduğu host operator tarafından doğrulanmalıdır.
+The script accepts EXE/DLL test samples only. MSI/NUPKG coverage is separately
+exercised by automated SoftHSM regression tests. The operator must verify the
+physical token's identity and the host to which it is attached.
 
-## Negatif kabul
+## Negative acceptance checks
 
-Farklı bir API Client aynı job'ı sorgulayınca/indirince 404 almalıdır. Yetkisiz
-veya eksik assignment yeni işi reddetmelidir. Test için hazırlanan bekleyen bir
-permission revoke edildiğinde Worker private-key erişimi olmadan işi
-`SIGNING_PERMISSION_DENIED` ile bitirmelidir. Bu kontroller otomatik
-integration/security testlerinde de kapsanır; production permission'larını bu
-amaçla rastgele değiştirmeyin.
+A different API Client must receive 404 when querying/downloading the same job.
+Missing or unauthorized assignments must reject new jobs. Revoking a permission
+for a prepared queued test job must make the Worker finish it with
+`SIGNING_PERMISSION_DENIED` before private-key access. Automated
+integration/security tests also cover these checks; do not modify production
+permissions arbitrarily for testing.
 
-Hata durumunda Admin Jobs'taki ErrorCode ve audit kayıtlarını inceleyin.
-PIN/anahtar hatasında otomatik tekrar yoktur: encrypted PIN provisioning,
-soft-lock re-enable ve fresh MFA prosedürünü uygulayın. Eski kurulumlar için
-[yükseltme talimatı](signing-permissions-upgrade.md) geçerlidir.
+On failure, inspect ErrorCode in Admin Jobs and audit records. PIN/key failures
+are not automatically retried: follow encrypted PIN provisioning, soft-lock
+re-enable, and fresh-MFA procedures. Existing installations must follow the
+[upgrade instructions](signing-permissions-upgrade.md).
