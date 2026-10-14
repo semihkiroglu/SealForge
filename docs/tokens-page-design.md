@@ -1,37 +1,37 @@
-# Tokens UI kontratı
+# Tokens UI contract
 
-## Amaç
+## Purpose
 
-Tokens, fiziksel token kaydı ve tam X.509 envanterini yönetir. Bir signing sertifikasını varsayılan seçmez. Kullanıcı/API Client'ın hangi sertifikayı kullanabileceği [Signing Permissions](signing-permissions-design.md) üzerinden belirlenir.
+Tokens manages physical token registration and complete X.509 inventory. It does not select a default signing certificate. [Signing Permissions](signing-permissions-design.md) determines which certificate a user/API Client may use.
 
-## Liste ve modallar
+## List and modals
 
-- Başlık sağında Add Token düğmesi bulunur. V1 tek fiziksel kayıt gösterdiği için yapay bir liste filtresi bulunmaz; discovery listesi Add Token modalının içindedir.
-- Add Token kayıt wizard'ını modal açar. V1 tek enabled physical registration destekler; aktif token varken ikinci kayıt açılmaz.
-- Satır sonundaki Details düğmesi detay modalını açar. Runtime mutation veya PIN formu liste satırına gömülmez.
-- Uzun modallar kaydırılabilir; certificate thumbprint/modül yolları taşmadan okunur. Alert'ler ve iç gruplar tutarlı padding/gap kullanır.
+- Add Token is at the right of the page header. V1 displays a single physical registration, so no artificial list filter is provided; discovery appears inside the Add Token modal.
+- Add Token opens the enrollment wizard as a modal. V1 supports one enabled physical registration; a second registration cannot be opened while a token is active.
+- Details at the row end opens the details modal. Runtime mutations and PIN forms are not embedded in the list row.
+- Long modals scroll; certificate thumbprints/module paths remain readable without overflow. Alerts and nested groups use consistent padding/gaps.
 
-## Kayıt akışı
+## Enrollment flow
 
-1. Worker'ın yapılandırılmış modüllerindeki token kimlikleri PIN'siz discovery ile gösterilir. Seçim modül + slot + seri + üreticiye bağlıdır, ilk token fallback'i yoktur.
-2. Kullanıcı fiziksel kimliği kontrol eder. Discovery'de PIN isteyen veya henüz certificate göstermeyen bir token, şifreli PIN adımına geçebilmelidir; discovery çıktısı tam yetkilendirilmiş inventory sayılmaz.
-3. PIN browser WebCrypto ile şifrelenip Worker'a provision edilir. Plaintext PIN Web backend'e, PostgreSQL'e veya ENV'ye gitmez. PIN persistence yalnız UI + PostgreSQL ayarıdır; key material Worker-only saklanır.
-4. Kayıt sırasında Worker taze authenticated inventory alır; public ve PIN-protected sertifikalar tam DER/CKA_ID ile okunur. Eksik/bozuk inventory ve identity değişimi kayıt işlemini durdurur. Herhangi bir hata sessiz kısmi kayıt üretmez.
-5. Envanter kaydedilir. Code-signing'e uygun olmayan/expired/keysiz sertifikalar signing authority oluşturmaz. Permission aktivasyonu private-key proof ve fresh MFA gerektirir.
+1. PIN-free discovery shows identities from the Worker's configured modules. Selection binds module + slot + serial + manufacturer, with no first-token fallback.
+2. The user verifies the physical identity. A token requiring a PIN or not yet exposing certificates must be able to reach the encrypted-PIN step; discovery output is not a complete authenticated inventory.
+3. Browser WebCrypto encrypts the PIN before Worker provisioning. Plaintext never reaches the Web backend, PostgreSQL, or ENV. PIN persistence is exclusively a UI + PostgreSQL setting; key material remains Worker-only.
+4. Enrollment obtains a fresh authenticated Worker inventory, reading public and PIN-protected certificates with complete DER/CKA_ID. Incomplete/malformed inventory or changed identity stops enrollment; errors never produce silent partial registration.
+5. Inventory is persisted. Ineligible, expired, or keyless certificates create no signing authority. Permission activation requires private-key proof and fresh MFA.
 
-PIN veya native oturum hatası zeroize/soft-lock recovery yoluna gider; polling yanlış PIN'i otomatik tekrar denemez. PIN düz metin process argument olarak geçirilmez.
+PIN/native session failures follow zeroization/soft-lock recovery; polling never automatically retries a wrong PIN. Plaintext PIN is not passed as a process argument.
 
-## Detaylar
+## Details
 
-Detay modalı fiziksel kayıt kimliği, slot/modül, tam certificate envanteri, encrypted PIN durumu ve **yalnız bu registration'ın** key failure state'ini gösterir. Retired bir token'ın soft-lock'u başka fiziksel kayıt için geçerli değildir.
+The details modal displays physical registration identity, slot/module, complete certificate inventory, encrypted-PIN state, and key-failure state **only for that registration**. A retired token's soft-lock does not apply to another physical registration.
 
-Token retirement mevcut sertifika/permission kayıtlarını farklı fiziksel token'a taşımaz. Retired hedefe ait permissions runtime'da fail-closed'dur. Geçmiş audit/jobs korunur; tekrar enrollment yeni kalıcı kimliktir.
+Token retirement does not transfer certificates/permissions to another physical token. Permissions targeting a retired registration fail closed at runtime. Historical audit/jobs remain; re-enrollment creates a new persistent identity.
 
-## Güvenlik kabulü
+## Security acceptance
 
-- Fresh MFA gerektiren mutation'lar browser-only görünür kontrolle korunmuş sayılmaz; service ve Worker boundary'sinde de yetki/identity doğrulanır.
-- UI'da serbest signing thumbprint alanı yoktur. Certificate, envanterden permission oluştururken seçilir.
-- Wizard iptali geçici PIN alanını temizler; server-side persisted config veya başka token'ın permission'ını sessiz değiştirmez.
-- V1 bir token, çok sertifika, çok permission destekler. V2 hazırlığı collection/kalıcı identity modelidir; V1'e ENV/global singleton certificate fallback'i eklenmez.
+- Browser-visible controls alone do not enforce fresh-MFA mutations; services and Worker boundaries also verify authorization/identity.
+- There is no free-text signing thumbprint input. Certificates are selected from enrolled inventory when creating a permission.
+- Wizard cancellation clears the temporary PIN input without silently changing persisted configuration or another token's permissions.
+- V1 supports one token, many certificates, and many permissions. V2 preparation is the collection/persistent-identity model, not an ENV/global singleton certificate fallback.
 
-[Upgrade talimatı](signing-permissions-upgrade.md) ve [fiziksel E2E prosedürü](physical-token-smoke-test.md) bağlayıcıdır. Görsel inceleme insan onayı değildir; physical SafeNet olmadan hardware E2E tamamlandı denmez.
+The [upgrade instructions](signing-permissions-upgrade.md) and [physical E2E procedure](physical-token-smoke-test.md) apply. Automated visual inspection is not human approval; do not report hardware E2E completion without a physical SafeNet test.

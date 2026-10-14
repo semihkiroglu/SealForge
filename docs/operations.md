@@ -1,82 +1,82 @@
-# SealForge operasyon rehberi
+# SealForge operations guide
 
-## Health ve izleme
+## Health and monitoring
 
-`GET /health`, her 30 saniyede toplanan snapshot'ı okur; istek başına native kontrol çalıştırmaz. Anonim yanıt `status` ve `checkedAt` içerir; `health:read` scope'lu API anahtarı aynı uçtan bileşen ayrıntısı alabilir. Healthy/Degraded HTTP 200, Unhealthy HTTP 503 döner. Yetkisiz ayrıntı isteği minimal yanıta düşer; rate limit 429 üretebilir. Admin → Health 25 saniyede yenilenir; Refresh yeni snapshot toplar.
+`GET /health` reads a snapshot collected every 30 seconds; requests do not run native probes. Anonymous responses contain `status` and `checkedAt`. An API key with the `health:read` scope can obtain component details from the same endpoint. Healthy/Degraded returns HTTP 200; Unhealthy returns HTTP 503. An unauthorized request for details falls back to the minimal response; rate limiting can return 429. Admin → Health refreshes every 25 seconds; Refresh collects a new snapshot.
 
 ```bash
 curl https://sealforge.example.com/health
-# Özel CA kullanılıyorsa:
+# With a private CA:
 curl --cacert /path/to/https-ca.pem https://sealforge.example.com/health
 ```
 
-Health başarısı signing permission veya fiziksel token E2E kanıtı değildir. Global signing sertifikası yoktur. PIN/API key'i komut argümanı, log veya destek çıktısına eklemeyin. [API kontratı](api.md) bağlayıcıdır.
+Healthy status does not grant a signing permission or prove physical-token E2E success. There is no global signing certificate. Do not put a PIN/API key in command arguments, logs, or support output. The [API contract](api.md) is authoritative.
 
-## Başlangıç
+## Startup
 
-1. PostgreSQL ve migration'ları doğrulayın. `SEALFORGE_UPGRADE_REQUIRED` hatasında veri silmeyin; [yükseltme prosedürünü](signing-permissions-upgrade.md) izleyin.
-2. Internal auth secret'ı `sealforge-secret-init` provision eder. Worker genel port açmaz; tam `/health` dışında her yol shared-secret ister.
-3. Vendor `.so` dosyasını salt okunur mount ile sağlayın; Admin → Settings → Signing içinde `pkcs11.modules` ve `signing.timestamp_url` değerlerini yönetin. OpenSC discovery varsayılanıdır, signing hedefi değildir.
-4. Admin → Tokens → Add Token ile fiziksel kimliği seçin. PIN isteyen veya public sertifika göstermeyen token seçilebilir. Önce browser-encrypted PIN'i provision edin; sonra Verify & Save authenticated tam envanteri kaydeder.
-5. Admin → Signing Permissions'ta user/API Client ve kayıtlı sertifikayı dropdown'dan seçin. Aktivasyon fresh MFA ve canlı private-key proof gerektirir. Web/API signing talebi permission'ı açıkça seçmelidir.
-6. PIN availability, Jsign, final verifier ve timestamp erişimini doğrulayın. Boş timestamp URL signing'i engeller. Kuyrukta revoke/disable, principal disable/expiry ve token retirement yeniden değerlendirilir.
-7. USB kurulumunda pcscd sidecar ve `/run/pcscd/pcscd.comm` erişimini kontrol edin. PIN'siz smoke yalnız discovery/hardening kontrolüdür.
+1. Verify PostgreSQL and migrations. On `SEALFORGE_UPGRADE_REQUIRED`, do not delete data; follow the [upgrade procedure](signing-permissions-upgrade.md).
+2. `sealforge-secret-init` provisions the internal authentication secret. The Worker exposes no public port; every path except exact `/health` requires the shared secret.
+3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules` and `signing.timestamp_url` in Admin → Settings → Signing. OpenSC is the discovery default, not a signing target.
+4. Select the physical identity in Admin → Tokens → Add Token. A token that requires a PIN or exposes no public certificates remains selectable. Provision the browser-encrypted PIN first; Verify & Save then records the complete authenticated inventory.
+5. Select the user/API Client and an enrolled certificate from the dropdown in Admin → Signing Permissions. Activation requires fresh MFA and live private-key proof. Web/API signing requests must explicitly select a permission.
+6. Verify PIN availability, Jsign, the final verifier, and timestamp connectivity. An empty timestamp URL blocks signing. Queued revocation/disablement, principal disablement/expiry, and token retirement are re-evaluated.
+7. For USB deployments, check the pcscd sidecar and `/run/pcscd/pcscd.comm`. PIN-free smoke tests cover discovery/hardening only.
 
-UI runtime ayarlarının tek kaynağı PostgreSQL'dir; token/modül/slot/sertifika/PIN persistence için ENV override yoktur. DB/auth/secret yolları gibi bootstrap değerleri kalır. Plaintext PIN dosyası veya geliştirme fallback'i yoktur.
+PostgreSQL is the sole source for UI-managed runtime settings; token/module/slot/certificate/PIN persistence has no ENV override. Bootstrap values such as DB/auth/secret paths remain. There is no plaintext PIN file or development fallback.
 
-### CA importer hatası
+### CA importer failure
 
-Trust girdisi reddedilirse `sealforge-worker-ca-init` non-zero çıkar; Worker dependency kapısında kalır. Web/nginx'in çalışması bu sorunu gidermez. Deployment'ın aynı Compose dosya listesini koruyarak:
+Rejected trust input makes `sealforge-worker-ca-init` exit non-zero; the Worker remains behind its dependency gate. A running Web/nginx does not resolve this failure. Keep the deployment's same Compose file list:
 
 ```bash
 docker compose ps --all
 docker compose logs sealforge-worker-ca-init
-# Trust girdisini düzelttikten sonra:
+# After correcting the trust input:
 docker compose up --no-deps sealforge-worker-ca-init
 docker compose up -d sealforge-worker-jsign
 ```
 
-Hotplug yalnız pcscd sidecar'ını restart eder; Worker restart ephemeral PIN key'ini kaybettirir. [PIN yaşam döngüsü](pin-file-guide.md) ve [deployment](deployment-docker-compose.md) rehberlerini kullanın.
+Hotplug restarts only the pcscd sidecar; restarting the Worker loses its ephemeral PIN key. Use the [PIN lifecycle](pin-file-guide.md) and [deployment](deployment-docker-compose.md) guides.
 
-## Log ve audit
+## Logging and audit
 
-- `ILogger` → stdout/stderr: satır başına yapılandırılmış JSON; timestamp, level, correlationId, sourceContext, message ve gerektiğinde exception. Uygulama istekleri Information, framework/static/health gürültüsü Debug seviyesindedir.
-- `IAuditService` → PostgreSQL `audit_events`: login/MFA, admin mutation, signing, retention, rate limit ve session olayları.
-- `IAuditService` → PostgreSQL `access_events`: endpoint, yöntem, HTTP durum, IP, request/client/job/correlation kimlikleri.
+- `ILogger` → stdout/stderr: structured JSON per line; timestamp, level, correlationId, sourceContext, message, and exception when needed. Application requests use Information; framework/static/health noise uses Debug.
+- `IAuditService` → PostgreSQL `audit_events`: login/MFA, admin mutations, signing, retention, rate-limit, and session events.
+- `IAuditService` → PostgreSQL `access_events`: endpoint, method, HTTP status, IP, request/client/job/correlation identifiers.
 
-Metadata sanitize edilir. Normal loglar API key, parola, setup/recovery/TOTP/LDAP sırrı, PIN, özel anahtar, artifact byte'ları veya tam request body içermez. İlk setup kodu ve açık operator recovery çıktısı normal ILogger/audit'ten ayrı bootstrap istisnalarıdır; destek loglarına eklenmez.
+Metadata is sanitized. Normal logs contain no API key, password, setup/recovery/TOTP/LDAP secret, PIN, private key, artifact bytes, or complete request body. Initial setup codes and explicit operator recovery output are bootstrap exceptions outside normal ILogger/audit; do not include them in support logs.
 
 ```bash
 docker compose logs --follow sealforge-worker-jsign
 docker compose logs --follow sealforge-web
 ```
 
-## Yedek, retention ve güncelleme
+## Backup, retention, and updates
 
-Admin → Backup & Restore veya `pg_dump` ile düzenli DB yedeği alın; ayrı geçici DB'de restore ederek doğrulayın. DB yedeği artifact/secret volume'lerini içermez; protector, DataProtection ve gereken Worker key/blob yedeklerini ayrıca koruyun. Uyumsuz eski DB restore'u migration guard'ını geçersiz kılmaz. Canlı volume'lerde `down -v` bakım kısayolu değildir.
+Back up the database regularly through Admin → Backup & Restore or `pg_dump`; verify restoration into a separate temporary database. DB backups exclude artifact/secret volumes; protect protector, DataProtection, and any required Worker key/blob backups separately. Restoring an incompatible old database does not bypass the migration guard. `down -v` on live volumes is not a maintenance shortcut.
 
-Retention/session eşikleri Admin → Settings'ten yönetilir. Debug retention otomatik artifact temizliğini durdurur. Worker source build'i yalnız geliştirme kurulumudur; production güncellemesi korumalı release register, exact image digest ve [image preflight](release-signing.md) gerektirir.
+Manage retention/session thresholds in Admin → Settings. Debug retention stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).
 
-### Admin kurtarma
+### Admin recovery
 
-Yetkili operator, Web DLL'inin bulunduğu ortamda:
+An authorized operator runs this in the environment containing the Web DLL:
 
 ```bash
 dotnet SealForge.Web.dll recover-admin --user admin@example.com
 ```
 
-Tek etkin local admin varsa `--user` atlanabilir. Birden fazla admin açık seçim ister. Komut yüksek entropili, tek kullanımlık, 30 dakika geçerli reset kodunu yalnız operator stdout'una yazar; DB'de ASP.NET Core PasswordHasher hash'i tutulur. MFA yeniden kayıt zorunluluğu, kullanılmamış recovery kodlarının temizlenmesi ve security-stamp rotasyonu mevcut session'ları iptal eder; secret'sız audit üretilir. Reset sayfasında yeni parola/MFA oluşturulur.
+With one enabled local admin, `--user` can be omitted; multiple admins require an explicit choice. The command writes a high-entropy, single-use reset code valid for 30 minutes only to operator stdout; PostgreSQL stores its ASP.NET Core PasswordHasher hash. Mandatory MFA re-enrollment, unused recovery-code removal, and security-stamp rotation invalidate existing sessions; the audit event contains no secret. Set a new password/MFA on the reset page.
 
-## Sorun giderme
+## Troubleshooting
 
-| Belirti | Kontrol |
+| Symptom | Check |
 |---|---|
-| İş Queued kalıyor | Worker, PostgreSQL ve lease durumu |
-| Yetki reddi | Açık assignmentId, principal sahipliği/etkinliği, permission revision, token registration |
-| Soft-lock / AwaitingAdminApproval | Admin → Tokens; PIN re-entry, fresh MFA, onay ifadesiyle re-enable |
-| PIN unavailable | Restart/persistence, yanlış PIN veya zeroization; native login'i otomatik tekrar ettirmeyin |
-| Modül/token yok | Mimari, readonly `.so` mount, UI pkcs11.modules, USB sidecar/socket |
-| Yabancı job 404 | Owner sınırı; UUID erişim yetkisi değildir |
-| İndirme reddi | Client'ın kendi işi, download scope, ReadyForDownload ve retention |
+| Job stays Queued | Worker, PostgreSQL, and lease state |
+| Permission denied | Explicit assignmentId, principal ownership/active state, permission revision, token registration |
+| Soft-lock / AwaitingAdminApproval | Admin → Tokens; PIN re-entry, fresh MFA, re-enable confirmation phrase |
+| PIN unavailable | Restart/persistence, wrong PIN, or zeroization; never automatically retry native login |
+| Module/token missing | Architecture, read-only `.so` mount, UI pkcs11.modules, USB sidecar/socket |
+| Foreign job returns 404 | Owner boundary; a UUID is not authorization |
+| Download denied | The client's own job, download scope, ReadyForDownload, and retention |
 
-[Fiziksel E2E](physical-token-smoke-test.md), [güvenlik modeli](security-model.md) ve [yükseltme](signing-permissions-upgrade.md) ayrıca doğrulanmalıdır.
+Also verify [physical E2E](physical-token-smoke-test.md), the [security model](security-model.md), and [upgrade requirements](signing-permissions-upgrade.md).

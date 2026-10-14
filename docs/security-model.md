@@ -1,539 +1,557 @@
-# SealForge güvenlik modeli
+# SealForge security model
 
-## Genel bakış
+## Overview
 
-SealForge **bileşen izolasyonu** tabanlı bir güvenlik modeli kullanır. Docker
-Compose servis sınırları; hangi bileşenin imzalama sırlarına, kriptografik
-malzemeye, artifact'lara, duruma ve genel trafiğe erişebileceğini sınırlar. Bu
-sınırlar blast radius'u küçültür; ele geçirilmiş bir Docker host'una veya
-deployment yöneticisine karşı sandbox değildir.
+SealForge uses a security model based on **component isolation**. Docker
+Compose service boundaries limit which component can access signing secrets,
+cryptographic material, artifacts, state, and general traffic. These
+boundaries reduce the blast radius; they are not a sandbox against a
+compromised Docker host or a deployment administrator.
 
-Bu doküman güvenlik invariant'larını bilinen uygulama boşluklarından ayırır.
-Bir kontrol, yalnızca bir domain tipi veya UI var olduğu için etkin sayılmaz.
+This document separates security invariants from known implementation gaps.
+A control is not considered effective merely because a domain type or UI
+exists.
 
-## Tehdit modeli
+## Threat model
 
-### Korunan varlıklar
+### Protected assets
 
-- PKCS#11 imzalama özel anahtarları ve token PIN'i
-- Reverse proxy'nin kullandığı TLS özel anahtarı
-- SecretProtector anahtarı, DataProtection anahtarları, korumalı MFA/LDAP
-  verisi, parola hash'leri, API-key hash'leri, recovery kodları ve
-  setup/reset malzemesi
-- Girdi ve imzalı artifact'lar, artifact hash'leri, signing permission'lar ve
-  job durumu
-- Audit/access kayıtları ve PostgreSQL operasyonel verisi
+- PKCS#11 signing private keys and the token PIN
+- The TLS private key used by the reverse proxy
+- The SecretProtector key, DataProtection keys, protected MFA/LDAP
+  data, password hashes, API-key hashes, recovery codes, and
+  setup/reset material
+- Input and signed artifacts, artifact hashes, signing permissions, and
+  job state
+- Audit/access records and PostgreSQL operational data
 
-### Tehdit aktörleri ve giriş noktaları
+### Threat actors and entry points
 
-- Reverse proxy, login/setup akışları ve REST API'yi hedefleyen kimliksiz ağ
-  istemcileri
-- Dosya gönderme izni olan, ancak bozuk veya kötü niyetli artifact
-  gönderebilen kimlikli API istemcileri
-- Bileşen sınırlarını aşmaya çalışan ele geçirilmiş Web veya worker süreçleri
-- Mount edilmiş PIN, middleware, trust, TLS veya artifact yollarına yazma
-  erişimi olan operatörler ya da saldırganlar
-- Credential-stuffing, API-key kötüye kullanımı, replay, kaynak tüketimi ve
-  artifact tahrifatı denemeleri
+- Unauthenticated network clients targeting the reverse proxy, the
+  login/setup flows, and the REST API
+- Authenticated API clients that are allowed to submit files but can submit
+  malformed or malicious artifacts
+- Compromised Web or worker processes attempting to cross component
+  boundaries
+- Operators or attackers with write access to mounted PIN, middleware,
+  trust, TLS, or artifact paths
+- Credential-stuffing, API-key abuse, replay, resource exhaustion, and
+  artifact tampering attempts
 
-### Trust varsayımları ve sınırları
+### Trust assumptions and boundaries
 
-- Docker host'u, Docker daemon'ı, deployment yapılandırması, imaj tedarik
-  zinciri ve host yöneticileri güvenilirdir. Host-root veya Docker-daemon
-  ele geçirmesi container mount sınırlarını geçersiz kılar ve kapsam dışıdır.
-- PKCS#11 token'ı, firmware'i ve deployment tarafından sağlanan vendor
-  middleware güvenilirdir. SealForge kötü niyetli bir PKCS#11 modülüne veya
-  fiziksel olarak ele geçirilmiş bir token'a karşı koruma sağlamaz.
-- Fiziksel USB deployment'larında `sealforge-pcscd` da imzalama trust
-  zincirindedir: PKCS#11 middleware'inin ürettiği PIN doğrulama trafiği dahil
-  token APDU'ları onun Unix socket'inden geçer. Sidecar PIN dosyasını mount
-  etmez; ancak ele geçirilmiş bir PC/SC süreci APDU verisini gözleyebilir.
-  Ağsız, sırsız, salt-okunur ve sıfır capability sınırı bu riski azaltır,
-  yok etmez.
-- CA-init trust mount'undan başarıyla içe alınan her CA sertifikası worker
-  tarafından güvenilir sayılır. Base ve production Compose host kaynağını
-  `${TRUST_DIR:-./trust}` ile seçer; bu dizine yazanlar dolayısıyla güvenlik
-  yöneticisidir.
-- V1 tek-host, tek-worker deployment'tır. API ve etkileşimli login rate
-  limiter'ları bellektedir ve Web süreci yeniden başladığında sıfırlanır.
-- Artifact volume'ü ve PostgreSQL için disk şifreleme deployment
-  sorumluluğundadır; SealForge şeffaf volume/veritabanı şifrelemesi sağlamaz.
-- `NoOpScanner` varsayılan tarayıcıdır ve `Skipped` döner. Kötü amaçlı yazılım
-  koruması değildir; yetkili gönderenlere buna göre güvenilmeli ya da gerçek
-  bir tarayıcı sağlanmalıdır.
+- The Docker host, the Docker daemon, the deployment configuration, the
+  image supply chain, and host administrators are trusted. Host-root or
+  Docker-daemon compromise invalidates container mount boundaries and is out
+  of scope.
+- The PKCS#11 token, its firmware, and the vendor middleware provided by the
+  deployment are trusted. SealForge does not protect against a malicious
+  PKCS#11 module or a physically compromised token.
+- In physical USB deployments, `sealforge-pcscd` is also part of the signing
+  trust chain: token APDUs, including the PIN verification traffic produced
+  by the PKCS#11 middleware, pass through its Unix socket. It does not mount
+  the sidecar PIN file; however, a compromised PC/SC process can observe
+  APDU data. The networkless, secretless, read-only, zero-capability
+  boundary reduces this risk but does not eliminate it.
+- Every CA certificate successfully imported from the CA-init trust mount is
+  considered trusted by the worker. Base and production Compose select the
+  host source with `${TRUST_DIR:-./trust}`; those who write to this directory
+  are therefore security administrators.
+- V1 is a single-host, single-worker deployment. The API and interactive
+  login rate limiters are in-memory and reset when the Web process restarts.
+- Disk encryption for the artifact volume and PostgreSQL is a deployment
+  responsibility; SealForge does not provide transparent volume/database
+  encryption.
+- `NoOpScanner` is the default scanner and returns `Skipped`. It is not
+  malware protection; authorized senders must be trusted accordingly, or a
+  real scanner must be provided.
 
-## Güvenlik sınırları
+## Security boundaries
 
-| Bileşen | Erişebilir | Erişememeli |
+| Component | Can access | Must not access |
 |-----------|-----------|----------------|
-| `nginx` | Genel HTTPS trafiği ve aktarım halindeki upload'lar; TLS sertifikası/özel anahtarı; Web'e gönderilen public TLS metadata'sı | Token PIN'i, PKCS#11 modülü, Jsign, imzalama özel anahtarları, PostgreSQL kimlik bilgileri, worker'a özel trust dosyaları |
-| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector anahtarı; DataProtection anahtarları; public TLS metadata'sı; upload, tip algılama, retention ve kapılı indirme için paylaşılan artifact depolama | Token PIN'i, PKCS#11 modülü, Jsign, TLS özel anahtarı, imzalama özel anahtarları |
-| `sealforge-worker-ca-init` | İncelenmiş public CA girdisi; üretilen CA store | PIN (düz metin), PKCS#11 modülü, token, artifact'lar, ağ |
-| `sealforge-pcscd` (yalnız USB) | USB/CCID aygıtı; güvenilen PC/SC APDU yolu; socket volume | PIN dosyası mount'u, vendor PKCS#11 modülü, artifact'lar, ağ |
-| `sealforge-worker-jsign` | PostgreSQL kuyruk/audit durumu; Jsign; PKCS#11 middleware; şifreli PIN zarfı ve kısa ömürlü PIN lease'i; worker trust store'u; paylaşılan artifact depolama; token üzerinden imzalama işlemleri | Genel ağ portları, etkileşimli oturum sırları, API-key oluşturma, SecretProtector anahtarı, DataProtection anahtarları, TLS özel anahtarı |
-| `postgres` | Job'lar, lease'ler, audit/access event'leri, kullanıcılar, API client'ları, korumalı MFA/LDAP verisi, signing permission'lar ve runtime config | Düz metin PIN, TLS/imzalama özel anahtarları, SecretProtector/DataProtection anahtarları, artifact byte'ları, düz metin parolalar/API key'ler/MFA veya LDAP sırları |
+| `nginx` | Public HTTPS traffic and in-transit uploads; the TLS certificate/private key; public TLS metadata sent to Web | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
+| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; public TLS metadata; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, signing private keys |
+| `sealforge-worker-ca-init` | Reviewed public CA input; the generated CA store | PIN (plaintext), PKCS#11 module, token, artifacts, network |
+| `sealforge-pcscd` (USB only) | USB/CCID device; trusted PC/SC APDU path; socket volume | PIN file mount, vendor PKCS#11 module, artifacts, network |
+| `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; encrypted PIN envelope and short-lived PIN lease; worker trust store; shared artifact storage; signing operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
+| `postgres` | Jobs, leases, audit/access events, users, API clients, protected MFA/LDAP data, signing permissions, and runtime config | Plaintext PIN, TLS/signing private keys, SecretProtector/DataProtection keys, artifact bytes, plaintext passwords/API keys/MFA or LDAP secrets |
 
-## PIN ve gizli veri koruması
+## PIN and secret data protection
 
-- Ham token PIN'i **hiçbir koşulda** veritabanında,
-  appsettings'te, ortam değişkeni değerinde, Web/API belleğinde, Admin UI
-  durumunda, loglarda, audit kayıtlarında veya API yanıtlarında saklanmaz.
-- **PIN saklama:** PIN, tarayıcı tarafında şifrelenmiş bir AES-GCM zarfı olarak
-  (`/var/lib/sealforge/pin/encrypted-pin.blob`) tutulur. Şifreleme,
-  `EncryptedPinStore` içinde üretilen RSA-2048 anahtarıyla yapılır; özel
-  anahtar süreç-yereldir ve worker'dan çıkmaz. Kalıcılık `token.pin_persist`
-  runtime ayarıyla yönetilir.
-- **PIN materializasyonu:** Düz metin PIN, talep üzerine `/dev/shm` altında
-  kısa ömürlü, yalnız owner erişimli (0400) bir lease dosyasına çözülür. Lease
-  dizini tmpfs (`size=16m`) üzerindedir. `SecretFileMaterializer` lease
-  byte'larını silmeden önce sıfırla üzerine yazar.
-- **Çalışma zamanında** düz metin PIN yalnız worker süreç belleğinde ve geçici
-  `/dev/shm` lease'inde bulunur. Uygulama PIN düz metnini kalıcı bir dosya
-  sistemine, snapshot'a veya veritabanı yüzeyine asla yazmaz.
-- **Host root / aynı UID erişimi:** Tehdit modeli, host root'un veya worker
-  UID'sine sahip bir sürecin süreç belleğini ve `/dev/shm` içeriğini
-  okuyabileceğini kabul eder — bu aktörlerden mutlak PIN gizliliği garanti
-  edilmez ve hiçbir zaman iddia edilmemiştir. Güvenlik hedefi görünürlük ve
-  belgelenmiş davranıştır, fiziksel imkânsızlık değildir.
-- **Swap riski:** Deployment host'unda etkin swap varsa çekirdek bellek
-  baskısı worker süreç sayfalarını (PIN düz metni dahil) swap aygıtına
-  taşıyabilir. Worker container swap'ı cgroup düzeyinde engellenir
-  (`docker-compose.yml` içinde `mem_limit` = `memswap_limit`), ancak host swap
-  bir deployment konusudur. Worker her durum yoklamasında `/proc/swaps`
-  okur; host swap algılandığında health endpoint'i `SWAP_DETECTED` uyarısı
-  yayınlar (severity `Warning`, `Critical` değil — yalnız tavsiye niteliğinde,
-  imzalamayı engellemez).
-- **Jsign entegrasyonu:** Jsign komutu `--storepass file:<lease-path>` alır;
-  ham PIN süreç argümanlarına asla konmaz.
-- Şifreli zarf deployment akışı için [PIN rehberi](pin-file-guide.md)'ne
-  bakın. Düz metin PIN dosyası akışı ve geliştirme fallback'i **kaldırılmıştır**.
+- The raw token PIN is **under no circumstances** stored in the database,
+  appsettings, an environment variable value, Web/API memory, Admin UI
+  state, logs, audit records, or API responses.
+- **PIN storage:** The PIN is held as a browser-side encrypted AES-GCM
+  envelope (`/var/lib/sealforge/pin/encrypted-pin.blob`). Encryption is done
+  with the RSA-2048 key generated inside `EncryptedPinStore`; the private key
+  is process-local and never leaves the worker. Persistence is managed by the
+  `token.pin_persist` runtime setting.
+- **PIN materialization:** The plaintext PIN is decrypted on demand into a
+  short-lived, owner-only (0400) lease file under `/dev/shm`. The lease
+  directory lives on tmpfs (`size=16m`). `SecretFileMaterializer`
+  zero-overwrites the lease bytes before deleting them.
+- **At runtime** the plaintext PIN exists only in worker process memory and
+  the transient `/dev/shm` lease. The application never writes the plaintext
+  PIN to a persistent filesystem, a snapshot, or a database surface.
+- **Host root / same-UID access:** The threat model accepts that host root or
+  a process with the worker UID can read process memory and `/dev/shm`
+  contents — absolute PIN secrecy from these actors is not guaranteed and
+  has never been claimed. The security goal is visibility and documented
+  behavior, not physical impossibility.
+- **Swap risk:** If swap is enabled on the deployment host, kernel memory
+  pressure can move worker process pages (including the plaintext PIN) to
+  the swap device. Worker container swap is blocked at the cgroup level
+  (`mem_limit` = `memswap_limit` in `docker-compose.yml`), but host swap is a
+  deployment concern. The worker reads `/proc/swaps` on every state poll;
+  when host swap is detected, the health endpoint publishes a `SWAP_DETECTED`
+  warning (severity `Warning`, not `Critical` — advisory only, it does not
+  block signing).
+- **Jsign integration:** The Jsign command receives `--storepass file:<lease-path>`;
+  the raw PIN is never placed in process arguments.
+- See the [PIN guide](pin-file-guide.md) for the encrypted envelope
+  deployment flow. The plaintext PIN file flow and the development fallback
+  have been **removed**.
 
-## Token / anahtar koruması
+## Token / key protection
 
-- İmzalama özel anahtarları PKCS#11 token'ında kalır; Jsign imzalama
-  işlemlerini deployment tarafından sağlanan middleware üzerinden ister.
-- Compose yalnızca `PKCS11_DIR` ile host dizinini read-only olarak
-  `/usr/lib/pkcs11/` altına mount eder; modül seçimi environment değişkeni
-  değildir. Worker, OpenSC varsayılanı ile `pkcs11.modules` runtime
-  kaydındaki modülleri birlikte tarar (kayıt Admin → Settings → Signing'den
-  yönetilir).
-- Jsign'e SunPKCS11 konfigürasyonu `--keystore` olarak verilir (worker bunu
-  yetkilendirilmiş modül/slot ayarlarından kısa ömürlü bir dosya olarak
-  üretir) ve sertifikanın PKCS#11 `CKA_LABEL`'ı `--alias` olarak geçirilir.
-  Modül/slot/sertifika environment override'ları kaldırılmıştır; hedef
-  sertifika iş başına yetkilendirmeden gelir ve sessizce başka bir
-  sertifikayla değiştirilemez.
-- İmzalamadan önce `Pkcs11KeyAccessProvider` yetkilendirilmiş modülü yükler,
-  kimlik doğrulamalı bir PKCS#11 oturumu açar ve oturumu kapatır. Worker
-  tek-iş parçalı çalıştığı ve bazı modüller OS-locking initialization'ı
-  reddettiği için tek-iş parçalı (single-threaded) başlatma kullanır.
-- `KeyAccessState`, sanitize edilmiş bir admin-inceleme soft-lock'u tutar ve
-  tam onay ifadesi isteyen MFA-fresh re-enable UI'si sunar. Zaten kilitli
-  durum, bir sonraki işi artifact hazırlığından veya yeni bir token
-  oturumundan önce engeller.
-- Başarısız preflight oturumu anahtarı soft-lock'a alır. Preflight sonrası;
-  açık bir PKCS#11/oturum kodu, PIN veya parola kimlik doğrulama terimi ya da
-  provider kimliği ile sınıflandırılan bir Jsign hatası token'ı yeniden
-  açmadan hemen soft-lock uygular; sınıflandırılamayan bir imzalama hatası bir
-  oturum yeniden kontrolü yapar ve yalnızca bu kontrol de başarısızsa
-  soft-lock uygular. Otomatik tekrar yoktur; MFA-fresh admin re-enable
-  gerekir.
+- Signing private keys remain in the PKCS#11 token; Jsign requests signing
+  operations through the middleware provided by the deployment.
+- Compose mounts the host directory read-only under `/usr/lib/pkcs11/` using
+  only `PKCS11_DIR`; module selection is not an environment variable. The
+  worker scans the OpenSC default together with the modules in the
+  `pkcs11.modules` runtime registry (the registry is managed from
+  Admin → Settings → Signing).
+- The SunPKCS11 configuration is passed to Jsign as `--keystore` (the worker
+  generates it as a short-lived file from the authorized module/slot
+  settings), and the certificate's PKCS#11 `CKA_LABEL` is passed as
+  `--alias`. Module/slot/certificate environment overrides have been
+  removed; the target certificate comes from per-job authorization and
+  cannot be silently replaced with another certificate.
+- Before signing, `Pkcs11KeyAccessProvider` loads the authorized module,
+  opens an authenticated PKCS#11 session, and closes the session. Because
+  the worker runs a single job and some modules reject OS-locking
+  initialization, it uses single-job (single-threaded) initialization.
+- `KeyAccessState` keeps a sanitized admin-review soft-lock and presents an
+  MFA-fresh re-enable UI that requires the exact confirmation phrase. An
+  already-locked state blocks the next job before artifact preparation or a
+  new token session.
+- A failed preflight session soft-locks the key. After preflight, a Jsign
+  error classified by an explicit PKCS#11/session code, a PIN or password
+  authentication term, or a provider identity immediately applies a
+  soft-lock without reopening the token; an unclassifiable signing error
+  performs a session re-check and applies a soft-lock only if that check also
+  fails. There is no automatic retry; an MFA-fresh admin re-enable is
+  required.
 
-## Artifact imza doğrulaması
+## Artifact signature verification
 
-- EXE, DLL ve MSI artifact'ları `osslsigncode verify` ile doğrulanır. Worker,
-  yeniden oluşturulmuş sistem CA bundle'ını hem `-CAfile` (imzalayan zincir)
-  hem `-TSA-CAfile` (timestamp imzalayan zincir) olarak geçirir.
-- Başarı için sıfır süreç çıkış durumu ile açık başarılı imzalayan-zinciri ve
-  timestamp doğrulama çıktısı gerekir. Eksik, başarısız veya atlanmış
-  timestamp doğrulaması fail-closed sonuçlanır; worker hiçbir zaman
-  `-ignore-timestamp` geçmez.
-- NUPKG artifact'ları `dotnet nuget verify --all <artifact.nupkg>` ile
-  doğrulanır; bu, worker sistem trust store'unu kullanan NuGet imza ve trust
-  doğrulamasını uygular.
-- Doğrulayıcı süreç çıktısı audit kayıtlarına kopyalanmaz. Hatalar
-  saklanmadan önce sanitize edilir ve imzalama, timestamp ve doğrulamanın
-  tamamı başarılı olana kadar iş indirilebilir olmaz.
+- EXE, DLL, and MSI artifacts are verified with `osslsigncode verify`. The
+  worker passes the rebuilt system CA bundle both as `-CAfile` (signer
+  chain) and as `-TSA-CAfile` (timestamp signer chain).
+- Success requires a zero process exit status together with explicit
+  successful signer-chain and timestamp verification output. Missing,
+  failed, or skipped timestamp verification results in fail-closed; the
+  worker never passes `-ignore-timestamp`.
+- NUPKG artifacts are verified with `dotnet nuget verify --all <artifact.nupkg>`;
+  this applies NuGet signature and trust verification using the worker
+  system trust store.
+- Verifier process output is not copied into audit records. Errors are
+  sanitized before being stored, and the job does not become downloadable
+  until signing, timestamping, and verification have all succeeded.
 
-## Artifact koruması
+## Artifact protection
 
-- Web servisi yüklenen girdileri yazar ve kapılı çıktıları sunar; worker
-  girdileri okur ve imzalı çıktıları yazar. Bu nedenle iki bileşen de aynı
-  artifact depolamaya ihtiyaç duyar; artifact depolama **paylaşımlıdır**,
-  worker'a özel bir sır mount'u değildir.
-- İmzalama, timestamp ve doğrulamanın tamamı başarılı olmadıkça imzalı
-  artifact'lar **indirilemez**.
-- `SigningJob.MarkReadyForDownload` ve `DownloadGate`, iş üç aşamanın ardından
-  `ReadyForDownload` durumuna ulaşmadıkça fail-closed davranır.
-- Doğrulama/araç hatası işi indirilemez bırakır; doğrulanmamış çıktı indirme
-  ucu üzerinden asla sunulmaz.
-- Başarısız, iptal edilmiş, doğrulaması düşmüş ve kısmen işlenmiş artifact'lar
-  retention politikasına göre temizlenir.
-- Artifact byte'ları Docker host'u ve paylaşılan volume'ü mount eden her
-  servis tarafından okunabilir. Dosya sistemi izinleri, host şifrelemesi,
-  yedekleme yönetimi ve volume izolasyonu deployment sorumluluğundadır.
+- The Web service writes uploaded inputs and serves gated outputs; the
+  worker reads inputs and writes signed outputs. Both components therefore
+  need the same artifact storage; artifact storage is **shared**, not a
+  worker-specific secret mount.
+- Signed artifacts **cannot be downloaded** unless signing, timestamping,
+  and verification have all succeeded.
+- `SigningJob.MarkReadyForDownload` and `DownloadGate` fail closed unless
+  the job reaches the `ReadyForDownload` state after the three stages.
+- A verification/tool error leaves the job non-downloadable; unverified
+  output is never served through the download endpoint.
+- Failed, cancelled, verification-failed, and partially processed artifacts
+  are cleaned up according to the retention policy.
+- Artifact bytes are readable by every service that mounts the Docker host
+  and the shared volume. Filesystem permissions, host encryption, backup
+  management, and volume isolation are deployment responsibilities.
 
-## API güvenliği
+## API security
 
-- Eşzamanlı `sign-and-wait` ucu yoktur.
-- Durum yanıtları `downloadAvailable` veya `downloadUrl` gibi kolaylık alanları
-  içermemelidir.
-- API client'ları yalnızca `Authorization` başlığındaki Bearer şemasıyla
-  kimlik doğrular; query-string ve alternatif başlık API anahtarları kabul
-  edilmez.
-- Ham API anahtarları yalnızca oluşturma anında gösterilir ve hash olarak
-  saklanır. API client'ları hiçbir zaman etkileşimli admin claim'i almaz.
-- Kimlik doğrulama; anahtar biçimi/hash'ini, etkinlik durumunu, süresini, IP
-  allowlist'ini ve istemci başına bellek içi 60 saniyede 100 istek limitini
-  kontrol eder.
-- API key kimlik doğrulama başarı/başarısızlığı, bozuk veya eksik Bearer
-  kimlik bilgileri, rate-limit reddi ve IP allowlist reddi access event'i
-  olarak kaydedilir.
-- V1 API uçları işlem için gereken `submit`, `status` veya `download`
-  scope'unu bildirir ve uygular; scope metadata'sı olmayan bir uç fail-closed
-  davranır.
-- `X-Forwarded-For` yalnızca ASP.NET Core'un güvenilen-proxy middleware'i
-  tarafından işlenir. Web servisi yalnızca loopback'e ve açıkça yapılandırılmış
-  proxy adres/ağlarına güvenir; doğrudan Web erişimi özel ağ başlıklarına
-  güvenmez.
-- Web servisini yalnızca reverse proxy açığa çıkarmalıdır. Compose, reverse
-  proxy'ye sabit bir iç adres atar ve bu adresi Web servisinin güvenilen
-  proxy'si olarak yapılandırır.
+- There is no concurrent `sign-and-wait` endpoint.
+- Status responses must not include convenience fields such as
+  `downloadAvailable` or `downloadUrl`.
+- API clients authenticate only with the Bearer scheme in the
+  `Authorization` header; query-string and alternative-header API keys are
+  not accepted.
+- Raw API keys are shown only at creation time and stored as hashes. API
+  clients never receive an interactive admin claim.
+- Authentication checks the key format/hash, enabled state, expiry, the IP
+  allowlist, and a per-client in-memory limit of 100 requests per 60
+  seconds.
+- API key authentication success/failure, malformed or missing Bearer
+  credentials, rate-limit rejection, and IP allowlist rejection are
+  recorded as access events.
+- V1 API endpoints declare and enforce the `submit`, `status`, or
+  `download` scope required for the operation; an endpoint without scope
+  metadata fails closed.
+- `X-Forwarded-For` is processed only by ASP.NET Core's trusted-proxy
+  middleware. The Web service trusts only loopback and explicitly
+  configured proxy addresses/networks; direct Web access does not trust
+  private network headers.
+- Only the reverse proxy should expose the Web service. Compose assigns a
+  fixed internal address to the reverse proxy and configures that address as
+  the Web service's trusted proxy.
 
-## Bootstrap ve veritabanı restore
+## Bootstrap and database restore
 
-- `POST /api/setup/restore` bilinçli olarak anonimdir ve antiforgery kapalıdır;
-  ancak **tek kullanımlık setup kodu ister** (`X-Setup-Code` başlığı). Kod
-  eksik/bozuksa `401`, yalnızca kurulum hâlâ gerekliyken kullanılabilir ve
-  ilk başarılı doğrulamada tüketilir.
-- Kurulum öncesi dönemi ayrıcalıklı bir bootstrap penceresi olarak görün: ağ
-  erişimini kısıtlayın, kurulumu veya restore'u hemen tamamlayın ve
-  başlatılmamış bir deployment'ı güvensiz bir ağa açık bırakmayın.
-- Kurulum restore yolu sınırlı boyutta bir PostgreSQL custom-format dump
-  kabul eder ve `pg_restore` çalıştırır; başarılı restore kurulumu tamamlandı
-  olarak işaretler. Hata yanıtları yalnızca sanitize edilmiş çıktı
-  içermelidir.
-- Kimlikli `/admin/backup/download` ve `/admin/restore` rotaları etkileşimli
-  admin politikası gerektirir. Veritabanı dump'ları operasyonel ve korumalı
-  kimlik bilgisi durumu içerir; hassas yedek olarak saklanmalı, taşınmalı ve
-  imha edilmelidir.
-- Restore işlemleri maintenance moduna girer ve audit'lenir; ancak mevcut
-  admin restore rotası ayrı bir beş dakikalık MFA-freshness kontrolü yerine
-  normal admin oturum politikasına dayanır.
+- `POST /api/setup/restore` is intentionally anonymous and antiforgery is
+  disabled; however, it **requires a single-use setup code** (`X-Setup-Code`
+  header). If the code is missing/invalid, it returns `401`; it can only be
+  used while setup is still required and is consumed on the first successful
+  verification.
+- Treat the pre-setup period as a privileged bootstrap window: restrict
+  network access, complete setup or restore immediately, and do not leave an
+  uninitialized deployment exposed to an untrusted network.
+- The setup restore path accepts a size-limited PostgreSQL custom-format
+  dump and runs `pg_restore`; a successful restore marks setup as complete.
+  Error responses must contain only sanitized output.
+- The authenticated `/admin/backup/download` and `/admin/restore` routes
+  require the interactive admin policy. Database dumps contain operational
+  and protected credential state; they must be stored, transported, and
+  destroyed as sensitive backups.
+- Restore operations enter maintenance mode and are audited; however, the
+  existing admin restore route relies on the normal admin session policy
+  instead of a separate five-minute MFA-freshness check.
 
-## Realm tabanlı etkileşimli kimlik doğrulama
+## Realm-based interactive authentication
 
-- Etkileşimli kimlik doğrulama `AuthRealm` kaydı başına seçilir; global bir
-  local/LDAP mod anahtarı yoktur.
-- Yerleşik `local` realm başlangıçta oluşturulur/doğrulanır ve etkin kalmalı,
-  login ekranında görünmelidir.
-- Login sayfası yalnızca `Enabled` ve `LoginEnabled` ikisi de true olan
-  realm'leri listeler. Seçilen realm ID'si sunucuya iletilir ve kimlik
-  doğrulamadan önce yeniden doğrulanır.
-- Local kimlikler ASP.NET Core parola hash'i ile doğrulanır. LDAP kimlikleri
-  mevcut bir SealForge kullanıcısına bağlı açık kayıtlardır ve distinguished
-  name taşır, dizin parolası asla.
-- LDAP login, mevcut kullanıcının ve kimliğin etkin olmasını gerektirir, sonra
-  bind işlemini `ILdapAuthenticator`'a devreder. Varsayılan provider LDAP
-  erişilemezken fail-closed davranır; local-parola fallback'i denenmez.
-- LDAP kullanıcıları otomatik provisioning edilmez ve local/LDAP kimlikleri
-  kullanıcı adı veya e-posta ile asla birleştirilmez. LDAP grup üyeliği
-  SealForge rollerine dönüştürülmez; yetkilendirme local `User` kaydında
-  kalır.
-- Her realm için parola login'i kayıtlı ve geçerli bir TOTP kodu gerektirir.
-  LDAP recovery-code login'i V1'de reddedilir; böylece recovery, LDAP
-  erişilebilirlik kontrollerini atlayamaz.
-- Realm ID'si ve adı başarılı etkileşimli oturum claim'lerine ve audit
-  metadata'sına girer. LDAP bind ayarları/sırları login UI'sine asla
-  gönderilmez.
+- Interactive authentication is selected per `AuthRealm` record; there is no
+  global local/LDAP mode switch.
+- The built-in `local` realm is created/validated at startup and must remain
+  enabled and visible on the login screen.
+- The login page lists only realms where both `Enabled` and `LoginEnabled`
+  are true. The selected realm ID is submitted to the server and
+  re-validated before authentication.
+- Local identities are verified with the ASP.NET Core password hash. LDAP
+  identities are explicit records linked to an existing SealForge user and
+  carry a distinguished name, never a directory password.
+- LDAP login requires the existing user and identity to be enabled, then
+  delegates the bind operation to `ILdapAuthenticator`. The default provider
+  fails closed when LDAP is unreachable; no local-password fallback is
+  attempted.
+- LDAP users are not automatically provisioned, and local/LDAP identities
+  are never merged by username or e-mail. LDAP group membership is not
+  converted to SealForge roles; authorization stays in the local `User`
+  record.
+- Password login for every realm requires a registered and valid TOTP code.
+  LDAP recovery-code login is rejected in V1, so recovery cannot bypass LDAP
+  availability checks.
+- The realm ID and name are included in successful interactive session
+  claims and audit metadata. LDAP bind settings/secrets are never sent to the
+  login UI.
 
-## Audit ve access event'leri
+## Audit and access events
 
-- Güvenlik audit event'leri PostgreSQL `audit_events` tablosunda saklanır.
-- Worker imzalama yaşam döngüsü event'leri; imzalama denemesi başlangıcı,
-  sign/timestamp/verify başarı veya başarısızlığı, ready-for-download
-  tamamlanması, token soft-lock ve token/anahtar durumunun engellediği işler
-  için audit'lenir.
-- Yüksek hacimli API/access etkinliği ayrı olarak PostgreSQL `access_events`
-  içinde tutulur.
-- `GET /api/v1/signing-jobs/{jobId}` yoklaması access etkinliği olarak
-  kaydedilir, atlanmaz.
-- Access event'leri; endpoint, method, status, kaynak IP, request id,
-  kimlikliyse API client id, job id ve varsa client correlation id içerir.
-- Audit/access kayıtları API anahtarları, parolalar, token PIN'leri, TOTP
-  sırları, recovery kodları, setup kodları, LDAP bind sırları, istek gövdeleri,
-  özel anahtarlar veya artifact içerikleri içermemelidir.
-- Admin parola reset kodu üretimi (admin tarafından) ve tüketimi (kullanıcı
-  tarafından) yapılandırılmış audit kayıtlarıyla audit'lenir.
-- Admin MFA reset'i `IAuditService` ile audit'lenir; stale-MFA retleri gerekçe
-  ile `MfaResetDenied` olarak kaydedilir.
-- Stale MFA nedeniyle reddedilen yüksek riskli admin işlemleri
-  `PasswordResetCodeGeneratedDenied` olarak audit'lenir.
-- Manual rate-limit unlock (`POST /admin/rate-limits/unlock`) `LoginRateLimitUnlocked`
-  audit event'i olarak yayınlanır.
-- Artifact retention süpürmeleri; silme/expiry/stale sayılarını taşıyan
-  sistem düzeyi `RetentionSweepStarted`/`RetentionSweepCompleted` event'leriyle
-  audit'lenir; süpürme hataları `RetentionSweepFailed` olarak kaydedilir.
-- Etkileşimli parola login başarı ve başarısızlıkları gerekçe metadata'sıyla
-  `InteractiveLoginSuccess`/`InteractiveLoginFailure` olarak audit'lenir.
-- TOTP doğrulama hataları ve eksik TOTP `InteractiveLoginTotpFailure` olarak
-  audit'lenir.
-- Recovery code login başarı ve başarısızlıkları
-  `InteractiveLoginRecoveryCodeSuccess`/`InteractiveLoginRecoveryCodeFailure`
-  olarak audit'lenir.
-- Yeni etkileşimli login blokları kimlik malzemesi içermeden
-  `LoginRateLimitTriggered` olarak audit'lenir.
-- MFA enrollment/re-enrollment başarıları ve doğrulama hataları
-  `MfaEnrollmentSuccess`/`MfaEnrollmentFailure` olarak audit'lenir.
-- PostgreSQL yedek oluşturma ve restore başlangıç/başarı/başarısızlıkları dump
-  içeriği veya ham alt süreç çıktısı olmadan audit'lenir.
-- Etkileşimli oturumlar 15 dakikalık idle timeout ve 60 dakikalık mutlak ömür
-  uygular; kalıcı login ve sliding expiration kapalıdır.
-- Mutlak oturum expiry'si `SessionTimeout`, idle expiry `IdleExpiry` olarak
-  audit'lenir; metadata'da yalnızca güvenli kullanıcı ID'si ve expiry gerekçesi
-  bulunur.
-- Bootstrap istisnası: yeni üretilen initial setup kodu bir kez doğrudan
-  container stdout'una basılır ve `ILogger` ya da audit/access depolamasından
-  geçmez. Operatörler bootstrap loglarını hassas kabul etmeli ve kurulumu
-  ivedilikle tamamlamalıdır.
+- Security audit events are stored in the PostgreSQL `audit_events` table.
+- Worker signing lifecycle events are audited for signing attempt start,
+  sign/timestamp/verify success or failure, ready-for-download completion,
+  token soft-lock, and jobs blocked by token/key state.
+- High-volume API/access activity is kept separately in PostgreSQL
+  `access_events`.
+- `GET /api/v1/signing-jobs/{jobId}` polling is recorded as access activity,
+  not skipped.
+- Access events include endpoint, method, status, source IP, request id,
+  API client id when authenticated, job id, and client correlation id when
+  present.
+- Audit/access records must not contain API keys, passwords, token PINs,
+  TOTP secrets, recovery codes, setup codes, LDAP bind secrets, request
+  bodies, private keys, or artifact contents.
+- Admin password reset code generation (by an admin) and consumption (by the
+  user) are audited with structured audit records.
+- Admin MFA reset is audited with `IAuditService`; stale-MFA denials are
+  recorded as `MfaResetDenied` with a reason.
+- High-risk admin operations denied due to stale MFA are audited as
+  `PasswordResetCodeGeneratedDenied`.
+- Manual rate-limit unlock (`POST /admin/rate-limits/unlock`) is published
+  as a `LoginRateLimitUnlocked` audit event.
+- Artifact retention sweeps are audited with system-level
+  `RetentionSweepStarted`/`RetentionSweepCompleted` events carrying
+  deletion/expiry/stale counts; sweep failures are recorded as
+  `RetentionSweepFailed`.
+- Interactive password login successes and failures are audited as
+  `InteractiveLoginSuccess`/`InteractiveLoginFailure` with reason metadata.
+- TOTP verification failures and missing TOTP are audited as
+  `InteractiveLoginTotpFailure`.
+- Recovery code login successes and failures are audited as
+  `InteractiveLoginRecoveryCodeSuccess`/`InteractiveLoginRecoveryCodeFailure`.
+- New interactive login blocks are audited as `LoginRateLimitTriggered`
+  without containing identity material.
+- MFA enrollment/re-enrollment successes and verification failures are
+  audited as `MfaEnrollmentSuccess`/`MfaEnrollmentFailure`.
+- PostgreSQL backup creation and restore start/success/failure are audited
+  without dump contents or raw subprocess output.
+- Interactive sessions enforce a 15-minute idle timeout and a 60-minute
+  absolute lifetime; persistent login and sliding expiration are disabled.
+- Absolute session expiry is audited as `SessionTimeout` and idle expiry as
+  `IdleExpiry`; the metadata contains only the safe user ID and the expiry
+  reason.
+- Bootstrap exception: the newly generated initial setup code is printed
+  once directly to container stdout and does not pass through `ILogger` or
+  audit/access storage. Operators must treat bootstrap logs as sensitive and
+  complete setup promptly.
 
-## Web / Admin UI güvenliği
+## Web / Admin UI security
 
-- Tüm etkileşimli kullanıcılar için zorunlu MFA: parola artı TOTP; uygun local
-  kullanıcılar için tek kullanımlık recovery-code fallback'i. LDAP
-  recovery-code login'i V1'de reddedilir.
-- Yüksek riskli işlemler (token/anahtar re-enable, signing permission
-  oluşturma/güncelleme) için **MFA tazelik zorlaması** vardır: admin son 5
-  dakika içinde MFA doğrulaması tamamlamış olmalıdır
-  (`AuthConstants.HighRiskActionMfaFreshnessWindow`). Taze olmayan MFA
-  oturumları reddedilir.
-- PIN hiçbir zaman düz metin olarak Web/Admin UI tarafında işlenmez:
-  tarayıcı PIN'i worker'ın RSA açık anahtarıyla WebCrypto ile şifreler, sunucu
-  yalnızca şifreli zarfı taşır.
-- Runtime ayarları Admin arayüzünden yönetilir: PKCS#11 modül listesi
-  (`pkcs11.modules`) ve RFC 3161 timestamp URL'i (`signing.timestamp_url`)
-  Admin → Settings → Signing'de; token/slot/sertifika envanteri ve PIN Admin →
-  Tokens'ta; sertifika kullanma yetkileri Admin → Signing Permissions'ta.
-  Token/slot/sertifika seçimi environment değişkeni değildir.
-- Token re-enable, doğru onay ifadesiyle MFA-doğrulamalı admin gerektirir.
-- **Audit sanitizasyonu**: Tüm `AuditEvent` kayıtları oluşturulurken
-  `SensitiveDataSanitizer`'dan geçer; API anahtarları, parolalar, token
-  PIN'leri, TOTP sırları, LDAP bind sırları, recovery/setup/reset kodları,
-  özel anahtarlar, dosya içerikleri, istek gövdeleri ve komut satırı sırları
-  (`--storepass`) eşleşen desenler ayıklanır. Audit sözlüklerindeki hassas
-  alan anahtarları `AuditEvent.SanitizeFields()` ile ayrıca kaldırılır.
+- Mandatory MFA for all interactive users: password plus TOTP; a one-time
+  recovery-code fallback for eligible local users. LDAP recovery-code login
+  is rejected in V1.
+- High-risk operations (token/key re-enable, signing permission
+  create/update) have **MFA freshness enforcement**: the admin must have
+  completed MFA verification within the last 5 minutes
+  (`AuthConstants.HighRiskActionMfaFreshnessWindow`). Non-fresh MFA sessions
+  are rejected.
+- The PIN is never handled as plaintext on the Web/Admin UI side: the
+  browser encrypts the PIN with the worker's RSA public key using WebCrypto,
+  and the server only carries the encrypted envelope.
+- Runtime settings are managed from the Admin UI: the PKCS#11 module list
+  (`pkcs11.modules`) and the RFC 3161 timestamp URL (`signing.timestamp_url`)
+  in Admin → Settings → Signing; token/slot/certificate inventory and PIN in
+  Admin → Tokens; certificate-use permissions in Admin → Signing
+  Permissions. Token/slot/certificate selection is not an environment
+  variable.
+- Token re-enable requires an MFA-verified admin with the exact confirmation
+  phrase.
+- **Audit sanitization**: All `AuditEvent` records pass through
+  `SensitiveDataSanitizer` when created; patterns matching API keys,
+  passwords, token PINs, TOTP secrets, LDAP bind secrets,
+  recovery/setup/reset codes, private keys, file contents, request bodies,
+  and command-line secrets (`--storepass`) are stripped. Sensitive field
+  keys in audit dictionaries are additionally removed with
+  `AuditEvent.SanitizeFields()`.
 
-## Docker Compose güvenlik sertleştirmesi
+## Docker Compose security hardening
 
-- `nginx`, host'a port yayınlayan tek servistir.
-- Worker **hiçbir genel port** yayınlamaz ve doğrudan UID/GID `1654:1654`
-  olarak başlar.
-- **Worker iç API'si yalnız bridge ağındadır.** 8081 portunu host'a yayınlamak
-  desteklenen bir deployment değildir. Web servisi worker'a yalnızca iç Docker
-  ağı üzerinden, paylaşılan sırla (`X-Sealforge-Internal` başlığı) kimlik
-  doğrulayarak erişir. Worker durum API'sine doğrudan host veya dış erişim bu
-  sınırı atlar ve güvenlik modelinin dışındadır.
-- **Web→worker bağlantısı düz HTTP'dir** (mTLS yok). Ele geçirilmiş bir Web
-  container'ı bridge ağındaki PIN ile ilgili trafiği inceleyebilir; ancak tam
-  ele geçirilmiş bir Web süreci zaten her admin oturumuna JavaScript keylogger
-  enjekte edebilir. Web ile worker arasında tam mTLS, azaltacağı artık risk
-  için orantısız bir maliyettir. Paylaşılan-sır kimlik doğrulaması ve
-  bridge-only deployment invariant'ı V1 için kabul edilen koruma düzeyidir.
-- Web container'ı PIN dosyasını, PKCS#11 modülünü, token aygıtını veya
-  Jsign'i **mount etmemelidir**.
-- Hiçbir servis `privileged: true` kullanmaz; bu kabul edilen bir token erişim
-  fallback'i değildir.
-- Fiziksel USB erişimi, özel `sealforge-pcscd` sidecar'ına izole edilmiştir.
-  Sidecar `/dev/bus/usb` ve yalnız character-device major 189 alır; ağı,
-  sırları, artifact'ları yoktur; read-only rootfs, `cap_drop: ALL` ve
-  `no-new-privileges:true` uygular.
-- Worker hiçbir USB aygıtı almaz. Salt-okunur `pcscd-socket` volume'ünü
-  kullanır ve yalnız `docker-compose.usb.yml` seçildiğinde sidecar health
-  check'ini bekler.
-- Yalnız root çalışan `sealforge-worker-ca-init` servisi, ağı ve capability'si
-  olmayan one-shot bir süreçtir. Trust girdisini doğrular, paylaşılan
-  `ca-store`'u yazar ve worker başlamadan çıkar.
-- Worker `ca-store`'u salt okunur mount eder. İçe alınan regular dosyalar
-  root sahipli mode `0644`'tür; Docker'ın named volume'ler için taşınabilir
-  bir per-mount `noexec` seçeneği yoktur.
-- Salt-okunur bind/volume mount'ları container yazımlarını sınırlar; ancak
-  ele geçirilmiş bir host'a veya Docker daemon'ına karşı koruma sağlamaz.
+- `nginx` is the only service that publishes a port to the host.
+- The worker publishes **no public port** and starts directly as UID/GID
+  `1654:1654`.
+- **The worker internal API is only on the bridge network.** Publishing port
+  8081 to the host is not a supported deployment. The Web service reaches
+  the worker only over the internal Docker network, authenticating with the
+  shared secret (`X-Sealforge-Internal` header). Direct host or external
+  access to the worker status API bypasses this boundary and is outside the
+  security model.
+- **The Web→worker connection is plain HTTP** (no mTLS). A compromised Web
+  container can inspect PIN-related traffic on the bridge network; however,
+  a fully compromised Web process could already inject a JavaScript
+  keylogger into every admin session. Full mTLS between Web and worker is a
+  disproportionate cost for the residual risk it would reduce. Shared-secret
+  authentication and the bridge-only deployment invariant are the accepted
+  level of protection for V1.
+- The Web container **must not mount** the PIN file, the PKCS#11 module, the
+  token device, or Jsign.
+- No service uses `privileged: true`; this is not an accepted token access
+  fallback.
+- Physical USB access is isolated to the dedicated `sealforge-pcscd`
+  sidecar. The sidecar receives `/dev/bus/usb` and only character-device
+  major 189; it has no network, secrets, or artifacts; it enforces a
+  read-only rootfs, `cap_drop: ALL`, and `no-new-privileges:true`.
+- The worker receives no USB device. It uses the read-only `pcscd-socket`
+  volume and waits for the sidecar health check only when
+  `docker-compose.usb.yml` is selected.
+- The root-only `sealforge-worker-ca-init` service is a one-shot process
+  without network or capabilities. It validates the trust input, writes the
+  shared `ca-store`, and exits before the worker starts.
+- The worker mounts `ca-store` read-only. Imported regular files are
+  root-owned mode `0644`; Docker has no portable per-mount `noexec` option
+  for named volumes.
+- Read-only bind/volume mounts limit container writes; however, they do not
+  protect against a compromised host or Docker daemon.
 
-### udev / systemd / Docker hotplug trust sınırı
+### udev / systemd / Docker hotplug trust boundary
 
-İsteğe bağlı USB token hotplug otomasyonu bir host-root çalıştırma zinciri
-getirir:
-`udev → systemd oneshot → helper → Docker socket → doğrudan pcscd container restart`.
+Optional USB token hotplug automation introduces a host-root execution
+chain:
+`udev → systemd oneshot → helper → Docker socket → direct pcscd container restart`.
 
-- **Sınır:** udev kuralı yalnızca `TAG+="systemd"` ve sabit bir `SYSTEMD_WANTS`
-  unit adı ekler. Komut satırına hiçbir aygıt özelliği (`%k`, `%p`, seri,
-  model, vendor, product) veya kullanıcı kaynaklı argüman geçmez. Kural
-  `RUN+=` kullanmaz.
-- **Kayıp olmadan serileştirme:** systemd unit'i `StartLimitIntervalSec=0`
-  ayarlar; helper root sahipli bir `/run` yolu üzerinde bloklamayan flock alır
-  ve yalnızca sabitlenmiş Compose project/service etiketleriyle tanımlanan tam
-  olarak bir çalışan pcscd container'ına etki eder. Böylece udev olay
-  patlaması systemd start-rate limiti tarafından düşürülmek yerine helper
-  tarafından serileştirilir. Doğrudan `docker restart` çağırır; Compose
-  bağımlılık restart yayılımı imzalama worker'ını yeniden başlatamaz.
-- **Timeout ve fail-closed:** helper sınırlı bir timeout kullanır
-  (`TimeoutStartSec=15`); hedef keşfi için 2 saniye, doğrudan restart için
-  5 saniye ve iki adet 2 saniyelik aktif PC/SC probe denemesi artı 0.5 saniye
-  komut timeout payı (toplam yaklaşık 11.5 saniye). Docker çıktısı
-  bastırılır, işlem sonrası doğrulama en fazla iki kez tekrarlanır ve helper
-  sıfır ya da birden fazla eşleşen container'ı reddeder (exit 75).
-- **Kurulum:** tüm artifact'lar root sahipli, dünya-yazılamaz dizinlerde
-  yaşar (`/usr/local/libexec/sealforge/`, `/etc/udev/rules.d/`,
-  `/etc/systemd/system/`). Kurulum symlink hedefleri ve dünya-yazılabilir üst
-  zincirleri reddeder.
-- **Worker/Web izolasyonu:** ne `sealforge-web` ne de `sealforge-worker-jsign`
-  USB aygıt eşlemesi, Docker socket erişimi veya udev olay aboneliği alır.
-  İmzalama worker'ı yalnızca salt-okunur paylaşılan PC/SC Unix socket'ini
-  tüketir; Web servisinin PC/SC, USB veya Docker erişimi hiç yoktur.
-- **Sahte CCID aygıtı (DoS):** udev eşleşmesi `ID_SMARTCARD_READER==1` artı
-  `DEVTYPE==usb_device` kullanır. Bu, USB CCID arayüz sınıfı reklamına dayanan
-  işlevsel bir filtredir — yetkilendirme sınırı DEĞİLDİR. CCID arayüzü
-  reklamı yapan fiziksel olarak bağlı kötü niyetli bir USB aygıtı sınırlı
-  helper işlemini tetikleyebilir. Sabit argümanlar, substitution olmaması,
-  rate limiting ve kilit yanıtı serileştirir. Helper bir komut enjekte
-  etmeye, yeni container başlatmaya veya Compose profili oluşturmaya
-  zorlanamaz. Bu belgelenmiş bir kullanılabilirlik riskidir; gizlilik veya
-  imzalama-yetkilendirme bypass'ı değildir.
-- **Docker daemon eşdeğerliği:** helper'ın Docker Unix socket erişimi
-  host-root eşdeğeridir. Daemon ve helper kurulum yolları host-root trust
-  sınırının parçasıdır.
+- **Boundary:** the udev rule only adds `TAG+="systemd"` and a fixed
+  `SYSTEMD_WANTS` unit name. No device property (`%k`, `%p`, serial, model,
+  vendor, product) or user-supplied argument is passed to any command line.
+  The rule does not use `RUN+=`.
+- **Serialization without loss:** the systemd unit sets
+  `StartLimitIntervalSec=0`; the helper takes a non-blocking flock on a
+  root-owned `/run` path and affects exactly one running pcscd container
+  identified by pinned Compose project/service labels. A burst of udev
+  events is thus serialized by the helper instead of being dropped by the
+  systemd start-rate limit. It calls `docker restart` directly; Compose
+  dependency restart propagation cannot restart the signing worker.
+- **Timeout and fail-closed:** the helper uses a bounded timeout
+  (`TimeoutStartSec=15`); 2 seconds for target discovery, 5 seconds for the
+  direct restart, and two 2-second active PC/SC probe attempts plus a
+  0.5-second command timeout allowance (approximately 11.5 seconds total).
+  Docker output is suppressed, post-operation verification is retried at
+  most twice, and the helper rejects zero or more than one matching
+  container (exit 75).
+- **Installation:** all artifacts live in root-owned, world-non-writable
+  directories (`/usr/local/libexec/sealforge/`, `/etc/udev/rules.d/`,
+  `/etc/systemd/system/`). Installation rejects symlink targets and
+  world-writable parent chains.
+- **Worker/Web isolation:** neither `sealforge-web` nor
+  `sealforge-worker-jsign` receives a USB device mapping, Docker socket
+  access, or udev event subscription. The signing worker only consumes the
+  read-only shared PC/SC Unix socket; the Web service has no PC/SC, USB, or
+  Docker access at all.
+- **Fake CCID device (DoS):** udev matching uses `ID_SMARTCARD_READER==1`
+  plus `DEVTYPE==usb_device`. This is a functional filter based on USB CCID
+  interface class advertisement — it is NOT an authorization boundary. A
+  physically attached malicious USB device advertising a CCID interface can
+  trigger the bounded helper operation. Fixed arguments, no substitution,
+  rate limiting, and the lock serialize the response. The helper cannot be
+  forced to inject a command, start a new container, or create a Compose
+  profile. This is a documented availability risk; it is not a
+  confidentiality or signing-authorization bypass.
+- **Docker daemon equivalence:** the helper's Docker Unix socket access is
+  host-root equivalent. The daemon and helper installation paths are part of
+  the host-root trust boundary.
 
-## Hassas worker, trust ve USB mount'ları
+## Sensitive worker, trust, and USB mounts
 
-Host kaynak override'ları `docker-compose.yml` içinde tanımlıdır. Kaynaklar,
-uzun ömürlü worker'ın asla root veya doğrudan aygıt erişimine ihtiyaç
-duymaması için ayrılmıştır:
+Host source overrides are defined in `docker-compose.yml`. The sources are
+split so that the long-lived worker never needs root or direct device
+access:
 
-| Kaynak | Host/kaynak | Servis | Container yolu | Erişim |
+| Source | Host/source | Service | Container path | Access |
 |----------|-------------|---------|----------------|--------|
-| Uygulama sırları (otomatik) | `app-secrets` (named volume, one-shot `sealforge-secret-init` yazar) | web + worker | `/run/sealforge-secrets/` | init `rw`; web/worker `ro` |
-| Şifreli PIN store | `pin-store` (named volume) | yalnız worker | `/var/lib/sealforge/pin/` | `rw` |
-| PIN lease tmpfs | tmpfs (bellek içi) | yalnız worker | `/dev/shm/sealforge-leases` | yalnız owner 0400 |
-| PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | yalnız worker | `/usr/lib/pkcs11/` | `ro` |
-| Trust girdisi | `${TRUST_DIR:-./trust}` | yalnız CA init | `/etc/ssl/certs/sealforge/` | `ro` |
-| Üretilen trust | `ca-store` | CA init / worker | `/etc/ssl/certs/` | init `rw`; worker `ro` |
-| USB bus | `/dev/bus/usb` | yalnız pcscd | `/dev/bus/usb` | device `rwm`, major 189 |
+| Application secrets (automatic) | `app-secrets` (named volume, written by the one-shot `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets/` | init `rw`; web/worker `ro` |
+| Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
+| PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
+| PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |
+| Trust input | `${TRUST_DIR:-./trust}` | CA init only | `/etc/ssl/certs/sealforge/` | `ro` |
+| Generated trust | `ca-store` | CA init / worker | `/etc/ssl/certs/` | init `rw`; worker `ro` |
+| USB bus | `/dev/bus/usb` | pcscd only | `/dev/bus/usb` | device `rwm`, major 189 |
 | PC/SC socket | `pcscd-socket` | pcscd / worker | `/run/pcscd` | pcscd `rw`; worker `ro` |
 
-`PKCS11_DIR` yalnızca mount kaynağını seçer ve bind-mount hedeflerini
-değiştirmez; container içi modül yolları `pkcs11.modules` runtime kaydından
-gelir. Web↔worker iç API sırrı ve SecretProtector anahtarı, one-shot
-`sealforge-secret-init` servisi tarafından `app-secrets` named volume'üne
-(`/run/sealforge-secrets`) otomatik provision edilir ve Web ile worker'a salt
-okunur mount edilir. PIN hiçbir zaman düz metin dosya değildir: production
-deployment'ları `pin-store` volume'ündeki tarayıcı-şifreli zarfı kullanır;
-eski `PIN_FILE` yolu ve fallback'i kaldırılmıştır. Trust girdisi yalnızca
-incelenmiş CA malzemesini kabul eder. One-shot `.crt` import sözleşmesi için
-[Trust Store rehberi](trust-store-guide.md)'ne, Linux USB prosedürleri için
-[Deployment rehberi](deployment-docker-compose.md#fiziksel-usb-token-passthrough)'ne
-bakın.
+`PKCS11_DIR` only selects the mount source and does not change bind-mount
+targets; in-container module paths come from the `pkcs11.modules` runtime
+registry. The Web↔worker internal API secret and the SecretProtector key are
+automatically provisioned into the `app-secrets` named volume
+(`/run/sealforge-secrets`) by the one-shot `sealforge-secret-init` service
+and mounted read-only into Web and worker. The PIN is never a plaintext
+file: production deployments use the browser-encrypted envelope in the
+`pin-store` volume; the legacy `PIN_FILE` path and its fallback have been
+removed. Trust input accepts only reviewed CA material. See the
+[Trust Store guide](trust-store-guide.md) for the one-shot `.crt` import
+contract and the
+[Deployment guide](deployment-docker-compose.md#physical-usb-token-passthrough)
+for Linux USB procedures.
 
-## Paylaşılan artifact depolama
+## Shared artifact storage
 
-Artifact depolama, tasarımı gereği Web/worker sınırını keser:
+Artifact storage crosses the Web/worker boundary by design:
 
-| Bileşen | Gerekli erişim |
+| Component | Required access |
 |-----------|-----------------|
-| `sealforge-web` | Yüklenen girdileri yaz, tipi incele, kapılı imzalı çıktıları sun, retention temizliği yap |
-| `sealforge-worker-jsign` | Kuyruktaki girdileri oku, yerinde imzala, nihai çıktıları yaz, retention temizliği yap |
+| `sealforge-web` | Write uploaded inputs, inspect type, serve gated signed outputs, perform retention cleanup |
+| `sealforge-worker-jsign` | Read queued inputs, sign in place, write final outputs, perform retention cleanup |
 
-İki servis de artifact referanslarını aynı `artifacts` volume'ü üzerinden
-`/var/lib/sealforge/artifacts` yolunda çözer; artifact depolama worker'a özel
-bir sır mount'u olarak tanımlanmamalıdır.
+Both services resolve artifact references through the same `artifacts`
+volume at the `/var/lib/sealforge/artifacts` path; artifact storage must not
+be defined as a worker-specific secret mount.
 
-## TLS özel anahtar sınırı
+## TLS private key boundary
 
-**TLS özel anahtarına yalnızca nginx container'ı (`nginx`) erişebilir.** TLS
-sertifikası ve anahtar dosyaları Nginx'e `./certs/:/etc/nginx/certs:ro` ile
-mount edilir. Başka hiçbir container `./certs/` altından bir yol mount etmez.
+**Only the nginx container (`nginx`) can access the TLS private key.** The
+TLS certificate and key files are mounted into Nginx with
+`./certs/:/etc/nginx/certs:ro`. No other container mounts any path under
+`./certs/`.
 
-| Container | TLS anahtar erişimi | Mekanizma |
+| Container | TLS key access | Mechanism |
 |-----------|---------------|-----------|
-| `nginx` | **Evet** — `./certs/` ro mount eder, sertifika + anahtarı okur | Nginx `/etc/nginx/certs/` üzerinden okur |
-| `sealforge-web` | **Hayır** — certs/ asla mount etmez | Yalnız HTTP başlıklarıyla public metadata alır |
-| `sealforge-worker-jsign` | **Hayır** — certs/ asla mount etmez | TLS anahtar erişimi hiç yoktur |
+| `nginx` | **Yes** — mounts `./certs/` ro, reads certificate + key | Nginx reads via `/etc/nginx/certs/` |
+| `sealforge-web` | **No** — never mounts certs/ | Receives only public metadata via HTTP headers |
+| `sealforge-worker-jsign` | **No** — never mounts certs/ | Has no TLS key access at all |
 
-Web container'ı **yalnız public** TLS metadata'sını (mode, subject, issuer,
-geçerlilik, fingerprint, SAN eşleşmesi, self-signed bayrağı) `X-SealForge-Tls-*`
-proxy başlıklarıyla alır. Bu başlıklar sır içermez — özel anahtar hiçbir zaman
-HTTP başlıklarında, ortam değişkenlerinde veya yapılandırma dosyalarında
-açığa çıkmaz.
+The Web container receives **only public** TLS metadata (mode, subject,
+issuer, validity, fingerprint, SAN match, self-signed flag) via
+`X-SealForge-Tls-*` proxy headers. These headers contain no secrets — the
+private key is never exposed in HTTP headers, environment variables, or
+configuration files.
 
-### Sertifika değişimi
+### Certificate rotation
 
-TLS sertifikası değiştirildiğinde:
+When the TLS certificate is replaced:
 
-1. Yeni sertifikayı almak için nginx container'ı yeniden başlatılmalıdır
-   (`/run/nginx-certs/` altındaki runtime kopyaları hot-apply edilmez).
-2. `sealforge-web` de yeniden başlatılmalıdır. Yalnız nginx yeni sertifikayla
-   yeniden başlarsa, Web container'ı değişen fingerprint'i algılar ve imzalama
-   işlerini bir blocker mesajıyla engeller.
-3. İki container birlikte yeniden başlatılmalıdır:
+1. The nginx container must be restarted to pick up the new certificate
+   (runtime copies under `/run/nginx-certs/` are not hot-applied).
+2. `sealforge-web` must also be restarted. If only nginx restarts with the
+   new certificate, the Web container detects the changed fingerprint and
+   blocks signing jobs with a blocker message.
+3. Both containers must be restarted together:
    ```bash
    docker compose restart nginx sealforge-web
    ```
 
-## İstemci trust'ı
+## Client trust
 
-SealForge, TLS sertifikasının kendi içinde tutarlı olduğunu doğrular
-(sertifika + anahtar eşleşmesi, geçerli tarihler, SAN'ın public URL ile
-uyumu); ancak istemcilerin sertifikayı veren CA'ya **güvendiğini doğrulayamaz**.
-Özel/AD CS CA'lı iç deployment'larda operatörler, sertifikayı veren CA'nın kök
-sertifikasını tüm istemci makinelere (tarayıcılar, CI/CD runner'ları, API
-tüketicileri) kurmalıdır.
+SealForge validates that the TLS certificate is internally consistent
+(certificate + key match, valid dates, SAN matches the public URL); however,
+it cannot verify that clients **trust** the CA that issued the certificate.
+In internal deployments with a private/AD CS CA, operators must install the
+root certificate of the issuing CA on all client machines (browsers, CI/CD
+runners, API consumers).
 
-## Yalnız Web'de tutulan sır ve anahtar durumu
+## Secret and key state kept in Web only
 
-Production deployment, aşağıdaki malzemeyi yalnız Web tarafında tutar:
+The production deployment keeps the following material only on the Web
+side:
 
-| Mount | Yol (web) | Amaç |
+| Mount | Path (web) | Purpose |
 |-------|-----------|---------|
-| SecretProtector anahtarı | `/run/sealforge-secrets/sealforge_protector_key` (`sealforge-secret-init` tarafından `app-secrets` içine provision edilir) | DB'de saklanan MFA/LDAP sır malzemesi için AES-256-GCM koruması |
-| DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` | Yeniden başlatmalar arasında ASP.NET Core cookie/DataProtection sürekliliği |
+| SecretProtector key | `/run/sealforge-secrets/sealforge_protector_key` (provisioned into `app-secrets` by `sealforge-secret-init`) | AES-256-GCM protection for MFA/LDAP secret material stored in the DB |
+| DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` | ASP.NET Core cookie/DataProtection continuity across restarts |
 
-Worker aynı `app-secrets` volume'ünü salt okunur mount eder
-(`Worker__InternalApiSecret` gerekir), ancak protector anahtarını asla okumaz.
-`app-secrets` volume'ünü kaybetmek veya bu anahtarları migration/kurtarma
-planı olmadan döndürmek cookie'leri geçersiz kılabilir ya da korumalı
-veritabanı değerlerini okunamaz hale getirebilir. Volume'ü yedekleyin
-([Deployment rehberi](deployment-docker-compose.md#secretprotector-anahtarı)).
+The worker mounts the same `app-secrets` volume read-only (it requires
+`Worker__InternalApiSecret`), but never reads the protector key. Losing the
+`app-secrets` volume or rotating these keys without a migration/recovery
+plan can invalidate cookies or make protected database values unreadable.
+Back up the volume
+([Deployment guide](deployment-docker-compose.md#secretprotector-key)).
 
-## Bilinen güncel uygulama sınırları
+## Known current implementation limits
 
-Aşağıdaki notlar mevcut V1 kodu ve Compose dosyalarına karşı doğrulanmıştır.
-Güvenlik garantisi değildirler; deployment'ı production-hazır saymadan önce
-ele alınmalıdır:
+The following notes are verified against the current V1 code and Compose
+files. They are not security guarantees; they must be addressed before
+considering the deployment production-ready:
 
-1. **SecretProtector anahtar sözleşmesi:** Compose `sealforge_protector_key`
-   dosyasını Web servisine mount eder ve dosya eksik/geçersizken fail-closed
-   davranır. Local `Development`, `Testing` ve `IntegrationTest` host'ları
-   yalnızca ortamın açıkça izin verdiği durumda deterministik fallback'i
-   kullanabilir; production fallback'e asla izin vermez.
-2. **Admin restore ve MFA tazeliği:** `/admin/restore` ayrı bir beş dakikalık
-   MFA-freshness kontrolü yerine normal etkileşimli-admin oturum politikasına
-   dayanır (yukarıda "Bootstrap ve veritabanı restore" bölümünde belirtilmiştir).
+1. **SecretProtector key contract:** Compose mounts the
+   `sealforge_protector_key` file into the Web service and fails closed when
+   the file is missing/invalid. Local `Development`, `Testing`, and
+   `IntegrationTest` hosts may use the deterministic fallback only when the
+   environment explicitly allows it; production never permits the fallback.
+2. **Admin restore and MFA freshness:** `/admin/restore` relies on the
+   normal interactive-admin session policy instead of a separate five-minute
+   MFA-freshness check (stated above in the "Bootstrap and database restore"
+   section).
 
-> Not: Manual rate-limit unlock audit boşluğu kapatılmıştır;
-> `POST /admin/rate-limits/unlock` artık `LoginRateLimitUnlocked` audit
-> event'i yayınlar.
+> Note: The manual rate-limit unlock audit gap has been closed;
+> `POST /admin/rate-limits/unlock` now publishes a `LoginRateLimitUnlocked`
+> audit event.
 
-## Hukuki / paketleme
+## Legal / packaging
 
-- Jsign, sürüm pinlemesi ve lisans bildirimiyle worker imajında paketlenir.
-- Hiçbir vendor PKCS#11 middleware'i **paketlenmez**. Deployment sağlar.
-- Microsoft SignTool dahil değildir (Linux-only worker).
-- Desteklenen artifact doğrulaması için `osslsigncode` ve .NET SDK dahildir;
-  üçüncü taraf bildirimleri imajda korunur.
+- Jsign is packaged in the worker image with version pinning and a license
+  notice.
+- No vendor PKCS#11 middleware is **packaged**. The deployment provides it.
+- Microsoft SignTool is not included (Linux-only worker).
+- `osslsigncode` and the .NET SDK are included for supported artifact
+  verification; third-party notices are preserved in the image.
 
-## İlgili
+## Related
 
 - [Architecture](architecture.md)
-- [Deployment rehberi](deployment-docker-compose.md)
-- [Operations rehberi](operations.md)
-- [PIN rehberi](pin-file-guide.md)
-- [Trust Store rehberi](trust-store-guide.md)
+- [Deployment guide](deployment-docker-compose.md)
+- [Operations guide](operations.md)
+- [PIN guide](pin-file-guide.md)
+- [Trust Store guide](trust-store-guide.md)

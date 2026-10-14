@@ -50,10 +50,10 @@ public sealed class VerificationDeploymentDocumentationTests
     {
         var sections = ParseMarkdownSections(Path.Combine(FindRepoRoot(), "docs", "security-model.md"));
 
-        // "Artifact imza doğrulaması" section must document verification tools
-        Assert.True(sections.ContainsKey("Artifact imza doğrulaması"),
-            "security-model.md must have 'Artifact imza doğrulaması' section");
-        var verification = sections["Artifact imza doğrulaması"];
+        // "Artifact signature verification" section must document verification tools
+        Assert.True(sections.ContainsKey("Artifact signature verification"),
+            "security-model.md must have 'Artifact signature verification' section");
+        var verification = sections["Artifact signature verification"];
         Assert.Contains("osslsigncode", verification, StringComparison.Ordinal);
         Assert.Contains("dotnet nuget verify --all", verification, StringComparison.Ordinal);
     }

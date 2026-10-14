@@ -1,33 +1,35 @@
-# SealForge dokümantasyonu
+# SealForge documentation
 
-SealForge, açık sertifika kullanma yetkileriyle çalışan, denetlenebilir PKCS#11 kod imzalama altyapısıdır.
+SealForge is an auditable PKCS#11 code signing infrastructure that operates
+with explicit certificate-use permissions.
 
-## İçerik
+## Contents
 
-- [Mimari](architecture.md) — Bileşenler ve veri akışı
-- [Signing Permissions tasarımı](signing-permissions-design.md) — Token envanteri, sertifika yetkileri ve fail-closed imzalama
-- [Uyumsuz kurulumları yükseltme](signing-permissions-upgrade.md) — Backup, migration ön koşulları ve açık sıfırlama prosedürü
-- [Güvenlik modeli](security-model.md) — Yetki sınırları, sahiplik, MFA, PIN ve hardening
-- [Docker Compose deployment](deployment-docker-compose.md) — Altyapı ve bootstrap kurulumu; runtime ayarları UI + PostgreSQL'dedir
-- [API referansı](api.md) — Explicit assignmentId, iş durumları ve sahibi tarafından indirme
-- [Operasyon](operations.md) — Health kontrolleri ve sorun giderme
-- [PIN koruma ve yaşam döngüsü](pin-file-guide.md) — Tarayıcıda şifreleme, şifreli saklama ve kısa ömürlü RAM lease
-- [CA güven deposu](trust-store-guide.md) — CA sertifikalarını sağlama ve içe aktarma
-- [Sürüm imzalama ve başlangıç güveni](release-signing.md) — Bağımsız hash kaydı, imzalı paket ve sabitlenmiş imaj kimliği
-- [Testler](testing.md) — Unit, PostgreSQL integration, security, regression ve SoftHSM kapsamı
-- [Fiziksel token E2E](physical-token-smoke-test.md) — Gerçek API/Worker akışı; fiziksel donanım olmadan başarılı sayılmaz
-- [Yerel geliştirme](development.md) — Build, debug ve SoftHSM fixture'ları
+- [Architecture](architecture.md) — Components and data flow
+- [Signing Permissions design](signing-permissions-design.md) — Token inventory, certificate permissions, and fail-closed signing
+- [Upgrading incompatible installations](signing-permissions-upgrade.md) — Backup, migration prerequisites, and explicit reset procedure
+- [Security model](security-model.md) — Authorization boundaries, ownership, MFA, PIN, and hardening
+- [Docker Compose deployment](deployment-docker-compose.md) — Infrastructure and bootstrap setup; runtime settings live in UI + PostgreSQL
+- [API reference](api.md) — Explicit assignmentId, job states, and owner-only download
+- [Operations](operations.md) — Health checks and troubleshooting
+- [PIN protection and lifecycle](pin-file-guide.md) — Browser-side encryption, encrypted storage, and short-lived RAM lease
+- [CA trust store](trust-store-guide.md) — Providing and importing CA certificates
+- [Release signing and bootstrap trust](release-signing.md) — Independent hash register, signed bundle, and pinned image identity
+- [Tests](testing.md) — Unit, PostgreSQL integration, security, regression, and SoftHSM coverage
+- [Physical token E2E](physical-token-smoke-test.md) — Real API/Worker flow; not counted as passing without physical hardware
+- [Local development](development.md) — Build, debug, and SoftHSM fixtures
 
-## Arşiv denetim kayıtları
+## Archived audit records
 
-Bu kayıtlar belirtilen eski kaynak durumuna aittir; güncel test sonucu veya açık hata listesi değildir.
+These records pertain to the stated historical source state; they are not
+current evidence, test results, or an open issue list.
 
-- [Test paketi denetimi](test-audit-report.md)
-- [`SOFTHSM2_CONF` denetimi](SOFTHSM2_CONF-audit-report.md)
+- [Test suite audit](test-audit-report.md)
+- [`SOFTHSM2_CONF` audit](SOFTHSM2_CONF-audit-report.md)
 
-## Hızlı bağlantılar
+## Quick links
 
-- [Ana README](../README.md)
-- [Değişiklik günlüğü](../CHANGELOG.md)
-- [Ana Compose dosyası](../docker-compose.yml)
-- [Nginx yapılandırması](../deploy/nginx/default.conf)
+- [Main README](../README.md)
+- [Changelog](../CHANGELOG.md)
+- [Main Compose file](../docker-compose.yml)
+- [Nginx configuration](../deploy/nginx/default.conf)

@@ -1,29 +1,29 @@
-# CA güven deposu rehberi
+# CA Trust Store Guide
 
-Bu doküman, tek seferlik (one-shot) CA init konteynerinin operatör onaylı CA
-sertifikalarını SealForge worker'ının tükettiği salt-okunur trust store'a nasıl
-eklediğini anlatır.
+This document describes how the dedicated one-shot CA init container adds
+operator-approved CA certificates to the read-only trust store consumed by the
+SealForge worker.
 
-## Amaç ve sınır
+## Purpose and Boundary
 
-Yalnız root çalışan `sealforge-worker-ca-init` servisi mount edilen CA
-sertifikalarını import eder ve Compose uzun ömürlü worker'ı başlatmadan önce
-başarıyla çıkar. Oluşan named volume; işletim sistemi, kurulu trust-store
-hook'ları, Debian hook'u bulunduğunda Java runtime'ı ve bu store'ları kullanan
-araçlar tarafından kullanılabilir. Worker doğrudan UID/GID `1654:1654` olarak
-başlar ve trust bakımı asla yapmaz.
+The root-only `sealforge-worker-ca-init` service imports the mounted CA
+certificates and exits successfully before Compose starts the long-running
+worker. The resulting named volume is available to the operating system,
+installed trust-store hooks, the Java runtime when its Debian hook is present,
+and tools that use those stores. The worker starts directly as UID/GID
+`1654:1654` and never performs trust maintenance.
 
-Bu mount **özel anahtar deposu değildir** ve Jsign'e kod imzalama sertifika
-zinciri sağlamaz. Burada import edilen her sertifika worker içinde bir trust
-anchor veya zincir kurma girdisi olur; bu nedenle CA sertifikaları kamuya açık
-malzeme olsa da host dizinine yazma erişimi güvenlik açısından hassastır. Worker
-yeniden oluşturulan bundle'ı doğrulayıcılarına verir (Compose'daki
-`Worker__VerificationTrustStorePath` bu bundle'a işaret eder); tek başına CA
-import etmek artifact doğrulamasının yerine geçmez.
+This mount is **not** a private-key store and does not provide the code-signing
+certificate chain to Jsign. Every certificate imported here becomes a trust
+anchor or chain-building input inside the worker, so write access to the host
+directory is security-sensitive even though CA certificates are public
+material. The worker passes the rebuilt bundle to its verifiers (in Compose,
+`Worker__VerificationTrustStorePath` points at this bundle); importing a CA
+alone is not a substitute for artifact verification.
 
-## Dizin yapısı
+## Directory Structure
 
-Her `.crt` dosyasına PEM kodlu tek bir X.509 sertifikası yerleştirin:
+Place one PEM-encoded X.509 certificate in each `.crt` file:
 
 ```text
 sealforge-deployment/
@@ -33,8 +33,8 @@ sealforge-deployment/
     └── timestamp-service-ca.crt
 ```
 
-Deployment öncesi her sertifikayı inceleyin ve genel CA girdisini tüm
-capability'leri düşürülmüş init konteynerinin okuyabileceği hale getirin:
+Inspect each certificate before deployment and make the public CA input
+readable by the capability-free init container:
 
 ```bash
 chmod 0755 trust
@@ -43,39 +43,28 @@ openssl x509 -in trust/organization-root-ca.crt \
   -noout -subject -issuer -fingerprint -sha256
 ```
 
-## Kabul edilen girdi
+## Accepted Input
 
-Güncel konteyner import yolu şunları güvenilir şekilde destekler:
+The current container import path reliably supports:
 
-- PEM kodlu X.509 CA sertifikaları
-- `.crt` dosya uzantısı
-- dosya başına tam olarak bir sertifika
+- PEM-encoded X.509 CA certificates
+- a `.crt` filename extension
+- exactly one certificate per file
 
-Önemli uygulama ayrıntıları:
+Important implementation details:
 
-- Init script yalnızca `*.crt` dosyalarını tarar. `.pem` uzantılı dosyalar
-  uyarıyla reddedilir — Debian `update-ca-certificates` yapılandırılmış yerel
-  sertifika dizininde yalnızca `.crt` ile biten dosyaları işler. Tek sertifikalı
-  bir PEM dosyasını mount etmeden önce `.crt` olarak yeniden adlandırın.
-- Her `.crt` dosyası import öncesi PEM zarfı olarak ve `openssl x509 -noout` ile
-  doğrulanır. Doğrulamadan geçmeyen dosyalar (DER, PKCS#7, özel anahtar,
-  çok sertifikalı bundle, iz bırakan ek yük) içeriği yazdırılmadan reddedilir.
-- Doğrulama transactionaldır: adaylardan biri reddedilirse init konteyneri
-  paylaşılan CA store'u değiştirmeden sıfır dışı kodla çıkar ve Compose worker'ı
-  başlatmaz.
-- Yönetilen store düz dosya sözleşmesine sahiptir; `sealforge-local/` içinde
-  beklenmeyen bir dizin bulunursa import veri kaybını önlemek için hata vererek
-  durur. Doğrulama geçtikten sonra önceki çalıştırmalardan kalan
-  `sealforge-local/` anchor'ları ve `sealforge-*.pem` linkleri temizlenir;
-  kaldırılan veya değiştirilen sertifikalar sonraki çalıştırmada kalıcı olmaz.
+- The init script scans only `*.crt` files. Files with a `.pem` extension are rejected with a warning — Debian's `update-ca-certificates` processes only files ending in `.crt` in its configured local certificate directory. Rename a single-certificate PEM file to `.crt` before mounting it.
+- Each `.crt` file is validated as a complete PEM envelope and as an X.509 payload with `openssl x509 -noout` before import. Files that fail validation (DER, PKCS#7, private keys, multi-certificate bundles, trailing payloads) are rejected without printing their contents.
+- Validation is transactional: if any candidate is rejected, the init container exits with a non-zero code without changing the shared CA store, and Compose does not start the worker.
+- The managed store has a flat-file contract; if an unexpected directory is found inside `sealforge-local/`, the import stops with an error to prevent data loss. After validation passes, stale `sealforge-local/` anchors and `sealforge-*.pem` links from previous runs are cleaned; removed or replaced certificates do not persist on the next run.
 
-`trust/` içine özel anahtar, PKCS#12 dosyası, özel malzeme içeren token
-sertifikası veya ilgisiz sır koymayın.
+Do not place private keys, PKCS#12 files, token certificates containing private
+material, or unrelated secrets in `trust/`.
 
-## Docker Compose mount
+## Docker Compose Mount
 
-`docker-compose.yml`, container yolunu sabit tutarken host dizininin override
-edilmesine izin verir:
+`docker-compose.yml` allows the host directory to be overridden while keeping
+the container path fixed:
 
 ```yaml
 sealforge-worker-ca-init:
@@ -88,35 +77,35 @@ sealforge-worker-jsign:
     - ca-store:/etc/ssl/certs:ro
 ```
 
-Operatör girdi dizinini yalnızca tek seferlik init konteyneri mount eder. Worker
-oluşturulan `ca-store` volume'ünü salt okunur görür; Web, nginx, postgres ve özel
-pcscd sidecar'ı ne trust girdisini ne de oluşturulan store'u görür.
+Only the one-shot init container mounts the operator input directory. The
+worker sees the generated `ca-store` volume read-only; Web, nginx, postgres,
+and the dedicated pcscd sidecar see neither the trust input nor the generated
+store.
 
-## Tek seferlik CA import
+## One-Shot CA Import
 
-Compose, `sealforge-worker-ca-init` servisinin gerçek entrypoint'i olarak
-`/usr/local/bin/sealforge-import-trust.sh` çalıştırır. Servis root olarak çalışır
-çünkü `/etc/ssl/certs` dizinini yönetmeli, dağıtım trust-store hook'larını
-çalıştırmalı ve oluşturulan volume'e sahip olmalıdır; `cap_drop: ALL`,
-`no-new-privileges:true` ve `network_mode: none` taşır. Geçici root dosya sistemi
-yazılabilir kalır çünkü `update-ca-certificates` dağıtım hook'larını (Java
-`cacerts` deposu dahil) çalıştırır; uzun ömürlü worker ve pcscd sidecar'ı
-salt-okunur kalır.
+Compose runs `/usr/local/bin/sealforge-import-trust.sh` as the actual entrypoint
+of `sealforge-worker-ca-init`. The service runs as root because it must manage
+`/etc/ssl/certs`, run distribution trust-store hooks, and own the generated
+volume; it carries `cap_drop: ALL`, `no-new-privileges:true`, and
+`network_mode: none`. Its ephemeral root filesystem remains writable because
+`update-ca-certificates` runs distribution hooks (including the Java `cacerts`
+store); the long-running worker and the pcscd sidecar remain read-only.
 
-Script:
+The script:
 
-1. Salt-okunur `/etc/ssl/certs/sealforge/` girdisini yalnızca `.crt` için tarar
-   (`.pem` dosyaları uyarıyla reddedilir).
-2. Tam PEM zarfını ve X.509 yükünü doğrular; kabul edilen her dosyayı paylaşılan
-   volume dışında, çalıştırılamaz (0644) bir anlık görüntü olarak hazırlar.
-3. Adaylardan biri reddedilirse store'u değiştirmeden çıkar; aksi halde
-   `/etc/ssl/certs/sealforge-local/` içindeki bayat yönetilen anchor'ları ve
-   `sealforge-*.pem` linklerini temizler.
-4. Doğrulanmış seti paylaşılan volume'deki `/etc/ssl/certs/sealforge-local/`
-   dizinine `sealforge-` öneki ve `0644` moduyla kurar.
-5. Onaylı set boş olsa bile aşağıdaki komutu çalıştırır. Bu; geri
-   çekilen/iptal edilen anchor'ları kaldırır ve `/etc/ssl/certs/ca-certificates.crt`
-   ile kurulu dağıtım hook'larını yeniden üretir.
+1. Scans the read-only `/etc/ssl/certs/sealforge/` input for `.crt` files only
+   (`.pem` files are rejected with a warning).
+2. Validates the complete PEM envelope and the X.509 payload; stages each
+   accepted file outside the shared volume as a non-executable (0644) snapshot.
+3. Exits without changing the store if any candidate is rejected; otherwise
+   cleans stale managed anchors and `sealforge-*.pem` links inside
+   `/etc/ssl/certs/sealforge-local/`.
+4. Installs the validated set into `/etc/ssl/certs/sealforge-local/` in the
+   shared volume, using a `sealforge-` prefix and mode `0644`.
+5. Runs the following command even when the approved set is empty. This removes
+   revoked/withdrawn anchors and rebuilds `/etc/ssl/certs/ca-certificates.crt`
+   plus the installed distribution hooks.
 
    ```bash
    update-ca-certificates --fresh \
@@ -124,20 +113,19 @@ Script:
      --etccertsdir /etc/ssl/certs
    ```
 
-6. Çıkar. Compose worker'ı ancak `service_completed_successfully` sonrası
-   başlatır.
+6. Exits. Compose starts the worker only after `service_completed_successfully`.
 
-Özel anchor'ları paylaşılan volume'de tutmak önemlidir: symlink'ler ayrı worker
-konteynerinde çözülmelidir, init konteynerinin geçici root dosya sistemine değil.
-Worker mount'u salt okunurdur. Docker, named volume'lar için taşınabilir bir
-per-mount `noexec` seçeneği ifade edemez; bu yüzden import edilen normal dosyalar
-çalıştırılamaz (`0644`) ve worker ayrıca salt-okunur root dosya sistemine, hiç
-capability'ye ve `no-new-privileges:true`'ya sahiptir.
+Keeping custom anchors in the shared volume is important: symlinks must resolve
+inside the separate worker container, not into the init container's ephemeral
+root filesystem. The worker mount is read-only. Docker cannot express a
+portable per-mount `noexec` option for named volumes, so imported regular files
+are non-executable (`0644`) and the worker also has a read-only root filesystem,
+no capabilities, and `no-new-privileges:true`.
 
-## Trust değişikliklerini uygulama
+## Apply Trust Changes
 
-Her yeni sertifikayı doğrulayın, tek seferlik importer'ı paylaşılan volume'e karşı
-yeniden çalıştırın, sonra worker'ı restart edin:
+Validate every new certificate, rerun the one-shot importer against the shared
+volume, then restart the worker:
 
 ```bash
 docker compose run --rm --no-deps sealforge-worker-ca-init
@@ -145,18 +133,18 @@ docker compose restart sealforge-worker-jsign
 docker compose logs sealforge-worker-jsign
 ```
 
-Bu komutları çalışan deployment'la aynı `-f` dosya listesiyle çağırın. Yalnızca
-worker'ı restart etmek trust'ı **yeniden import etmez**. Importer, onaylı `.crt`
-dosyası kalmasa bile bayat yönetilen anchor'ları temizleyip bundle'ı yeniden
-kurar; böylece sertifika kaldırma named volume'ü silmeden uygulanır. Bu nedenle
-boş seçilmiş bir `TRUST_DIR` tüm özel SealForge anchor'larını bilinçli olarak
-kaldırır; importer'ı yeniden çalıştırmadan önce çözümlenen host yolunu
-doğrulayın.
+Use the same `-f` file list as the running deployment when invoking these
+commands. Restarting only the worker does **not** re-import trust. The importer
+cleans stale managed anchors and rebuilds the bundle even when no approved
+`.crt` files remain, so certificate removal is applied without deleting the
+named volume. An empty selected `TRUST_DIR` therefore intentionally removes all
+custom SealForge anchors; verify the resolved host path before rerunning the
+importer.
 
-## Import doğrulama
+## Verify the Import
 
-Önce oluşturulan salt-okunur kopyanın var olduğunu, kodlanmış gövdesini
-yazdırmadan doğrulayın:
+First confirm the generated, read-only copy is present without printing its
+encoded body:
 
 ```bash
 docker compose exec sealforge-worker-jsign \
@@ -164,8 +152,7 @@ docker compose exec sealforge-worker-jsign \
   -noout -subject -issuer -fingerprint -sha256
 ```
 
-Sonra mount edilen bir root sertifikasını yeniden kurulan CA bundle'ına karşı
-doğrulayın:
+Then verify a mounted root certificate against the rebuilt CA bundle:
 
 ```bash
 docker compose exec sealforge-worker-jsign \
@@ -174,23 +161,23 @@ docker compose exec sealforge-worker-jsign \
   /etc/ssl/certs/sealforge-local/sealforge-organization-root-ca.crt
 ```
 
-Bir issuing/intermediate CA için root'unu ayrı bir `.crt` dosyası olarak mount
-edin ve temsili bir leaf sertifikasını amaçlanan zincirin tamamıyla doğrulayın.
-`openssl verify` X.509 sertifika girdisi bekler; imzalı EXE, DLL, MSI veya NUPKG
-artifact'lerinin doğrulaması bu komutun işi değildir — onlar için aşağıdaki
-bölümü kullanın.
+For an issuing/intermediate CA, mount its root as a separate `.crt` file and
+verify a representative leaf certificate with the complete intended chain.
+`openssl verify` expects X.509 certificate input; verifying signed EXE, DLL,
+MSI, or NUPKG artifacts is not this command's job — use the next section for
+those.
 
-## Artifact doğrulama
+## Artifact Verification
 
-İmzalama hattı, her doğrulama adımında bu yeniden kurulan bundle'ı kullanır ve
-imzasız artifact, güvenilmeyen signer, güvenilmeyen timestamp imzalayıcısı, eksik
-timestamp veya doğrulayıcı çalıştırma hatasında fail-closed davranır.
+The signing pipeline uses this rebuilt bundle for every verification step and
+fails closed on an unsigned artifact, an untrusted signer, an untrusted
+timestamp signer, a missing timestamp, or a verifier execution error.
 
-EXE, DLL ve MSI artifact'leri için worker şu komutun eşdeğerini kullanır (zorunlu
-beklenen signer parmak izi flag'i dahil):
+For EXE, DLL, and MSI artifacts, the worker uses the equivalent of the
+following command (including the mandatory expected-signer fingerprint flag):
 
 ```bash
-EXPECTED_SIGNER_SHA256='<permission sertifikasının 64 karakterlik SHA-256 parmak izi>'
+EXPECTED_SIGNER_SHA256='<64-character SHA-256 fingerprint of the permission certificate>'
 ARTIFACT_PATH='/var/lib/sealforge/artifacts/<artifact>'
 docker compose exec sealforge-worker-jsign \
   osslsigncode verify \
@@ -200,42 +187,44 @@ docker compose exec sealforge-worker-jsign \
   -TSA-CAfile /etc/ssl/certs/ca-certificates.crt
 ```
 
-Hem signer sertifika zinciri hem de RFC 3161 timestamp zinciri başarıyla
-doğrulanmalıdır. Worker `-ignore-timestamp` kullanmaz ve başarılı signer/timestamp
-doğrulamasını açıkça raporlamayan çıktıyı reddeder.
+Both the signer certificate chain and the RFC 3161 timestamp chain must verify
+successfully. The worker does not use `-ignore-timestamp`, and it rejects
+output that does not explicitly report successful signer and timestamp
+verification.
 
-NuGet paketleri için Worker aynı sistem güven deposuna karşı aşağıdaki
-komutun eşdeğerini çağırır:
+For NuGet packages, the worker invokes the equivalent of the following command
+against the same system trust store:
 
 ```bash
-EXPECTED_SIGNER_SHA256='<permission sertifikasının 64 karakterlik SHA-256 parmak izi>'
+EXPECTED_SIGNER_SHA256='<64-character SHA-256 fingerprint of the permission certificate>'
 ARTIFACT_PATH='/var/lib/sealforge/artifacts/<artifact.nupkg>'
 docker compose exec sealforge-worker-jsign \
   dotnet nuget verify --all "$ARTIFACT_PATH" --certificate-fingerprint "$EXPECTED_SIGNER_SHA256"
 ```
 
-`--all` doğrulamayı kapsamlı tutar; `--certificate-fingerprint` beklenen
-imzalayıcıyı kısıtlar. Worker eksik veya biçimi bozuk parmak izini aracı
-çalıştırmadan reddeder; doğrulamada farklı imzalayıcı çıkarsa iş başarısız olur.
-Yer tutucuları gerçek permission sertifikası ve artifact yoluyla doldurun;
-komutları parmak izi seçeneğini çıkararak çalıştırmayın.
+`--all` keeps verification comprehensive; `--certificate-fingerprint` constrains
+the expected signer. The worker rejects a missing or malformed fingerprint
+before running the tool; if a different signer is found during verification,
+the job fails. Substitute the placeholders with the real permission certificate
+and artifact path; do not run the commands with the fingerprint option removed.
 
-Bu komutlar worker davranışının teşhis eşdeğerleridir; bu nedenle worker'ın
-zorunlu kıldığı beklenen signer parmak izi flag'lerini atlamayın. Elle kopyalanan
-bir çıktı artifact'ini başarı kanıtı saymayın; indirilebilirlik için job'un
-`ReadyForDownload` durumuna ulaşması gerekir.
+These commands are the diagnostic equivalents of the worker behavior; do not
+skip the mandatory expected-signer fingerprint flags the worker enforces. Do
+not treat a manually copied output artifact as evidence of success; the job
+must reach the `ReadyForDownload` state before it is eligible for download.
 
-## Güvenlik kuralları
+## Security Rules
 
-- `trust/` dizinine host yazma erişimini deployment yöneticileriyle sınırlayın.
-- Oluşturulan store'u worker'da salt okunur tutun. Worker'ı veya pcscd
-  sidecar'ını asla `privileged: true` ile çalıştırmayın; fiziksel USB erişimi
-  deployment rehberinde anlatılan özel least-privilege sidecar'ı kullanır.
-- Import öncesi sertifikanın subject, issuer, geçerlilik, parmak izi ve amacını
-  inceleyin. Kötü niyetli veya aşırı geniş bir root, worker içindeki güven
-  kararlarını bozabilir.
-- Private/kurumsal CA'lar yönetildiğinde ve gerekli istemcilere/servislere
-  dağıtıldığında geçerli production seçeneğidir; test ortamlarıyla sınırlı
-  değildir.
-- Sertifika kaldırma veya değiştirme sonrası tek seferlik importer'ı yeniden
-  çalıştırın, worker'ı restart edin ve import doğrulamasını tekrarlayın.
+- Restrict host write access to the `trust/` directory to deployment
+  administrators.
+- Keep the generated store read-only in the worker. Never run the worker or the
+  pcscd sidecar with `privileged: true`; physical USB access uses the dedicated
+  least-privilege sidecar described in the deployment guide.
+- Inspect the certificate's subject, issuer, validity, fingerprint, and purpose
+  before import. A malicious or overly broad root can corrupt trust decisions
+  inside the worker.
+- Private/enterprise CAs are a valid production option when they are managed
+  and distributed to the required clients/services; they are not limited to
+  test environments.
+- After removing or changing a certificate, rerun the one-shot importer,
+  restart the worker, and repeat the import verification.
