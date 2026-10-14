@@ -56,6 +56,9 @@ public sealed class InternalApiAuthMiddlewareTests : IAsyncDisposable
         app.MapGet("/api/v1/pin/public-key", () => Results.Ok("public-key-pem"));
         app.MapPut("/api/v1/pin/blob", () => Results.Ok());
         app.MapDelete("/api/v1/pin/blob", () => Results.Ok());
+        app.MapPost("/api/v1/certificates/validate", () => Results.Ok());
+        app.MapPost("/api/v1/token-enrollment-inventory", () => Results.Ok());
+        app.MapGet("/api/v1/trust-bundle", () => Results.Ok());
 
         await app.StartAsync();
         return app;
@@ -200,16 +203,14 @@ public sealed class InternalApiAuthMiddlewareTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task UnprotectedPath_Returns200_WithoutAuth()
+    public async Task UnknownPath_IsProtectedWithoutAuth()
     {
-        // Any path not matching the protected prefixes passes through.
         _app = await GetAppAsync(CorrectSecret);
         var client = GetClient(_app);
 
         using var response = await client.GetAsync("/some-random-path");
 
-        // Not mapped → 404, but NOT 401 (middleware passed through).
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -252,6 +253,35 @@ public sealed class InternalApiAuthMiddlewareTests : IAsyncDisposable
         using var response = await client.GetAsync("/api/v1/token-slots");
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/certificates/validate", "POST")]
+    [InlineData("/api/v1/token-enrollment-inventory", "POST")]
+    [InlineData("/api/v1/trust-bundle", "GET")]
+    [InlineData("/api/v1/future-private-endpoint", "GET")]
+    [InlineData("/health/private", "GET")]
+    public async Task EveryNonHealthPath_RequiresInternalAuthentication(string path, string method)
+    {
+        _app = await GetAppAsync(CorrectSecret);
+        using var client = GetClient(_app);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/certificates/validate", "POST")]
+    [InlineData("/api/v1/token-enrollment-inventory", "POST")]
+    [InlineData("/api/v1/trust-bundle", "GET")]
+    public async Task NewSensitivePaths_AcceptOnlyCorrectSharedSecret(string path, string method)
+    {
+        _app = await GetAppAsync(CorrectSecret);
+        using var client = GetClient(_app);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        request.Headers.Add("X-Sealforge-Internal", CorrectSecret);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     public async ValueTask DisposeAsync()

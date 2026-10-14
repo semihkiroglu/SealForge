@@ -40,7 +40,7 @@ else
         </MudAlert>
     }
 
-    <MudTabs @bind-ActivePanelIndex="_activeTab" Elevation="1" Rounded="true">
+    <MudTabs @bind-ActivePanelIndex="_activeTab" Elevation="1" Rounded="true" Class="sf-settings-tabs">
         <MudTabPanel Text="Artifact Retention" Icon="@Icons.Material.Filled.DeleteSweep">
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 Configure cleanup behavior for output and input artifacts. Debug retention disables automatic deletion.
@@ -111,15 +111,44 @@ else
 
         <MudTabPanel Text="Token PIN" Icon="@Icons.Material.Filled.Key">
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                PIN zarfı her zaman şifreli saklanır. Bu seçenek yalnızca worker RSA private key dosyasının yeniden başlatmalar arasında tutulup tutulmayacağını belirler.
+                The PIN envelope is always stored encrypted. This option only controls whether the worker RSA private key is kept across restarts.
             </MudText>
             <MudPaper Class="pa-4" Outlined="true">
                 <MudSwitch T="bool" @bind-Value="_pinPersist" Color="Color.Warning" Label="Persist encrypted PIN/key across worker restart" data-testid="setting-pin-persist" />
                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                    Kapalıyken worker her yeniden başlatmada yeni anahtar üretir ve admin PIN yeniden girişi gerekir. Varsayılan: Kapalı.
+                    When disabled, the worker creates a new key after every restart and the admin must re-enter the PIN. Default: Disabled.
                 </MudText>
                 <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPinPersist">Reset to recommended</MudButton>
             </MudPaper>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Signing" Icon="@Icons.Material.Filled.VerifiedUser">
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Worker signing policy: the RFC 3161 timestamp authority and additional PKCS#11 modules.
+                Token module, slot and certificate selection happen on the Admin → Tokens page.
+            </MudText>
+
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudTextField T="string" @bind-Value="_timestampUrl" Label="Timestamp authority URL (RFC 3161)"
+                                  Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                  data-testid="setting-timestamp-url" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        Recommended: @RuntimeConfigurationDefaults.TimestampUrlDefault. Leave empty to skip timestamping (development only).
+                    </MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetTimestampUrl">Reset to recommended</MudButton>
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="Additional PKCS#11 modules (one absolute .so path per line)"
+                                  Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4"
+                                  data-testid="setting-pkcs11-modules" />
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        Scanned together with the bundled OpenSC module. Example: /usr/lib/pkcs11/vendor-module.so
+                    </MudText>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPkcs11Modules">Reset to recommended</MudButton>
+                </MudItem>
+            </MudGrid>
         </MudTabPanel>
 
         <MudTabPanel Text="Authentication &amp; MFA" Icon="@Icons.Material.Filled.Security">
@@ -200,6 +229,8 @@ else
     private int _sessionAbsoluteLifetime;
     private int _mfaFreshnessWindow;
     private bool _pinPersist;
+    private string _timestampUrl = RuntimeConfigurationDefaults.TimestampUrlDefault;
+    private string _pkcs11Modules = "";
 
     private bool _isDirty =>
         _debugRetention != _loadedSnapshot.DebugRetention
@@ -211,7 +242,9 @@ else
         || _sweepInterval != (int)_loadedSnapshot.SweepInterval.TotalMinutes
         || _sessionIdleTimeout != (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes
         || _sessionAbsoluteLifetime != (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes
-        || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
+        || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes
+        || _timestampUrl != _loadedSnapshot.TimestampUrl
+        || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules;
 
     private bool _isValid =>
         InRange(_neverDownloadedTtl, RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes, RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes)
@@ -258,6 +291,8 @@ else
         _sessionIdleTimeout = (int)_loadedSnapshot.SessionIdleTimeout.TotalMinutes;
         _sessionAbsoluteLifetime = (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes;
         _mfaFreshnessWindow = (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
+        _timestampUrl = _loadedSnapshot.TimestampUrl;
+        _pkcs11Modules = _loadedSnapshot.Pkcs11Modules;
         _loading = false;
         _accessDenied = false;
         _awaitingInitialMfa = false;
@@ -292,7 +327,9 @@ else
                 (RuntimeConfigurationDefaults.SweepIntervalKey, _sweepInterval.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.SessionIdleTimeoutKey, _sessionIdleTimeout.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey, _sessionAbsoluteLifetime.ToString(CultureInfo.InvariantCulture)),
-                (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture))
+                (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture)),
+                (RuntimeConfigurationDefaults.TimestampUrlKey, _timestampUrl),
+                (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules)
             };
 
             var authorization = await AdminAuthorization.GetCurrentAsync();
@@ -400,6 +437,8 @@ else
         ResetSessionIdleTimeout();
         ResetSessionAbsoluteLifetime();
         ResetMfaFreshnessWindow();
+        ResetTimestampUrl();
+        ResetPkcs11Modules();
     }
 
     private void ResetDebugRetention() => _debugRetention = false;
@@ -412,6 +451,8 @@ else
     private void ResetSessionIdleTimeout() => _sessionIdleTimeout = RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes;
     private void ResetSessionAbsoluteLifetime() => _sessionAbsoluteLifetime = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes;
     private void ResetMfaFreshnessWindow() => _mfaFreshnessWindow = RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes;
+    private void ResetTimestampUrl() => _timestampUrl = RuntimeConfigurationDefaults.TimestampUrlDefault;
+    private void ResetPkcs11Modules() => _pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault;
 
     private static bool InRange(int value, int minimum, int maximum)
         => value >= minimum && value <= maximum;

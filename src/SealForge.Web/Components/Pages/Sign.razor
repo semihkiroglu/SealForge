@@ -17,6 +17,8 @@
 @inject IArtifactTypeDetector ArtifactTypeDetector
 @inject ITlsCertificateMetadataService TlsMetadata
 @inject IAuditService AuditService
+@inject ISigningPermissionAuthorizationService SigningPermissions
+@inject ISessionAuthorizationGuard SessionGuard
 @inject SealForgeDbContext Db
 @inject AuthenticationStateProvider AuthState
 @inject IServiceScopeFactory ScopeFactory
@@ -26,130 +28,207 @@
 <PageTitle>Sign — SealForge</PageTitle>
 
 <MudText Typo="Typo.h4" GutterBottom="true">Signing Requests</MudText>
-<MudText Typo="Typo.body1" Class="mud-text-secondary mb-6">
-    Upload a supported artifact to start the signing pipeline, or use the REST API for programmatic access.
-</MudText>
-
-<MudPaper Class="pa-6 mb-6" Elevation="1">
-    <MudText Typo="Typo.h5" GutterBottom="true">Upload an artifact</MudText>
-    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-        Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Upload a supported artifact to start the signing pipeline, or use the REST API for programmatic access.
     </MudText>
-
-    <MudForm @ref="_form">
-        <MudFileUpload T="IBrowserFile"
-                       FilesChanged="OnFileSelected"
-                       Accept=".exe,.dll,.msi,.nupkg"
-                       Disabled="@IsBusy"
-                       Class="sf-full-width">
-            <CustomContent Context="fileUpload">
-                <MudButton Variant="Variant.Outlined"
-                           Color="Color.Primary"
-                           Disabled="@IsBusy"
-                           StartIcon="@Icons.Material.Filled.UploadFile"
-                           OnClick="@fileUpload.OpenFilePickerAsync"
-                           FullWidth="true">
-                    Choose artifact
-                </MudButton>
-            </CustomContent>
-        </MudFileUpload>
-
-        @if (_selectedFile is not null)
-        {
-            <MudPaper Class="pa-4 mt-4" Outlined="true">
-                <MudText Typo="Typo.subtitle1">@_selectedFile.Name</MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    @FormatBytes(_selectedFile.Size)
-                </MudText>
-            </MudPaper>
-        }
-
-        @if (_selectedFile is not null && _selectedFile.Size > _maxUploadSizeBytes)
-        {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
-                The selected file exceeds the configured upload limit of @FormatBytes(_maxUploadSizeBytes).
-            </MudAlert>
-        }
-
-        <MudButton OnClick="SubmitAsync"
-                   Disabled="@(!CanSubmit)"
-                   Variant="Variant.Filled"
-                   Color="Color.Primary"
-                   Class="mt-4">
-            @if (IsBusy)
-            {
-                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                <span>Submitting…</span>
-            }
-            else
-            {
-                <span>Start Signing</span>
-            }
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="OpenRequestDialog"
+                   data-testid="signing-request-new">
+            New Signing Request
         </MudButton>
-    </MudForm>
-</MudPaper>
+    </div>
+</div>
 
 @if (!string.IsNullOrWhiteSpace(_message))
 {
-    <MudAlert Severity="@_messageSeverity" Class="mb-6">
+    <MudAlert Severity="@_messageSeverity" Class="mb-4" data-testid="signing-request-message">
         @_message
     </MudAlert>
 }
 
-@if (IsBusy)
-{
-    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-6" />
-}
-
 @if (_jobStatus is not null)
 {
-    <MudPaper Class="pa-6 mb-6" Outlined="true">
-        <MudText Typo="Typo.h5" GutterBottom="true">Signing result</MudText>
-        <MudGrid Spacing="2">
-            <MudItem xs="12" sm="6">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Job ID</MudText>
-                <MudText Class="font-monospace">@_jobStatus.JobId</MudText>
-            </MudItem>
-            <MudItem xs="12" sm="6">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">File</MudText>
-                <MudText>@_jobStatus.FileName</MudText>
-            </MudItem>
-            <MudItem xs="12" sm="6">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Artifact type</MudText>
-                <MudText>@(_jobStatus.ArtifactType ?? "—")</MudText>
-            </MudItem>
-            <MudItem xs="12" sm="6">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
-                <MudChip T="string" Color="@GetStatusColor(_jobStatus.Status)" Size="Size.Small">
-                    @_jobStatus.Status
-                </MudChip>
-            </MudItem>
-            @if (_jobStatus.CompletedAt is not null)
-            {
-                <MudItem xs="12">
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Completed</MudText>
-                    <MudText>@_jobStatus.CompletedAt.Value.ToLocalTime().ToString("g")</MudText>
-                </MudItem>
-            }
-        </MudGrid>
-
-        @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
-        {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
-                @_jobStatus.FailureReason
-            </MudAlert>
-        }
-        else if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
-        {
-            <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
-                The artifact was signed successfully and is ready for download through the API.
-            </MudAlert>
-        }
+    <MudPaper Class="pa-4 mb-6" Outlined="true" data-testid="signing-result-summary">
+        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+            <div>
+                <MudText Typo="Typo.subtitle1">Last signing request</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    @_jobStatus.FileName — status @_jobStatus.Status
+                </MudText>
+            </div>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Visibility"
+                       OnClick="OpenResultDialog"
+                       data-testid="signing-result-details">
+                View Details
+            </MudButton>
+        </div>
     </MudPaper>
 }
 
+@* ── New Signing Request modal: creation stays out of the page body. ── *@
+@if (_showRequestDialog)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-request-dialog">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">New Signing Request</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@IsBusy"
+                               OnClick="CloseRequestDialog"
+                               aria-label="Close signing request dialog"
+                               data-testid="signing-request-close" />
+            </div>
+
+            <div data-testid="signing-request-form">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                    Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.
+                </MudText>
+
+                <MudForm @ref="_form">
+                    <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
+                               Disabled="@IsBusy" Class="mb-4" data-testid="signing-permission-selector">
+                        @foreach (var permission in _permissions)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">@permission.Name — @permission.TokenCertificate.Label (@permission.TokenCertificate.Thumbprint)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (_permissions.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">No usable signing permission is granted to your account. Contact an administrator.</MudAlert>
+                    }
+                    <MudFileUpload T="IBrowserFile"
+                                   FilesChanged="OnFileSelected"
+                                   Accept=".exe,.dll,.msi,.nupkg"
+                                   Disabled="@IsBusy"
+                                   Class="sf-full-width">
+                        <CustomContent Context="fileUpload">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       Disabled="@IsBusy"
+                                       StartIcon="@Icons.Material.Filled.UploadFile"
+                                       OnClick="@fileUpload.OpenFilePickerAsync"
+                                       FullWidth="true">
+                                Choose artifact
+                            </MudButton>
+                        </CustomContent>
+                    </MudFileUpload>
+
+                    @if (_selectedFile is not null)
+                    {
+                        <MudPaper Class="pa-4 mt-4" Outlined="true">
+                            <MudText Typo="Typo.subtitle1">@_selectedFile.Name</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                @FormatBytes(_selectedFile.Size)
+                            </MudText>
+                        </MudPaper>
+                    }
+
+                    @if (_selectedFile is not null && _selectedFile.Size > _maxUploadSizeBytes)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                            The selected file exceeds the configured upload limit of @FormatBytes(_maxUploadSizeBytes).
+                        </MudAlert>
+                    }
+                </MudForm>
+
+                @* Upload and polling progress stay inside the modal while it is busy. *@
+                @if (!string.IsNullOrWhiteSpace(_message))
+                {
+                    <MudAlert Severity="@_messageSeverity" Dense="true" Class="mt-4">
+                        @_message
+                    </MudAlert>
+                }
+            </div>
+
+            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Text" Color="Color.Default"
+                           Disabled="@IsBusy"
+                           OnClick="CloseRequestDialog"
+                           data-testid="signing-request-cancel">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="SubmitAsync"
+                           Disabled="@(!CanSubmit)"
+                           data-testid="signing-request-submit">
+                    @if (IsBusy)
+                    {
+                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                        <span>Submitting…</span>
+                    }
+                    else
+                    {
+                        <span>Start Signing</span>
+                    }
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@* ── Signing result details modal, reached from the summary card. ── *@
+@if (_showResultDialog && _jobStatus is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-result-dialog">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">Signing Result</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="CloseResultDialog"
+                               aria-label="Close signing result dialog"
+                               data-testid="signing-result-close" />
+            </div>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Job ID</MudText>
+                    <MudText Class="font-monospace">@_jobStatus.JobId</MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">File</MudText>
+                    <MudText>@_jobStatus.FileName</MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Artifact type</MudText>
+                    <MudText>@(_jobStatus.ArtifactType ?? "—")</MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
+                    <MudChip T="string" Color="@GetStatusColor(_jobStatus.Status)" Size="Size.Small">
+                        @_jobStatus.Status
+                    </MudChip>
+                </MudItem>
+                @if (_jobStatus.CompletedAt is not null)
+                {
+                    <MudItem xs="12">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Completed</MudText>
+                        <MudText>@_jobStatus.CompletedAt.Value.ToLocalTime().ToString("g")</MudText>
+                    </MudItem>
+                }
+            </MudGrid>
+
+            @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                    @_jobStatus.FailureReason
+                </MudAlert>
+            }
+            else if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
+                    The artifact was signed successfully and is ready for download through the API.
+                </MudAlert>
+            }
+        </MudPaper>
+    </MudOverlay>
+}
+
 <MudAlert Severity="Severity.Info" Class="mb-6">
-    The upload above uses your authenticated interactive session. For automation, use the
+    Interactive signing requests use your authenticated session. For automation, use the
     <code>POST /api/v1/signing-jobs</code> endpoint with an API key.
 </MudAlert>
 
@@ -157,7 +236,7 @@
 <MudList T="string">
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">1. Obtain an API client key from an administrator.</MudListItem>
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">2. Include the <code>Authorization: Bearer &lt;your-api-key&gt;</code> header in your request.</MudListItem>
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">3. POST the artifact file to <code>/api/v1/signing-jobs</code> with the required metadata.</MudListItem>
+    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">3. POST the artifact file to <code>/api/v1/signing-jobs</code> with an explicit <code>assignmentId</code> from <code>GET /api/v1/signing-permissions</code>.</MudListItem>
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">4. Poll <code>GET /api/v1/signing-jobs/{jobId}</code> for status.</MudListItem>
     <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">5. Download the signed artifact when status is <code>ReadyForDownload</code>.</MudListItem>
 </MudList>
@@ -188,13 +267,47 @@
     private Severity _messageSeverity = Severity.Info;
     private long _maxUploadSizeBytes;
     private bool IsBusy { get; set; }
-    private bool CanSubmit => !IsBusy && _selectedFile is not null && _selectedFile.Size <= _maxUploadSizeBytes;
+    private Guid? _assignmentId;
+    private List<SigningAssignment> _permissions = [];
+    private bool _showRequestDialog;
+    private bool _showResultDialog;
+    private bool CanSubmit => !IsBusy && _assignmentId.HasValue && _selectedFile is not null && _selectedFile.Size <= _maxUploadSizeBytes;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         var configuredUploadSize = Configuration["SEALFORGE_MAX_UPLOAD_SIZE"] ?? "1024m";
         _maxUploadSizeBytes = UploadSizeParser.ParseToBytes(configuredUploadSize);
+        var userId = await GetCurrentUserIdAsync();
+        if (userId.HasValue)
+        {
+            var candidates = await Db.SigningAssignments.AsNoTracking().Where(p => p.UserId == userId && p.Enabled)
+                .Include(p => p.TokenCertificate).ThenInclude(c => c.RegisteredToken).OrderBy(p => p.Name).ToListAsync();
+            foreach (var permission in candidates)
+                if ((await SigningPermissions.AuthorizeAsync(permission.Id, userId, null)).IsAuthorized) _permissions.Add(permission);
+        }
     }
+
+    private void OpenRequestDialog()
+    {
+        _selectedFile = null;
+        _message = null;
+        _messageSeverity = Severity.Info;
+        _showRequestDialog = true;
+    }
+
+    private void CloseRequestDialog()
+    {
+        // While an upload or status poll is in flight the modal stays open so the
+        // running request is never silently discarded.
+        if (IsBusy)
+            return;
+
+        _showRequestDialog = false;
+    }
+
+    private void OpenResultDialog() => _showResultDialog = true;
+
+    private void CloseResultDialog() => _showResultDialog = false;
 
     private void OnFileSelected(IBrowserFile file)
     {
@@ -240,6 +353,14 @@
                 return;
             }
 
+            var guard = await SessionGuard.AuthorizeAsync("SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, _lifetimeCts.Token);
+            var permission = await SigningPermissions.AuthorizeAsync(_assignmentId!.Value, userId, null, _lifetimeCts.Token);
+            if (!guard.IsAuthorized || !permission.IsAuthorized)
+            {
+                SetError("The signing permission is unavailable or unauthorized.");
+                await RecordAccessSafeAsync(AuditOutcomes.Denied, StatusCodes.Status403Forbidden, userId, reason: "Signing permission denied");
+                return;
+            }
             var tlsStatus = TlsMetadata.GetStatus();
             if (tlsStatus.FingerprintChanged)
             {
@@ -302,11 +423,20 @@
                 return;
             }
 
+            var currentPermission = await SigningPermissions.AuthorizeAsync(_assignmentId.Value, userId, null, _lifetimeCts.Token);
+            var currentGuard = await SessionGuard.AuthorizeAsync("SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, _lifetimeCts.Token);
+            if (!currentGuard.IsAuthorized || !currentPermission.IsAuthorized || currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
+            {
+                await DeleteInputSafeAsync(inputArtifactReference);
+                inputArtifactReference = null;
+                SetError("The signing permission changed during upload. Submit again with a current permission.");
+                return;
+            }
             var job = new SigningJob(
                 Guid.NewGuid().ToString("N"),
                 fileName,
                 detection.DetectedType!.Value);
-            job.AssignToUser(userId.Value);
+            job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
             job.SetInputArtifactReference(inputArtifactReference);
             job.Enqueue();
 
@@ -344,6 +474,10 @@
         finally
         {
             IsBusy = false;
+            // A queued job keeps its result reachable through the result details
+            // modal, so the request modal closes once it is no longer busy.
+            if (_jobStatus is not null)
+                _showRequestDialog = false;
         }
     }
 
@@ -386,9 +520,10 @@
     {
         using var scope = ScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var currentUserId = await GetCurrentUserIdAsync();
         var job = await db.SigningJobs
             .AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == jobId, cancellationToken);
+            .SingleOrDefaultAsync(item => item.Id == jobId && item.UserId == currentUserId && item.ApiClientId == null, cancellationToken);
         return job is null ? null : ToStatusResponse(job);
     }
 

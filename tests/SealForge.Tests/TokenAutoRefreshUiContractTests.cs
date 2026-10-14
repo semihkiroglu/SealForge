@@ -118,9 +118,8 @@ public sealed class TokenAutoRefreshUiContractTests
             "SERIAL-HOTPLUG",
             "Test manufacturer",
             "/usr/lib/pkcs11/test.so",
-            "ABC123",
-            "Signing certificate",
-            TokenSlotStatus.Operable)],
+            TokenSlotStatus.Operable,
+            Certificates: [new TokenCertificateInfo("ABC123", "Signing certificate")])],
         [new Pkcs11LibraryInventory(
             "/usr/lib/pkcs11/test.so",
             Pkcs11LibraryLoadStatus.Loaded,

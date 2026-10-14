@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Dtos;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Domain.Security;
@@ -23,7 +24,7 @@ public class SigningJobProcessor
     private readonly ISigningTool _signingTool;
     private readonly IVerificationTool _verificationTool;
     private readonly IArtifactStorage _storage;
-    private readonly KeySelector _keySelector;
+    private readonly ISigningPermissionAuthorizationService _permissions;
     private readonly IAuditService _auditService;
     private readonly ISecretFileLeaseProvider? _secretFileLeaseProvider;
 
@@ -37,14 +38,14 @@ public class SigningJobProcessor
         ISigningTool signingTool,
         IVerificationTool verificationTool,
         IArtifactStorage storage,
-        KeySelector keySelector)
+        ISigningPermissionAuthorizationService permissions)
         : this(
             scanner,
             keyAccessProvider,
             signingTool,
             verificationTool,
             storage,
-            keySelector,
+            permissions,
             NullAuditService.Instance,
             null)
     {
@@ -59,7 +60,7 @@ public class SigningJobProcessor
         ISigningTool signingTool,
         IVerificationTool verificationTool,
         IArtifactStorage storage,
-        KeySelector keySelector,
+        ISigningPermissionAuthorizationService permissions,
         IAuditService auditService,
         ISecretFileLeaseProvider? secretFileLeaseProvider = null)
     {
@@ -68,7 +69,7 @@ public class SigningJobProcessor
         _signingTool = signingTool ?? throw new ArgumentNullException(nameof(signingTool));
         _verificationTool = verificationTool ?? throw new ArgumentNullException(nameof(verificationTool));
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
-        _keySelector = keySelector ?? throw new ArgumentNullException(nameof(keySelector));
+        _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
         _auditService = auditService ?? throw new ArgumentNullException(nameof(auditService));
         _secretFileLeaseProvider = secretFileLeaseProvider;
     }
@@ -88,6 +89,11 @@ public class SigningJobProcessor
             AuditOutcomes.Started,
             "ProcessingStarted",
             cancellationToken: cancellationToken);
+
+        var permission = await ReadPermissionAsync(job, cancellationToken);
+        if (!permission.IsAuthorized)
+            return await DenyPermissionAsync(job, cancellationToken);
+        var target = permission.Target!;
 
         // PIN provisioning is an administrator action. Never enter or retry
         // PIN handling inside the signing operation; hold the job instead.
@@ -172,9 +178,15 @@ public class SigningJobProcessor
             }
             // Skipped or Clean are both acceptable — proceed
 
+            // Revocation or expiry during scanning must be observed before private-key access.
+            permission = await ReadPermissionAsync(job, cancellationToken);
+            if (!permission.IsAuthorized)
+                return await DenyPermissionAsync(job, cancellationToken);
+            target = permission.Target!;
+
             // 2. Check key access
             var keyResult = await _keyAccessProvider.SelectKeyAsync(
-                _keySelector, cancellationToken);
+                target, cancellationToken);
 
             if (!keyResult.Success)
             {
@@ -202,8 +214,12 @@ public class SigningJobProcessor
                 return job.Status;
             }
 
-            // 3. Sign
-            var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, cancellationToken);
+            permission = await ReadPermissionAsync(job, cancellationToken);
+            if (!permission.IsAuthorized)
+                return await DenyPermissionAsync(job, cancellationToken);
+            target = permission.Target!;
+            // 3. Sign using only the immutable, reauthorized job target.
+            var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, target, cancellationToken);
             if (!signResult.Success)
             {
                 // A Jsign failure can itself prove that PKCS#11 access was lost
@@ -241,7 +257,7 @@ public class SigningJobProcessor
                 // this as an ordinary signing failure; a failed session must
                 // soft-lock the key instead of allowing another job to retry it.
                 var postSigningKeyResult = await _keyAccessProvider.SelectKeyAsync(
-                    _keySelector,
+                    target,
                     cancellationToken);
 
                 if (!postSigningKeyResult.Success)
@@ -283,6 +299,14 @@ public class SigningJobProcessor
                 await CleanupFailedArtifacts(job, cancellationToken);
                 return job.Status;
             }
+            if (!string.Equals(signResult.CertificateThumbprint, target.CertificateThumbprint, StringComparison.Ordinal) ||
+                signResult.CertificateFingerprint != target.CertificateFingerprint || signResult.KeyId != target.KeyId)
+            {
+                job.RecordSignFailure("Signing certificate did not match the authorized target.", errorCode: "SIGNING_TARGET_MISMATCH");
+                await RecordSigningAuditAsync(job, AuditEventTypes.SigningFailed, AuditOutcomes.Denied, "CertificateBinding", cancellationToken: cancellationToken);
+                await CleanupFailedArtifacts(job, cancellationToken);
+                return job.Status;
+            }
             job.RecordSignSuccess();
             await RecordSigningAuditAsync(
                 job,
@@ -319,6 +343,7 @@ public class SigningJobProcessor
             var verifyResult = await _verificationTool.VerifyAsync(
                 processingPath,
                 job.ArtifactType,
+                target.CertificateFingerprint,
                 cancellationToken);
             if (!verifyResult.IsSigned)
             {
@@ -351,9 +376,10 @@ public class SigningJobProcessor
             // Compute file hash for audit evidence (SHA256 of final signed artifact)
             var fileHash = await ComputeSha256HashAsync(processingPath, cancellationToken);
 
-            // Record completion with certificate evidence
+            // The final verifier has bound the output signer to this permission fingerprint.
             var evidenceMetadata = BuildBaseMetadata(job, "ReadyForDownload", null);
-            evidenceMetadata["certificateThumbprint"] = signResult.CertificateThumbprint;
+            evidenceMetadata["certificateThumbprint"] = target.CertificateThumbprint;
+            evidenceMetadata["certificateFingerprint"] = target.CertificateFingerprint;
             evidenceMetadata["fileHash"] = fileHash;
             evidenceMetadata["timestampUrl"] = signResult.TimestampUrl;
 
@@ -386,6 +412,20 @@ public class SigningJobProcessor
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
         }
+    }
+
+    private async Task<SigningPermissionDecision> ReadPermissionAsync(SigningJob job, CancellationToken ct)
+    {
+        try { return await _permissions.AuthorizeJobAsync(job, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { return SigningPermissionDecision.Denied(); }
+    }
+
+    private async Task<SigningJobStatus> DenyPermissionAsync(SigningJob job, CancellationToken ct)
+    {
+        job.RecordSignFailure("The signing permission was revoked, changed or is unavailable.", errorCode: "SIGNING_PERMISSION_DENIED");
+        await RecordSigningAuditAsync(job, AuditEventTypes.SigningFailed, AuditOutcomes.Denied, "SigningPermission", cancellationToken: ct);
+        return job.Status;
     }
 
     private static bool IsJsignTokenAccessFailure(string? message)
@@ -528,7 +568,13 @@ public class SigningJobProcessor
             ["stage"] = stage,
             ["status"] = job.Status.ToString(),
             ["artifactType"] = job.ArtifactType.ToString(),
-            ["externalJobId"] = job.ExternalJobId
+            ["externalJobId"] = job.ExternalJobId,
+            ["assignmentId"] = job.SigningAssignmentId,
+            ["registeredTokenId"] = job.RegisteredTokenId,
+            ["certificateId"] = job.TokenCertificateId,
+            ["certificateFingerprint"] = job.CertificateFingerprint,
+            ["userId"] = job.UserId,
+            ["apiClientId"] = job.ApiClientId
         };
 
         var safeMessage = SanitizeAuditMessage(message);

@@ -1,49 +1,50 @@
-# Local Development & Debugging
+# Yerel geliştirme ve hata ayıklama
 
-SealForge has four components that run together:
+SealForge birlikte çalışan dört bileşenden oluşur:
 
-| Component | Role | How to debug |
+| Bileşen | Rol | Nasıl debug edilir |
 |---|---|---|
-| **PostgreSQL 16** | Database | Docker container (always) |
-| **nginx** | nginx TLS termination | Docker container |
+| **PostgreSQL 16** | Veritabanı | Docker container (her zaman) |
+| **nginx** | nginx TLS sonlandırma | Docker container |
 | **sealforge-web** | Blazor Server UI + REST API | VS F5 / `dotnet run` |
-| **sealforge-worker-jsign** | Background signing worker | Docker container (or `dotnet run`) |
+| **sealforge-worker-jsign** | Arka plan imzalama worker'ı | Docker container (veya `dotnet run`) |
 
-The worker needs a PKCS#11 token — a hardware HSM in production, SoftHSM in development.
-`docker-compose.yml` defaults to production HSM paths but **all paths and env vars are
-overridable via `.env`** so you can point them at SoftHSM for local dev.
+Worker bir PKCS#11 token'a ihtiyaç duyar — production'da donanım HSM,
+geliştirmede SoftHSM. Container mount'ları deployment ayarlarıdır.
+Token/modül/slot ve sertifika permission'ları yalnız UI + PostgreSQL'den
+yönetilir; ENV override'ı yoktur.
 
 ---
 
-## Table of Contents
+## İçindekiler
 
-- [Architecture (debug view)](#architecture-debug-view)
-- [Prerequisites](#prerequisites)
+- [Mimari (debug görünümü)](#mimari-debug-görünümü)
+- [Ön koşullar](#ön-koşullar)
   - [Linux](#linux-ubuntu-2404--debian)
-- [Quick Start](#quick-start)
-  - [Set up SoftHSM token](#1-set-up-softhsm-token)
-  - [Configure .env](#2-configure-env)
-  - [Start Docker services](#3-start-docker-services)
-  - [Debug the web app](#4-debug-the-web-app)
-- [Environment Variables Reference](#environment-variables-reference)
-- [SoftHSM Setup Details](#softhsm-setup-details)
-- [Running Tests](#running-tests)
+- [Hızlı başlangıç](#hızlı-başlangıç)
+  - [SoftHSM token'ı kurun](#1-softhsm-tokenı-kurun)
+  - [.env yapılandırması](#2-env-yapılandırması)
+  - [Docker servislerini başlatın](#3-docker-servislerini-başlatın)
+  - [Web uygulamasında debug](#4-web-uygulamasında-debug)
+- [Environment değişkenleri referansı](#environment-değişkenleri-referansı)
+- [SoftHSM kurulum ayrıntıları](#softhsm-kurulum-ayrıntıları)
+- [Testleri çalıştırma](#testleri-çalıştırma)
 - [CI](#ci)
-- [Troubleshooting](#troubleshooting)
+- [Sorun giderme](#sorun-giderme)
 
 ---
 
-## Architecture (debug view)
+## Mimari (debug görünümü)
 
 ```
 ┌──────────────────────────────────────────────────┐
-│  Your machine (VS Code / dotnet run)             │
+│  Makineniz (VS Code / dotnet run)                │
 │  ┌──────────────────────┐                        │
 │  │  sealforge-web       │──► PostgreSQL (Docker) │
 │  │  http://localhost:5290  │   localhost:5432     │
 │  └──────────────────────┘                        │
 │                                                  │
-│  Docker containers:                              │
+│  Docker container'ları:                          │
 │  ┌──────────────────────┐                        │
 │  │  worker-jsign        │──► PostgreSQL          │
 │  │  + PKCS#11 token     │──► artifacts/ volume   │
@@ -55,13 +56,14 @@ overridable via `.env`** so you can point them at SoftHSM for local dev.
 └──────────────────────────────────────────────────┘
 ```
 
-Web and worker share the same PostgreSQL database. The web enqueues signing jobs;
-the worker picks them up, signs via the PKCS#11 token, and stores the result.
-Both read/write the same `jobs` table — no HTTP communication between them.
+Web ve worker aynı PostgreSQL veritabanını paylaşır. Web imzalama işlerini
+kuyruğa yazar; worker işleri alır, PKCS#11 token ile imzalar ve sonucu
+saklar. İkisi de aynı `jobs` tablosunu okur/yazar — aralarında HTTP iletişimi
+yoktur.
 
 ---
 
-## Prerequisites
+## Ön koşullar
 
 ### Linux (Ubuntu 24.04 / Debian)
 
@@ -71,13 +73,13 @@ sudo apt-get install docker.io docker-compose-v2
 
 # .NET 10 SDK
 # https://dotnet.microsoft.com/download/dotnet/10.0
-# Or via Microsoft's APT feed:
+# Veya Microsoft APT feed'i ile:
 #   https://learn.microsoft.com/dotnet/core/install/linux-ubuntu
 
-# SoftHSM (for local signing without a hardware token)
+# SoftHSM (donanım token'sız yerel imzalama için)
 sudo apt-get install softhsm2 opensc openssl
 
-# Verify
+# Doğrulayın
 dotnet --version        # 10.0.x
 softhsm2-util --version
 docker compose version
@@ -85,178 +87,164 @@ docker compose version
 
 ---
 
-## Quick Start
+## Hızlı başlangıç
 
-### 1. Set up SoftHSM token
+### 1. SoftHSM token'ı kurun
 
 ```bash
-# Linux — runs the full E2E smoke test script
+# Linux — tam E2E smoke test scriptini çalıştırır
 bash tests/ci/smoke-test-softhsm.sh
 ```
 
-This creates a token in a temp directory, generates an RSA 2048 key pair, imports
-a self-signed code-signing certificate, signs a test EXE with Jsign, and verifies
-the signature with osslsigncode. If it passes, SoftHSM is working.
+Bu script geçici bir dizinde token oluşturur, RSA 2048 anahtar çifti üretir,
+self-signed bir code-signing sertifikası içe alır, Jsign ile test EXE imzalar
+ve imzayı osslsigncode ile doğrular. Geçiyorsa SoftHSM çalışıyor demektir.
 
-For a persistent token you keep between sessions, use the test fixture directly:
+Oturumlar arasında kalan kalıcı bir token için doğrudan test fixture'ını
+kullanın:
 
 ```bash
-# Source the setup script output — it prints env vars
+# Setup scriptinin çıktısını source edin — env değişkenlerini basar
 eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
 echo "SOFTHSM2_CONF=$SOFTHSM2_CONF"
 echo "TOKEN_LABEL=$TOKEN_LABEL"
 echo "TOKEN_PIN=$TOKEN_PIN"
 ```
 
-Save the PIN to a file the worker will read:
+> **PIN:** PIN hiçbir zaman düz metin dosyaya yazılmaz. SoftHSM token PIN'ini
+> bir kez Admin → Tokens sayfasında girin; tarayıcı PIN'i worker'ın RSA açık
+> anahtarıyla şifreler, worker yalnızca şifreli zarfı saklar.
 
-```bash
-echo -n "$TOKEN_PIN" > softhsm-pin.txt
-chmod 600 softhsm-pin.txt
-```
+### 2. `.env` yapılandırması
 
-Get the certificate thumbprint (needed for `.env`):
-
-```bash
-CERT_DER=$(mktemp)
-pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" \
-    --read-object --type cert --label "sealforge-test-cert" --output-file "$CERT_DER" 2>/dev/null
-openssl x509 -inform DER -in "$CERT_DER" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':'
-rm -f "$CERT_DER"
-```
-
-### 2. Configure `.env`
-
-Copy `.env.example` to `.env`:
+`.env.example` dosyasını kopyalayın:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` with your text editor and set the SoftHSM overrides. The
-**`INTERNAL_API_SECRET` is auto-generated** — the one-shot
-`sealforge-secret-init` service provisions it (plus the SecretProtector key)
-into the `app-secrets` volume on first start; no `.env` entry needed.
+`.env` yalnızca host'a özel yolları taşır. **`INTERNAL_API_SECRET` otomatik
+üretilir** — one-shot `sealforge-secret-init` servisi ilk açılışta onu (ve
+SecretProtector anahtarını) `app-secrets` volume'üne yazar; `.env` girdisi
+gerekmez. Token modülü/slotu/sertifikası ve timestamp URL, PostgreSQL'deki
+runtime configuration kayıtlarıdır (`pkcs11.modules`, `signing.timestamp_url`)
+ve Admin arayüzünden yönetilir; environment override'ları kaldırılmıştır.
 
 ```env
-# ── PostgreSQL (optional — defaults are fine for local dev) ──
+# ── PostgreSQL (isteğe bağlı — local dev varsayılanları yeterli) ──
 # POSTGRES_USER=postgres
 # POSTGRES_PASSWORD=postgres
 
-# ── SoftHSM (local dev without hardware HSM) ────────────────
-PKCS11_MODULE=/usr/lib/pkcs11/libsofthsm2.so
-WORKER_CERT_THUMBPRINT=85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
-WORKER_TIMESTAMP_URL=
-SOFTHSM2_CONF=/tmp/sealforge-softhsm-tokens/softhsm2.conf
-
-# ── Worker mounts (SoftHSM mode — override defaults) ───────
-PKCS11_DIR=/usr/lib/softhsm
+# ── Worker mount'ları ───────────────────────────────────────
+PKCS11_DIR=/usr/lib/softhsm     # SoftHSM host dizini → container'da /usr/lib/pkcs11 (ro)
+# PKCS11_DIR=./pkcs11           # satıcı modülü dizini
 TRUST_DIR=./trust
+SOFTHSM2_CONF=/tmp/sealforge-softhsm-tokens/softhsm2.conf
 ```
 
-> **PIN entry:** the dev override is gone — the browser-encrypted blob
-> (Admin → Tokens) is the single PIN path in dev too. Enter the SoftHSM
-> token PIN there once; it is never written to a file.
+Anahtarların anlamı:
 
-Key overrides explained:
+- `INTERNAL_API_SECRET` — ilk açılışta `sealforge-secret-init` tarafından
+  **otomatik üretilir**. Bilinen bir değeri sabitlemek (rotasyon/otomasyon) için
+  [deployment rehberine](deployment-docker-compose.md#secretprotector-anahtarı) bakın.
+- `PKCS11_DIR` — host'taki modül dizini; worker container'ına `/usr/lib/pkcs11`
+  altına **salt okunur (read-only)** mount edilir.
+- `SOFTHSM2_CONF` — SoftHSM yapılandırma dosyası. Host tarafı araçlar, smoke
+  scriptleri ve test fixture'ları için geçerlidir; Compose bunu worker
+  container'ına ayrıca iletmez. Container worker'ıyla SoftHSM kullanacaksanız
+  token dizinine/konfigürasyonuna container içinden erişimi ayrıca
+  sağlamalısınız (yalnız `PKCS11_DIR` dizini `/usr/lib/pkcs11` altına mount edilir).
+- `TRUST_DIR` — yerel sertifika trust store'u (`./trust`, SoftHSM için boş
+  olabilir).
+- `PIN_FILE` — kaldırıldı; düz metin PIN dosyası akışı ve `secrets/token_pin`
+  mount'u silindi. Tek PIN yolu Admin → Tokens'taki tarayıcı-şifreli zarftır.
 
-- `INTERNAL_API_SECRET` — **auto-generated** by `sealforge-secret-init` on
-  first start. To pin a known value (rotation/automation), see
-  [deployment guide](deployment-docker-compose.md#secretprotector-key).
-- `PKCS11_MODULE` — points to the SoftHSM module **as mounted inside the
-  worker container** (`/usr/lib/pkcs11/` is the fixed mount target of
-  `PKCS11_DIR`; `PKCS11_DIR=/usr/lib/softhsm` mounts the host's SoftHSM dir
-  there)
-- `WORKER_CERT_THUMBPRINT` — SHA-1 fingerprint from the SoftHSM certificate (no colons).
-  Optional: token selection happens in the Admin UI
-  (Admin → Tokens); the thumbprint only pins the certificate when set.
-- `PIN_FILE` — removed. The plaintext PIN-file flow (and its `secrets/token_pin`
-  bind mount) was deleted; the browser-encrypted blob is the only PIN path.
-- `WORKER_TIMESTAMP_URL` — set empty to skip timestamping during local dev (saves time)
-- `PKCS11_DIR` — set to `/usr/lib/softhsm` (the host directory containing the `.so`; mounted to `/usr/lib/pkcs11` in the container)
-- `TRUST_DIR` — set to `./trust` (local cert trust store, can be empty for SoftHSM)
+> **Local dev başlatma:** override dosyası gerekmez — `docker compose up -d`.
+> SoftHSM token PIN'ini bir kez Admin → Tokens'ta girin; worker hiçbir zaman
+> düz metin PIN dosyası okumaz.
 
-> **Start command for local dev:** no override file needed — `docker compose
-> up -d` runs the encrypted PIN store in dev too. Enter the SoftHSM token PIN
-> once in Admin → Tokens; the worker never reads a plaintext PIN file.
+#### Sabit `pkcs11/` kuralı
 
-#### Fixed `pkcs11/` convention
-
-Keep vendor PKCS#11 modules in the repository's `./pkcs11/` directory. The
-Compose worker mount is fixed: `./pkcs11/` on the host becomes
-`/usr/lib/pkcs11/` in the worker container. Add this line to `.env`:
+Satıcı PKCS#11 modüllerini repo içindeki `./pkcs11/` dizininde tutun. Compose
+worker mount'u sabittir: host'taki `./pkcs11/` container'da `/usr/lib/pkcs11/`
+olur. `.env`'e şu satırı ekleyin:
 
 ```env
 PKCS11_DIR=./pkcs11
 ```
 
-Then copy the `.so` file(s) into that directory and configure the module path
-inside the container:
+Ardından `.so` dosyalarını bu dizine kopyalayın ve container içi yollarını
+Admin → Settings → Signing bölümündeki **pkcs11.modules** ayarına yazın
+(satır başına bir mutlak Linux `.so` yolu):
 
 ```bash
 mkdir -p ./pkcs11
 cp /path/to/vendor-module.so ./pkcs11/
 
-# .env
-PKCS11_MODULE=/usr/lib/pkcs11/vendor-module.so
-# Optional additional modules; comma, semicolon, or newline separated.
-PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/another-module.so
+# Admin → Settings → Signing (pkcs11.modules):
+#   /usr/lib/pkcs11/vendor-module.so
+#   /usr/lib/pkcs11/another-module.so
 ```
 
-OpenSC is the default module candidate. The scanner also loads the modules
-listed by `PKCS11_EXTRA_LIBS`, deduplicates tokens by serial/label, and keeps
-the source library in the Admin → Tokens inventory. A selected token's
-`sourceLib` is persisted as `token.source_lib`; deployment environment values
-continue to override runtime database selection.
+OpenSC varsayılan modül adayıdır. Tarayıcı, OpenSC ile `pkcs11.modules`
+listesindeki modülleri birlikte yükler, token'ları serial/label ile
+tekilleştirir ve kaynak kütüphaneyi Admin → Tokens envanterinde tutar. Seçilen
+token'ın modül/slot/seri/üretici kimliği `registered_tokens` içinde saklanır;
+okunabilir bütün sertifikalar `token_certificates` envanterindedir (varsayılan
+sertifika seçilmez). Tek kaynak DB/UI'dır.
 
-Before starting Docker, verify that every library matches the Docker Engine
-architecture and that its native dependencies resolve:
+Docker'ı başlatmadan önce her kütüphanenin Docker Engine mimarisiyle
+eşleştiğini ve yerel bağımlılıklarının çözülebildiğini doğrulayın:
 
 ```bash
 file ./pkcs11/*.so
 ldd ./pkcs11/vendor-module.so
 ```
 
-For x86_64 Docker use an x86_64 `.so`; for ARM64 Docker use an aarch64/arm64
-`.so`. A `.dll` is not usable by the Linux worker image.
-`file` identifies architecture mismatches and `ldd` identifies missing vendor
-runtime libraries before the worker scan is attempted.
+x86_64 Docker için x86_64 bir `.so`, ARM64 Docker için aarch64/arm64 bir `.so`
+kullanın. Windows `.dll` dosyası Linux worker imajında kullanılamaz. `file`
+mimari uyumsuzluklarını, `ldd` ise eksik vendor runtime kütüphanelerini worker
+taraması denenmeden önce gösterir.
 
-### 3. Start Docker services
+### 3. Docker servislerini başlatın
 
 ```bash
-# Start PostgreSQL + web + worker (all four)
+# PostgreSQL + web + worker (dördü birlikte) başlatın
 docker compose up -d
 
-# Or start only PostgreSQL + worker (debug web separately)
+# Veya yalnız PostgreSQL + worker (web'i ayrı debug edin)
 docker compose up -d postgres sealforge-worker-jsign
 
-# Check everything is healthy
+# Her şeyin sağlıklı olduğunu kontrol edin
 docker compose ps
 docker compose logs sealforge-worker-jsign | tail -20
 ```
 
-The worker runs by default in the base stack (only the physical-USB `pcscd`
-sidecar is profile-gated). If you omit the USB override, no `--profile` flag
-is needed — the worker starts together with web and postgres.
+Worker temel stack'te varsayılan olarak çalışır (yalnız fiziksel-USB `pcscd`
+sidecar'ı profile ile kapılıdır). USB override'ını kullanmıyorsanız
+`--profile` bayrağı gerekmez — worker, web ve postgres ile birlikte başlar.
 
-Verify the worker found the token:
+Worker'ın token'ı bulduğunu doğrulayın:
 
 ```bash
 docker compose logs sealforge-worker-jsign | grep -i "pkcs11\|token\|thumbprint"
 ```
 
-You should see lines about loading the PKCS#11 module successfully. If you see
-errors about your PKCS#11 module not found, check that `.env` is being read —
-`docker compose` reads `.env` from the project directory by default.
+PKCS#11 modülünün başarıyla yüklendiğine dair satırlar görmelisiniz. Modül
+yüklenemediğine dair hatalar görürseniz önce şunları kontrol edin: modül
+dosyası host dizininde mi ve `${PKCS11_DIR}` ile `/usr/lib/pkcs11` altına
+read-only mount edilmiş mi; container içi mutlak `.so` yolu Admin → Settings →
+Signing bölümündeki `pkcs11.modules` kaydında listeli mi; ya da satıcı
+kütüphanesinin bağımlılıkları eksik mi (`ldd`). OpenSC imajla birlikte
+geldiği için ek ayar gerektirmez.
 
-### 4. Debug the web app
+### 4. Web uygulamasında debug
 
 #### Linux
 
 ```bash
-# Set the connection string so the locally-running web app
-# can reach Docker-hosted PostgreSQL:
+# Yerelde çalışan web uygulamasının Docker'daki PostgreSQL'e
+# erişebilmesi için connection string'i ayarlayın:
 export ConnectionStrings__SealForgeDb="Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
 
 cd src/SealForge.Web
@@ -265,21 +253,32 @@ dotnet run
 # → https://localhost:7291
 ```
 
-The `ConnectionStrings__SealForgeDb` env var overrides `appsettings.json`. The
-default in `Program.cs` is `Host=localhost;...` which works out of the box when
-PostgreSQL is in Docker with port 5432 exposed (it is — Docker Compose uses
-the default bridge network).
+`ConnectionStrings__SealForgeDb` env değişkeni `appsettings.json`'ı geçersiz
+kılar. `Program.cs` içindeki varsayılan `Host=localhost;...` şeklindedir;
+host'tan çalışan web uygulamasının Docker'daki PostgreSQL'e erişebilmesi için
+5432 portunun host'a yayınlanmış olması gerekir. Temel Compose dosyası yalnız
+nginx'in 443 portunu yayınlar — PostgreSQL portunu yayınlamaz. Host'tan
+`dotnet run` senaryosu için 5432'yi küçük bir yerel override ile açın:
 
-**VS Code debugging:**
+```bash
+# docker-compose.dev-local.yml (gitignore'da tutun)
+# services:
+#   postgres:
+#     ports:
+#       - "5432:5432"
+docker compose -f docker-compose.yml -f docker-compose.dev-local.yml up -d postgres
+```
 
-1. Open the project root in VS Code
-2. Install the C# Dev Kit extension
-3. Open `src/SealForge.Web/Program.cs`
-4. Press **F5** (or Run → Start Debugging)
-5. Choose "C#" environment when prompted
-6. Select `SealForge.Web` as the launch project
+**VS Code ile debug:**
 
-If `launch.json` doesn't exist, create `.vscode/launch.json`:
+1. Proje kökünü VS Code'da açın
+2. C# Dev Kit eklentisini kurun
+3. `src/SealForge.Web/Program.cs` dosyasını açın
+4. **F5** tuşuna basın (veya Run → Start Debugging)
+5. İstendiğinde "C#" ortamını seçin
+6. Launch projesi olarak `SealForge.Web` seçin
+
+`launch.json` yoksa `.vscode/launch.json` oluşturun:
 
 ```json
 {
@@ -299,265 +298,272 @@ If `launch.json` doesn't exist, create `.vscode/launch.json`:
 }
 ```
 
-**CLI debugging with `dotnet watch`:**
+**`dotnet watch` ile CLI debug:**
 
 ```bash
 cd src/SealForge.Web
 dotnet watch run
-# Hot reload on code changes — no restart needed
+# Kod değişikliklerinde hot reload — yeniden başlatma gerekmez
 ```
 
 ---
 
-## Environment Variables Reference
+## Environment değişkenleri referansı
 
-All Docker Compose defaults can be overridden in `.env`. The `.env` file is
-`gitignore`d — your settings stay local.
+Bu bölüm altyapı/bootstrap/deployment değerlerini listeler. **UI üzerinden
+yönetilen runtime ayarlarının (token/modül/slot/sertifika seçimi, timestamp
+URL, PIN persistence) ENV karşılığı yoktur**; tek kaynak UI + PostgreSQL'dir.
+Geri kalan değerler için `.env` kullanılır ve `.env` `gitignore`'dadır —
+ayarlarınız yerelde kalır.
 
-Unless noted, all variables listed below are **optional** — defaults exist
-for local development and minimal deployment.
+Aksi belirtilmedikçe aşağıdaki değişkenler **isteğe bağlıdır** — local dev ve
+asgari deployment için varsayılanlar vardır.
 
 ---
 
-### A. `.env` — Docker Compose Shorthand Variables
+### A. `.env` — Docker Compose kısa yol değişkenleri
 
-These are the short names you set in `.env`. Docker Compose reads them
-directly and injects them into containers as the corresponding long config
-keys (see §B).
+Bunlar `.env` içinde ayarladığınız kısa adlardır. Docker Compose bunları
+doğrudan okur ve container'lara karşılık gelen uzun config anahtarları olarak
+enjekte eder (§B).
 
-#### Database
+#### Veritabanı
 
-| Variable | Required | Compose default | Description |
+| Değişken | Gerekli | Compose varsayılanı | Açıklama |
 |---|---|---|---|
-| `POSTGRES_USER` | No | `postgres` | PostgreSQL superuser name |
-| `POSTGRES_PASSWORD` | No | `postgres` | PostgreSQL superuser password |
+| `POSTGRES_USER` | Hayır | `postgres` | PostgreSQL superuser adı |
+| `POSTGRES_PASSWORD` | Hayır | `postgres` | PostgreSQL superuser parolası |
 
-#### Internal API (Web ↔ Worker)
+#### İç API (Web ↔ Worker)
 
-| Variable | Required | Compose default | Description |
+| Değişken | Gerekli | Compose varsayılanı | Açıklama |
 |---|---|---|---|
-| `INTERNAL_API_SECRET` | No (auto-generated) | *(provisioned by `sealforge-secret-init`)* | Shared secret authenticating Web→worker internal API calls. Generated automatically into the `app-secrets` volume on first start; read via `AddKeyPerFile`. Pin a known value only for rotation/automation (see deployment guide) |
+| `INTERNAL_API_SECRET` | Hayır (otomatik üretilir) | *(one-shot `sealforge-secret-init` provision eder)* | Web→worker iç API çağrılarını doğrulayan paylaşılan sır. İlk açılışta `app-secrets` volume'üne otomatik üretilir; `AddKeyPerFile` ile okunur. Bilinen bir değeri yalnız rotasyon/otomasyon için sabitleyin (deployment rehberine bakın) |
 
-#### Worker — PKCS#11 / Signing
+#### Worker — PKCS#11 / imzalama
 
-| Variable | Required | Compose default | Description |
+Token, slot ve sertifika envanteri `registered_tokens` / `token_certificates`
+tablolarında; yetkiler `signing_permissions` tablosundadır. UI runtime
+ayarları PostgreSQL'den yönetilir. ENV karşılıkları ve override yolları
+yoktur.
+
+| Ayar | Varsayılan | UI | Davranış |
 |---|---|---|---|
-| `PKCS11_MODULE` | No | _(none — user supplies)_ | Path to your PKCS#11 shared library (SoftHSM: `/usr/lib/softhsm/libsofthsm2.so`; any vendor module you supply). Empty → health reports "module not configured" |
-| `PKCS11_EXTRA_LIBS` | No | _(empty)_ | Additional container-side PKCS#11 libraries, separated by comma, semicolon, or newline; scanned with the OpenSC default |
-| `WORKER_CERT_THUMBPRINT` | No (optional) | *(empty)* | SHA-1 certificate thumbprint (uppercase hex, no colons). Optional — token selection happens in the Admin UI; when set, pins the certificate |
-| `WORKER_CERT_LABEL` | No | *(empty)* | Optional PKCS#11 `CKA_LABEL` passed to Jsign as `--alias` |
-| `PKCS11_SLOT` | No | *(empty)* | Optional slot ID; worker auto-detects the first token-present slot when empty |
-| `PKCS11_CONFIG` | No | *(empty)* | Optional deployer-provided SunPKCS11 config file; worker generates one from module/slot when unset |
-| `PIN_FILE` | — (removed) | — | No | **Removed** — the plaintext PIN-file flow was deleted; the browser-encrypted blob is the only PIN path |
-| `WORKER_TIMESTAMP_URL` | No | `http://timestamp.digicert.com` | RFC 3161 TSA URL. Set empty to skip timestamping |
+| `pkcs11.modules` | Boş | Admin → Settings → Signing | OpenSC yanında taranacak mutlak Linux `.so` yolları |
+| `signing.timestamp_url` | `https://timestamp.digicert.com` | Admin → Settings → Signing | Zorunlu timestamp authority; boş değer imzalamayı engeller (bypass yok) |
+| Token/slot/sertifika envanteri | Kayıt yok | Admin → Tokens | Tam envanter, varsayılan sertifika yok |
+| Sertifika kullanma yetkisi | Yetki yok | Admin → Signing Permissions | Principal başına sertifika permission'ı; istek açık `assignmentId` seçer |
+| PIN persistence | Kapalı | Admin → Settings → Signing (`token.pin_persist`) | Şifreli PIN zarfının/worker RSA anahtarının yeniden başlatma sonrası kalıcılığı |
 
-#### Worker — Host Mount Directories
-
-| Variable | Required | Compose default | Description |
+| Değişken | Gerekli | Compose varsayılanı | Açıklama |
 |---|---|---|---|
-| `SECRETS_DIR` | — (removed) | — | **Removed** — the `token_pin` bind mount was deleted; the PIN is never a plaintext file |
-| `PKCS11_DIR` | No | `./pkcs11` | Host directory with HSM drivers → mounted to `/usr/lib/pkcs11` |
-| `TRUST_DIR` | No | `./trust` | Host directory with CA certs → mounted to `/etc/ssl/certs/sealforge` |
+| `PIN_FILE` | — (kaldırıldı) | — | **Kaldırıldı** — düz metin PIN dosyası akışı silindi; tek PIN yolu tarayıcı-şifreli zarftır |
+
+#### Worker — host mount dizinleri
+
+| Değişken | Gerekli | Compose varsayılanı | Açıklama |
+|---|---|---|---|
+| `SECRETS_DIR` | — (kaldırıldı) | — | **Kaldırıldı** — `token_pin` bind mount'u silindi; PIN hiçbir zaman düz metin dosya değildir |
+| `PKCS11_DIR` | Hayır | `./pkcs11` | HSM sürücülerini içeren host dizini → `/usr/lib/pkcs11` altına mount edilir |
+| `TRUST_DIR` | Hayır | `./trust` | CA sertifikalarını içeren host dizini → `/etc/ssl/certs/sealforge` altına mount edilir |
 
 #### Nginx / TLS
 
-| Variable | Required | Compose default | Description |
+| Değişken | Gerekli | Compose varsayılanı | Açıklama |
 |---|---|---|---|
-| `SEALFORGE_TLS_MODE` | No | `external` | TLS mode: `external` (bring your own cert) or `local-self-signed` |
-| `SEALFORGE_PUBLIC_URL` | No | `https://sealforge.example.com` | Public-facing URL (used for SAN validation and generated links) |
-| `SEALFORGE_TLS_CERT_FILE` | No | `/etc/nginx/certs/fullchain.pem` | TLS certificate file path (container path) |
-| `SEALFORGE_TLS_KEY_FILE` | No | `/etc/nginx/certs/key.pem` | TLS private key file path (container path) |
-| `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Max upload size in MiB. Nginx computes `client_max_body_size = this + 5`. Hard cap: `4096` |
+| `SEALFORGE_TLS_MODE` | Hayır | `external` | TLS modu: `external` (kendi sertifikanız) veya `local-self-signed` |
+| `SEALFORGE_PUBLIC_URL` | Hayır | `https://sealforge.example.com` | Genel URL (SAN doğrulaması ve üretilen linkler için) |
+| `SEALFORGE_TLS_CERT_FILE` | Hayır | `/etc/nginx/certs/fullchain.pem` | TLS sertifika dosyası yolu (container yolu) |
+| `SEALFORGE_TLS_KEY_FILE` | Hayır | `/etc/nginx/certs/key.pem` | TLS özel anahtar yolu (container yolu) |
+| `SEALFORGE_MAX_UPLOAD_SIZE` | Hayır | `1024` | Maksimum upload boyutu (MiB). Nginx `client_max_body_size = bu değer + 5` hesaplar. Üst sınır: `4096` |
 
-#### Production Image Release Contract
+#### Production imaj release sözleşmesi
 
-| Variable | Required | Default | Description |
+| Değişken | Gerekli | Varsayılan | Açıklama |
 |---|---|---|---|
-| `SEALFORGE_IMAGE_VERSION` | No (required for prod override) | current release tag | Signed release version selected by the production override |
-| `SEALFORGE_WEB_IMAGE_DIGEST` | Yes for production override | — | Exact web image index digest from the protected release register |
-| `SEALFORGE_WORKER_IMAGE_DIGEST` | Yes for production override | — | Exact worker image index digest from the protected release register |
-| `SEALFORGE_NGINX_IMAGE_DIGEST` | Yes for production override | — | Exact nginx image index digest from the protected release register |
+| `SEALFORGE_IMAGE_VERSION` | Hayır (prod override için zorunlu) | güncel release tag'i | Production override'ın seçtiği imzalı release sürümü |
+| `SEALFORGE_WEB_IMAGE_DIGEST` | Production override için evet | — | Korumalı release register'ından web imaj index digest'i |
+| `SEALFORGE_WORKER_IMAGE_DIGEST` | Production override için evet | — | Korumalı release register'ından worker imaj index digest'i |
+| `SEALFORGE_NGINX_IMAGE_DIGEST` | Production override için evet | — | Korumalı release register'ından nginx imaj index digest'i |
 
-The production override composes each image as `tag@sha256:<digest>` and
-fails closed when a digest is missing. The current register supports
-linux/arm64 only; use the signed local-build base Compose path for local
-x86_64 development until an amd64 production manifest is independently
-published and registered.
+Production override her imajı `tag@sha256:<digest>` biçiminde birleştirir ve
+digest eksikken fail-closed davranır. Mevcut register yalnız linux/arm64
+destekler; amd64 production manifesti bağımsız olarak yayınlanıp register'a
+eklenene kadar lokal x86_64 geliştirmesi için imzalı local-build base Compose
+yolunu kullanın.
 
-#### SoftHSM (local development)
+#### SoftHSM (yerel geliştirme)
 
-| Variable | Required | Compose default | Description |
+| Değişken | Gerekli | Compose varsayılanı | Açıklama |
 |---|---|---|---|
-| `SOFTHSM2_CONF` | No | — | Path to SoftHSM2 configuration file. Used by tests and local worker (not in compose by default) |
+| `SOFTHSM2_CONF` | Hayır | — | SoftHSM2 yapılandırma dosyası yolu. Host tarafı testler ve smoke scriptleri kullanır; Compose bunu worker container'ına iletmez (varsayılan olarak compose'da yoktur) |
 
 ---
 
-### B. .NET Configuration Keys (kebab or `__` double-underscore)
+### B. .NET yapılandırma anahtarları (kebab veya `__` çift alt çizgi)
 
-These are the long config keys that the .NET code reads. Docker Compose
-injects most of them automatically from the `A` shorthand above.
+Bunlar .NET kodunun okuduğu uzun config anahtarlarıdır. Docker Compose
+bunların çoğunu yukarıdaki `A` kısa yollarından otomatik enjekte eder.
 
-#### Web App (`SealForge.Web`)
+#### Web uygulaması (`SealForge.Web`)
 
-| Configuration key | .env / env var | Default | Required | Description |
+| Yapılandırma anahtarı | .env / env var | Varsayılan | Gerekli | Açıklama |
 |---|---|---|---|---|
-| `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | `Host=localhost;...` | Yes | PostgreSQL connection string |
-| `SEALFORGE_MAX_UPLOAD_SIZE` | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024m` | No | Max request body size. Suffix: `m` (MiB) or `g` (GiB). Invalid / over-cap (`4096m`) → container exits on startup |
-| `HealthChecks:ArtifactStoragePath` / `HealthChecks__ArtifactStoragePath` | — | `<cwd>/artifacts` | No | Artifact storage path for health checks |
-| `HealthChecks:PgDataPath` / `HealthChecks__PgDataPath` | — | _(none)_ | No | PostgreSQL data directory path for disk health check; omitted when not set |
-| `HealthChecks:DiskDegradedUsageThreshold` / `HealthChecks__DiskDegradedUsageThreshold` | — | `0.90` | No | Disk usage fraction that triggers degraded health status |
-| `PostgreSqlBackupRestore:PgDumpPath` / `PostgreSqlBackupRestore__PgDumpPath` | — | `pg_dump` | No | Path to pg_dump executable |
-| `PostgreSqlBackupRestore:PgRestorePath` / `PostgreSqlBackupRestore__PgRestorePath` | — | `pg_restore` | No | Path to pg_restore executable |
-| `PostgreSqlBackupRestore:CommandTimeoutSeconds` / `PostgreSqlBackupRestore__CommandTimeoutSeconds` | — | `1800` | No | Command timeout for backup/restore operations (seconds) |
-| `PostgreSqlBackupRestore:TemporaryDirectory` / `PostgreSqlBackupRestore__TemporaryDirectory` | — | `<temp>/sealforge-backups` | No | Temporary directory for backup artifacts |
-| `PostgreSqlBackupRestore:MaxRestoreBytes` / `PostgreSqlBackupRestore__MaxRestoreBytes` | — | `4294967296` (4 GiB) | No | Maximum bytes accepted for a restore |
-| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/sealforge-secrets/sealforge_protector_key` | No | Path to the exactly 32-byte SecretProtector key file (auto-provisioned by `sealforge-secret-init`) |
-| `SecretProtector:FailOnMissingKey` / `SecretProtector__FailOnMissingKey` | — | `true` outside Development/Testing | No | Fail startup when the key file is missing |
-| `SecretProtector:AllowDevelopmentFallback` / `SecretProtector__AllowDevelopmentFallback` | — | `true` only in Development/Testing/IntegrationTest | No | Explicitly permits the deterministic fallback only in approved non-production environments |
+| `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | `Host=localhost;...` | Evet | PostgreSQL connection string |
+| `SEALFORGE_MAX_UPLOAD_SIZE` | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024m` | Hayır | Maksimum istek gövdesi boyutu. Sonek: `m` (MiB) veya `g` (GiB). Geçersiz / üst sınır aşan (`4096m`) değer → container başlangıçta çıkar |
+| `HealthChecks:ArtifactStoragePath` / `HealthChecks__ArtifactStoragePath` | — | `<cwd>/artifacts` | Hayır | Health check'ler için artifact depolama yolu |
+| `HealthChecks:PgDataPath` / `HealthChecks__PgDataPath` | — | _(yok)_ | Hayır | Disk health check'i için PostgreSQL data dizini; ayarlanmazsa atlanır |
+| `HealthChecks:DiskDegradedUsageThreshold` / `HealthChecks__DiskDegradedUsageThreshold` | — | `0.90` | Hayır | Degraded health durumunu tetikleyen disk kullanım oranı |
+| `PostgreSqlBackupRestore:PgDumpPath` / `PostgreSqlBackupRestore__PgDumpPath` | — | `pg_dump` | Hayır | pg_dump çalıştırılabilir yolu |
+| `PostgreSqlBackupRestore:PgRestorePath` / `PostgreSqlBackupRestore__PgRestorePath` | — | `pg_restore` | Hayır | pg_restore çalıştırılabilir yolu |
+| `PostgreSqlBackupRestore:CommandTimeoutSeconds` / `PostgreSqlBackupRestore__CommandTimeoutSeconds` | — | `1800` | Hayır | Backup/restore komut timeout'u (saniye) |
+| `PostgreSqlBackupRestore:TemporaryDirectory` / `PostgreSqlBackupRestore__TemporaryDirectory` | — | `<temp>/sealforge-backups` | Hayır | Yedek artifact'ları için geçici dizin |
+| `PostgreSqlBackupRestore:MaxRestoreBytes` / `PostgreSqlBackupRestore__MaxRestoreBytes` | — | `4294967296` (4 GiB) | Hayır | Restore için kabul edilen maksimum byte |
+| `SecretProtector:KeyFilePath` / `SecretProtector__KeyFilePath` | — | `/run/sealforge-secrets/sealforge_protector_key` | Hayır | Tam olarak 32 byte'lık SecretProtector anahtar dosyası yolu (`sealforge-secret-init` otomatik provision eder) |
+| `SecretProtector:FailOnMissingKey` / `SecretProtector__FailOnMissingKey` | — | Development/Testing dışında `true` | Hayır | Anahtar dosyası eksikken başlangıçta fail |
+| `SecretProtector:AllowDevelopmentFallback` / `SecretProtector__AllowDevelopmentFallback` | — | Yalnız Development/Testing/IntegrationTest'te `true` | Hayır | Deterministik fallback'e yalnız onaylı non-production ortamlarda açıkça izin verir |
 
 #### Worker (`SealForge.Worker.Jsign`)
 
-| Configuration key | .env / env var | Default | Required | Description |
+| Yapılandırma anahtarı | .env / env var | Varsayılan | Gerekli | Açıklama |
 |---|---|---|---|---|
-| `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | — (worker has no fallback — compose sets it) | **Yes** | PostgreSQL connection string |
-| `Worker:Pkcs11ModulePath` / `Worker__Pkcs11ModulePath` | `PKCS11_MODULE` | OpenSC / Admin selection | No | Optional deployment override; UI persists the chosen source module |
-| `Worker:CertificateThumbprint` / `Worker__CertificateThumbprint` | `WORKER_CERT_THUMBPRINT` | Admin selection | No | Optional deployment override of the UI-selected certificate SHA-1 thumbprint |
-| `Worker:CertificateLabel` / `Worker__CertificateLabel` | `WORKER_CERT_LABEL` | Admin selection | No | Optional deployment override of the PKCS#11 `CKA_LABEL` used by Jsign |
-| `Worker:Pkcs11Slot` / `Worker__Pkcs11Slot` | `PKCS11_SLOT` | Admin selection | No | Optional deployment override of the selected slot |
-| `Worker:Pkcs11ConfigPath` / `Worker__Pkcs11ConfigPath` | `PKCS11_CONFIG` | — | No | Optional SunPKCS11 config; generated when unset |
-| `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | — (removed) | — | No | **Removed** — runtime-only lease path set by `JsignSigningTool` from the encrypted PIN store; never read from configuration |
-| `Worker:AllowLegacyPinSecretFallback` / `Worker__AllowLegacyPinSecretFallback` | — (removed) | `false` | No | **Removed** — the plaintext PIN-file fallback was deleted; the encrypted PIN store is the only secret-file lease provider |
-| `Worker:InternalApiSecret` / `Worker__InternalApiSecret` | — (auto-provisioned) | *(generated by `sealforge-secret-init` into `app-secrets`)* | No | Shared secret for the internal status/PIN API; auto-generated into the shared `app-secrets` volume (`/run/sealforge-secrets`), read via `AddKeyPerFile`. Worker middleware returns 401 on mismatch |
-| `Worker:TimestampUrl` / `Worker__TimestampUrl` | `WORKER_TIMESTAMP_URL` | `http://timestamp.digicert.com` | No | RFC 3161 timestamp authority URL |
-| `Worker:VerificationTrustStorePath` / `Worker__VerificationTrustStorePath` | — | `/etc/ssl/certs/ca-certificates.crt` | No | Rebuilt OS CA bundle used by Authenticode and NuGet verification |
-| `Worker:ArtifactStoragePath` / `Worker__ArtifactStoragePath` | — | `/var/lib/sealforge/artifacts` | No | Signed artifact storage path |
-| `Worker:SecretsDirectory` / `Worker__SecretsDirectory` | — | `/run/sealforge-secrets` | No | Shared `app-secrets` volume path (internal API secret, read via `AddKeyPerFile`) |
+| `ConnectionStrings:SealForgeDb` / `ConnectionStrings__SealForgeDb` | `ConnectionStrings__SealForgeDb` | — (worker'ın fallback'i yok — compose ayarlar) | **Evet** | PostgreSQL connection string |
+| `Worker:PinSecretFilePath` / `Worker__PinSecretFilePath` | — (kaldırıldı) | — | Hayır | **Kaldırıldı** — runtime-only lease yolu `JsignSigningTool` tarafından şifreli PIN store'dan üretilir; config'den asla okunmaz |
+| `Worker:AllowLegacyPinSecretFallback` / `Worker__AllowLegacyPinSecretFallback` | — (kaldırıldı) | `false` | Hayır | **Kaldırıldı** — düz metin PIN dosyası fallback'i silindi; tek secret-file lease kaynağı şifreli PIN store'dur |
+| `Worker:InternalApiSecret` / `Worker__InternalApiSecret` | — (otomatik) | *(one-shot `sealforge-secret-init` üretir)* | Hayır | İç durum/PIN API'sinin paylaşılan sırrı; ortak `app-secrets` volume'üne (`/run/sealforge-secrets`) otomatik üretilir, `AddKeyPerFile` ile okunur. Uyuşmazlıkta worker middleware'i 401 döner |
+| `Worker:VerificationTrustStorePath` / `Worker__VerificationTrustStorePath` | — | `/etc/ssl/certs/ca-certificates.crt` | Hayır | Authenticode ve NuGet doğrulamasında kullanılan yeniden oluşturulmuş OS CA bundle'ı |
+| `Worker:ArtifactStoragePath` / `Worker__ArtifactStoragePath` | — | `/var/lib/sealforge/artifacts` | Hayır | İmzalı artifact depolama yolu |
+| `Worker:SecretsDirectory` / `Worker__SecretsDirectory` | — | `/run/sealforge-secrets` | Hayır | Paylaşılan `app-secrets` volume yolu (iç API sırrı, `AddKeyPerFile` ile okunur) |
+| `Worker:StatusApiPort` / `Worker__StatusApiPort` | — | `8081` | Hayır | Bridge ağına açılan iç durum API'si portu (host'a yayınlanmaz) |
 
-#### ASP.NET Core built-in
+#### ASP.NET Core yerleşik
 
-| Configuration key | .env / env var | Default | Required | Description |
+| Yapılandırma anahtarı | .env / env var | Varsayılan | Gerekli | Açıklama |
 |---|---|---|---|---|
-| `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | `Production` | No | Environment name. Set to `Development` for detailed error pages |
-| `ASPNETCORE_URLS` | `ASPNETCORE_URLS` | `http://+:8080` (compose) | No | URL the web host binds to |
-| `DOTNET_ENVIRONMENT` | `DOTNET_ENVIRONMENT` | — | No | Worker environment name (default: `Production` via host builder) |
+| `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | `Production` | Hayır | Ortam adı. Ayrıntılı hata sayfaları için `Development` yapın |
+| `ASPNETCORE_URLS` | `ASPNETCORE_URLS` | `http://+:8080` (compose) | Hayır | Web host'unun bağlandığı URL |
+| `DOTNET_ENVIRONMENT` | `DOTNET_ENVIRONMENT` | — | Hayır | Worker ortam adı (host builder varsayılanı: `Production`) |
 
 ---
 
-### C. Nginx Entrypoint — Internal / Derived Variables
+### C. Nginx entrypoint — iç / türetilmiş değişkenler
 
-These are computed or exported **inside** the Nginx container at startup.
-You do **not** set them in `.env` — they are derived from the `A` variables
-above, or extracted from the TLS certificate.
+Bunlar Nginx container'ının **içinde** başlangıçta hesaplanır veya export
+edilir. Bunları `.env`'de siz ayarlamazsınız — yukarıdaki `A` değişkenlerinden
+türetilir ya da TLS sertifikasından çıkarılır.
 
-| Variable | Source | Example value | Description |
+| Değişken | Kaynak | Örnek değer | Açıklama |
 |---|---|---|---|
-| `SEALFORGE_SERVER_NAME` | Derived from `SEALFORGE_PUBLIC_URL` | `sealforge.example.com` | Host extracted from the public URL |
-| `SEALFORGE_CLIENT_MAX_BODY_SIZE` | Derived from `SEALFORGE_MAX_UPLOAD_SIZE + 5` | `1029m` | Nginx `client_max_body_size` |
-| `SEALFORGE_TLS_FINGERPRINT_SHA256` | Extracted from cert | `a1b2c3...` | SHA-256 fingerprint of the DER certificate |
-| `SEALFORGE_TLS_SUBJECT` | Extracted from cert | `/CN=sealforge.example.com` | Certificate subject DN |
-| `SEALFORGE_TLS_ISSUER` | Extracted from cert | `/CN=MyCA` | Certificate issuer DN |
-| `SEALFORGE_TLS_NOT_BEFORE` | Extracted from cert | `Jan 1 00:00:00 2026 GMT` | Certificate validity start |
-| `SEALFORGE_TLS_NOT_AFTER` | Extracted from cert | `Jan 1 00:00:00 2027 GMT` | Certificate validity end |
-| `SEALFORGE_TLS_SAN_MATCHES` | Computed | `true` / `false` | Whether SAN contains `DNS:<PUBLIC_URL_HOST>` |
-| `SEALFORGE_TLS_SELF_SIGNED` | Computed | `true` / `false` | Whether issuer equals subject (self-signed detection) |
-| `SEALFORGE_TLS_MODE` | Passed through from compose | `external` | Mirror of the compose variable |
+| `SEALFORGE_SERVER_NAME` | `SEALFORGE_PUBLIC_URL`'den türetilir | `sealforge.example.com` | Public URL'den çıkarılan host |
+| `SEALFORGE_CLIENT_MAX_BODY_SIZE` | `SEALFORGE_MAX_UPLOAD_SIZE + 5`'ten türetilir | `1029m` | Nginx `client_max_body_size` |
+| `SEALFORGE_TLS_FINGERPRINT_SHA256` | Sertifikadan çıkarılır | `a1b2c3...` | DER sertifikasının SHA-256 parmak izi |
+| `SEALFORGE_TLS_SUBJECT` | Sertifikadan çıkarılır | `/CN=sealforge.example.com` | Sertifika subject DN'i |
+| `SEALFORGE_TLS_ISSUER` | Sertifikadan çıkarılır | `/CN=MyCA` | Sertifika issuer DN'i |
+| `SEALFORGE_TLS_NOT_BEFORE` | Sertifikadan çıkarılır | `Jan 1 00:00:00 2026 GMT` | Sertifika geçerlilik başlangıcı |
+| `SEALFORGE_TLS_NOT_AFTER` | Sertifikadan çıkarılır | `Jan 1 00:00:00 2027 GMT` | Sertifika geçerlilik bitişi |
+| `SEALFORGE_TLS_SAN_MATCHES` | Hesaplanır | `true` / `false` | SAN, `DNS:<PUBLIC_URL_HOST>` içeriyor mu |
+| `SEALFORGE_TLS_SELF_SIGNED` | Hesaplanır | `true` / `false` | Issuer subject'e eşit mi (self-signed algılama) |
+| `SEALFORGE_TLS_MODE` | Compose'tan geçirilir | `external` | Compose değişkeninin aynası |
 
-These are injected as proxy headers (`X-SealForge-Tls-*`) and consumed by
-`TlsCertificateMetadataService` in the web app for health dashboard display
-and certificate-change detection.
+Bunlar proxy başlıkları (`X-SealForge-Tls-*`) olarak enjekte edilir ve web
+uygulamasındaki `TlsCertificateMetadataService` tarafından health paneli
+gösterimi ve sertifika değişimi algılaması için tüketilir.
 
 ---
 
-### D. Internal Runtime Variables (not user-configurable)
+### D. İç runtime değişkenleri (kullanıcı tarafından yapılandırılmaz)
 
-These are set by the application at runtime, never by the user.
+Bunları uygulama çalışma zamanında ayarlar, kullanıcı asla.
 
-| Variable | Set by | Description |
+| Değişken | Ayarlayan | Açıklama |
 |---|---|---|
-| `PGPASSWORD` | `PostgreSqlBackupRestoreService` / `InitialSetupRestoreService` | PostgreSQL password for `pg_dump`/`pg_restore` subprocesses. Never exposed to process arguments |
+| `PGPASSWORD` | `PostgreSqlBackupRestoreService` / `InitialSetupRestoreService` | `pg_dump`/`pg_restore` alt süreçleri için PostgreSQL parolası. Süreç argümanlarına asla konmaz |
 
 ---
 
-### E. Docker Compose Built-in Variable
+### E. Docker Compose yerleşik değişkeni
 
-| Variable | Required | Description |
+| Değişken | Gerekli | Açıklama |
 |---|---|---|
-| `COMPOSE_PROFILES` | No | Docker Compose profiles. Only the physical-USB `usb` profile is gated — the worker runs by default. Set `COMPOSE_PROFILES=usb` or use `-f docker-compose.usb.yml` to activate the pcscd sidecar |
+| `COMPOSE_PROFILES` | Hayır | Docker Compose profilleri. Yalnız fiziksel-USB `usb` profili kapılıdır — worker varsayılan olarak çalışır. pcscd sidecar'ını etkinleştirmek için `COMPOSE_PROFILES=usb` ayarlayın veya `-f docker-compose.usb.yml` kullanın |
 
 ---
 
-### F. Test-Only Environment Variables
+### F. Teste özel değerler
 
-These are read by the `SoftHsmSigningTool` test helper. They allow CI and
-local test runners to override defaults without modifying source.
+SoftHSM test fixture'ı `SOFTHSM2_CONF` ortam değişkenini kullanır
+(libsofthsm2 konfigürasyonu `C_Initialize` sırasında okur).
+`tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` çıktısı
+`SOFTHSM2_CONF`, `TOKEN_LABEL`, `TOKEN_PIN` ve `CERT_ID` değerlerini üretir;
+xUnit fixture'ı (`SoftHsmPkcs11TestToken`) kendi izole token dizinini kurar,
+`SOFTHSM2_CONF`'u süreç genelinde ayarlar ve dispose sırasında önceki değeri
+geri yükler (test koleksiyonu serileştirilir).
 
-| Variable | Default | Description |
-|---|---|---|
-| `WORKER_PKCS11_MODULE_PATH` | `/usr/lib/softhsm/libsofthsm2.so` | PKCS#11 module path for SoftHSM tests |
-| `WORKER_CERT_THUMBPRINT` | `85AADC6657F7BE59F4462174EF50AAB4A4AE3F54` | Certificate thumbprint for SoftHSM test token |
-| `WORKER_TOKEN_PIN` | `1234` | Token PIN for SoftHSM test token |
-| `SOFTHSM2_CONF` | *(none)* | SoftHSM2 configuration file path. Required for test infrastructure; checked by `SoftHsmSigningTool.IsAvailable()` |
+Eski `WORKER_PKCS11_MODULE_PATH` / `WORKER_CERT_THUMBPRINT` / `WORKER_TOKEN_PIN`
+test değişkenleri **artık yoktur**; worker seçimleri UI + PostgreSQL'den
+geldiği için test helper'ları kendi token'ını doğrudan kurar. Bu değerler
+yalnız test fixture'ları içindir; runtime signing yapılandırmasına ENV ile
+müdahale etmez.
 
----
+### G. CI/CD yayın sınırı
 
-### G. CI/CD publication boundary
+Docker Hub kimlik bilgileri GitHub Actions'ta saklanmaz ve hiçbir repository
+workflow'u tarafından referans edilmez. Tam test workflow'unun push
+tetikleyicisi yalnız `main` dalıyla sınırlıdır; tag üzerinde çalışabilen
+herhangi bir workflow `secrets.` referansı içermemelidir. Release operatörü
+ayrı kontrol edilen bir makinede kimlik doğrular, imajları çevrimdışı yayınlar,
+imaj index digest'lerini korumalı release register'ına kaydeder ve bu
+digest'leri production ön kontrolüne verir.
 
-Docker Hub credentials are not stored in GitHub Actions and are not referenced
-by any repository workflow. The full test workflow's push trigger is restricted
-to `main`; any workflow that can run on a tag must remain free of `secrets.`
-references. The release operator authenticates on a separately controlled
-machine, publishes images offline, records the image index digests in the
-protected release register, and supplies those digests to the production
-preflight.
+## SoftHSM kurulum ayrıntıları
 
-## SoftHSM Setup Details
+SoftHSM, bir PKCS#11 donanım güvenlik modülünü yazılımda taklit eder.
+Geliştirme ve CI'da fiziksel HSM token'ı olmadan kod imzalama hattını test
+etmek için kullanılır.
 
-SoftHSM emulates a PKCS#11 hardware security module in software. It is used
-in development and CI for testing the code-signing pipeline without a physical
-HSM token.
+### Genel bakış
 
-### Overview
+Test altyapısında iki giriş noktası vardır:
 
-The test infrastructure includes two entry points:
-
-| Script | Purpose |
+| Script | Amaç |
 |--------|---------|
-| `tests/ci/smoke-test-softhsm.sh` | **Fully standalone** E2E smoke test — inlines all token setup, creates a test .NET EXE/DLL, signs with Jsign, and verifies with osslsigncode. CI uses this. |
-| `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` | Lightweight setup — creates token and outputs env vars for sourcing. Used by xUnit test fixtures. |
+| `tests/ci/smoke-test-softhsm.sh` | **Tamamen bağımsız** E2E smoke testi — tüm token kurulumunu içerir, bir test .NET EXE/DLL oluşturur, Jsign ile imzalar ve osslsigncode ile doğrular. CI bunu kullanır. |
+| `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` | Hafif kurulum — token oluşturur ve source edilecek env değişkenlerini basar. xUnit test fixture'ları kullanır. |
 
-Both are **idempotent** — safe to run multiple times. If the token already
-exists, setup is skipped.
+İkisi de **idempotenttir** — birden çok kez çalıştırmak güvenlidir. Token
+zaten varsa kurulum atlanır.
 
-### Prerequisites
+### Ön koşullar
 
 ```bash
 # Ubuntu / Debian
 sudo apt-get install softhsm2 opensc openssl osslsigncode
 
-# Verify
+# Doğrulayın
 softhsm2-util --version
 pkcs11-tool --version
 openssl version
 ```
 
-For signing: [Jsign JAR](https://github.com/ebourg/jsign/releases) at `/opt/jsign.jar`
-(or set `JSIGN_JAR` env var).
+İmzalama için: [Jsign JAR](https://github.com/ebourg/jsign/releases) at `/opt/jsign.jar`
+(veya test wrapper'ında `JSIGN_JAR` env değişkenini ayarlayın).
 
-**Java 11+** is required for Jsign.
+**Java 11+** Jsign için gereklidir.
 
-### Quick start (standalone smoke test)
+### Hızlı başlangıç (bağımsız smoke test)
 
 ```bash
-# From repo root — this tests the full sign+verify pipeline
+# Repo kökünden — tam imzala+doğrula hattını test eder
 bash tests/ci/smoke-test-softhsm.sh
 ```
 
-### Step-by-step manual setup (Linux)
+### Adım adım manuel kurulum (Linux)
 
-These steps create a persistent SoftHSM token that survives the current shell.
+Bu adımlar mevcut shell'den sonra da kalan kalıcı bir SoftHSM token'ı
+oluşturur.
 
 ```bash
-# ── 1. Set up directories ──
+# ── 1. Dizinleri ayarlayın ──
 export TOKEN_DIR=/tmp/sealforge-softhsm-tokens
 export TOKEN_LABEL="SealForgeTest"
 export TOKEN_PIN="12345678"
@@ -566,8 +572,8 @@ export CERT_SUBJECT="/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
 
 mkdir -p "$TOKEN_DIR"
 
-# ── 2. Create SoftHSM configuration ──
-# This tells SoftHSM where to store token data on disk
+# ── 2. SoftHSM yapılandırmasını oluşturun ──
+# Bu, SoftHSM'e token verisini diskte nerede saklayacağını söyler
 cat > "$TOKEN_DIR/softhsm2.conf" <<EOF
 directories.tokendir = $TOKEN_DIR
 objectstore.backend = file
@@ -575,43 +581,43 @@ log.level = ERROR
 EOF
 export SOFTHSM2_CONF="$TOKEN_DIR/softhsm2.conf"
 
-# ── 3. Initialize a SoftHSM slot (token) ──
-# --free     use the first available slot
-# --label    friendly name for the token
-# --so-pin   Security Officer PIN (used for token administration)
-# --pin      User PIN (used for signing operations)
+# ── 3. Bir SoftHSM slot'u (token) başlatın ──
+# --free     ilk uygun slot'u kullan
+# --label    token için dostane ad
+# --so-pin   Security Officer PIN'i (token yönetimi için)
+# --pin      User PIN'i (imzalama işlemleri için)
 softhsm2-util --init-token --free --label "$TOKEN_LABEL" \
     --so-pin "$TOKEN_PIN" --pin "$TOKEN_PIN"
 
-# ── 4. Generate an RSA 2048-bit private key ──
+# ── 4. RSA 2048-bit özel anahtar üretin ──
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
     -out "$TOKEN_DIR/test-key.pem"
 
-# ── 5. Create a self-signed X.509 certificate (10 years) ──
+# ── 5. Self-signed X.509 sertifikası oluşturun (10 yıl) ──
 openssl req -new -x509 -key "$TOKEN_DIR/test-key.pem" \
     -out "$TOKEN_DIR/test-cert.pem" -days 3650 \
     -subj "$CERT_SUBJECT"
 
-# ── 6. Convert key to PKCS#8 format ──
-# softhsm2-util --import requires PKCS#8 DER/PEM, not legacy PKCS#1
+# ── 6. Anahtarı PKCS#8 biçimine çevirin ──
+# softhsm2-util --import PKCS#8 DER/PEM ister, eski PKCS#1 değil
 openssl pkcs8 -topk8 -nocrypt -in "$TOKEN_DIR/test-key.pem" \
     -out "$TOKEN_DIR/test-key-pkcs8.pem"
 
-# ── 7. Import the private key into the SoftHSM token ──
+# ── 7. Özel anahtarı SoftHSM token'ına içe alın ──
 softhsm2-util --import "$TOKEN_DIR/test-key-pkcs8.pem" \
     --token "$TOKEN_LABEL" --label "sealforge-test-key" \
     --id "$CERT_ID" --pin "$TOKEN_PIN"
 
-# ── 8. Import the certificate into the SoftHSM token ──
+# ── 8. Sertifikayı SoftHSM token'ına içe alın ──
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
     --pin "$TOKEN_PIN" --write-object "$TOKEN_DIR/test-cert.pem" \
     --type cert --label "sealforge-test-cert" --id "$CERT_ID"
 
-# ── 9. Verify objects on the token ──
+# ── 9. Token'daki nesneleri doğrulayın ──
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
     --pin "$TOKEN_PIN" --list-objects
 
-# Expected output:
+# Beklenen çıktı:
 #   Public Key Object; RSA 2048 bits
 #   label:      sealforge-test-key
 #   ID:         a1b2
@@ -619,62 +625,64 @@ pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
 #   label:      sealforge-test-cert
 #   ID:         a1b2
 
-# ── 10. Get the certificate SHA-1 thumbprint ──
-# Used in .env as WORKER_CERT_THUMBPRINT (no colons, uppercase)
+# ── 10. Sertifikanın SHA-1 parmak izini alın (referans) ──
+# Admin → Tokens envanterini doğrulamak için kullanılır; .env'e yazılmaz
+# (environment override yoktur).
 openssl x509 -in "$TOKEN_DIR/test-cert.pem" -noout -fingerprint -sha1 | \
     cut -d= -f2 | tr -d ':'
-# Example output: 85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
+# Örnek çıktı: 85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
 
-# ── 11. Save the PIN to a file ──
-# The worker reads the PIN from this file at startup
-echo -n "$TOKEN_PIN" > softhsm-pin.txt
-chmod 600 softhsm-pin.txt
+# ── 11. PIN ──
+# PIN dosyası yoktur. PIN bir kez Admin → Tokens'ta girilir; tarayıcı
+# WebCrypto ile şifreler, worker yalnızca şifreli zarfı ve kısa ömürlü
+# /dev/shm lease'ini kullanır.
 
-# ── 12. Cleanup key material ──
-# Token has the key and cert now — scratch files are no longer needed
+# ── 12. Anahtar malzemesini temizleyin ──
+# Anahtar ve sertifika artık token'da — geçici dosyalar gerekmiyor
 rm -f "$TOKEN_DIR/test-key.pem" "$TOKEN_DIR/test-key-pkcs8.pem"
 ```
 
-### Persistent token for development
+### Geliştirme için kalıcı token
 
-For a token that stays between sessions (unlike `mktemp`-based smoke tests):
+Oturumlar arasında kalan bir token için (`mktemp` tabanlı smoke testlerden
+farklı olarak):
 
 ```bash
-# Use setup.sh directly — it is idempotent
+# setup.sh'ı doğrudan kullanın — idempotenttir
 eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
 echo "SOFTHSM2_CONF=$SOFTHSM2_CONF"
 echo "TOKEN_LABEL=$TOKEN_LABEL"
 echo "TOKEN_PIN=$TOKEN_PIN"
 ```
 
-### Key and certificate details
+### Anahtar ve sertifika ayrıntıları
 
-| Property | Value |
+| Özellik | Değer |
 |----------|-------|
 | Token label | `SealForgeTest` |
-| SO PIN | `12345678` (same as user PIN for dev) |
+| SO PIN | `12345678` (dev'de user PIN ile aynı) |
 | User PIN | `12345678` |
-| Key label | `sealforge-test-key` |
-| Key type | RSA 2048-bit |
-| Key ID | `A1B2` (lowercase hex in some tools) |
-| Cert label | `sealforge-test-cert` |
-| Cert type | Self-signed X.509 v3 |
-| Cert validity | 10 years (3650 days) |
+| Anahtar label | `sealforge-test-key` |
+| Anahtar tipi | RSA 2048-bit |
+| Anahtar ID | `A1B2` (bazı araçlarda küçük harf hex) |
+| Sertifika label | `sealforge-test-cert` |
+| Sertifika tipi | Self-signed X.509 v3 |
+| Sertifika geçerliliği | 10 yıl (3650 gün) |
 | Subject | `/CN=SealForge Test Signing/O=SealForge Test/OU=Development` |
 
-### Jsign signing with SoftHSM
+### SoftHSM ile Jsign imzalama
 
-Once the token is initialized:
+Token başlatıldıktan sonra:
 
 ```bash
-# Create a PKCS#11 config file for Jsign
+# Jsign için bir PKCS#11 config dosyası oluşturun
 cat > pkcs11.cfg <<EOF
 name = SoftHSM
 library = /usr/lib/softhsm/libsofthsm2.so
 slot = 0
 EOF
 
-# Sign a file
+# Bir dosyayı imzalayın
 java -jar /opt/jsign.jar \
     --keystore pkcs11.cfg \
     --storetype PKCS11 \
@@ -683,148 +691,176 @@ java -jar /opt/jsign.jar \
     --tsaurl "http://timestamp.digicert.com" \
     myfile.exe
 
-# Verify
+# Doğrulayın
 osslsigncode verify -CAfile my-cert.pem myfile.exe
 ```
 
 ---
 
-## Running Tests
+## Testleri çalıştırma
 
 ```bash
-# All tests (from repo root)
+# Tüm testler (repo kökünden)
 dotnet test
 
-# Specific test project
+# Belirli test projesi
 dotnet test tests/SealForge.Tests
 
-# With filter
+# Filtreyle
 dotnet test --filter "FullyQualifiedName~SigningService"
 
-# Verbose output for debugging failures
+# Hata ayıklama için ayrıntılı çıktı
 dotnet test -v detailed
 ```
 
-Tests use **Testcontainers** for PostgreSQL — no Docker Compose needed for the
-database. Testcontainers spins up a fresh `postgres:16-alpine` container per
-test run.
+Testler PostgreSQL için **Testcontainers** kullanır — veritabanı için Docker
+Compose gerekmez. Testcontainers her test çalıştırmasında taze bir
+`postgres:16-alpine` container'ı başlatır.
 
-SoftHSM-based integration tests require `softhsm2` installed on the host.
-The test fixture at `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh`
-creates an isolated token per test class.
+SoftHSM tabanlı entegrasyon testleri host'ta `softhsm2` kurulu olmasını
+gerektirir. `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` fixture'ı
+ve `SoftHsmPkcs11TestToken` helper'ı test sınıfı başına izole token kurar.
 
 ---
 
 ## CI
 
-The CI pipeline (`.github/workflows/test.yml`) installs SoftHSM and configures
-the token directly on the GitHub Actions runner:
+CI hattı (`.github/workflows/test.yml`) SoftHSM'i kurar ve token'ı doğrudan
+GitHub Actions runner'ında yapılandırır:
 
 ```bash
 sudo apt-get install -y softhsm2 opensc openssl osslsigncode
-bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh
+chmod +x tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh
 eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh)"
 dotnet test
 ```
 
-It does **not** use Docker Compose — tests are self-contained via Testcontainers.
+Docker Compose **kullanmaz** — testler Testcontainers ile kendi kendine
+yeterlidir.
 
-The smoke test (`tests/ci/smoke-test-softhsm.sh`) is also run in CI as a
-separate gate to validate the full sign+verify pipeline.
+Smoke test (`tests/ci/smoke-test-softhsm.sh`) da CI'da ayrı bir gate olarak
+tam sign+verify hattını doğrulamak üzere çalıştırılır.
+
+> Bu doküman generic CI mimarisini anlatır. Bu çalışmanın commit'leri
+> `[skip ci]` taşır; burada hiçbir çalıştırma için "CI geçti" iddiası yapılmaz.
 
 ---
 
-## Troubleshooting
+## Sorun giderme
 
 ### "PKCS#11 module: cannot open shared object file" (worker)
 
-The worker is looking for the production HSM driver. Set `.env`:
+Worker, yapılandırılmış modülü container içinde açamıyor. Sırasıyla kontrol
+edin:
 
-```env
-PKCS11_MODULE=/usr/lib/softhsm/libsofthsm2.so
-PKCS11_DIR=/usr/lib/softhsm
-```
+1. Satıcı modülü host'ta `./pkcs11/` (veya `${PKCS11_DIR}`) altında mı ve
+   worker'a `/usr/lib/pkcs11` olarak read-only mount edilmiş mi?
+2. Modül yolu Admin → Settings → Signing bölümündeki `pkcs11.modules`
+   kaydında container içi mutlak `.so` yolu olarak listeli mi?
+3. OpenSC varsayılanı worker imajında gelir; imaj içi modül için ek ayar
+   gerekmez.
+4. Kütüphane mimarisi Docker Engine mimarisiyle eşleşiyor mu ve yerel
+   bağımlılıkları çözülüyor mu (`file`, `ldd`)?
 
-Then restart: `docker compose down && docker compose up -d`
+Ardından `docker compose down && docker compose up -d` ile yeniden başlatın.
+Modül/slot/sertifika için `.env` override'ı yoktur.
 
 ### "No slot with a token was found" (SoftHSM)
 
-SoftHSM config not found. The worker runs inside Docker — it needs
-`SOFTHSM2_CONF` mounted or set. Check:
+SoftHSM config bulunamadı. Host tarafında (worker `dotnet run` ile
+çalışıyorsa) `SOFTHSM2_CONF` ayarlı olmalıdır. Kontrol:
 
 ```bash
-# Does the token directory exist?
+# Token dizini var mı?
 ls /tmp/sealforge-softhsm-tokens/
 
-# Is SOFTHSM2_CONF set?
+# SOFTHSM2_CONF ayarlı mı?
 echo $SOFTHSM2_CONF
 
-# Try listing slots manually
+# Slot'ları elle listeleyin
 softhsm2-util --show-slots
 ```
 
-If running SoftHSM outside Docker (worker from VS/dotnet run), set:
+SoftHSM'i Docker dışında çalıştırıyorsanız ayarlayın:
 
 ```bash
 export SOFTHSM2_CONF=/tmp/sealforge-softhsm-tokens/softhsm2.conf
 ```
 
-### "Connection refused" when web app tries PostgreSQL
+Container worker'ıyla SoftHSM kullanıyorsanız unutmayın: Compose yalnız
+`PKCS11_DIR` dizinini `/usr/lib/pkcs11` altına mount eder ve `SOFTHSM2_CONF`'u
+container'a iletmez; token dizinine erişimi/konfigürasyonu ayrıca sağlamanız
+gerekir.
 
-The web app defaults to `Host=localhost;Database=sealforge;...`. Check:
+### Web uygulaması PostgreSQL'e bağlanırken "Connection refused"
+
+Web uygulaması varsayılan olarak `Host=localhost;Database=sealforge;...`
+kullanır. Host'tan çalışan web için 5432'nin yayınlanmış olması gerekir —
+temel Compose bunu yapmaz. Kontrol:
 
 ```bash
-# Is PostgreSQL running?
+# PostgreSQL çalışıyor mu?
 docker compose ps postgres
 
-# Is port 5432 exposed?
-docker compose port postgres 5432     # should show 0.0.0.0:5432
+# 5432 host'a yayınlanmış mı? (temel compose'da hayır)
+docker compose port postgres 5432
 
-# If not, add to docker-compose.yml under postgres:
-#   ports:
-#     - "5432:5432"
+# Değilse yerel bir override ile yayınlayın:
+#   services:
+#     postgres:
+#       ports:
+#         - "5432:5432"
 ```
 
 ### "Npgsql.PostgresException: 28P01: password authentication failed"
 
-Wrong DB credentials. Check `.env` or set explicitly:
+Hatalı DB kimlik bilgisi. `.env`'i kontrol edin veya açıkça ayarlayın:
 
 ```bash
 export ConnectionStrings__SealForgeDb="Host=localhost;Database=sealforge;Username=postgres;Password=postgres"
 ```
 
-### Worker starts but doesn't pick up jobs
+### Worker başlıyor ama işleri almıyor
 
-Check the worker logs:
+Worker loglarına bakın:
 
 ```bash
 docker compose logs sealforge-worker-jsign --tail 50
 ```
 
-Common issues:
+Sık görülen nedenler:
 
-- **Wrong certificate thumbprint** — the worker finds the token but can't
-  match the key. Verify with `pkcs11-tool --list-objects` and compare the
-  cert's SHA-1 fingerprint.
-- **PIN file not mounted** — the worker can't read the token PIN. Check
-  `SECRETS_DIR` and the mount mapping in `docker-compose.yml`.
-- **Timestamp URL unreachable** — if `WORKER_TIMESTAMP_URL` points to a
-  real TSA and you're offline, set it empty in `.env`.
+- **Sertifika/anahtar uyuşmazlığı** — worker token'ı bulur ama yetkili
+  sertifikayı bağlayamaz. Nesneleri `pkcs11-tool --list-objects` ile doğrulayın
+  ve Admin → Tokens envanterini yenileyin.
+- **PIN zarfı okunamıyor** — şifreli PIN zarfı eksik veya bayat. PIN'i
+  Admin → Tokens'ta yeniden girin; düz metin PIN dosyası akışı (ve
+  `SECRETS_DIR` mount'u) kaldırılmıştır.
+- **Timestamp URL erişilemiyor** — Admin → Settings → `signing.timestamp_url`
+  kaydını güncelleyin. **Boş bırakmayın:** blank/boş timestamp URL imzalamayı
+  engeller (fail-closed); timestamp'i atlayan veya devre dışı bırakan bir yol
+  yoktur.
+- **Kuyruktaki iş reddedildi** — permission revoke/disable olmuş, token
+  emekliye ayrılmış veya principal pasifleşmiş olabilir; `SIGNING_PERMISSION_DENIED`
+  ErrorCode'unu Admin Jobs'tan kontrol edin.
 
-### "The certificate thumbprint does not match any key on the token"
+### "No certificate matches the authorized signing key"
 
-The worker found the token but the thumbprint in `WORKER_CERT_THUMBPRINT`
-doesn't match any certificate. Get the correct thumbprint:
+Worker token'ı buldu, ancak yetkili sertifika token'daki hiçbir anahtarla
+eşleşmiyor. Token envanterini, signing principal'a atanmış sertifikayla
+karşılaştırın:
 
 ```bash
-# Export cert from token
+# Token'dan sertifikayı dışa aktar
 CERT_DER=$(mktemp)
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin 12345678 \
     --read-object --type cert --label "sealforge-test-cert" --output-file "$CERT_DER"
 
-# Get SHA-1 thumbprint (no colons, uppercase)
+# SHA-1 parmak izi (iki nokta yok, büyük harf)
 openssl x509 -inform DER -in "$CERT_DER" -noout -fingerprint -sha1 | \
     cut -d= -f2 | tr -d ':'
 ```
 
-Copy the result to `WORKER_CERT_THUMBPRINT` in `.env`.
+Parmak izi Admin → Tokens envanteriyle eşleşmiyorsa token'ı yeniden
+tarayın/kaydedin; sertifika seçimi ve yetkiler Admin arayüzünden yönetilir,
+`.env`'e yazılmaz.

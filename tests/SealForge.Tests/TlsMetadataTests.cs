@@ -828,16 +828,16 @@ public class HealthWarningServiceTlsTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_WithoutProviders_OnlyFallbackTokenWarnings()
+    public async Task GetWarningsAsync_WithoutProviders_ReportsUnavailableWithoutInventingTokenFailures()
     {
         var service = new HealthWarningService();
         var warnings = await service.GetWarningsAsync();
 
-        // No static placeholders anymore — only the backward-compatibility
-        // fallback token warnings when no provider is registered.
-        Assert.Equal(
-            new[] { "PIN_SECRET_MISSING", "PKCS11_MODULE_MISSING_UNLOADABLE", "TOKEN_SOFT_LOCK_ADMIN_REVIEW" },
-            warnings.Select(w => w.Code).OrderBy(c => c, StringComparer.Ordinal).ToArray());
+        var warning = Assert.Single(warnings);
+        Assert.Equal("TOKEN_STATUS_UNAVAILABLE", warning.Code);
+        Assert.Equal(SealForge.Application.Interfaces.HealthWarningSeverity.Warning, warning.Severity);
+        Assert.DoesNotContain(warnings, item => item.Code is
+            "PIN_SECRET_MISSING" or "PKCS11_MODULE_MISSING_UNLOADABLE" or "TOKEN_SOFT_LOCK_ADMIN_REVIEW");
     }
 }
 

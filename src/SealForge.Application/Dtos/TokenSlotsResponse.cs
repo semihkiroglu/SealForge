@@ -39,14 +39,22 @@ public enum PcscDiagnosticStatus
 }
 
 /// <summary>
-/// Public certificate metadata exposed by a PKCS#11 token scan.
+/// One readable certificate object on a PKCS#11 token. Thumbprint is the SHA-1
+/// of the object's actual DER (display); Der and KeyId are the object's actual
+/// bytes so callers can compute the authoritative SHA-256 fingerprint. Error is
+/// set when the object could not be read or parsed — such entries must not be
+/// enrolled silently.
 /// </summary>
 public sealed record TokenCertificateInfo(
     string? Thumbprint,
-    string? Label);
+    string? Label,
+    byte[]? Der = null,
+    string? KeyId = null,
+    string? Error = null);
 
 /// <summary>
-/// Sanitized metadata for one token-present PKCS#11 slot.
+/// Sanitized metadata for one token-present PKCS#11 slot. There is deliberately
+/// no single "selected" certificate: every readable certificate is inventoried.
 /// </summary>
 public sealed record TokenSlotInfo(
     ulong SlotId,
@@ -54,8 +62,6 @@ public sealed record TokenSlotInfo(
     string? Serial,
     string? Manufacturer,
     string SourceLib,
-    string? CertificateThumbprint,
-    string? CertificateLabel,
     [property: JsonConverter(typeof(JsonStringEnumConverter))]
     TokenSlotStatus Status,
     string? ErrorCode = null,

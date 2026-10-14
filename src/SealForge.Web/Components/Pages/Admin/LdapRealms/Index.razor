@@ -9,9 +9,38 @@
 @inject SealForgeDbContext Db
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — LDAP Realms</MudText>
-<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-    Review the configured LDAP authentication realms and their connection settings.
-</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Review the configured LDAP authentication realms and their connection settings.
+    </MudText>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="ldap-realms-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+    </div>
+</div>
+
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="ldap-realms-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
+                          Placeholder="Realm name or display name" Variant="Variant.Outlined"
+                          Clearable="true" Class="sf-filter-field"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "realm-search" }' />
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="ldap-realms-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
 
 @if (realms is null)
 {
@@ -20,13 +49,15 @@
 else
 {
     <MudPaper Class="mb-8">
-        @if (!realms.Any())
+        @if (!FilteredRealms.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">No authentication realms configured.</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
+                @(realms.Count == 0 ? "No authentication realms configured." : "No authentication realms match the selected filters.")
+            </MudText>
         }
         else
         {
-            <MudTable Items="@realms" Hover="true" Striped="true">
+            <MudTable Items="@FilteredRealms" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Name</MudTh>
                     <MudTh>Display Name</MudTh>
@@ -34,6 +65,7 @@ else
                     <MudTh>Enabled</MudTh>
                     <MudTh>LDAP Server</MudTh>
                     <MudTh>Base DN</MudTh>
+                    <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="realm">
                     <MudTd DataLabel="Name">@realm.Name</MudTd>
@@ -42,6 +74,14 @@ else
                     <MudTd DataLabel="Enabled">@(realm.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
                     <MudTd DataLabel="Base DN">@(realm.LdapBaseDn ?? "—")</MudTd>
+                    <MudTd DataLabel="Actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => OpenDetailsDialog(realm))"
+                                   data-testid="ldap-realm-details">
+                            Details
+                        </MudButton>
+                    </MudTd>
                 </RowTemplate>
             <PagerContent>
                 <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
@@ -51,8 +91,108 @@ else
     </MudPaper>
 }
 
+@if (showDetailsDialog && _selectedRealm is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="pa-6 sf-dialog-card" data-testid="ldap-realm-dialog">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">Realm — @_selectedRealm.DisplayName</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="@CloseDetailsDialog" aria-label="Close realm details" />
+            </div>
+
+            <MudGrid Spacing="3">
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@_selectedRealm.Name" Label="Name"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@_selectedRealm.DisplayName" Label="Display Name"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.IsBuiltIn ? "Yes" : "No")" Label="Built-in"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" Label="Enabled"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.LoginEnabled ? "Yes" : "No")" Label="Shown on login screen"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.CreatedAt.ToString("g"))" Label="Created At"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.LdapServer ?? "—")" Label="LDAP Server"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" Label="LDAP Port"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.LdapBindDn ?? "—")" Label="Bind DN"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" Label="Bind Secret"
+                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+    </MudOverlay>
+}
+
 @code {
     private List<AuthRealm>? realms;
+    private bool _showFilters;
+    private string searchText = string.Empty;
+    private bool showDetailsDialog;
+    private AuthRealm? _selectedRealm;
+
+    private int ActiveFilterCount => string.IsNullOrWhiteSpace(searchText) ? 0 : 1;
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private IEnumerable<AuthRealm> FilteredRealms
+    {
+        get
+        {
+            if (realms is null)
+                return Enumerable.Empty<AuthRealm>();
+
+            var search = searchText.Trim();
+            return realms.Where(realm =>
+                realm.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                realm.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private void ClearFilters() => searchText = string.Empty;
+
+    private void OpenDetailsDialog(AuthRealm realm)
+    {
+        _selectedRealm = realm;
+        showDetailsDialog = true;
+    }
+
+    private void CloseDetailsDialog()
+    {
+        showDetailsDialog = false;
+        _selectedRealm = null;
+    }
 
     protected override async Task OnInitializedAsync()
     {

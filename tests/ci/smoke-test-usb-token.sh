@@ -5,7 +5,7 @@ set -euo pipefail
 #
 # This script never asks for or prints the token PIN. It verifies the host USB
 # attachment, Compose hardening, the pcscd Unix socket, CCID reader discovery,
-# vendor PKCS#11 module dependencies, and token-slot enumeration.
+# configured PKCS#11 module dependencies, and token-slot enumeration.
 #
 # Start the stack first; see docs/deployment-docker-compose.md.
 
@@ -177,12 +177,18 @@ esac
 (( readers_rc == 0 )) || { printf '%s\n' "$readers_output" >&2; fail "opensc-tool could not query pcscd"; }
 pass "worker sees at least one PC/SC reader through the sidecar"
 
-# Resolve the module path the same way the worker does: explicit env
-# (Worker__Pkcs11ModulePath / PKCS11_MODULE) first, then the in-image
-# default OpenSC module. An unset path is NOT "not configured" — the
-# scanner falls back to OpenSC.
-module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv Worker__Pkcs11ModulePath 2>/dev/null || true)"
-[ -n "$module_path" ] || module_path="$("${compose[@]}" exec -T sealforge-worker-jsign printenv PKCS11_MODULE 2>/dev/null || true)"
+# Resolve the module path the same way the worker does: the Admin UI
+# "pkcs11.modules" runtime setting and the enrolled token's source library
+# (PostgreSQL), then the in-image default OpenSC module. Token/timestamp env
+# overrides were removed — an unset path is NOT "not configured".
+runtime_setting() { # runtime_setting <key> — read a runtime_configuration value
+    "${compose[@]}" exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d sealforge -tAc \
+        "SELECT \"Value\" FROM runtime_configuration WHERE \"Key\" = '$1' LIMIT 1" 2>/dev/null \
+        | tr -d '\r' | head -n 1 || true
+}
+module_path="$("${compose[@]}" exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d sealforge -tAc \
+    'SELECT "ModulePath" FROM registered_tokens WHERE "Enabled" = true' 2>/dev/null | tr -d '\r' || true)"
+[ -n "$module_path" ] || module_path="$(runtime_setting "pkcs11.modules" | head -n 1)"
 if [ -z "$module_path" ]; then
     container_arch="$("${compose[@]}" exec -T sealforge-worker-jsign uname -m 2>/dev/null || true)"
     module_path="$(SEALFORGE_TEST_ARCH="$container_arch" \
@@ -200,7 +206,7 @@ case "$ldd_output" in
         fail "PKCS#11 module has unresolved shared-library dependencies"
         ;;
 esac
-pass "vendor PKCS#11 module is readable and all shared libraries resolve"
+pass "PKCS#11 module is readable and all shared libraries resolve"
 
 slots_rc=0
 slots_output="$("${compose[@]}" exec -T sealforge-worker-jsign pkcs11-tool --module "$module_path" --list-slots 2>&1)" || slots_rc=$?

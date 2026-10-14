@@ -12,62 +12,67 @@
 @inject NavigationManager Navigation
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Audit Log</MudText>
-<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-    Review and export sanitized administrative audit events.
-</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Review and export sanitized administrative audit events.
+    </MudText>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudSelect id="audit-format" @bind-Value="exportFormat" Variant="Variant.Outlined" Label="Export format" Class="sf-filter-field">
+            <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
+            <MudSelectItem Value="@("json")">JSON</MudSelectItem>
+        </MudSelect>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading" OnClick="@ExportAuditLog">
+            Export Audit Log
+        </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="audit-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+    </div>
+</div>
 
-<MudCard Class="mb-4">
-    <MudCardContent>
-        <MudText Typo="Typo.h6" GutterBottom="true">Export Audit Log</MudText>
-        <MudGrid>
-            <MudItem xs="12" lg="3">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">From (UTC)</MudText>
-                <MudDatePicker @bind-Date="fromDate" Variant="Variant.Outlined" />
-            </MudItem>
-            <MudItem xs="12" lg="3">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">To (UTC)</MudText>
-                <MudDatePicker @bind-Date="toDate" Variant="Variant.Outlined" />
-            </MudItem>
-            <MudItem xs="12" lg="3">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Event type</MudText>
-                <MudSelect @bind-Value="eventTypeFilter" Variant="Variant.Outlined" FullWidth="true">
-                    <MudSelectItem Value="@string.Empty">All event types</MudSelectItem>
-                    @foreach (var eventType in eventTypes)
-                    {
-                        <MudSelectItem Value="@eventType">@eventType</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" lg="3">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Outcome</MudText>
-                <MudSelect @bind-Value="outcomeFilter" Variant="Variant.Outlined" FullWidth="true">
-                    <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
-                    <MudSelectItem Value="@("Success")">Success</MudSelectItem>
-                    <MudSelectItem Value="@("Failure")">Failure</MudSelectItem>
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" lg="3">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Export format</MudText>
-                <MudSelect id="audit-format" @bind-Value="exportFormat" Variant="Variant.Outlined" FullWidth="true">
-                    <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
-                    <MudSelectItem Value="@("json")">JSON</MudSelectItem>
-                </MudSelect>
-            </MudItem>
-        </MudGrid>
-        <div class="mt-3 d-flex flex-wrap gap-2">
-            <MudButton Variant="Variant.Filled" Color="Color.Default" Disabled="@isLoading" OnClick="@LoadEventsAsync">Apply filters</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading" OnClick="@ExportAuditLog">Export Audit Log</MudButton>
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="audit-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudDatePicker @bind-Date="fromDate" Variant="Variant.Outlined" Label="From (UTC)" Class="sf-filter-field--sm" />
+            <MudDatePicker @bind-Date="toDate" Variant="Variant.Outlined" Label="To (UTC)" Class="sf-filter-field--sm" />
+            <MudSelect @bind-Value="eventTypeFilter" Variant="Variant.Outlined" Label="Event type" Class="sf-filter-field">
+                <MudSelectItem Value="@string.Empty">All event types</MudSelectItem>
+                @foreach (var eventType in eventTypes)
+                {
+                    <MudSelectItem Value="@eventType">@eventType</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect @bind-Value="outcomeFilter" Variant="Variant.Outlined" Label="Outcome" Class="sf-filter-field--sm">
+                <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
+                <MudSelectItem Value="@("Success")">Success</MudSelectItem>
+                <MudSelectItem Value="@("Failure")">Failure</MudSelectItem>
+            </MudSelect>
+            <MudButton Variant="Variant.Filled" Color="Color.Default" Disabled="@isLoading" OnClick="@LoadEventsAsync">
+                Apply filters
+            </MudButton>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="audit-filter-clear">
+                Clear
+            </MudButton>
         </div>
-        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
-            Export is limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) records.
-            Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
-        </MudText>
-        @if (!string.IsNullOrWhiteSpace(validationMessage))
-        {
-            <MudAlert Severity="Severity.Warning" Class="mt-3">@validationMessage</MudAlert>
-        }
-    </MudCardContent>
-</MudCard>
+    </MudPaper>
+}
+
+<MudText Typo="Typo.caption" Class="mud-text-secondary mb-3">
+    Export is limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) records.
+    Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
+</MudText>
+@if (!string.IsNullOrWhiteSpace(validationMessage))
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-3">@validationMessage</MudAlert>
+}
 
 @if (events is null || isLoading)
 {
@@ -106,6 +111,7 @@ else
 
     private List<AuditEvent>? events;
     private List<string> eventTypes = new();
+    private bool _showFilters;
     private DateTime? fromDate;
     private DateTime? toDate;
     private string eventTypeFilter = string.Empty;
@@ -113,6 +119,23 @@ else
     private string exportFormat = "csv";
     private string? validationMessage;
     private bool isLoading;
+
+    private int ActiveFilterCount =>
+        (fromDate.HasValue ? 1 : 0) +
+        (toDate.HasValue ? 1 : 0) +
+        (string.IsNullOrWhiteSpace(eventTypeFilter) ? 0 : 1) +
+        (string.IsNullOrWhiteSpace(outcomeFilter) ? 0 : 1);
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private async Task ClearFilters()
+    {
+        fromDate = null;
+        toDate = null;
+        eventTypeFilter = string.Empty;
+        outcomeFilter = string.Empty;
+        await LoadEventsAsync();
+    }
 
     protected override async Task OnInitializedAsync()
     {

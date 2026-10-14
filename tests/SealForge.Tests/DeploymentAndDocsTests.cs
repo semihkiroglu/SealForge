@@ -59,18 +59,18 @@ public class RequiredDocFilesExistTests
     {
         var sections = ParseMarkdownSections(Path.Combine(RepoRoot, "docs", "security-model.md"));
 
-        // The "Security Boundaries" table explicitly states web must not access PIN/Token/Jsign
-        Assert.True(sections.ContainsKey("Security Boundaries"),
-            "security-model.md must have 'Security Boundaries' section");
-        var boundaries = sections["Security Boundaries"];
+        // The "Güvenlik sınırları" table explicitly states web must not access PIN/Token/Jsign
+        Assert.True(sections.ContainsKey("Güvenlik sınırları"),
+            "security-model.md must have 'Güvenlik sınırları' section");
+        var boundaries = sections["Güvenlik sınırları"];
         Assert.Contains("sealforge-web", boundaries, StringComparison.Ordinal);
-        Assert.Contains("Token PIN", boundaries, StringComparison.Ordinal);
+        Assert.Contains("Token PIN'i", boundaries, StringComparison.Ordinal);
         Assert.Contains("Jsign", boundaries, StringComparison.Ordinal);
 
-        // "PIN / Secret Protection" must also reinforce this
-        Assert.True(sections.ContainsKey("PIN / Secret Protection"),
-            "security-model.md must have 'PIN / Secret Protection' section");
-        Assert.Contains("must never", sections["PIN / Secret Protection"], StringComparison.OrdinalIgnoreCase);
+        // "PIN ve gizli veri koruması" must also reinforce this
+        Assert.True(sections.ContainsKey("PIN ve gizli veri koruması"),
+            "security-model.md must have 'PIN ve gizli veri koruması' section");
+        Assert.Contains("hiçbir koşulda", sections["PIN ve gizli veri koruması"], StringComparison.OrdinalIgnoreCase);
     }
 
 }

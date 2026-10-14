@@ -29,6 +29,7 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
     private readonly PostgreSqlContainer _container;
     private WebApplicationFactory<Program> _factory = null!;
     private string _plaintextKey = null!;
+    private Guid _assignmentId;
     private string _tempDir = null!;
     private static readonly byte[] _artifactBytes = { 0x4D, 0x5A, 0x90, 0x00 };
 
@@ -71,12 +72,20 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
         using (var sc = _factory.Services.CreateScope())
         {
             var db = sc.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.ApiClients.Add(new ApiClient(
+            var client = new ApiClient(
                 "e2e",
                 _plaintextKey[..10],
                 hash,
-                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}"));
+                scopes: $"{ApiScope.Submit.GetName()};{ApiScope.Status.GetName()};{ApiScope.Download.GetName()}");
+            db.ApiClients.Add(client);
+            // Explicit signing permission: the API submit contract needs a real enrolled
+            // certificate and a permission owned by this client.
+            var token = SigningTestInventory.Token();
+            var certificate = SigningTestInventory.Certificate(token, "E2E");
+            var permission = SigningTestInventory.Permission(certificate, apiClientId: client.Id);
+            db.AddRange(token, certificate, permission);
             await db.SaveChangesAsync();
+            _assignmentId = permission.Id;
         }
     }
 
@@ -84,7 +93,7 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
 
     HttpClient AC() { var c = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }); c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _plaintextKey); return c; }
 
-    MultipartFormDataContent MP(string fn = "test.exe", string? cid = null) { var ac = new ByteArrayContent(_artifactBytes); ac.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream"); var f = new MultipartFormDataContent(); f.Add(ac, "artifact", fn); if (cid != null) f.Add(new StringContent(cid), "clientCorrelationId"); return f; }
+    MultipartFormDataContent MP(string fn = "test.exe", string? cid = null) { var ac = new ByteArrayContent(_artifactBytes); ac.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream"); var f = new MultipartFormDataContent(); f.Add(new StringContent(_assignmentId.ToString()), "assignmentId"); f.Add(ac, "artifact", fn); if (cid != null) f.Add(new StringContent(cid), "clientCorrelationId"); return f; }
 
     async Task<Guid> SUB(HttpClient c, string? cid = null) { var r = await c.PostAsync("/api/v1/signing-jobs", MP(cid: cid)); Assert.Equal(HttpStatusCode.Created, r.StatusCode); var b = await r.Content.ReadFromJsonAsync<SigningJobStatusResponse>(); return b!.JobId; }
 

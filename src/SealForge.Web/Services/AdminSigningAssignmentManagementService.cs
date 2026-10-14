@@ -1,242 +1,86 @@
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Services;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Services;
 
-public sealed class AdminSigningAssignmentManagementService
-    : ISigningAssignmentManagementService
+public sealed class AdminSigningAssignmentManagementService(
+    SealForgeDbContext db,
+    IAdminActionAuthorizationService authorizationService,
+    ISessionAuthorizationGuard sessionGuard,
+    IAuditService auditService,
+    ICertificateKeyVerifier keyVerifier) : ISigningAssignmentManagementService
 {
-    private const string AuthorizationError =
-        "A fresh MFA-authenticated administrator session is required.";
+    public Task<SigningAssignmentManagementResult> CreateAsync(SigningAssignmentChange change, CancellationToken cancellationToken = default)
+        => SaveAsync(null, change, cancellationToken);
 
-    private readonly SealForgeDbContext _db;
-    private readonly IAdminActionAuthorizationService _authorizationService;
-    private readonly ISessionAuthorizationGuard _sessionGuard;
-    private readonly IAuditService _auditService;
+    public Task<SigningAssignmentManagementResult> UpdateAsync(Guid assignmentId, SigningAssignmentChange change, CancellationToken cancellationToken = default)
+        => SaveAsync(assignmentId, change, cancellationToken);
 
-    public AdminSigningAssignmentManagementService(
-        SealForgeDbContext db,
-        IAdminActionAuthorizationService authorizationService,
-        ISessionAuthorizationGuard sessionGuard,
-        IAuditService auditService)
+    private async Task<SigningAssignmentManagementResult> SaveAsync(Guid? id, SigningAssignmentChange change, CancellationToken ct)
     {
-        _db = db;
-        _authorizationService = authorizationService;
-        _sessionGuard = sessionGuard;
-        _auditService = auditService;
-    }
-
-    public async Task<SigningAssignmentManagementResult> CreateAsync(
-        SigningAssignmentChange change,
-        CancellationToken cancellationToken = default)
-    {
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "SigningAssignment", requireAdmin: true, requireMfaFresh: true, cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return SigningAssignmentManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
-        var authorizationFailure = await AuthorizeAsync(cancellationToken);
-        if (authorizationFailure != null)
-            return authorizationFailure;
-
-        var validationFailure = await ValidateChangeAsync(change, cancellationToken);
-        if (validationFailure != null)
-            return validationFailure;
-
-        // V2: remove single-token guard — allow multiple operational tokens.
-        var singleTokenFailure = await GuardSingleOperationalTokenAsync(
-            change, existingAssignmentId: null, cancellationToken);
-        if (singleTokenFailure != null)
-            return singleTokenFailure;
-
-        var assignment = new SigningAssignment(change.Name);
-        assignment.Configure(
-            change.Name,
-            change.UserId,
-            change.ApiClientId,
-            change.CertificateThumbprint,
-            change.Enabled);
-
-        _db.SigningAssignments.Add(assignment);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
-            "SigningAssignment",
-            AuditEventTypes.SigningAssignmentCreated,
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["AssignmentId"] = assignment.Id,
-                ["AssignmentName"] = change.Name
-            }),
-            cancellationToken);
-
-        return SigningAssignmentManagementResult.Success(assignment.Id, changed: true);
-    }
-
-    public async Task<SigningAssignmentManagementResult> UpdateAsync(
-        Guid assignmentId,
-        SigningAssignmentChange change,
-        CancellationToken cancellationToken = default)
-    {
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "SigningAssignment", requireAdmin: true, requireMfaFresh: true, cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return SigningAssignmentManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
-        var authorizationFailure = await AuthorizeAsync(cancellationToken);
-        if (authorizationFailure != null)
-            return authorizationFailure;
-
-        var validationFailure = await ValidateChangeAsync(change, cancellationToken);
-        if (validationFailure != null)
-            return validationFailure;
-
-        // V2: remove single-token guard — allow multiple operational tokens.
-        var singleTokenFailure = await GuardSingleOperationalTokenAsync(
-            change, existingAssignmentId: assignmentId, cancellationToken);
-        if (singleTokenFailure != null)
-            return singleTokenFailure;
-
-        var assignment = await _db.SigningAssignments
-            .SingleOrDefaultAsync(item => item.Id == assignmentId, cancellationToken);
-        if (assignment == null)
-            return SigningAssignmentManagementResult.Failure("Signing assignment was not found.");
-
-        var normalizedName = change.Name.Trim();
-        var normalizedThumbprint = string.IsNullOrWhiteSpace(change.CertificateThumbprint)
-            ? null
-            : change.CertificateThumbprint.Trim();
-        var changed = assignment.Name != normalizedName
-            || assignment.UserId != change.UserId
-            || assignment.ApiClientId != change.ApiClientId
-            || assignment.CertificateThumbprint != normalizedThumbprint
-            || assignment.Enabled != change.Enabled;
-
-        if (!changed)
-            return SigningAssignmentManagementResult.Success(assignment.Id, changed: false);
-
-        assignment.Configure(
-            change.Name,
-            change.UserId,
-            change.ApiClientId,
-            change.CertificateThumbprint,
-            change.Enabled);
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
-            "SigningAssignment",
-            AuditEventTypes.SigningAssignmentUpdated,
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["AssignmentId"] = assignmentId,
-                ["AssignmentName"] = change.Name
-            }),
-            cancellationToken);
-
-        return SigningAssignmentManagementResult.Success(assignment.Id, changed: true);
-    }
-
-    private async Task<Guid?> GetAdminUserIdAsync()
-    {
-        var authorization = await _authorizationService.GetCurrentAsync();
-        return Guid.TryParse(authorization.AdminUserId, out var adminUserId)
-            ? adminUserId
-            : null;
-    }
-
-    private async Task<SigningAssignmentManagementResult?> AuthorizeAsync(
-        CancellationToken cancellationToken)
-    {
-        var authorization = await _authorizationService.GetCurrentAsync();
-        if (!authorization.IsAdmin ||
-            !authorization.IsMfaAuthenticated ||
-            !authorization.IsMfaFresh ||
-            !Guid.TryParse(authorization.AdminUserId, out var adminUserId))
+        var guard = await sessionGuard.AuthorizeAsync("SigningPermission", requireAdmin: true, requireMfaFresh: true, ct);
+        var auth = await authorizationService.GetCurrentAsync();
+        if (!guard.IsAuthorized || !auth.IsAdmin || !auth.IsMfaAuthenticated || !auth.IsMfaFresh ||
+            !Guid.TryParse(auth.AdminUserId, out var adminId) ||
+            !await db.Users.AsNoTracking().AnyAsync(u => u.Id == adminId && u.IsAdmin && u.Enabled, ct))
+            return SigningAssignmentManagementResult.Failure("A fresh MFA-authenticated administrator session is required.");
+        var assignment = id.HasValue ? await db.SigningAssignments.SingleOrDefaultAsync(p => p.Id == id, ct) : null;
+        if (id.HasValue && assignment is null)
+            return SigningAssignmentManagementResult.Failure("Signing permission was not found.");
+        if (string.IsNullOrWhiteSpace(change.Name) || change.Name.Trim().Length > 255)
+            return SigningAssignmentManagementResult.Failure("Permission name is required and must not exceed 255 characters.");
+        if (change.UserId.HasValue == change.ApiClientId.HasValue || change.UserId == Guid.Empty || change.ApiClientId == Guid.Empty)
+            return SigningAssignmentManagementResult.Failure("Exactly one user or API client must be assigned.");
+        if (change.UserId.HasValue && !await db.Users.AsNoTracking().AnyAsync(u => u.Id == change.UserId && (!change.Enabled || u.Enabled), ct))
+            return SigningAssignmentManagementResult.Failure("Assigned user was not found or is disabled.");
+        if (change.ApiClientId.HasValue)
         {
-            return SigningAssignmentManagementResult.Failure(AuthorizationError);
+            var client = await db.ApiClients.AsNoTracking().SingleOrDefaultAsync(c => c.Id == change.ApiClientId && (!change.Enabled || c.Enabled), ct);
+            if (client is null || (change.Enabled && client.IsExpired()))
+                return SigningAssignmentManagementResult.Failure("Assigned API client was not found, is disabled or has expired.");
         }
-
-        var isCurrentAdmin = await _db.Users.AsNoTracking().AnyAsync(
-            user => user.Id == adminUserId && user.Enabled && user.IsAdmin,
-            cancellationToken);
-
-        return isCurrentAdmin
-            ? null
-            : SigningAssignmentManagementResult.Failure(AuthorizationError);
-    }
-
-    private async Task<SigningAssignmentManagementResult?> ValidateChangeAsync(
-        SigningAssignmentChange change,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(change.Name))
-            return SigningAssignmentManagementResult.Failure("Assignment name is required.");
-
-        var hasUser = change.UserId.HasValue && change.UserId.Value != Guid.Empty;
-        var hasApiClient = change.ApiClientId.HasValue && change.ApiClientId.Value != Guid.Empty;
-        if (hasUser == hasApiClient)
+        var certificate = await db.TokenCertificates.AsNoTracking().Include(c => c.RegisteredToken)
+            .SingleOrDefaultAsync(c => c.Id == change.TokenCertificateId, ct);
+        if (certificate is null)
+            return SigningAssignmentManagementResult.Failure("Select an enrolled certificate.");
+        // Revocation remains possible even when the token/PIN/certificate is unavailable.
+        if (change.Enabled)
         {
-            return SigningAssignmentManagementResult.Failure(
-                "Exactly one user or API client must be assigned.");
+            if (!certificate.RegisteredToken.Enabled || string.IsNullOrWhiteSpace(certificate.Label) || string.IsNullOrWhiteSpace(certificate.KeyId))
+                return SigningAssignmentManagementResult.Failure("The certificate has no usable enrolled token/key identity.");
+            var eligibility = CodeSigningCertificatePolicy.Validate(certificate.Der, DateTimeOffset.UtcNow);
+            if (eligibility is not null) return SigningAssignmentManagementResult.Failure(eligibility);
+            var key = await keyVerifier.VerifyAsync(SigningPermissionDecision.ToTarget(certificate), ct);
+            if (!key.Success || key.KeyId != certificate.KeyId || key.CertificateLabel != certificate.Label)
+                return SigningAssignmentManagementResult.Failure(key.Message ?? "The matching private key could not be verified.");
         }
-
-        if (hasUser && !await _db.Users.AsNoTracking().AnyAsync(
-                user => user.Id == change.UserId!.Value,
-                cancellationToken))
+        if (await db.SigningAssignments.AsNoTracking().AnyAsync(p => p.Id != id && p.UserId == change.UserId &&
+            p.ApiClientId == change.ApiClientId && p.TokenCertificateId == certificate.Id, ct))
+            return SigningAssignmentManagementResult.Failure("This principal already has a permission for this certificate. Edit the existing permission.");
+        if (assignment is not null && assignment.Name == change.Name.Trim() && assignment.UserId == change.UserId &&
+            assignment.ApiClientId == change.ApiClientId && assignment.TokenCertificateId == certificate.Id && assignment.Enabled == change.Enabled)
+            return SigningAssignmentManagementResult.Success(assignment.Id, false);
+        var currentGuard = await sessionGuard.AuthorizeAsync("SigningPermission", requireAdmin: true, requireMfaFresh: true, ct);
+        var currentAuth = await authorizationService.GetCurrentAsync();
+        if (!currentGuard.IsAuthorized || !currentAuth.IsAdmin || !currentAuth.IsMfaAuthenticated || !currentAuth.IsMfaFresh ||
+            currentAuth.AdminUserId != auth.AdminUserId || !await db.Users.AsNoTracking().AnyAsync(u => u.Id == adminId && u.Enabled && u.IsAdmin, ct))
+            return SigningAssignmentManagementResult.Failure("Administrator authorization changed during certificate validation.");
+        assignment ??= new SigningAssignment(change.Name);
+        assignment.Configure(change.Name, change.UserId, change.ApiClientId, certificate.Id, change.Enabled);
+        if (!id.HasValue) db.SigningAssignments.Add(assignment);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
         {
-            return SigningAssignmentManagementResult.Failure("Assigned user was not found.");
+            return SigningAssignmentManagementResult.Failure("Permission update conflicted with another operation. Reload and retry.");
         }
-
-        if (hasApiClient && !await _db.ApiClients.AsNoTracking().AnyAsync(
-                client => client.Id == change.ApiClientId!.Value,
-                cancellationToken))
-        {
-            return SigningAssignmentManagementResult.Failure("Assigned API client was not found.");
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// V1 single-operational-token guard: rejects creation or update of a second
-    /// enabled signing assignment that has a certificate thumbprint configured.
-    /// </summary>
-    /// <remarks>
-    /// V2: remove single-token guard — delete this method and both call sites.
-    /// </remarks>
-    private async Task<SigningAssignmentManagementResult?> GuardSingleOperationalTokenAsync(
-        SigningAssignmentChange change,
-        Guid? existingAssignmentId,
-        CancellationToken cancellationToken)
-    {
-        // Only guard assignments that are enabled and have a certificate thumbprint.
-        if (!change.Enabled || string.IsNullOrWhiteSpace(change.CertificateThumbprint))
-            return null;
-
-        // V2: remove single-token guard — the query below rejects a second operational token.
-        var hasExisting = await _db.SigningAssignments.AsNoTracking().AnyAsync(
-            a => a.Enabled
-                && a.CertificateThumbprint != null
-                && a.CertificateThumbprint != ""
-                && (existingAssignmentId == null || a.Id != existingAssignmentId.Value),
-            cancellationToken);
-
-        return hasExisting
-            ? SigningAssignmentManagementResult.Failure(
-                "V1 supports only one operational hardware token. " +
-                "An enabled signing assignment with a certificate thumbprint already exists. " +
-                "Multi-token support will be available in V2.")
-            : null;
+        await auditService.RecordAuditAsync(new AuditRecord("SigningPermission",
+            id.HasValue ? AuditEventTypes.SigningAssignmentUpdated : AuditEventTypes.SigningAssignmentCreated,
+            AuditOutcomes.Success, AuditActorTypes.AdminUser, ActorUserId: adminId,
+            Metadata: new Dictionary<string, object?> { ["assignmentId"] = assignment.Id, ["certificateId"] = certificate.Id,
+                ["userId"] = change.UserId, ["apiClientId"] = change.ApiClientId, ["enabled"] = change.Enabled }), ct);
+        return SigningAssignmentManagementResult.Success(assignment.Id, true);
     }
 }

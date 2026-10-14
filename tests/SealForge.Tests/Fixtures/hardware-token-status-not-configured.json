@@ -7,15 +7,12 @@
   "tokenLabel": null,
   "tokenSerialNumber": null,
   "tokenCertificateThumbprints": [],
-  "tokenCertificateThumbprint": null,
-  "configuredCertificateThumbprint": null,
-  "certificateThumbprintMatches": null,
   "pinSecretFileConfigured": true,
   "pinSecretFileExists": false,
   "pinSecretFileReadable": false,
   "pinSecretFileOwnerOnly": false,
   "pinSecretFileHasContent": false,
-  "message": "PKCS#11 module path is not configured.",
+  "message": "PKCS#11 module is unavailable. No OpenSC library was found in the worker image.",
   "checkedAtUtc": "2026-08-03T12:00:00+00:00",
   "pinConfigured": false,
   "pinStorageMode": "encrypted-blob",
@@ -26,25 +23,24 @@
   },
   "timestampReachable": false,
   "timestampUrl": null,
-  "signingCertificate": null,
   "lockedInstances": [],
   "pkcs11Module": {
     "state": "NotConfigured",
     "failureCode": null,
-    "reason": "PKCS#11 module path is not configured."
+    "reason": "PKCS#11 module is unavailable. No OpenSC library was found in the worker image."
   },
   "token": {
     "state": "NotQueried",
     "label": null,
     "serialNumber": null,
-    "reason": "PKCS#11 module path is not configured."
+    "reason": "PKCS#11 module is unavailable. No OpenSC library was found in the worker image."
   },
-  "certificateThumbprintConfigured": false,
   "signingReadiness": {
     "state": "Blocked",
     "reasonCode": "TOKEN_NOT_CONFIGURED",
-    "reason": "PKCS#11 module path is not configured."
+    "reason": "PKCS#11 module is unavailable. No OpenSC library was found in the worker image."
   },
   "pkcs11ModulePath": null,
-  "pinLifecycleReason": "PIN required — re-enter."
+  "pinLifecycleReason": "PIN required \u2014 re-enter.",
+  "registeredTokenId": null
 }

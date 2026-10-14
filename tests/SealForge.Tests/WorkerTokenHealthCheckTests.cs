@@ -26,7 +26,7 @@ public sealed class WorkerTokenHealthCheckTests
                 null,
                 null,
                 "PKCS#11 module initialization failed."),
-            CertificateThumbprintConfigured = true,
+            RegisteredTokenId = Guid.NewGuid(),
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "PKCS11_MODULE_MISSING_UNLOADABLE",
@@ -53,14 +53,17 @@ public sealed class WorkerTokenHealthCheckTests
         Assert.Equal("NotQueried", token["state"]);
         Assert.Equal("PKCS#11 module initialization failed.", token["reason"]);
 
-        Assert.True((bool)result.Data["certificateThumbprintConfigured"]);
+        Assert.True((bool)result.Data["configurationComplete"]);
+        // No global certificate-selection data is synthesized from token state.
+        Assert.DoesNotContain("certificateThumbprintConfigured", result.Data.Keys);
+        Assert.DoesNotContain("certificateThumbprintMatches", result.Data.Keys);
         var readiness = Assert.IsType<Dictionary<string, object>>(result.Data["signingReadiness"]);
         Assert.Equal("Blocked", readiness["state"]);
         Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", readiness["reasonCode"]);
     }
 
     [Fact]
-    public async Task CheckHealthAsync_OldWorkerPayload_DoesNotSynthesizeStructuredData()
+    public async Task CheckHealthAsync_OldWorkerPayload_IsRejectedAsDegraded()
     {
         const string oldWorkerPayload = """
             {
@@ -105,7 +108,10 @@ public sealed class WorkerTokenHealthCheckTests
 
         var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthStatus.Healthy, result.Status);
+        // A worker payload without the current structured component state is
+        // rejected as Degraded — it is never accepted as healthy.
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("component metadata is unavailable", result.Description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("pkcs11Module", result.Data.Keys);
         Assert.DoesNotContain("token", result.Data.Keys);
         Assert.DoesNotContain("certificateThumbprintConfigured", result.Data.Keys);

@@ -17,10 +17,16 @@ public static class DbRoleBootstrapper
 
     private static readonly string[] WorkerTablePrivileges =
     [
-        "SELECT, INSERT, UPDATE, DELETE ON signing_jobs",
+        "SELECT ON signing_jobs",
+        "UPDATE (\"Status\", \"FailureReason\", \"FailureDetail\", \"ErrorCode\", \"InputArtifactReference\", \"OutputArtifactReference\", \"LeasedBy\", \"LeasedAt\", \"LeaseExpiresAt\", \"AttemptCount\", \"DownloadedAt\", \"ArtifactExpiresAt\", \"CompletedAt\") ON signing_jobs",
         "SELECT, INSERT, UPDATE, DELETE ON job_events",
         "SELECT, INSERT, UPDATE ON key_access_states",
         "SELECT ON runtime_configuration",
+        "SELECT ON registered_tokens",
+        "SELECT ON token_certificates",
+        "SELECT ON signing_permissions",
+        "SELECT (\"Id\", \"Enabled\") ON users",
+        "SELECT (\"Id\", \"Enabled\", \"ExpiresAt\", \"Scopes\") ON api_clients",
         "INSERT ON audit_events",
         "INSERT ON access_events"
     ];
@@ -46,6 +52,7 @@ public static class DbRoleBootstrapper
             $$;
             GRANT CONNECT ON DATABASE sealforge TO {WorkerRoleName};
             GRANT USAGE ON SCHEMA public TO {WorkerRoleName};
+            REVOKE ALL ON signing_jobs, users, api_clients FROM {WorkerRoleName};
             GRANT {string.Join(" TO " + WorkerRoleName + ";\n            GRANT ", WorkerTablePrivileges)} TO {WorkerRoleName};
             GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO {WorkerRoleName};
             """;

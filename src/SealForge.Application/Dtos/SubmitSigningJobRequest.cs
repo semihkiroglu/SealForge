@@ -6,4 +6,5 @@ namespace SealForge.Application.Dtos;
 /// </summary>
 public record SubmitSigningJobRequest(
     string FileName,
+    Guid AssignmentId,
     string? ClientCorrelationId = null);

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -16,7 +17,7 @@ public sealed class SealForgeNonParallelCollection { }
 public sealed class TokenSlotScannerTests
 {
     [Fact]
-    public async Task ExtraLibrariesHavePriorityAndDuplicateTokensAreHidden()
+    public async Task ConfiguredModulesHavePriorityAndDuplicateTokensAreHidden()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
@@ -37,9 +38,8 @@ public sealed class TokenSlotScannerTests
                         "SERIAL-1",
                         "Vendor",
                         preferredModule,
-                        "AA",
-                        "preferred-cert",
-                        TokenSlotStatus.Operable)),
+                        TokenSlotStatus.Operable,
+                        Certificates: [new TokenCertificateInfo("AA", "preferred-cert")])),
                 [Path.GetFullPath(secondaryModule)] = Loaded(
                     new TokenSlotInfo(
                         3,
@@ -47,31 +47,32 @@ public sealed class TokenSlotScannerTests
                         "SERIAL-1",
                         "Vendor",
                         secondaryModule,
-                        "BB",
-                        "secondary-cert",
-                        TokenSlotStatus.Operable),
+                        TokenSlotStatus.Operable,
+                        Certificates: [new TokenCertificateInfo("BB", "secondary-cert")]),
                     new TokenSlotInfo(
                         9,
                         "Second token",
                         "SERIAL-2",
                         "Vendor",
                         secondaryModule,
-                        null,
-                        null,
                         TokenSlotStatus.Operable))
             });
 
             var scanner = CreateScanner(
-                new JsignOptions { Pkcs11ExtraLibs = $"{preferredModule};{secondaryModule}" },
+                new JsignOptions(),
                 fakeChild,
-                Path.Combine(root, "opensc-default.so"));
+                Path.Combine(root, "opensc-default.so"),
+                configuredModules: [preferredModule, secondaryModule]);
 
             var response = await scanner.ScanAsync();
 
             Assert.Equal(2, response.Tokens.Count);
             var sharedToken = Assert.Single(response.Tokens, token => token.Serial == "SERIAL-1");
             Assert.Equal(Path.GetFullPath(preferredModule), sharedToken.SourceLib);
-            Assert.Equal("preferred-cert", sharedToken.CertificateLabel);
+            // The winning token carries its whole certificate inventory, not a selection.
+            var preferredCertificate = Assert.Single(sharedToken.Certificates!);
+            Assert.Equal("AA", preferredCertificate.Thumbprint);
+            Assert.Equal("preferred-cert", preferredCertificate.Label);
             Assert.Contains(response.Tokens, token => token.Serial == "SERIAL-2");
 
             Assert.Equal(3, response.LoadedLibraries.Count);
@@ -111,17 +112,17 @@ public sealed class TokenSlotScannerTests
     }
 
     [Fact]
-    public async Task RuntimeConfigurationIsUsedWhenNoEnvironmentOverrideExists()
+    public async Task RuntimeConfigurationModuleIsUsedAndLegacyEnvironmentOverrideIsIgnored()
     {
         var root = Path.Combine(Path.GetTempPath(), $"sealforge-token-slots-config-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var configuredModule = Path.Combine(root, "configured.so");
+        var legacyEnvironmentModule = Path.Combine(root, "legacy-env.so");
         await File.WriteAllTextAsync(configuredModule, "fixture");
+        await File.WriteAllTextAsync(legacyEnvironmentModule, "fixture");
 
         var previousEnvironment = Environment.GetEnvironmentVariable("PKCS11_EXTRA_LIBS");
-        var previousWorkerEnvironment = Environment.GetEnvironmentVariable("Worker__Pkcs11ExtraLibs");
-        Environment.SetEnvironmentVariable("PKCS11_EXTRA_LIBS", null);
-        Environment.SetEnvironmentVariable("Worker__Pkcs11ExtraLibs", null);
+        Environment.SetEnvironmentVariable("PKCS11_EXTRA_LIBS", legacyEnvironmentModule);
 
         try
         {
@@ -134,7 +135,7 @@ public sealed class TokenSlotScannerTests
             {
                 var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
                 db.RuntimeConfigurations.Add(new RuntimeConfiguration(
-                    "PKCS11_EXTRA_LIBS",
+                    RuntimeConfigurationDefaults.Pkcs11ModulesKey,
                     configuredModule));
                 await db.SaveChangesAsync();
             }
@@ -148,8 +149,6 @@ public sealed class TokenSlotScannerTests
                     "SERIAL-CONFIG",
                     "Vendor",
                     configuredModule,
-                    null,
-                    null,
                     TokenSlotStatus.Operable))
             });
             var scanner = new Pkcs11TokenSlotScanner(
@@ -163,11 +162,16 @@ public sealed class TokenSlotScannerTests
             Assert.Equal(Path.GetFullPath(configuredModule), response.LoadedLibraries[0].SourceLib);
             Assert.Equal(Pkcs11LibraryLoadStatus.Loaded, response.LoadedLibraries[0].Status);
             Assert.Contains(response.Tokens, token => token.Serial == "SERIAL-CONFIG");
+
+            // Runtime configuration is the only module source; the removed
+            // PKCS11_EXTRA_LIBS runtime override must never be scanned.
+            Assert.DoesNotContain(
+                response.LoadedLibraries,
+                library => library.SourceLib == Path.GetFullPath(legacyEnvironmentModule));
         }
         finally
         {
             Environment.SetEnvironmentVariable("PKCS11_EXTRA_LIBS", previousEnvironment);
-            Environment.SetEnvironmentVariable("Worker__Pkcs11ExtraLibs", previousWorkerEnvironment);
             Directory.Delete(root, recursive: true);
         }
     }
@@ -193,12 +197,11 @@ public sealed class TokenSlotScannerTests
                 new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
                 {
                     [Path.GetFullPath(modulePath)] = Loaded(
-                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, TokenSlotStatus.Operable))
                 });
 
-            var scanner = new Pkcs11TokenSlotScanner(
+            var scanner = CreateScanner(
                 new JsignOptions { PcscSocketPath = socketPath },
-                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
                 modulePath);
 
@@ -230,13 +233,12 @@ public sealed class TokenSlotScannerTests
                 new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
                 {
                     [Path.GetFullPath(modulePath)] = Loaded(
-                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, TokenSlotStatus.Operable))
                 });
             var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Reachable);
 
-            var scanner = new Pkcs11TokenSlotScanner(
+            var scanner = CreateScanner(
                 new JsignOptions { PcscSocketPath = socketPath },
-                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
                 modulePath,
                 reachabilityProbe);
@@ -270,13 +272,12 @@ public sealed class TokenSlotScannerTests
                 new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
                 {
                     [Path.GetFullPath(modulePath)] = Loaded(
-                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, TokenSlotStatus.Operable))
                 });
             var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Unknown);
 
-            var scanner = new Pkcs11TokenSlotScanner(
+            var scanner = CreateScanner(
                 new JsignOptions { PcscSocketPath = socketPath },
-                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
                 modulePath,
                 reachabilityProbe);
@@ -317,9 +318,8 @@ public sealed class TokenSlotScannerTests
                 });
             var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Reachable);
 
-            var scanner = new Pkcs11TokenSlotScanner(
+            var scanner = CreateScanner(
                 new JsignOptions { PcscSocketPath = socketPath },
-                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
                 modulePath,
                 reachabilityProbe);
@@ -353,13 +353,12 @@ public sealed class TokenSlotScannerTests
                 new Dictionary<string, Pkcs11ChildScanResponse>(StringComparer.OrdinalIgnoreCase)
                 {
                     [Path.GetFullPath(modulePath)] = Loaded(
-                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, null, null, TokenSlotStatus.Operable))
+                        new TokenSlotInfo(1, "Token", "SERIAL", "Vendor", modulePath, TokenSlotStatus.Operable))
                 });
             var reachabilityProbe = new FakePcscReachabilityProbe(PcscDiagnosticStatus.Reachable);
 
-            var scanner = new Pkcs11TokenSlotScanner(
+            var scanner = CreateScanner(
                 new JsignOptions(),
-                new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 fakeChild,
                 modulePath,
                 reachabilityProbe);
@@ -424,16 +423,14 @@ public sealed class TokenSlotScannerTests
                 [Path.GetFullPath(modulePath)] = Loaded(
                     new TokenSlotInfo(
                         1, "StaleToken", "SERIAL-STALE", "Vendor",
-                        modulePath, null, null, TokenSlotStatus.Operable))
+                        modulePath, TokenSlotStatus.Operable))
             });
 
             // Use the REAL LibPcscReachabilityProbe (no fake).
             // A stale socket (inode exists but no listener) must produce
             // ConnectionFailed, NOT Reachable.
-            var scanner = new Pkcs11TokenSlotScanner(
-                new JsignOptions { Pkcs11ExtraLibs = modulePath },
-                new ServiceCollection().BuildServiceProvider()
-                    .GetRequiredService<IServiceScopeFactory>(),
+            var scanner = CreateScanner(
+                new JsignOptions(),
                 fakeChild,
                 modulePath,
                 pcscReachabilityProbe: null); // null → uses real LibPcscReachabilityProbe
@@ -508,8 +505,6 @@ public sealed class TokenSlotScannerTests
                             "SERIAL-HANG",
                             "Fixture",
                             modulePath,
-                            null,
-                            null,
                             TokenSlotStatus.Operable))
                 });
             var scanner = CreateScanner(
@@ -566,12 +561,29 @@ public sealed class TokenSlotScannerTests
         JsignOptions options,
         IPkcs11TokenSlotChildProcess childProcess,
         string? defaultModulePath = null,
-        IPcscReachabilityProbe? pcscReachabilityProbe = null)
+        IPcscReachabilityProbe? pcscReachabilityProbe = null,
+        params string[] configuredModules)
     {
-        var services = new ServiceCollection().BuildServiceProvider();
+        // The canonical module list lives in the runtime configuration, so the
+        // scanner always needs a database-backed scope factory.
+        var services = new ServiceCollection();
+        var databaseName = $"token-slot-scanner-{Guid.NewGuid():N}";
+        services.AddDbContext<SealForgeDbContext>(builder =>
+            builder.UseInMemoryDatabase(databaseName));
+        var provider = services.BuildServiceProvider();
+        if (configuredModules.Length > 0)
+        {
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration(
+                RuntimeConfigurationDefaults.Pkcs11ModulesKey,
+                string.Join('\n', configuredModules)));
+            db.SaveChanges();
+        }
+
         return new Pkcs11TokenSlotScanner(
             options,
-            services.GetRequiredService<IServiceScopeFactory>(),
+            provider.GetRequiredService<IServiceScopeFactory>(),
             childProcess,
             defaultModulePath,
             pcscReachabilityProbe);

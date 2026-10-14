@@ -431,75 +431,83 @@ public class AuditEventSanitizeFieldsTests
 
 public class JsignCommandBuilderPinSecurityTests
 {
+    private const string GeneratedConfigPath = "/run/secrets/sealforge/generated-pkcs11.cfg";
+    private const string ValidatedAlias = "token-certificate-label";
+
     private static readonly JsignOptions DefaultOptions = new()
     {
         ExecutablePath = "/usr/local/bin/jsign",
         Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
         Pkcs11Slot = "0",
-        CertificateLabel = "sealforge-test-cert",
-        CertificateThumbprint = "ABC123DEF456",
+        Pkcs11ConfigPath = GeneratedConfigPath,
         PinSecretFilePath = "/run/secrets/token_pin",
         TimestampUrl = "http://timestamp.digicert.com"
     };
 
+    private static SealForge.Application.Dtos.SigningTarget Target => new(
+        RegisteredTokenId: Guid.NewGuid(),
+        TokenCertificateId: Guid.NewGuid(),
+        ModulePath: "/usr/lib/pkcs11/libpkcs11.so",
+        SlotId: 7,
+        TokenSerial: "TOKEN-SERIAL-1",
+        TokenManufacturer: "Vendor",
+        CertificateThumbprint: new string('A', 40),
+        CertificateFingerprint: new string('B', 64),
+        CertificateLabel: "database-copy-label",
+        KeyId: "A1B2");
+
+    private static IReadOnlyList<string> BuildArgs(JsignOptions options)
+        => new JsignCommandBuilder().BuildSignArgs("test.exe", ArtifactType.Exe, Target, ValidatedAlias, options);
+
     [Fact]
     public void BuildSignArgs_UsesFilePrefix()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("test.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs(DefaultOptions);
         Assert.Contains("--storepass", args);
-        Assert.Contains("file:", args);
+        Assert.Contains(args, argument => argument.StartsWith("file:", StringComparison.Ordinal));
     }
 
     [Fact]
     public void BuildSignArgs_NeverContainsRawPin()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("test.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs(DefaultOptions);
         Assert.DoesNotContain("123456", args);
         Assert.DoesNotContain("mypin", args);
-        var idx = args.IndexOf("--storepass", StringComparison.Ordinal);
-        if (idx >= 0)
-        {
-            var after = args[(idx + "--storepass".Length)..].Trim();
-            Assert.StartsWith("\"file:", after);
-        }
+        var storePassIndex = args.ToList().IndexOf("--storepass");
+        if (storePassIndex >= 0)
+            Assert.StartsWith("file:", args[storePassIndex + 1]);
     }
 
     [Fact]
     public void BuildSignArgs_NoPinSecretFilePath_NoStorePass()
     {
-        var builder = new JsignCommandBuilder();
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
+            Pkcs11ConfigPath = GeneratedConfigPath,
             PinSecretFilePath = null,
             TimestampUrl = "http://timestamp.digicert.com"
         };
-        var args = builder.BuildSignArgs("test.exe", ArtifactType.Exe, options);
+        var args = BuildArgs(options);
         Assert.DoesNotContain("--storepass", args);
-        Assert.DoesNotContain("file:", args);
+        Assert.DoesNotContain(args, argument => argument.StartsWith("file:", StringComparison.Ordinal));
     }
 
     [Fact]
     public void BuildSignArgs_EmptyPinSecretFilePath_NoStorePass()
     {
-        var builder = new JsignCommandBuilder();
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
+            Pkcs11ConfigPath = GeneratedConfigPath,
             PinSecretFilePath = "",
             TimestampUrl = "http://timestamp.digicert.com"
         };
-        var args = builder.BuildSignArgs("test.exe", ArtifactType.Exe, options);
+        var args = BuildArgs(options);
         Assert.DoesNotContain("--storepass", args);
     }
 
@@ -517,35 +525,32 @@ public class JsignCommandBuilderPinSecurityTests
     [Fact]
     public void BuildSignProcess_NeverContainsRawPin()
     {
-        var builder = new JsignCommandBuilder();
-        var process = builder.BuildSignProcess("test.exe", ArtifactType.Exe, DefaultOptions);
+        var process = new JsignCommandBuilder()
+            .BuildSignProcess("test.exe", ArtifactType.Exe, Target, ValidatedAlias, DefaultOptions);
 
-        Assert.DoesNotContain("123456", process.Arguments);
+        Assert.DoesNotContain("123456", process.ArgumentList);
     }
 
     [Fact]
     public void BuildSignArgs_IncludesTimestampUrl()
     {
-        var builder = new JsignCommandBuilder();
-        var args = builder.BuildSignArgs("test.exe", ArtifactType.Exe, DefaultOptions);
+        var args = BuildArgs(DefaultOptions);
         Assert.Contains("--tsaurl", args);
     }
 
     [Fact]
     public void BuildSignArgs_WithoutTimestampUrl_OmitsTsaurl()
     {
-        var builder = new JsignCommandBuilder();
         var options = new JsignOptions
         {
             ExecutablePath = "/usr/local/bin/jsign",
             Pkcs11ModulePath = "/usr/lib/pkcs11/libpkcs11.so",
             Pkcs11Slot = "0",
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "ABC123",
+            Pkcs11ConfigPath = GeneratedConfigPath,
             PinSecretFilePath = "/run/secrets/token_pin",
             TimestampUrl = null
         };
-        var args = builder.BuildSignArgs("test.exe", ArtifactType.Exe, options);
+        var args = BuildArgs(options);
         Assert.DoesNotContain("--tsaurl", args);
     }
 }
@@ -625,46 +630,6 @@ public class WorkerPinAndSecretIsolationTests
         Assert.DoesNotContain("rawpin", allProps);
         Assert.DoesNotContain("tokenpin", allProps);
         Assert.Contains("pinsecretfilepath", allProps);
-    }
-}
-
-public class SecretResultContractTests
-{
-    [Fact]
-    public void Success_HasSecret_NullMessage()
-    {
-        var r = new SecretResult(true, "my-secret", null);
-        Assert.True(r.Success);
-        Assert.Equal("my-secret", r.Secret);
-        Assert.Null(r.Message);
-    }
-
-    [Fact]
-    public void Failure_HasMessage_NullSecret()
-    {
-        var r = new SecretResult(false, null, "File not found");
-        Assert.False(r.Success);
-        Assert.Null(r.Secret);
-        Assert.Equal("File not found", r.Message);
-    }
-
-    [Fact]
-    public void Deconstructs()
-    {
-        var (success, secret, message) = new SecretResult(true, "pin123", null);
-        Assert.True(success);
-        Assert.Equal("pin123", secret);
-        Assert.Null(message);
-    }
-
-    [Fact]
-    public void EqualityCheck()
-    {
-        var r1 = new SecretResult(true, "val", null);
-        var r2 = new SecretResult(true, "val", null);
-        var r3 = new SecretResult(false, null, "err");
-        Assert.Equal(r1, r2);
-        Assert.NotEqual(r1, r3);
     }
 }
 

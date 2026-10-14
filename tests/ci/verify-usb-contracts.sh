@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-work="$(mktemp -d /tmp/sealforge-usb-contracts.XXXXXX)"
+work="$(mktemp -d ${TMPDIR:-/tmp}/sealforge-usb-contracts.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 fake_bin="$work/bin"
 no_usb="$work/no-usb"
@@ -25,11 +25,14 @@ if [[ "${1:-}" == compose ]]; then
         *" ps -q sealforge-pcscd "*) printf 'pcscd-id\n'; exit 0 ;;
         *" ps -q sealforge-worker-jsign "*) printf 'worker-id\n'; exit 0 ;;
     esac
+    if [[ "$args" == *" exec "*" postgres "* ]]; then
+        # Runtime settings live in PostgreSQL; the fixture has no configured
+        # PKCS#11 module, so the smoke test falls back to the bundled OpenSC.
+        exit 0
+    fi
     if [[ "$args" == *" exec "*" sealforge-worker-jsign "* ]]; then
         case "$args" in
             *" id -u "*) printf '1654\n'; exit 0 ;;
-            *" printenv Worker__Pkcs11ModulePath "*) exit 0 ;;
-            *" printenv PKCS11_MODULE "*) exit 0 ;;
             *" uname -m "*) printf '%s\n' "${FAKE_USB_ARCH:-x86_64}"; exit 0 ;;
             *" test -S "*) exit 0 ;;
             *" opensc-tool --list-readers "*)

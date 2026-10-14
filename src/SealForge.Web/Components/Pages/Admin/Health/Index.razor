@@ -248,13 +248,13 @@
                             <div class="sf-health-card__header">
                                 <div class="sf-health-card__title-group">
                                     <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Signing certificate</span>
+                                    <span class="sf-health-card__label">Signing certificates</span>
                                 </div>
                                 <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
                                     @GetStatusLabel(TokenEntry)
                                 </MudChip>
                             </div>
-                            <span class="sf-health-card__value">@GetSigningCertValue()</span>
+                            <span class="sf-health-card__value">Per permission</span>
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
                                 @GetDescription(TokenEntry)
                             </MudText>
@@ -1044,27 +1044,15 @@
 
     private string GetTokenValue()
     {
-        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
-        // An unconfigured token (no signing certificate selected in the wizard)
-        // must never be reported from the hardware scan — the wizard selection
-        // is the source of truth for what counts as "configured". A broken
-        // module is separate (Status=Unavailable) and still surfaces below.
-        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
-            return "Not configured";
-
         var moduleState = GetDataString(GetNestedData(TokenEntry, "pkcs11Module"), "state");
-        switch (moduleState)
+        return moduleState switch
         {
-            case nameof(Pkcs11ModuleState.NotConfigured):
-                return "Not configured";
-            case nameof(Pkcs11ModuleState.Missing):
-            case nameof(Pkcs11ModuleState.PresentButNotLoadable):
-                return "Module missing/not loadable";
-            case nameof(Pkcs11ModuleState.Loaded):
-                return GetStructuredTokenValue() ?? GetLegacyTokenValue();
-        }
-
-        return GetLegacyTokenValue();
+            nameof(Pkcs11ModuleState.NotConfigured) => "Not configured",
+            nameof(Pkcs11ModuleState.Missing) or nameof(Pkcs11ModuleState.PresentButNotLoadable)
+                => "Module missing/not loadable",
+            nameof(Pkcs11ModuleState.Loaded) => GetStructuredTokenValue() ?? "Unavailable",
+            _ => "Unavailable"
+        };
     }
 
     private string? GetStructuredTokenValue()
@@ -1081,21 +1069,6 @@
         };
     }
 
-    private string GetLegacyTokenValue()
-    {
-        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
-        if (string.IsNullOrWhiteSpace(tokenStatus) || tokenStatus == "Unavailable")
-            return "Unavailable";
-
-        return tokenStatus switch
-        {
-            "Detected" => "Detected",
-            "NotDetected" => "Not detected",
-            "NotConfigured" => "Not configured",
-            _ => "Unavailable"
-        };
-    }
-
     private int GetLockedCount()
     {
         var reportedCount = (int?)GetDataLong(TokenEntry, "lockedInstanceCount") ?? 0;
@@ -1109,33 +1082,6 @@
             return "Ready";
         if (state == nameof(SigningReadinessState.Blocked))
             return "Blocked";
-
-        var legacyStatus = GetDataString(TokenEntry, "tokenStatus");
-        return legacyStatus == nameof(HardwareTokenStatus.Detected) &&
-               GetStatus(TokenEntry) == HealthStatus.Healthy
-            ? "Ready"
-            : string.IsNullOrWhiteSpace(legacyStatus) ? "Not observed" : "Blocked";
-    }
-
-
-    private string GetCertificateThumbprintConfigurationValue()
-    {
-        var configured = GetDataBoolean(TokenEntry?.Data, "certificateThumbprintConfigured");
-        if (configured.HasValue)
-            return configured.Value ? "Configured" : "Not configured";
-
-        var legacyThumbprint = GetOptionalDataString(TokenEntry?.Data, "configuredCertificateThumbprint");
-        if (legacyThumbprint is not null)
-            return "Configured";
-
-        var legacyConfigurationComplete = GetDataBoolean(TokenEntry?.Data, "configurationComplete");
-        if (legacyConfigurationComplete == true)
-            return "Configured";
-        if (legacyConfigurationComplete == false &&
-            GetDataBoolean(TokenEntry?.Data, "moduleConfigured") == true)
-        {
-            return "Not configured";
-        }
 
         return "Not observed";
     }
@@ -1158,8 +1104,7 @@
             return "Configured";
         }
 
-        var legacyPinConfigured = GetDataBoolean(TokenEntry?.Data, "pinConfigured");
-        return legacyPinConfigured switch
+        return GetDataBoolean(TokenEntry?.Data, "pinConfigured") switch
         {
             true => "Configured",
             false => "Not configured",
@@ -1255,35 +1200,6 @@
         }
 
         return timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
-    }
-
-    private string GetSigningCertValue()
-    {
-        // Unconfigured signing certificate: never surface the scanned token's
-        // certificate — the wizard selection is the source of truth.
-        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
-        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
-            return "Not configured";
-
-        var valid = GetDataBoolean(TokenEntry?.Data, "signingCertificateValid");
-        var days = (int?)GetDataLong(TokenEntry, "signingCertificateDaysRemaining");
-
-        if (valid is null)
-            return "Not observed";
-
-        if (valid == false && days <= 0)
-            return "Expired";
-
-        if (valid == false)
-            return "Invalid";
-
-        if (days <= 30 && days > 0)
-            return $"Expiring soon";
-
-        if (days > 0)
-            return $"Valid · {days} days";
-
-        return "Valid";
     }
 
     private string GetTsaValue()
@@ -1455,7 +1371,7 @@
                 "Token", "token", TokenEntry,
                 new List<DetailItem>
                 {
-                    new("Configuration", "Not configured — select a signing certificate in the token wizard.")
+                    new("Configuration", "Not registered — enroll a physical token in the token wizard.")
                 });
             return;
         }
@@ -1482,7 +1398,7 @@
             details.Add(new("Token serial", tokenSerialNumber));
         }
 
-        details.Add(new("Certificate thumbprint configuration", GetCertificateThumbprintConfigurationValue()));
+        details.Add(new("Certificate selection", "Explicit signing permission"));
         details.Add(new("PIN secret", GetPinSecretValue()));
         details.Add(new("Timestamp URL", GetDataString(TokenEntry, "timestampUrl")));
         details.Add(new("Locked key access", GetLockedKeyAccessValue(lockedInstances)));
@@ -1503,36 +1419,13 @@
 
     private async Task OpenSigningCertDialogAsync()
     {
-        var tokenStatus = GetDataString(TokenEntry, "tokenStatus");
-        if (string.Equals(tokenStatus, nameof(HardwareTokenStatus.NotConfigured), StringComparison.Ordinal))
-        {
-            await ShowCardDetailsDialogAsync(
-                "Signing certificate", "signing-cert", TokenEntry,
-                new List<DetailItem>
-                {
-                    new("Configuration", "Not configured — select a signing certificate in the token wizard.")
-                });
-            return;
-        }
-
         var details = new List<DetailItem>
         {
-            new("Valid until",
-                FormatTimestamp(GetDataString(TokenEntry, "signingCertificateNotAfter"))),
-            new("Days remaining",
-                GetDataString(TokenEntry, "signingCertificateDaysRemaining") != "—"
-                    ? GetDataString(TokenEntry, "signingCertificateDaysRemaining")
-                    : "—"),
-            new("Thumbprint match",
-                GetDataString(TokenEntry, "signingCertificateThumbprintMatch") switch
-                {
-                    "True" => "Yes",
-                    "False" => "No",
-                    _ => "Not observed"
-                })
+            new("Certificate inventory", "Managed on the Tokens page"),
+            new("Selection", "Explicit signing permission; no default certificate"),
+            new("Validation", "Code-signing eligibility, validity, and private-key match are checked per certificate"),
         };
-
-        await ShowCardDetailsDialogAsync("Signing certificate", "signing-cert", TokenEntry, details);
+        await ShowCardDetailsDialogAsync("Signing certificates", "signing-cert", TokenEntry, details);
     }
 
     private async Task OpenTsaDialogAsync()

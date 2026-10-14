@@ -1,120 +1,130 @@
-# SealForge Testing
+# SealForge test doğrulaması
 
-## Full Verification
+## Tam doğrulama
 
-Full verification validates all database, integration, API, and audit behavior against
-a real PostgreSQL database. It is the **only release-grade validation**.
+Tam doğrulama; veritabanı, entegrasyon, API ve audit davranışının tamamını gerçek
+bir PostgreSQL veritabanına karşı doğrular. **Tek release-derecesinde doğrulama
+budur.**
 
 ```bash
-# Prerequisites: Docker (for PostgreSQL Testcontainers)
+# Ön koşul: Docker (PostgreSQL Testcontainers için)
 dotnet restore
 dotnet build
 dotnet test
 ```
 
-**Docker is required for full verification.** PostgreSQL Testcontainers start a
-`postgres:16-alpine` container per test collection.
+**Tam doğrulama için Docker zorunludur.** PostgreSQL Testcontainers, test
+koleksiyonu başına bir `postgres:16-alpine` container'ı başlatır.
 
-Without Docker, the PostgreSQL-backed tests fail. This is intentional — full
-verification without Docker is NOT VALID and must not be silently treated as
-success.
+Docker yokken PostgreSQL'e dayanan testler başarısız olur. Bu bilinçlidir —
+Docker'sız bir "tam doğrulama" GEÇERSİZ sayılır ve sessizce başarı olarak kabul
+edilmez.
 
-## Docker Availability Policy
+## Docker kullanılabilirliği politikası
 
-| Docker available | Meaning |
-|-----------------|---------|
-| Yes | Full verification can run. All ~1430 tests pass (1428 on main, 1430 with the wizard UI tests). |
-| No | Full verification is NOT VERIFIED. Developers may run unit-only subsets, but this is not release-grade. |
+| Docker | Anlamı |
+|---------|---------|
+| Var | Tam doğrulama çalıştırılabilir; PostgreSQL'e dayanan testler dahil bütün suite geçmelidir. |
+| Yok | Tam doğrulama DOĞRULANMADI. Geliştirici yalnız birim alt kümelerini çalıştırabilir; bu release-derecesinde değildir. |
 
-CI is not required for local full verification — local Docker is sufficient.
-Testcontainers reuse the local Docker daemon; no remote runner is needed during
-local development.
+Lokal tam doğrulama için CI gerekmez — lokal Docker yeterlidir. Testcontainers
+lokal Docker daemon'ını kullanır; lokal geliştirmede uzak runner gerekmez.
 
-## Unit-Only Runs
+## Yalnız birim çalıştırmaları
 
-Developers may run explicit test subsets without Docker for rapid iteration.
-These runs are convenience shortcuts only — **not release validation**.
+Geliştiriciler hızlı iterasyon için Docker'sız açık test alt kümelerini
+çalıştırabilir. Bu çalıştırmalar yalnız kolaylık kısayoludur — **release
+doğrulaması değildir**.
 
 ```bash
-# Skip container-backed tests (requires trait/category — not yet implemented)
+# Container'a dayanan testleri atla (trait/category gerektirir — henüz uygulanmadı)
 dotnet test --filter "Category!=RequiresDocker"
 ```
 
-> Unit-only runs are supported but do not exercise PostgreSQL behavior,
-> migration compatibility, audit/access event persistence, or
-> integration-test API flows. Full verification requires Docker.
+> Yalnız birim çalıştırmaları desteklenir; ancak PostgreSQL davranışını,
+> migration uyumluluğunu, audit/access event kalıcılığını veya entegrasyon
+> testi API akışlarını kapsamaz. Tam doğrulama Docker gerektirir.
 
-## Database Fixtures
+## Veritabanı fixture'ları
 
-| Fixture | Backend | Requires Docker | Tests |
-|---------|---------|----------------|-------|
-| PostgreSQL Testcontainers | postgres:16-alpine | Yes | PostgreSqlPersistenceTests (6), ApiIntegrationTests (27) |
-| EF Core InMemory | In-memory | No | Domain/unit tests |
+| Fixture | Arka uç | Docker gerekir | Kapsam |
+|---------|---------|----------------|--------|
+| PostgreSQL Testcontainers | postgres:16-alpine | Evet | PostgreSQL kalıcılık testleri ve API entegrasyon testleri |
+| EF Core InMemory | Bellek içi | Hayır | Domain/birim testleri |
 
-**SQLite is no longer used** as a test fixture. It was removed in `bridge2/021`.
-All DB-behavior tests (audit persistence, signing job state, API key
-persistence, artifact retention, password reset codes, access events) run
-against PostgreSQL.
+**SQLite artık test fixture'ı olarak kullanılmaz.** `bridge2/021` ile
+kaldırılmıştır. Bütün DB davranış testleri (audit kalıcılığı, signing job
+durumu, API key kalıcılığı, artifact retention, password reset kodları, access
+event'leri) PostgreSQL'e karşı çalışır.
 
-## Test Project Structure
+## Test projesi yapısı
 
 ```
 tests/SealForge.Tests/
-├── ApiIntegrationTests.cs          # REST API integration (PostgreSQL req.)
-├── PostgreSqlPersistenceTests.cs   # Entity persistence (PostgreSQL req.)
-├── PostgreSqlFixture.cs            # Shared container fixture
-├── SecurityAuthTests.cs            # Auth/MFA/audit tests
-├── AsyncJobApiAndOrchestrationTests.cs  # Job queue/retention tests
-├── HealthEndpointIntegrationTests.cs    # GET /health (stubbed deps)
-├── AdminManagementTests.cs             # User/signing domain + auth
-├── AdminRateLimitEndpointsTests.cs     # Admin rate-limit endpoints
-├── InitialSetupRestoreEndpointTests.cs # Setup restore endpoint
-├── DeploymentAndDocsTests.cs           # Compose, CI, and doc integrity
-├── WorkerRegistrationAndJsignSafeguardsTests.cs  # Worker safeguards
+├── ApiIntegrationTests.cs          # REST API entegrasyonu (PostgreSQL gerekir)
+├── PostgreSqlPersistenceTests.cs   # Entity kalıcılığı (PostgreSQL gerekir)
+├── PostgreSqlFixture.cs            # Paylaşılan container fixture'ı
+├── SecurityAuthTests.cs            # Auth/MFA/audit testleri
+├── AsyncJobApiAndOrchestrationTests.cs  # Job kuyruğu/retention testleri
+├── HealthEndpointIntegrationTests.cs    # GET /health (stub bağımlılıklar)
+├── AdminManagementTests.cs             # Kullanıcı/signing domain + auth
+├── AdminRateLimitEndpointsTests.cs     # Admin rate-limit uçları
+├── InitialSetupRestoreEndpointTests.cs # Setup restore ucu
+├── DeploymentAndDocsTests.cs           # Compose, CI ve doküman bütünlüğü
+├── WorkerRegistrationAndJsignSafeguardsTests.cs  # Worker güvenlik kontrolleri
 └── ...
 ```
 
-## Expected Warnings
+Test sayıları ve toplam süre bu dokümanda sabitlenmez; güncel sonuçlar her
+doğrulama çalıştırmasının kendi çıktısından ve teslim raporundan okunur.
 
-The baseline warning count is **zero** — a clean build must report `0 Warning(s)`.
+## Beklenen uyarılar
 
-| Warning | Status | Resolution |
+Temel çizgi hedefi **sıfır uyarıdır** — temiz bir build `0 Warning(s)`
+raporlamalıdır. Yeni uyarı eklemek doğrulamayı kirletir ve giderilmelidir.
+
+| Uyarı | Durum | Çözüm |
 |---------|--------|-----------|
-| NU1903 (SQLitePCLRaw 2.1.11) | Removed in bridge2/021 | SQLite package removed |
-| CS0105 (duplicate using) | Fixed | Duplicate `using` removed |
-| CS8794 (always-match pattern) | Fixed | Pattern fixed in `SoftHsmSigningToolTests` |
+| NU1903 (SQLitePCLRaw 2.1.11) | bridge2/021 ile kaldırıldı | SQLite paketi kaldırıldı |
+| CS0105 (yinelenen using) | Düzeltildi | Yinelenen `using` kaldırıldı |
+| CS8794 (always-match pattern) | Düzeltildi | Pattern `SoftHsmSigningToolTests` içinde düzeltildi |
 
-Currently: **0 warnings, 0 errors** on clean build.
+## Üretilen çıktı dizinleri
 
-## Generated Output Directories
+`graphify-out/` ve `src/graphify-out/`, üretilen kod-analizi çıktı
+dizinleridir. `.graphifyignore` ile doğrulama dışında tutulur; test veya CI
+hatlarında alarm nedeni sayılmaz.
 
-`graphify-out/` and `src/graphify-out/` are generated code-analysis output
-directories. They are excluded from validation via `.graphifyignore` and must
-not be treated as alarming by test or CI pipelines.
+## Docker Hub imaj yayını
 
-## Docker Hub image publication
+Docker Hub yayını bilinçli olarak **çevrimdışı ve operatör kontrollüdür**.
+`.github/workflows/docker-hub-publish.yml` yalnız secret'sız bir bildirim
+workflow'udur: tag tetikleyicisi, dispatch girdisi, registry login'i ve
+imaj build/push adımı yoktur. Tam test workflow'u push olaylarını yalnız
+`main` dalında kabul eder; bu nedenle tag push'ları bu workflow ref'ini
+seçemez. Böylece tag ile kontrol edilebilen bir workflow ref'i ya da shell
+girdisi registry kimlik bilgilerine ulaşamaz.
 
-Docker Hub publication is intentionally **offline and operator-controlled**.
-`.github/workflows/docker-hub-publish.yml` is a secret-free notice workflow
-only: it has no tag trigger, no dispatch inputs, no registry login, and no image
-build/push step. The full test workflow accepts push events only on `main`, so
-tag pushes cannot select its workflow ref. This prevents a tag-controlled
-workflow ref or shell input from reaching registry credentials.
+Operatör, imajları lokal doğrulamadan sonra ayrı kontrol edilen bir makinede
+build edip push eder, tam imaj index digest'lerini ve platform kümesini
+korumalı release register'ına kaydeder ve production Compose öncesi
+`deploy/scripts/verify-production-images.sh` çalıştırır. Mevcut register
+yalnızca linux/arm64 destekler. GitHub Actions faturalandırma veya kota durumu
+lokal doğrulama kanıtı sayılmaz; operatör servisi eski durumuna getirene kadar
+uzak çalıştırma hataları dürüstçe raporlanır.
 
-The operator builds and pushes images from a separately controlled machine after
-local verification, records the exact image index digests and platform set in
-the protected release register, and runs
-`deploy/scripts/verify-production-images.sh` before production Compose. The
-the current register supports linux/arm64 only. GitHub Actions billing or
-quota status is not treated as local verification evidence; remote run
-failures must be reported honestly until the operator restores the service.
+## CI durumu
 
-## CI Status
+Tam test doğrulaması `.github/workflows/test.yml` üzerinden çalışır:
 
-Full test validation runs via `.github/workflows/test.yml`:
-- **Name:** `Test (full Docker-backed validation)` — use this as a required
-  status check in branch protection rules.
-- **Triggers:** `push` on `main` only, `pull_request`, and `workflow_call`.
+- **Ad:** `Test (full Docker-backed validation)` — branch protection
+  kurallarında zorunlu status check olarak bunu kullanın.
+- **Tetikleyiciler:** `push` yalnız `main` dalında, `pull_request` ve
+  `workflow_call`.
 
-The image publication notice workflow is not a release gate and does not receive
-Docker Hub secrets.
+Bu doküman generic CI mimarisini anlatır. Bu çalışmanın commit'leri `[skip ci]`
+taşır ve burada hiçbir çalıştırma için "CI geçti" iddiası yapılmaz; sonuçlar
+yalnız gerçekten çalıştırılan yerel doğrulamadan raporlanır.
+
+İmaj yayın bildirim workflow'u bir release gate değildir ve Docker Hub
+secret'ları almaz.

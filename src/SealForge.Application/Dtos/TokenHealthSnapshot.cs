@@ -12,7 +12,6 @@ public sealed record TokenHealthSnapshot(
     bool PinSecretFileReadable,
     bool PinSecretFileOwnerOnly,
     bool PinSecretFileHasContent,
-    bool? CertificateThumbprintMatches,
     int SoftLockedKeyCount,
     bool EndpointReachable,
     string? UnreachableMessage,
@@ -21,14 +20,14 @@ public sealed record TokenHealthSnapshot(
     bool JsignAvailable = false,
     bool VerificationAvailable = false,
     bool TimestampReachable = false,
-    // Structured contract is nullable so a new Web can safely read an old Worker.
+    // Missing current component metadata is treated as unavailable.
     Pkcs11ModuleStatus? Pkcs11Module = null,
     HardwareTokenDetails? Token = null,
-    bool? CertificateThumbprintConfigured = null,
     SigningReadinessStatus? SigningReadiness = null,
     string? PinStorageMode = null,
     bool EncryptedPinBlobPresent = false,
     bool PinZeroized = false,
     bool SwapActive = false,
     bool PinPersistenceEnabled = false,
-    string? PinLifecycleReason = null);
+    string? PinLifecycleReason = null,
+    bool TokenRegistered = false);
