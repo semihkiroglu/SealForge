@@ -19,10 +19,10 @@
                   Margin="Margin.Dense" Class="mb-4 font-monospace" />
 
     <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
-               OnClick="OnCopyRecoveryCodes" Class="mb-4" FullWidth="true">
+               OnClick="OnCopyRecoveryCodes" Disabled="@IsVerifying" Class="mb-4" FullWidth="true">
         Copy Recovery Codes
     </MudButton>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnProceed" FullWidth="true">
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OnProceed" Disabled="@IsVerifying" FullWidth="true">
         @ContinueButtonText
     </MudButton>
 }
@@ -44,7 +44,7 @@ else
             <img src="data:image/png;base64,@QrCodeBase64" alt="TOTP QR Code"
                  style="width: 200px; height: 200px; image-rendering: pixelated;" />
         </div>
-        <MudLink OnClick="ToggleSecret" Typo="Typo.body2" Underline="Underline.None"
+        <MudLink OnClick="ToggleSecret" Disabled="@IsVerifying" Typo="Typo.body2" Underline="Underline.None"
                  Class="d-block text-center mb-4">
             Can't scan the QR code? Enter the secret key manually
         </MudLink>
@@ -56,10 +56,10 @@ else
             <MudText Class="font-monospace user-select-all">@Secret</MudText>
         </MudPaper>
         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Secondary"
-                   OnClick="OnCopySecret" Class="mb-4">
+                   OnClick="OnCopySecret" Disabled="@IsVerifying" Class="mb-4">
             Copy Secret
         </MudButton>
-        <MudLink OnClick="ToggleSecret" Typo="Typo.body2" Underline="Underline.None"
+        <MudLink OnClick="ToggleSecret" Disabled="@IsVerifying" Typo="Typo.body2" Underline="Underline.None"
                  Class="d-block mb-4">
             Back to QR code
         </MudLink>
@@ -85,7 +85,7 @@ else
         </MudButton>
         @if (OnStartOver.HasDelegate)
         {
-            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="OnStartOver" FullWidth="true">
+            <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="OnStartOver" Disabled="@IsVerifying" FullWidth="true">
                 Start Over
             </MudButton>
         }
@@ -113,6 +113,9 @@ else
 
     private void ToggleSecret()
     {
+        if (IsVerifying)
+            return;
+
         showSecret = !showSecret;
     }
 

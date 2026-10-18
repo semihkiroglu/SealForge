@@ -8,6 +8,10 @@
 
 <MudDialog Class="sf-dialog-session">
     <DialogContent>
+        @if (_errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@_errorMessage</MudAlert>
+        }
         <div class="sf-dialog-session__body">
             <MudIcon Icon="@Icons.Material.Outlined.LockClock"
                      Size="Size.Large"
@@ -25,12 +29,14 @@
         <MudButton Variant="Variant.Outlined"
                    Color="Color.Default"
                    OnClick="OnDismissAsync"
+                   Disabled="@_actionInProgress"
                    Class="sf-dialog-session__btn">
             Dismiss
         </MudButton>
         <MudButton Variant="Variant.Filled"
                    Color="Color.Error"
                    OnClick="OnSignOutNowAsync"
+                   Disabled="@_actionInProgress"
                    Class="sf-dialog-session__btn">
             Sign out now
         </MudButton>
@@ -53,6 +59,8 @@
     private Timer? _timer;
     private double _remaining;
     private bool _disposed;
+    private bool _actionInProgress;
+    private string? _errorMessage;
 
     protected override void OnInitialized()
     {
@@ -79,20 +87,29 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task OnSignOutNowAsync()
+    private Task OnSignOutNowAsync() => CompleteActionAsync(OnSignOut);
+
+    private Task OnDismissAsync() => CompleteActionAsync(OnDismiss);
+
+    private async Task CompleteActionAsync(Func<Task>? action)
     {
-        if (OnSignOut is not null)
-            await OnSignOut.Invoke();
+        if (_disposed || _actionInProgress)
+            return;
 
-        MudDialog.Close(DialogResult.Ok(false));
-    }
+        _actionInProgress = true;
+        _errorMessage = null;
+        try
+        {
+            if (action is not null)
+                await action.Invoke();
 
-    private async Task OnDismissAsync()
-    {
-        if (OnDismiss is not null)
-            await OnDismiss.Invoke();
-
-        MudDialog.Close(DialogResult.Ok(false));
+            MudDialog.Close(DialogResult.Ok(false));
+        }
+        catch
+        {
+            _actionInProgress = false;
+            _errorMessage = "Unable to complete the session action. Please try again.";
+        }
     }
 
     private async Task DisposeTimerAsync()

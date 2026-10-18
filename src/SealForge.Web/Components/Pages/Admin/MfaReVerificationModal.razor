@@ -71,6 +71,7 @@
     private string _code = string.Empty;
     private bool _wasVisible;
     private bool IsVerifying;
+    private bool _navigationPending;
     private int AttemptCount;
     private string? ErrorMessage;
 
@@ -100,7 +101,7 @@
 
     private async Task VerifyAsync()
     {
-        if (IsVerifying || Code.Length != 6)
+        if (!Visible || IsVerifying || Code.Length != 6)
         {
             return;
         }
@@ -123,6 +124,7 @@
             if (response.Terminated)
             {
                 Navigation.NavigateTo("/login?error=session-terminated", forceLoad: true);
+                _navigationPending = true;
                 return;
             }
 
@@ -136,13 +138,13 @@
         }
         finally
         {
-            IsVerifying = false;
+            IsVerifying = _navigationPending;
         }
     }
 
     private async Task CancelAsync()
     {
-        if (IsVerifying)
+        if (!Visible || IsVerifying)
         {
             return;
         }
@@ -175,5 +177,6 @@
         AttemptCount = 0;
         ErrorMessage = null;
         IsVerifying = false;
+        _navigationPending = false;
     }
 }

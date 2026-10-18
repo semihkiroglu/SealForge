@@ -138,7 +138,7 @@ else
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty to allow all IPs.</MudText>
             </div>
             <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
-                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog">Cancel</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog" Disabled="@isCreating">Cancel</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CreateClient" Disabled="@isCreating">
                     @(isCreating ? "Creating..." : "Create")
                 </MudButton>
@@ -155,7 +155,8 @@ else
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">API Client — @_selectedClient.Name</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               OnClick="@CloseManageDialog" aria-label="Close API client details" />
+                               OnClick="@CloseManageDialog" aria-label="Close API client details"
+                               Disabled="@_manageActionBusy" />
             </div>
 
             @* Actions taken inside this modal report here, not on the page behind it. *@
@@ -199,11 +200,13 @@ else
                 <MudButton Variant="Variant.Outlined"
                            Color="@(_selectedClient.Enabled ? Color.Error : Color.Success)"
                            StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                           Disabled="@_manageActionBusy"
                            OnClick="@(() => ToggleEnable(_selectedClient.Id, !_selectedClient.Enabled))">
                     @(_selectedClient.Enabled ? "Disable API Client" : "Enable API Client")
                 </MudButton>
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.Refresh"
+                           Disabled="@_manageActionBusy"
                            OnClick="@(() => RotateKey(_selectedClient.Id, _selectedClient.Name))">
                     Rotate Key
                 </MudButton>
@@ -268,6 +271,7 @@ else
 
     // Manage dialog state
     private bool showManageDialog;
+    private bool _manageActionBusy;
     private ApiClient? _selectedClient;
 
     // Key display dialog state
@@ -330,6 +334,9 @@ else
 
     private async Task OpenManageDialog(ApiClient row)
     {
+        if (_manageActionBusy || showKeyDialog)
+            return;
+
         StatusMessage = null;
         _selectedClient = await Db.ApiClients
             .AsNoTracking()
@@ -347,6 +354,10 @@ else
 
     private void CloseManageDialog()
     {
+        // Source callbacks queued behind a busy action or the one-time key dialog must not close it.
+        if (_manageActionBusy || showKeyDialog)
+            return;
+
         showManageDialog = false;
         _selectedClient = null;
     }
@@ -355,6 +366,9 @@ else
 
     private void OpenCreateDialog()
     {
+        if (isCreating || showKeyDialog)
+            return;
+
         StatusMessage = null;
         createName = string.Empty;
         createScopes = new HashSet<ApiScope>();
@@ -365,29 +379,47 @@ else
 
     private void CloseCreateDialog()
     {
+        // Closing must not clear an in-flight create lock (a queued close can arrive mid-request).
+        if (isCreating)
+            return;
+
         showCreateDialog = false;
-        isCreating = false;
     }
 
     private async Task CreateClient()
     {
-        StatusMessage = null;
-
-        if (string.IsNullOrWhiteSpace(createName))
-        {
-            StatusMessage = "Name is required.";
-            StatusMessageIsError = true;
+        if (isCreating || !showCreateDialog)
             return;
-        }
 
-        if (!await EnsureFreshMfaAsync(
-                CreateClientCore,
-                "creating this API client"))
+        isCreating = true;
+        var keepLocked = false;
+        try
         {
-            return;
-        }
+            StatusMessage = null;
 
-        await CreateClientCore();
+            if (string.IsNullOrWhiteSpace(createName))
+            {
+                StatusMessage = "Name is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            if (!await EnsureFreshMfaAsync(
+                    CreateClientCore,
+                    "creating this API client"))
+            {
+                // The MFA modal now owns the lock; its cancel handler releases it.
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await CreateClientCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                isCreating = false;
+        }
     }
 
     private async Task CreateClientCore()
@@ -445,19 +477,34 @@ else
 
     private async Task ToggleEnable(Guid clientId, bool enable)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => ToggleEnableCore(clientId, enable),
-                enable ? "enabling this API client" : "disabling this API client"))
-        {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient?.Id != clientId)
             return;
-        }
 
-        await ToggleEnableCore(clientId, enable);
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(
+                    () => ToggleEnableCore(clientId, enable),
+                    enable ? "enabling this API client" : "disabling this API client"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await ToggleEnableCore(clientId, enable);
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
     }
 
     private async Task ToggleEnableCore(Guid clientId, bool enable)
     {
         StatusMessage = null;
+        _manageActionBusy = true;
 
         try
         {
@@ -488,25 +535,44 @@ else
             StatusMessage = $"Operation failed: {ex.Message}";
             StatusMessageIsError = true;
         }
+        finally
+        {
+            _manageActionBusy = false;
+        }
     }
 
     // ── Rotate Key ──────────────────────────────────────────────
 
     private async Task RotateKey(Guid clientId, string clientName)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => RotateKeyCore(clientId, clientName),
-                "rotating this API client key"))
-        {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient?.Id != clientId)
             return;
-        }
 
-        await RotateKeyCore(clientId, clientName);
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(
+                    () => RotateKeyCore(clientId, clientName),
+                    "rotating this API client key"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await RotateKeyCore(clientId, clientName);
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
     }
 
     private async Task RotateKeyCore(Guid clientId, string clientName)
     {
         StatusMessage = null;
+        _manageActionBusy = true;
 
         try
         {
@@ -535,6 +601,10 @@ else
         {
             StatusMessage = $"Failed to rotate key: {ex.Message}";
             StatusMessageIsError = true;
+        }
+        finally
+        {
+            _manageActionBusy = false;
         }
     }
 
@@ -597,8 +667,14 @@ else
 
     private Task HandleMfaCancelled()
     {
+        if (_pendingMfaAction is null)
+            return Task.CompletedTask;
+
         _pendingMfaAction = null;
         _mfaActionDescription = "this action";
+        // The source action kept its lock while the modal was open; cancelling is a failure path.
+        isCreating = false;
+        _manageActionBusy = false;
         return Task.CompletedTask;
     }
 

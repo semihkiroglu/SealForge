@@ -86,7 +86,8 @@
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseDialog"
                                aria-label="Close signing permission dialog"
-                               data-testid="signing-permission-dialog-close" />
+                               data-testid="signing-permission-dialog-close"
+                               Disabled="@_saving" />
             </div>
 
             @* Actions taken inside this modal report here, not on the page behind it. *@
@@ -141,8 +142,8 @@
             </MudGrid>
 
             <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
-                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" data-testid="signing-permission-cancel">Cancel</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" data-testid="signing-permission-save">
+                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" data-testid="signing-permission-cancel" Disabled="@_saving">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" data-testid="signing-permission-save" Disabled="@_saving">
                     @(editingAssignmentId.HasValue ? "Save Changes" : "Create Permission")
                 </MudButton>
             </div>
@@ -226,6 +227,7 @@ else
     private string _mfaActionDescription = "this action";
     private Func<Task>? _pendingMfaAction;
     private bool _showPermissionDialog;
+    private bool _saving;
 
     // Filter state
     private bool _showFilters;
@@ -333,6 +335,9 @@ else
 
     private void OpenCreateDialog()
     {
+        if (_saving)
+            return;
+
         StatusMessage = null;
         editingAssignmentId = null;
         ClearForm();
@@ -341,6 +346,9 @@ else
 
     private void OpenEditDialog(SigningAssignment assignment)
     {
+        if (_saving)
+            return;
+
         StatusMessage = null;
         editingAssignmentId = assignment.Id;
         formName = assignment.Name;
@@ -354,6 +362,10 @@ else
 
     private void CloseDialog()
     {
+        // Closing must not hide the source view while the save is still in flight.
+        if (_saving)
+            return;
+
         _showPermissionDialog = false;
         editingAssignmentId = null;
         ClearForm();
@@ -371,71 +383,94 @@ else
 
     private async Task SaveAssignment()
     {
-        if (!await EnsureFreshMfaAsync(
-                SaveAssignmentCore,
-                editingAssignmentId.HasValue ? "updating this signing permission" : "creating this signing permission"))
-        {
+        if (_saving || !_showPermissionDialog)
             return;
-        }
 
-        await SaveAssignmentCore();
+        _saving = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(
+                    SaveAssignmentCore,
+                    editingAssignmentId.HasValue ? "updating this signing permission" : "creating this signing permission"))
+            {
+                // The MFA modal now owns the lock; its cancel handler releases it.
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await SaveAssignmentCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                _saving = false;
+        }
     }
 
     private async Task SaveAssignmentCore()
     {
         StatusMessage = null;
+        _saving = true;
 
-        if (string.IsNullOrWhiteSpace(formName))
+        try
         {
-            StatusMessage = "Permission name is required.";
-            StatusMessageIsError = true;
-            return;
-        }
-
-        Guid? userId = principalKind == PermissionPrincipalKind.User && Guid.TryParse(formUserId, out var uid) && uid != Guid.Empty ? uid : null;
-        Guid? apiClientId = principalKind == PermissionPrincipalKind.ApiClient && Guid.TryParse(formApiClientId, out var cid) && cid != Guid.Empty ? cid : null;
-
-        var change = new SigningAssignmentChange(
-            formName.Trim(),
-            userId,
-            apiClientId,
-            formCertificateId ?? Guid.Empty,
-            formEnabled);
-
-        if (editingAssignmentId.HasValue)
-        {
-            var result = await AssignmentManagement.UpdateAsync(editingAssignmentId.Value, change);
-            if (result.Succeeded)
+            if (string.IsNullOrWhiteSpace(formName))
             {
-                StatusMessage = result.Changed ? "Permission updated successfully." : "No changes detected.";
-                StatusMessageIsError = false;
-                editingAssignmentId = null;
-                ClearForm();
-                _showPermissionDialog = false;
-                await LoadData();
+                StatusMessage = "Permission name is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            Guid? userId = principalKind == PermissionPrincipalKind.User && Guid.TryParse(formUserId, out var uid) && uid != Guid.Empty ? uid : null;
+            Guid? apiClientId = principalKind == PermissionPrincipalKind.ApiClient && Guid.TryParse(formApiClientId, out var cid) && cid != Guid.Empty ? cid : null;
+
+            var change = new SigningAssignmentChange(
+                formName.Trim(),
+                userId,
+                apiClientId,
+                formCertificateId ?? Guid.Empty,
+                formEnabled);
+
+            if (editingAssignmentId.HasValue)
+            {
+                var result = await AssignmentManagement.UpdateAsync(editingAssignmentId.Value, change);
+                if (result.Succeeded)
+                {
+                    StatusMessage = result.Changed ? "Permission updated successfully." : "No changes detected.";
+                    StatusMessageIsError = false;
+                    editingAssignmentId = null;
+                    ClearForm();
+                    _showPermissionDialog = false;
+                    await LoadData();
+                }
+                else
+                {
+                    StatusMessage = result.Error ?? "Update failed.";
+                    StatusMessageIsError = true;
+                }
             }
             else
             {
-                StatusMessage = result.Error ?? "Update failed.";
-                StatusMessageIsError = true;
+                var result = await AssignmentManagement.CreateAsync(change);
+                if (result.Succeeded)
+                {
+                    StatusMessage = "Permission granted successfully.";
+                    StatusMessageIsError = false;
+                    ClearForm();
+                    _showPermissionDialog = false;
+                    await LoadData();
+                }
+                else
+                {
+                    StatusMessage = result.Error ?? "Creation failed.";
+                    StatusMessageIsError = true;
+                }
             }
         }
-        else
+        finally
         {
-            var result = await AssignmentManagement.CreateAsync(change);
-            if (result.Succeeded)
-            {
-                StatusMessage = "Permission granted successfully.";
-                StatusMessageIsError = false;
-                ClearForm();
-                _showPermissionDialog = false;
-                await LoadData();
-            }
-            else
-            {
-                StatusMessage = result.Error ?? "Creation failed.";
-                StatusMessageIsError = true;
-            }
+            _saving = false;
         }
     }
 
@@ -480,8 +515,13 @@ else
 
     private Task HandleMfaCancelled()
     {
+        if (_pendingMfaAction is null)
+            return Task.CompletedTask;
+
         _pendingMfaAction = null;
         _mfaActionDescription = "this action";
+        // The source action kept its lock while the modal was open; cancelling is a failure path.
+        _saving = false;
         return Task.CompletedTask;
     }
 }
