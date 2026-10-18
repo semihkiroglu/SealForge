@@ -28,7 +28,7 @@
                    StartIcon="@Icons.Material.Filled.Add"
                    OnClick="@OpenCreateDialog"
                    data-testid="signing-permission-add">
-            Add Permission
+            Create
         </MudButton>
     </div>
 </div>
@@ -162,7 +162,7 @@ else
         @if (!FilteredAssignments.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(assignments.Count == 0 ? "No signing permissions configured. Click \"Add Permission\" to grant one." : "No signing permissions match the selected filters.")
+                @(assignments.Count == 0 ? "No signing permissions configured. Click \"Create\" to grant one." : "No signing permissions match the selected filters.")
             </MudText>
         }
         else

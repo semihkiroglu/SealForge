@@ -33,8 +33,9 @@
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.PersonAdd"
-                   OnClick="@OpenCreateUserDialog">
-            Create User
+                   OnClick="@OpenCreateUserDialog"
+                   data-testid="users-create-open">
+            Create
         </MudButton>
     </div>
 </div>
@@ -67,14 +68,19 @@
 
             <MudForm @ref="_createUserForm">
                 <MudGrid Spacing="2">
-                    <MudItem xs="12" md="6">
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            New users are created in the Local authentication realm and must enroll MFA on first login.
+                        </MudAlert>
+                    </MudItem>
+                    <MudItem xs="12">
                         <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Required="true" RequiredError="Display name is required."
                                       Error="@(_createDisplayNameError is not null)"
                                       ErrorText="@_createDisplayNameError" />
                     </MudItem>
-                    <MudItem xs="12" md="6">
+                    <MudItem xs="12">
                         <MudTextField @bind-Value="_createEmail" Label="Email"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Required="true" RequiredError="Email is required."
@@ -82,11 +88,6 @@
                                       ErrorText="@_createEmailError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudAlert Severity="Severity.Info" Dense="true">
-                            New users are created in the Local authentication realm and must enroll MFA on first login.
-                        </MudAlert>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Password"
@@ -97,7 +98,7 @@
                     </MudItem>
                     @if (!string.IsNullOrWhiteSpace(_createPassword))
                     {
-                        <MudItem xs="12" md="6">
+                        <MudItem xs="12">
                             <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"

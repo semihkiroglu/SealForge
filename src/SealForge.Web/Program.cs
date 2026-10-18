@@ -79,8 +79,9 @@ var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealF
 
 // AddSealForgeDbContext registers SealForgeDbContext as Scoped (Blazor-compatible).
 // Simplest approach — avoids EF Core 10's IDbContextFactory singleton→scoped DI conflict.
-builder.Services.AddDbContext<SealForgeDbContext>(options =>
-    options.UseNpgsql(sealForgeConnectionString));
+builder.Services.AddDbContext<SealForgeDbContext>((serviceProvider, options) =>
+    options.UseNpgsql(sealForgeConnectionString)
+        .UseApplicationServiceProvider(serviceProvider));
 builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfigurationService>();
 
 // PostgreSQL backup/restore runs in the Web container through the native
@@ -230,6 +231,7 @@ builder.Services.AddScoped<CircuitHandler, SessionCircuitHandler>();
 
 // Admin management services for user enable/disable/role and signing assignment CRUD
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
+builder.Services.AddScoped<AdminAuthRealmService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();
 builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();

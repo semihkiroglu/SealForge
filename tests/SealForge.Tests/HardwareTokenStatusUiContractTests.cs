@@ -239,8 +239,10 @@ public sealed class HardwareTokenStatusUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty']")));
 
-        Assert.Contains("No token registered", cut.Markup);
-        Assert.Contains("No signing token is registered.", cut.Markup);
+        Assert.DoesNotContain("No token registered", cut.Markup);
+        Assert.Equal(
+            "No signing token is registered. Use Add Token to connect and enroll one.",
+            cut.Find("[data-testid='tokens-empty-note']").TextContent.Trim());
 
         // Table NOT rendered when no selection
         Assert.Empty(cut.FindAll("[data-testid='tokens-table']"));

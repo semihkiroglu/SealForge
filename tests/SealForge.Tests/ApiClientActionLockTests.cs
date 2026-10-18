@@ -51,7 +51,7 @@ public sealed class ApiClientActionLockTests
         Assert.Equal(1, fixture.Credentials.CreateCalls);
         Assert.False(FindButton(cut, "Done").HasAttribute("disabled"));
 
-        await FindButton(cut, "Create API Client").ClickAsync(new MouseEventArgs());
+        await cut.Find("[data-testid='api-clients-create-open']").ClickAsync(new MouseEventArgs());
         Assert.DoesNotContain("Expiry (optional)", cut.Markup);
     }
 
@@ -255,8 +255,10 @@ public sealed class ApiClientActionLockTests
 
     private static async Task OpenCreateDialog(IRenderedComponent<ApiClientsPage> cut)
     {
-        cut.WaitForAssertion(() => Assert.Contains("Create API Client", cut.Markup));
-        await FindButton(cut, "Create API Client").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-clients-create-open']")));
+        var createButton = cut.Find("[data-testid='api-clients-create-open']");
+        Assert.Equal("Create", createButton.TextContent.Trim());
+        await createButton.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Expiry (optional)", cut.Markup));
     }
 

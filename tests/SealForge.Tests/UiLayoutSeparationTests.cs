@@ -160,7 +160,7 @@ public class UiLayoutSeparationTests
             "/admin/signing-permissions",
             "/admin/jobs",
             "/admin/audit",
-            "/admin/ldap-realms",
+            "/admin/realms",
             "/admin/tokens",
             "/admin/backup",
             "/admin/login-limits"

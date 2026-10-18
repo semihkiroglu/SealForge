@@ -48,9 +48,9 @@ public sealed class AdminManagementUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
 
         var cut = context.Render<UsersPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Create User", cut.Markup));
-        var createButton = cut.FindAll("button")
-            .Single(button => button.TextContent.Contains("Create User", StringComparison.Ordinal));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='users-create-open']")));
+        var createButton = cut.Find("[data-testid='users-create-open']");
+        Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Local authentication realm", cut.Markup));
 
@@ -82,7 +82,8 @@ public sealed class AdminManagementUiContractTests
             new UiSigningAssignmentManagementService()));
 
         var cut = context.Render<AssignmentsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Add Permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-add']")));
+        Assert.Equal("Create", cut.Find("[data-testid='signing-permission-add']").TextContent.Trim());
         Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']"));
         await cut.Find("[data-testid='signing-permission-add']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());

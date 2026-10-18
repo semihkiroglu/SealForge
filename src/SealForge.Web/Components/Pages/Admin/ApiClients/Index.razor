@@ -24,8 +24,9 @@
                    data-testid="api-clients-filter-toggle">
             @GetFilterButtonText()
         </MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
-            Create API Client
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog"
+                   data-testid="api-clients-create-open">
+            Create
         </MudButton>
     </div>
 </div>
@@ -71,7 +72,7 @@ else
         @if (!FilteredClients.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(clients.Count == 0 ? "No API clients configured. Click \"Create API Client\" to add one." : "No API clients match the selected filters.")
+                @(clients.Count == 0 ? "No API clients configured. Click \"Create\" to add one." : "No API clients match the selected filters.")
             </MudText>
         }
         else
@@ -131,11 +132,9 @@ else
             </div>
             <div class="mb-3">
                 <MudDatePicker @bind-Date="createExpiry" Variant="Variant.Outlined" Label="Expiry (optional)" />
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty for no expiry.</MudText>
             </div>
             <div class="mb-3">
                 <MudTextField @bind-Value="createIpAllowlist" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="IP Allowlist (semicolon-separated, optional)" Placeholder="e.g. 10.0.0.1;192.168.1.100" />
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty to allow all IPs.</MudText>
             </div>
             <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
                 <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog" Disabled="@isCreating">Cancel</MudButton>

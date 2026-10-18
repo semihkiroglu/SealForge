@@ -196,8 +196,10 @@ public sealed class SigningPermissionActionLockTests
 
     private static async Task OpenDialog(IRenderedComponent<AssignmentsPage> cut)
     {
-        cut.WaitForAssertion(() => Assert.Contains("Add Permission", cut.Markup));
-        await FindByTestId(cut, "signing-permission-add").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-add']")));
+        var createButton = FindByTestId(cut, "signing-permission-add");
+        Assert.Equal("Create", createButton.TextContent.Trim());
+        await createButton.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
         InputByTestId(cut, "permission-name", "CI signing");
     }

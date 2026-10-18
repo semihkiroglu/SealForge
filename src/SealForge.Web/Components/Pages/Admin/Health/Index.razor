@@ -191,7 +191,7 @@
                         </div>
                         <span class="sf-health-card__value">@GetTsaValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            @GetDescription(TokenEntry)
+                            @GetTsaDescription()
                         </MudText>
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
@@ -239,7 +239,7 @@
                 </MudItem>
 
                 <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetCardClass(TokenEntry)" Elevation="0"
+                    <MudPaper Class="@GetSigningCertificatesCardClass()" Elevation="0"
                               data-testid="health-card-signing-cert">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenSigningCertDialogAsync())"
@@ -250,13 +250,13 @@
                                     <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Size="Size.Small" /></span>
                                     <span class="sf-health-card__label">Signing certificates</span>
                                 </div>
-                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
-                                    @GetStatusLabel(TokenEntry)
+                                <MudChip T="string" Color="@GetSigningCertificatesColor()" Size="Size.Small">
+                                    @GetSigningCertificatesLabel()
                                 </MudChip>
                             </div>
                             <span class="sf-health-card__value">Per permission</span>
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetDescription(TokenEntry)
+                                @GetSigningCertificatesDescription()
                             </MudText>
                             <div class="sf-health-card__updated">
                                 <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
@@ -284,7 +284,7 @@
                             </div>
                             <span class="sf-health-card__value">@GetToolsValue()</span>
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetDescription(TokenEntry)
+                                @GetToolsDescription()
                             </MudText>
                             <div class="sf-health-card__updated">
                                 <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
@@ -312,7 +312,7 @@
                             </div>
                             <span class="sf-health-card__value">@GetModulesValue()</span>
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetDescription(TokenEntry)
+                                @GetModulesDescription()
                             </MudText>
                             <div class="sf-health-card__updated">
                                 <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
@@ -353,88 +353,110 @@
         </section>
     }
 
-    @if (_warnings is not null)
-    {
-        <section class="sf-health-warnings" data-testid="health-warning-list">
-            <div class="sf-health-section-header">
-                <div>
-                    <MudText Typo="Typo.h6">Health warnings</MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        Security and operational notices are shown below the live system metrics.
-                    </MudText>
-                </div>
+    <section class="sf-health-warnings" data-testid="health-warning-list">
+        <div class="sf-health-section-header">
+            <div>
+                <MudText Typo="Typo.h6">Health warnings</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Security and operational notices are shown below the live system metrics.
+                </MudText>
+            </div>
+            @if (_warnings is not null && !_warningsFailed)
+            {
                 <MudChip T="string" Color="@(_warnings.Count == 0 ? Color.Success : Color.Warning)" Size="Size.Small">
                     @_warnings.Count notice(s)
                 </MudChip>
-            </div>
+            }
+        </div>
 
-            @if (_warnings.Count == 0)
-            {
-                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
-                    No health warnings. System is healthy.
+        @if (_warningsFailed)
+        {
+            <div data-testid="health-warning-error">
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                    Health warnings could not be loaded.
                 </MudAlert>
-            }
-            else
-            {
-                <MudExpansionPanels MultiExpansion="true" Class="mt-4">
-                    @foreach (var group in _grouped)
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mt-3"
+                           OnClick="RetryWarningsAsync" data-testid="health-warning-retry">
+                    Retry
+                </MudButton>
+            </div>
+        }
+        else if (_warnings is null)
+        {
+            <div class="mt-4" data-testid="health-warning-loading" role="status" aria-live="polite">
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">Loading health warnings…</MudText>
+            </div>
+        }
+        else if (_warnings.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
+                No health warnings. System is healthy.
+            </MudAlert>
+        }
+        else
+        {
+            <MudExpansionPanels MultiExpansion="true" Class="mt-4">
+                @foreach (var group in _grouped)
+                {
+                    var groupKey = group.Key;
+                    var severityIcon = groupKey switch
                     {
-                        var groupKey = group.Key;
-                        var severityIcon = groupKey switch
-                        {
-                            HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
-                            HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
-                            _ => Icons.Material.Filled.Info
-                        };
-                        var severityLabel = groupKey switch
-                        {
-                            HealthWarningSeverity.Critical => "Critical",
-                            HealthWarningSeverity.Warning => "Warning",
-                            _ => "Info"
-                        };
-                        var alertSeverity = GetWarningSeverity(groupKey);
+                        HealthWarningSeverity.Critical => Icons.Material.Filled.Error,
+                        HealthWarningSeverity.Warning => Icons.Material.Filled.Warning,
+                        _ => Icons.Material.Filled.Info
+                    };
+                    var severityLabel = groupKey switch
+                    {
+                        HealthWarningSeverity.Critical => "Critical",
+                        HealthWarningSeverity.Warning => "Warning",
+                        _ => "Info"
+                    };
+                    var alertSeverity = GetWarningSeverity(groupKey);
 
-                        <MudExpansionPanel Expanded="groupKey == HealthWarningSeverity.Critical">
-                            <TitleContent>
-                                <div class="d-flex align-center">
-                                    <MudIcon Icon="@severityIcon" Size="Size.Small"
-                                             Class="@GetSeverityIconClass(groupKey)" />
-                                    <span class="ms-2">@severityLabel (@group.Count())</span>
-                                </div>
-                            </TitleContent>
-                            <ChildContent>
-                                @foreach (var warning in group)
-                                {
-                                    <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
-                                        <MudText Typo="Typo.subtitle2">
-                                            <code>@warning.Code</code>
-                                        </MudText>
-                                        <MudText Typo="Typo.body2">
-                                            @warning.Message
-                                        </MudText>
-                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                            Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
-                                        </MudText>
-                                    </MudAlert>
-                                }
-                            </ChildContent>
-                        </MudExpansionPanel>
-                    }
-                </MudExpansionPanels>
-            }
-        </section>
-    }
+                    <MudExpansionPanel Expanded="groupKey == HealthWarningSeverity.Critical">
+                        <TitleContent>
+                            <div class="d-flex align-center">
+                                <MudIcon Icon="@severityIcon" Size="Size.Small"
+                                         Class="@GetSeverityIconClass(groupKey)" />
+                                <span class="ms-2">@severityLabel (@group.Count())</span>
+                            </div>
+                        </TitleContent>
+                        <ChildContent>
+                            @foreach (var warning in group)
+                            {
+                                <MudAlert Severity="@alertSeverity" Class="mb-3" Dense="true">
+                                    <MudText Typo="Typo.subtitle2">
+                                        <code>@warning.Code</code>
+                                    </MudText>
+                                    <MudText Typo="Typo.body2">
+                                        @warning.Message
+                                    </MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                        Reported: @warning.Timestamp.ToString("u", CultureInfo.CurrentCulture)
+                                    </MudText>
+                                </MudAlert>
+                            }
+                        </ChildContent>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        }
+    </section>
 </div>
 
 @code {
     private HealthReport? _healthReport;
     private List<HealthWarning>? _warnings;
     private List<IGrouping<HealthWarningSeverity, HealthWarning>> _grouped = [];
+    private bool _warningsFailed;
     private IReadOnlyList<HealthVolumeMetric> _volumes = [];
     private TlsCertificateMetadataStatus? _tlsStatus;
     private DateTimeOffset? _lastUpdatedAt;
     private string? _loadError;
     private bool _loading;
+    private readonly SemaphoreSlim _warningsGate = new(1, 1);
+    private int _warningsRequestId;
     private CancellationTokenSource? _autoRefreshCts;
     private Task? _autoRefreshTask;
     private bool _disposed;
@@ -451,8 +473,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadAsync();
+        await LoadHealthAsync();
         StartAutoRefresh();
+        await LoadWarningsAsync();
     }
 
     private void StartAutoRefresh()
@@ -491,12 +514,12 @@
     {
         var snapshot = HealthSnapshotService.GetCurrent() ??
                        await HealthSnapshotService.RefreshNowAsync(cancellationToken);
-        var warnings = await HealthWarningService.GetWarningsAsync();
+        var warningsChanged = await LoadWarningsAsync();
         var volumes = BuildVolumeMetrics(snapshot.Report.Entries.TryGetValue(
             "disk-space", out var diskEntry) ? diskEntry : null);
         var tlsStatus = TlsCertificateMetadataService.GetStatus();
-        var changed = !PagePollingSemanticComparer.HealthReportsEqual(_healthReport, snapshot.Report) ||
-                      !PagePollingSemanticComparer.HealthWarningsEqual(_warnings, warnings) ||
+        var changed = warningsChanged ||
+                      !PagePollingSemanticComparer.HealthReportsEqual(_healthReport, snapshot.Report) ||
                       !_volumes.SequenceEqual(volumes) ||
                       !PagePollingSemanticComparer.TlsStatusEqual(_tlsStatus, tlsStatus);
         if (!changed)
@@ -504,12 +527,6 @@
 
         _healthReport = snapshot.Report;
         _lastUpdatedAt = snapshot.CheckedAtUtc;
-        _warnings = warnings;
-        _grouped = warnings
-            .OrderByDescending(warning => warning.Severity)
-            .ThenBy(warning => warning.Code)
-            .GroupBy(warning => warning.Severity)
-            .ToList();
         _volumes = volumes;
         _tlsStatus = tlsStatus;
         _loadError = null;
@@ -549,71 +566,140 @@
         _loading = true;
         try
         {
-            // Force an immediate health check, cache update, and render
-            var snapshot = await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
-            _healthReport = snapshot.Report;
-            _lastUpdatedAt = snapshot.CheckedAtUtc;
-            _loadError = null;
+            try
+            {
+                // Force an immediate health check, cache update, and render
+                var snapshot = await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
+                _healthReport = snapshot.Report;
+                _lastUpdatedAt = snapshot.CheckedAtUtc;
+                _loadError = null;
 
-            var warnings = await HealthWarningService.GetWarningsAsync();
-            _warnings = warnings;
-            _grouped = warnings
-                .OrderByDescending(warning => warning.Severity)
-                .ThenBy(warning => warning.Code)
-                .GroupBy(warning => warning.Severity)
-                .ToList();
-            _volumes = BuildVolumeMetrics(DiskEntry);
-            _tlsStatus = TlsCertificateMetadataService.GetStatus();
-        }
-        catch (Exception exception)
-        {
-            Logger.LogError(exception, "Could not refresh admin health dashboard data.");
-            _loadError = exception.Message;
+                _volumes = BuildVolumeMetrics(DiskEntry);
+                _tlsStatus = TlsCertificateMetadataService.GetStatus();
+            }
+            catch (Exception exception)
+            {
+                Logger.LogError(exception, "Could not refresh admin health dashboard data.");
+                _loadError = exception.Message;
+            }
         }
         finally
         {
             _loading = false;
         }
+
+        await LoadWarningsAsync();
     }
 
-    private async Task LoadAsync()
+    private async Task LoadHealthAsync()
     {
         _loading = true;
         try
         {
-            // Read from the snapshot cache — instant, no spinner wait
-            var snapshot = HealthSnapshotService.GetCurrent();
-
-            if (snapshot is null)
+            try
             {
-                // First tick has not completed yet (only possible in the first
-                // milliseconds of startup) — run a live check.
-                snapshot = await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
+                // Read from the snapshot cache — instant, no spinner wait
+                var snapshot = HealthSnapshotService.GetCurrent();
+
+                if (snapshot is null)
+                {
+                    // First tick has not completed yet (only possible in the first
+                    // milliseconds of startup) — run a live check.
+                    snapshot = await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
+                }
+
+                _healthReport = snapshot.Report;
+                _lastUpdatedAt = snapshot.CheckedAtUtc;
+
+                _volumes = BuildVolumeMetrics(DiskEntry);
+                _tlsStatus = TlsCertificateMetadataService.GetStatus();
+                _loadError = null;
             }
-
-            _healthReport = snapshot.Report;
-            _lastUpdatedAt = snapshot.CheckedAtUtc;
-
-            var warnings = await HealthWarningService.GetWarningsAsync();
-            _warnings = warnings;
-            _grouped = warnings
-                .OrderByDescending(warning => warning.Severity)
-                .ThenBy(warning => warning.Code)
-                .GroupBy(warning => warning.Severity)
-                .ToList();
-            _volumes = BuildVolumeMetrics(DiskEntry);
-            _tlsStatus = TlsCertificateMetadataService.GetStatus();
-            _loadError = null;
-        }
-        catch (Exception exception)
-        {
-            Logger.LogError(exception, "Could not load admin health dashboard data.");
-            _loadError = exception.Message;
+            catch (Exception exception)
+            {
+                Logger.LogError(exception, "Could not load admin health dashboard data.");
+                _loadError = exception.Message;
+            }
         }
         finally
         {
+            // Never hold the page in Refreshing while warnings are still loading.
             _loading = false;
         }
+    }
+
+    private async Task<List<HealthWarning>?> FetchWarningsAsync()
+    {
+        try
+        {
+            return await HealthWarningService.GetWarningsAsync();
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Could not load health warnings.");
+            return null;
+        }
+    }
+
+    // Warning requests are serialized and versioned: a late response from an
+    // older request can never overwrite the state produced by a newer one.
+    private async Task<bool> LoadWarningsAsync()
+    {
+        var requestId = ++_warningsRequestId;
+
+        await _warningsGate.WaitAsync();
+        try
+        {
+            if (requestId != _warningsRequestId)
+                return false;
+
+            var warnings = await FetchWarningsAsync();
+            if (requestId != _warningsRequestId)
+                return false;
+
+            var changed = (warnings is null) != _warningsFailed ||
+                          (warnings is not null &&
+                           !PagePollingSemanticComparer.HealthWarningsEqual(_warnings, warnings));
+            if (!changed)
+                return false;
+
+            if (warnings is null)
+                MarkWarningsFailed();
+            else
+                ApplyWarnings(warnings);
+
+            return true;
+        }
+        finally
+        {
+            _warningsGate.Release();
+        }
+    }
+
+    private void ApplyWarnings(List<HealthWarning> warnings)
+    {
+        _warnings = warnings;
+        _grouped = warnings
+            .OrderByDescending(warning => warning.Severity)
+            .ThenBy(warning => warning.Code)
+            .GroupBy(warning => warning.Severity)
+            .ToList();
+        _warningsFailed = false;
+    }
+
+    private void MarkWarningsFailed()
+    {
+        _warnings = null;
+        _grouped = [];
+        _warningsFailed = true;
+    }
+
+    private async Task RetryWarningsAsync()
+    {
+        _warningsFailed = false;
+        _warnings = null;
+        _grouped = [];
+        await LoadWarningsAsync();
     }
 
     private HealthReportEntry? GetEntry(string name)
@@ -636,10 +722,24 @@
     private static string GetStatusLabel(HealthReportEntry? entry) => GetStatus(entry).ToString();
 
     private static string GetCardClass(HealthReportEntry? entry) =>
-        $"sf-health-card sf-health-card--{GetStatus(entry).ToString().ToLowerInvariant()}";
+        $"sf-health-card sf-health-card--{GetStatus(entry).ToString().ToLowerInvariant()} sf-health-card--equal";
 
     private static string GetDescription(HealthReportEntry? entry) =>
         entry?.Description ?? "Component health data is unavailable.";
+
+    // The health report carries no certificate inventory; state that plainly
+    // instead of reusing the token entry's note or badge.
+    private static string GetSigningCertificatesDescription() =>
+        "Certificate health is not reported; permissions apply.";
+
+    private static string GetSigningCertificatesLabel() => "Not reported";
+
+    private static Color GetSigningCertificatesColor() => Color.Default;
+
+    private static string GetSigningCertificatesCardClass() => GetNeutralCardClass();
+
+    private static string GetNeutralCardClass() =>
+        "sf-health-card sf-health-card--neutral sf-health-card--equal";
 
     private string GetDatabaseValue(HealthReportEntry? entry) => GetStatus(entry) switch
     {
@@ -1202,34 +1302,62 @@
         return timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
     }
 
-    private string GetTsaValue()
+    private enum TsaState
     {
-        var reachable = GetDataBoolean(TokenEntry?.Data, "timestampReachable");
-        var url = GetDataString(TokenEntry, "timestampUrl");
-
-        if (string.IsNullOrWhiteSpace(url))
-            return "Not configured";
-
-        return reachable == true ? "Reachable" : "Unreachable";
+        NotReported,
+        NotConfigured,
+        Reachable,
+        Unreachable
     }
 
-    // TSA and Tools are evaluated independently of the token entry's overall
-    // status — a missing token must not turn an otherwise reachable TSA or
-    // ready toolchain yellow/red.
-    private bool? GetTsaReachable() => GetDataBoolean(TokenEntry?.Data, "timestampReachable");
-
-    private string GetTsaLabel() => GetTsaReachable() switch
+    // "timestampUrl" absent means the worker did not report TSA status at all
+    // (the Degraded fallback omits the key). An explicitly empty value means the
+    // operator has not configured a TSA. Only a present URL can be reachable or
+    // unreachable.
+    private TsaState GetTsaState()
     {
-        true => "Reachable",
+        if (TokenEntry?.Data is not { } data || !data.ContainsKey("timestampUrl"))
+            return TsaState.NotReported;
+
+        if (GetOptionalDataString(data, "timestampUrl") is null)
+            return TsaState.NotConfigured;
+
+        return GetDataBoolean(data, "timestampReachable") == true
+            ? TsaState.Reachable
+            : TsaState.Unreachable;
+    }
+
+    private string GetTsaValue() => GetTsaState() switch
+    {
+        TsaState.NotReported => "Not reported",
+        TsaState.NotConfigured => "Not configured",
+        TsaState.Reachable => "Reachable",
         _ => "Unreachable"
     };
 
-    private Color GetTsaColor() => GetTsaReachable() == true ? Color.Success : Color.Warning;
+    private string GetTsaDescription() => GetTsaState() switch
+    {
+        TsaState.NotReported => "Timestamp authority status was not reported.",
+        TsaState.NotConfigured => "Timestamp authority is not configured.",
+        TsaState.Reachable => "Timestamp authority is reachable.",
+        _ => "Timestamp authority is unreachable."
+    };
 
-    private string GetTsaCardClass() =>
-        GetTsaReachable() == true
-            ? "sf-health-card sf-health-card--healthy"
-            : "sf-health-card sf-health-card--degraded";
+    private string GetTsaLabel() => GetTsaValue();
+
+    private Color GetTsaColor() => GetTsaState() switch
+    {
+        TsaState.Reachable => Color.Success,
+        TsaState.Unreachable => Color.Warning,
+        _ => Color.Default
+    };
+
+    private string GetTsaCardClass() => GetTsaState() switch
+    {
+        TsaState.Reachable => "sf-health-card sf-health-card--healthy sf-health-card--equal",
+        TsaState.Unreachable => "sf-health-card sf-health-card--degraded sf-health-card--equal",
+        _ => GetNeutralCardClass()
+    };
 
     private bool? GetToolsReady() => GetDataBoolean(TokenEntry?.Data, "toolsReady");
 
@@ -1243,13 +1371,33 @@
 
     private string GetToolsCardClass() =>
         GetToolsReady() == true
-            ? "sf-health-card sf-health-card--healthy"
-            : "sf-health-card sf-health-card--degraded";
+            ? "sf-health-card sf-health-card--healthy sf-health-card--equal"
+            : "sf-health-card sf-health-card--degraded sf-health-card--equal";
 
     private string GetToolsValue()
     {
         var ready = GetDataBoolean(TokenEntry?.Data, "toolsReady");
         return ready == true ? "Ready" : "Unavailable";
+    }
+
+    private string GetToolsDescription()
+    {
+        var jsign = GetDataBoolean(TokenEntry?.Data, "jsignAvailable");
+        var verification = GetDataBoolean(TokenEntry?.Data, "verificationAvailable");
+        var missing = new List<string>();
+        if (jsign == false)
+            missing.Add("Jsign");
+        if (verification == false)
+            missing.Add("verification");
+        if (missing.Count > 0)
+            return $"Signing tools unavailable; missing: {string.Join(", ", missing)}.";
+
+        return GetToolsReady() switch
+        {
+            true => "Jsign and verification tools are ready.",
+            false => "Signing tools reported not ready.",
+            _ => "Tool readiness was not reported."
+        };
     }
 
     // ── PKCS#11 modules helpers ─────────────────────────────
@@ -1324,16 +1472,42 @@
     private string GetModulesCardClass()
     {
         if (!HasModulesData())
-            return "sf-health-card sf-health-card--degraded";
+            return "sf-health-card sf-health-card--degraded sf-health-card--equal";
 
         var modules = GetModules();
         var failed = modules.Count(module =>
             !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
         if (failed == 0)
-            return "sf-health-card sf-health-card--healthy";
+            return "sf-health-card sf-health-card--healthy sf-health-card--equal";
         return failed == modules.Count
-            ? "sf-health-card sf-health-card--unhealthy"
-            : "sf-health-card sf-health-card--degraded";
+            ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
+            : "sf-health-card sf-health-card--degraded sf-health-card--equal";
+    }
+
+    private string GetModulesDescription()
+    {
+        if (!HasModulesData())
+            return "Module discovery was not reported.";
+
+        var modules = GetModules();
+        if (modules.Count == 0)
+            return "No PKCS#11 modules were discovered.";
+
+        var loaded = modules.Count(module =>
+            string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        var failed = modules.Count - loaded;
+        if (failed == 0)
+            return $"{loaded} of {modules.Count} modules loaded.";
+
+        var codes = modules
+            .Where(module => !string.Equals(
+                module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal))
+            .Select(module => string.IsNullOrWhiteSpace(module.FailureCode)
+                ? "load failure"
+                : module.FailureCode)
+            .Distinct(StringComparer.Ordinal)
+            .Take(2);
+        return $"{loaded} of {modules.Count} modules loaded; {failed} failed ({string.Join(", ", codes)}).";
     }
 
     private static string GetModuleStatusLabel(string status) => status switch
@@ -1425,7 +1599,8 @@
             new("Selection", "Explicit signing permission; no default certificate"),
             new("Validation", "Code-signing eligibility, validity, and private-key match are checked per certificate"),
         };
-        await ShowCardDetailsDialogAsync("Signing certificates", "signing-cert", TokenEntry, details);
+        await ShowCardDetailsDialogAsync("Signing certificates", "signing-cert", TokenEntry, details,
+            statusLabel: GetSigningCertificatesLabel(), statusColor: GetSigningCertificatesColor());
     }
 
     private async Task OpenTsaDialogAsync()

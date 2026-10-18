@@ -1,0 +1,154 @@
+using Bunit;
+using Microsoft.AspNetCore.Components.Web;
+using MudBlazor;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
+using SealForge.Infrastructure.Persistence;
+using JobsPage = SealForge.Web.Components.Pages.Admin.Jobs.Index;
+
+namespace SealForge.Tests;
+
+public sealed class AdminJobsFilterTests
+{
+    [Fact]
+    public async Task UserFilter_QueriesBeforeTheRowLimit_AndAllRestoresTheLimitedList()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var alice = new User("Alice Admin", "alice@example.com");
+        var bob = new User("Bob Builder", "bob@example.com");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Users.AddRange(alice, bob);
+            SeedJob(db, "job-alice-old", alice.Id, null, DateTimeOffset.UtcNow.AddDays(-10));
+            for (var index = 0; index < 120; index++)
+                SeedJob(db, $"job-recent-{index:D3}", bob.Id, null, DateTimeOffset.UtcNow.AddMinutes(-index));
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
+        // The older Alice job is outside the latest 100 loaded globally.
+        Assert.DoesNotContain("job-alice-old", cut.Markup);
+
+        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync((Guid?)alice.Id));
+
+        cut.WaitForAssertion(() => Assert.Contains("job-alice-old", cut.Markup));
+        Assert.DoesNotContain("job-recent-000", cut.Markup);
+        var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-alice-old", StringComparison.Ordinal));
+        Assert.Contains("Alice Admin", ownerRow.TextContent);
+        Assert.Contains("Filter (1)", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
+
+        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync(null));
+
+        cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
+        Assert.DoesNotContain("job-alice-old", cut.Markup);
+        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
+    }
+
+    [Fact]
+    public async Task ApiClientFilter_IsolatesClientJobs_AndClearRestoresTheUnfilteredList()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var ciClient = new ApiClient("CI Pipeline", "sf_ci", "hash-ci");
+        var otherClient = new ApiClient("Release Bot", "sf_rel", "hash-release");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.ApiClients.AddRange(ciClient, otherClient);
+            SeedJob(db, "job-ci-old", null, ciClient.Id, DateTimeOffset.UtcNow.AddDays(-10));
+            for (var index = 0; index < 120; index++)
+                SeedJob(db, $"job-recent-{index:D3}", null, otherClient.Id, DateTimeOffset.UtcNow.AddMinutes(-index));
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
+        Assert.DoesNotContain("job-ci-old", cut.Markup);
+
+        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => PrincipalSelect(cut, "API client").Instance.ValueChanged.InvokeAsync((Guid?)ciClient.Id));
+
+        cut.WaitForAssertion(() => Assert.Contains("job-ci-old", cut.Markup));
+        Assert.DoesNotContain("job-recent-000", cut.Markup);
+        var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-ci-old", StringComparison.Ordinal));
+        Assert.Contains("CI Pipeline", ownerRow.TextContent);
+
+        await cut.Find("[data-testid='jobs-filter-clear']").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
+        Assert.DoesNotContain("job-ci-old", cut.Markup);
+        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
+    }
+
+    [Fact]
+    public async Task NoJobsAtAll_StillReadsAsNoJobsFound_WhenAPrincipalFilterIsSelected()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var alice = new User("Alice Admin", "alice@example.com");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Users.Add(alice);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("No signing jobs found.", cut.Markup));
+
+        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync((Guid?)alice.Id));
+
+        cut.WaitForAssertion(() => Assert.Contains("No signing jobs found.", cut.Markup));
+        Assert.DoesNotContain("No signing jobs match the selected filters.", cut.Markup);
+    }
+
+    [Fact]
+    public async Task PrincipalWithoutJobs_ReadsAsNoFilterMatch()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var alice = new User("Alice Admin", "alice@example.com");
+        var bob = new User("Bob Builder", "bob@example.com");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Users.AddRange(alice, bob);
+            SeedJob(db, "job-bob-001", bob.Id, null, DateTimeOffset.UtcNow);
+            db.SaveChanges();
+        }
+
+        var cut = context.Render<JobsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("job-bob-001", cut.Markup));
+
+        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync((Guid?)alice.Id));
+
+        cut.WaitForAssertion(() => Assert.Contains("No signing jobs match the selected filters.", cut.Markup));
+        Assert.DoesNotContain("No signing jobs found.", cut.Markup);
+    }
+
+    private static IRenderedComponent<MudSelect<Guid?>> PrincipalSelect(
+        IRenderedComponent<JobsPage> cut,
+        string label) =>
+        cut.FindComponents<MudSelect<Guid?>>().Single(select => select.Instance.Label == label);
+
+    private static void SeedJob(
+        SealForgeDbContext db,
+        string externalJobId,
+        Guid? userId,
+        Guid? apiClientId,
+        DateTimeOffset createdAt)
+    {
+        var job = new SigningJob(externalJobId, $"{externalJobId}.exe", ArtifactType.Exe);
+        job.Enqueue();
+        db.SigningJobs.Add(job);
+        db.Entry(job).Property(item => item.UserId).CurrentValue = userId;
+        db.Entry(job).Property(item => item.ApiClientId).CurrentValue = apiClientId;
+        db.Entry(job).Property(item => item.CreatedAt).CurrentValue = createdAt;
+    }
+}
