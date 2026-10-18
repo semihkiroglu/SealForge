@@ -226,6 +226,9 @@
 
     private async Task ConfirmRestoreAsync()
     {
+        if (IsBusy || !ShowRestoreConfirmation)
+            return;
+
         ShowRestoreConfirmation = false;
         StatusMessage = null;
         StatusMessageIsError = false;

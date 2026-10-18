@@ -6,6 +6,10 @@
 
 <MudDialog Class="sf-dialog-session">
     <DialogContent>
+        @if (_errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@_errorMessage</MudAlert>
+        }
         <div class="sf-dialog-session__body">
             <MudIcon Icon="@Icons.Material.Outlined.TimerOff"
                      Size="Size.Large"
@@ -28,6 +32,7 @@
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        OnClick="OnContinueAsync"
+                       Disabled="@_continueInFlight"
                        Class="sf-dialog-session__btn">
                 Continue session
             </MudButton>
@@ -53,6 +58,7 @@
     private bool _urgent;
     private bool _disposed;
     private bool _continueInFlight;
+    private string? _errorMessage;
 
     protected override void OnInitialized()
     {
@@ -82,8 +88,9 @@
 
     private async Task OnContinueAsync()
     {
-        if (_continueInFlight) return;
+        if (_disposed || _continueInFlight) return;
         _continueInFlight = true;
+        _errorMessage = null;
 
         try
         {
@@ -103,9 +110,10 @@
 
             MudDialog.Close(DialogResult.Ok(false));
         }
-        finally
+        catch
         {
             _continueInFlight = false;
+            _errorMessage = "Unable to update the session. Please try again.";
         }
     }
 

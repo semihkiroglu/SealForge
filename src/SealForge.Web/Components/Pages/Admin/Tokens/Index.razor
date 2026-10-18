@@ -118,6 +118,7 @@
                                    Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => ShowTokenDetails(context))"
+                                   Disabled="@IsTokenDetailsBusy"
                                    data-testid="tokens-details">
                             Details
                         </MudButton>
@@ -430,6 +431,7 @@
                 <MudIconButton Icon="@Icons.Material.Filled.Close"
                                Color="Color.Default"
                                OnClick="CloseTokenDetailsAsync"
+                               Disabled="@IsTokenDetailsBusy"
                                aria-label="Close token details"
                                data-testid="tokens-details-close" />
             </div>
@@ -585,6 +587,7 @@
                                                            Variant="Variant.Outlined"
                                                            Color="Color.Warning"
                                                            OnClick="@(() => SelectLockedToken(context))"
+                                                           Disabled="@IsTokenDetailsBusy"
                                                            data-testid="tokens-key-review">
                                                     Review
                                                 </MudButton>
@@ -632,6 +635,7 @@
                                     <div class="mb-3">
                                         <MudText Typo="Typo.body2">Confirmation Phrase</MudText>
                                         <MudTextField @bind-Value="ConfirmationPhrase" Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                      Disabled="@IsTokenDetailsBusy"
                                                       Placeholder="Enter the required confirmation phrase to re-enable..." />
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
                                             Required phrase: <code>@KeyAccessState.ReEnableConfirmationPhrase</code>
@@ -645,7 +649,7 @@
                                         </MudAlert>
                                     }
 
-                                    <MudButton Variant="Variant.Filled" Color="Color.Warning" @onclick="ReEnableTokenAsync" Disabled="@(!CanReEnableToken())">
+                                    <MudButton Variant="Variant.Filled" Color="Color.Warning" @onclick="ReEnableTokenAsync" Disabled="@(!CanReEnableToken() || IsTokenDetailsBusy)">
                                         Re-enable Token
                                     </MudButton>
                                 </MudCardContent>
@@ -680,6 +684,7 @@
                                autocomplete="off"
                                class="mud-input-root mud-input mud-input-outlined w-100"
                                aria-describedby="token-pin-help"
+                               disabled="@IsTokenDetailsBusy"
                                data-testid="tokens-pin" />
                         <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
                             Enter a PIN only when provisioning or re-provisioning the worker.
@@ -687,7 +692,7 @@
                         <MudButton Variant="Variant.Outlined"
                                    Color="Color.Warning"
                                    OnClick="ProvisionTokenPinAsync"
-                                   Disabled="@_pinProvisioning"
+                                   Disabled="@IsTokenDetailsBusy"
                                    Class="mt-3"
                                    data-testid="tokens-pin-provision">
                             @(_pinProvisioning ? "Provisioning..." : "Provision / re-provision PIN")
@@ -703,7 +708,7 @@
                                        Color="Color.Error"
                                        StartIcon="@Icons.Material.Filled.Delete"
                                        OnClick="RemoveTokenAsync"
-                                       Disabled="@_removing"
+                                       Disabled="@IsTokenDetailsBusy"
                                        data-testid="tokens-remove">
                                 @(_removeArmed ? "Confirm remove" : "Remove token")
                             </MudButton>
@@ -712,7 +717,7 @@
                                 <MudButton Variant="Variant.Outlined"
                                            Color="Color.Default"
                                            OnClick="CancelRemoveToken"
-                                           Disabled="@_removing"
+                                           Disabled="@IsTokenDetailsBusy"
                                            data-testid="tokens-remove-cancel">
                                     Cancel
                                 </MudButton>
@@ -750,8 +755,10 @@
     private bool _wizardMessageIsError;
     private bool _messageHasHardwareTokenLink;
     private bool _pinProvisioning;
+    private bool _pendingPinProvision;
     private bool _removeArmed;
     private bool _removing;
+    private bool _reEnabling;
     private bool _showAddTokenWizard;
     private bool _showTokenDetails;
     private bool _wizardScanning;
@@ -770,6 +777,7 @@
     private string _mfaActionDescription = "saving the token configuration";
     private Func<Task>? _pendingMfaAction;
     private bool _pendingKeyReEnable;
+    private bool _pendingTokenRemoval;
     private string ConfirmationPhrase { get; set; } = string.Empty;
     private AdminActionAuthorization _keyAdminAuthorization = AdminActionAuthorization.Denied;
     private bool _isKeyMfaFresh;
@@ -952,8 +960,13 @@
             _selectedTokenRow = row.RowKey == _selectedTokenRow.RowKey ? row : null;
     }
 
+    private bool IsTokenDetailsBusy => _reEnabling || _removing || _pinProvisioning;
+
     private void SelectLockedToken(KeyAccessState state)
     {
+        if (IsTokenDetailsBusy)
+            return;
+
         _selectedKeyState = state;
         _detailsTabIndex = 1;
         ConfirmationPhrase = string.Empty;
@@ -962,6 +975,9 @@
 
     private void ShowTokenDetails(TokenRow row)
     {
+        if (IsTokenDetailsBusy)
+            return;
+
         _selectedTokenRow = _tokenRows.FirstOrDefault(candidate => candidate.RowKey == row.RowKey) ?? row;
         _showTokenDetails = true;
         _detailsTabIndex = row.KeyAccessState == "Soft-locked" ? 1 : 0;
@@ -976,7 +992,12 @@
         _messageHasHardwareTokenLink = false;
     }
 
-    private async Task CloseTokenDetailsAsync()
+    private Task CloseTokenDetailsAsync()
+    {
+        return IsTokenDetailsBusy ? Task.CompletedTask : CloseTokenDetailsCoreAsync();
+    }
+
+    private async Task CloseTokenDetailsCoreAsync()
     {
         _showTokenDetails = false;
         _selectedTokenRow = null;
@@ -1005,38 +1026,52 @@
 
     private async Task ReEnableTokenAsync()
     {
-        if (_selectedKeyState is null || !CanReEnableToken())
+        if (IsTokenDetailsBusy || _selectedKeyState is null || !CanReEnableToken())
             return;
 
-        var currentAuthorization = await AdminAuth.GetCurrentAsync();
-        if (!currentAuthorization.IsAdmin ||
-            !currentAuthorization.IsMfaAuthenticated ||
-            string.IsNullOrEmpty(currentAuthorization.AdminUserId))
+        _reEnabling = true;
+        try
         {
-            _keyMessage = "Current administrator authentication is no longer valid.";
-            _keyMessageIsError = true;
-            return;
-        }
+            var currentAuthorization = await AdminAuth.GetCurrentAsync();
+            if (!currentAuthorization.IsAdmin ||
+                !currentAuthorization.IsMfaAuthenticated ||
+                string.IsNullOrEmpty(currentAuthorization.AdminUserId))
+            {
+                _keyMessage = "Current administrator authentication is no longer valid.";
+                _keyMessageIsError = true;
+                return;
+            }
 
-        _keyAdminAuthorization = currentAuthorization;
-        if (!currentAuthorization.IsMfaFresh)
+            _keyAdminAuthorization = currentAuthorization;
+            if (!currentAuthorization.IsMfaFresh)
+            {
+                _isKeyMfaFresh = false;
+                _pendingMfaAction = ReEnableTokenCoreAsync;
+                _pendingKeyReEnable = true;
+                _mfaActionDescription = "re-enabling this token";
+                _showMfaReVerification = true;
+                return;
+            }
+
+            _isKeyMfaFresh = true;
+            await ReEnableTokenCoreAsync();
+        }
+        finally
         {
-            _isKeyMfaFresh = false;
-            _pendingMfaAction = ReEnableTokenCoreAsync;
-            _pendingKeyReEnable = true;
-            _mfaActionDescription = "re-enabling this token";
-            _showMfaReVerification = true;
-            return;
+            // A pending MFA callback owns the lock until it runs or is cancelled.
+            if (!_pendingKeyReEnable)
+                _reEnabling = false;
         }
-
-        _isKeyMfaFresh = true;
-        await ReEnableTokenCoreAsync();
     }
 
     private async Task ReEnableTokenCoreAsync()
     {
-        if (_selectedKeyState is null)
+        var selectedKeyState = _selectedKeyState;
+        if (selectedKeyState is null)
+        {
+            _reEnabling = false;
             return;
+        }
 
         try
         {
@@ -1056,7 +1091,7 @@
             _keyAdminAuthorization = currentAuthorization;
             _isKeyMfaFresh = true;
 
-            _selectedKeyState.AdminReEnable(
+            selectedKeyState.AdminReEnable(
                 adminMfaAuthenticated: _keyAdminAuthorization.IsMfaAuthenticated,
                 confirmationPhrase: ConfirmationPhrase,
                 adminUserId: _keyAdminAuthorization.AdminUserId!);
@@ -1065,14 +1100,14 @@
             var auditEvent = new AuditEvent(
                 "TokenReEnable",
                 $"Token/Key re-enabled by admin {_keyAdminAuthorization.AdminUserId} — " +
-                $"key instance: {_selectedKeyState.KeyInstanceId}, " +
-                $"display: {_selectedKeyState.DisplayName}, " +
+                $"key instance: {selectedKeyState.KeyInstanceId}, " +
+                $"display: {selectedKeyState.DisplayName}, " +
                 $"MFA-authenticated: {_keyAdminAuthorization.IsMfaAuthenticated}, " +
                 $"MFA-fresh: {_isKeyMfaFresh}");
             Db.AuditEvents.Add(auditEvent);
 
             await Db.SaveChangesAsync();
-            _keyMessage = $"Token \"{_selectedKeyState.DisplayName}\" re-enabled successfully.";
+            _keyMessage = $"Token \"{selectedKeyState.DisplayName}\" re-enabled successfully.";
             _keyMessageIsError = false;
 
             // Refresh list
@@ -1085,6 +1120,10 @@
         {
             _keyMessage = $"Error: {ex.Message}";
             _keyMessageIsError = true;
+        }
+        finally
+        {
+            _reEnabling = false;
         }
     }
 
@@ -1234,6 +1273,9 @@
 
     private void CancelRemoveToken()
     {
+        if (IsTokenDetailsBusy)
+            return;
+
         _removeArmed = false;
         _detailsMessage = null;
         _detailsMessageIsError = false;
@@ -1241,7 +1283,7 @@
 
     private async Task RemoveTokenAsync()
     {
-        if (_persistedSelection is null || _selectedTokenRow is null || _removing)
+        if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
             return;
 
         if (!_removeArmed)
@@ -1252,33 +1294,36 @@
             return;
         }
 
+        _removing = true;
         _removeArmed = false;
         await RemoveTokenCoreAsync();
     }
 
     private async Task RemoveTokenCoreAsync()
     {
-        if (_persistedSelection is null || _removing)
-            return;
-
-        var authorization = await AdminAuth.GetCurrentAsync();
-        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        if (_persistedSelection is null)
         {
-            _detailsMessage = "An MFA-authenticated administrator session is required to remove the token configuration.";
-            _detailsMessageIsError = true;
+            _removing = false;
             return;
         }
 
-        if (!authorization.IsMfaFresh)
-        {
-            RequestWizardMfa("removing the token configuration", RemoveTokenCoreAsync);
-            return;
-        }
-
-        _removing = true;
-        _detailsMessage = null;
         try
         {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                _detailsMessage = "An MFA-authenticated administrator session is required to remove the token configuration.";
+                _detailsMessageIsError = true;
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingTokenRemoval = true;
+                RequestWizardMfa("removing the token configuration", RemoveTokenCoreAsync);
+                return;
+            }
+
             // Defense-in-depth: re-check authorization at execution time.
             authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin ||
@@ -1291,6 +1336,7 @@
                 return;
             }
 
+            _detailsMessage = null;
             var clearResult = await TokenConfigurationService.RemoveAsync();
             if (!clearResult.Succeeded)
             {
@@ -1307,7 +1353,7 @@
                 : "Token configuration removed, but the worker PIN could not be zeroized. Re-enter the PIN before signing, or restart the worker.";
             _messageIsError = false;
             _messageHasHardwareTokenLink = true;
-            await CloseTokenDetailsAsync();
+            await CloseTokenDetailsCoreAsync();
         }
         catch
         {
@@ -1316,7 +1362,9 @@
         }
         finally
         {
-            _removing = false;
+            // A pending MFA callback owns the lock until it runs or is cancelled.
+            if (!_pendingTokenRemoval)
+                _removing = false;
         }
     }
 
@@ -1629,23 +1677,50 @@
     private async Task HandleMfaVerified()
     {
         var pendingAction = _pendingMfaAction;
+        if (pendingAction is null)
+            return;
+
         _pendingMfaAction = null;
         _pendingKeyReEnable = false;
+        _pendingTokenRemoval = false;
+        _pendingPinProvision = false;
         _showMfaReVerification = false;
-        if (pendingAction is not null)
-            await pendingAction();
+        await pendingAction();
     }
 
-    private Task HandleMfaCancelled()
+    private async Task HandleMfaCancelled()
     {
+        if (_pendingMfaAction is null)
+            return;
+
         var pendingKeyReEnable = _pendingKeyReEnable;
+        var pendingTokenRemoval = _pendingTokenRemoval;
+        var pendingPinProvision = _pendingPinProvision;
         var actionDescription = _mfaActionDescription;
         _pendingMfaAction = null;
         _pendingKeyReEnable = false;
+        _pendingTokenRemoval = false;
+        _pendingPinProvision = false;
         if (pendingKeyReEnable)
         {
+            _reEnabling = false;
             _mfaActionDescription = "this action";
-            return Task.CompletedTask;
+            return;
+        }
+
+        if (pendingTokenRemoval)
+            _removing = false;
+
+        if (pendingPinProvision)
+        {
+            try
+            {
+                await ClearTokenPinInputAsync();
+            }
+            finally
+            {
+                _pinProvisioning = false;
+            }
         }
 
         if (_showAddTokenWizard)
@@ -1658,8 +1733,6 @@
             _detailsMessage = $"Fresh MFA verification is required before {actionDescription}.";
             _detailsMessageIsError = true;
         }
-
-        return Task.CompletedTask;
     }
 
     private Task OnMfaVisibilityChanged(bool visible)
@@ -1858,35 +1931,44 @@
 
     private async Task ProvisionTokenPinAsync()
     {
-        if (_selectedTokenRow is null || _pinProvisioning)
+        if (_selectedTokenRow is null || IsTokenDetailsBusy)
             return;
 
-        var authorization = await AdminAuth.GetCurrentAsync();
-        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        _pinProvisioning = true;
+        try
         {
-            _detailsMessage = "An MFA-authenticated administrator session is required to provision the token PIN.";
-            _detailsMessageIsError = true;
-            return;
-        }
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                _detailsMessage = "An MFA-authenticated administrator session is required to provision the token PIN.";
+                _detailsMessageIsError = true;
+                return;
+            }
 
-        if (!authorization.IsMfaFresh)
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingPinProvision = true;
+                RequestWizardMfa("provisioning the token PIN", ProvisionTokenPinCoreAsync);
+                return;
+            }
+
+            await ProvisionTokenPinCoreAsync();
+        }
+        finally
         {
-            RequestWizardMfa("provisioning the token PIN", ProvisionTokenPinCoreAsync);
-            return;
+            // A pending MFA callback owns the lock until it runs or is cancelled.
+            if (!_pendingPinProvision)
+                _pinProvisioning = false;
         }
-
-        await ProvisionTokenPinCoreAsync();
     }
 
     private async Task ProvisionTokenPinCoreAsync()
     {
-        if (_selectedTokenRow is null || _pinProvisioning)
-            return;
-
-        _pinProvisioning = true;
         _detailsMessage = null;
         try
         {
+            if (_selectedTokenRow is null)
+                return;
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin ||
                 !authorization.IsMfaAuthenticated ||
@@ -1955,6 +2037,7 @@
             {
                 if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
                 {
+                    _pendingPinProvision = true;
                     RequestWizardMfa("provisioning the token PIN", ProvisionTokenPinCoreAsync);
                     return;
                 }
@@ -1981,8 +2064,17 @@
         }
         finally
         {
-            _pinProvisioning = false;
-            await ClearTokenPinInputAsync();
+            if (!_pendingPinProvision)
+            {
+                try
+                {
+                    await ClearTokenPinInputAsync();
+                }
+                finally
+                {
+                    _pinProvisioning = false;
+                }
+            }
         }
     }
 

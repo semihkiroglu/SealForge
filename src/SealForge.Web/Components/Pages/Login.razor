@@ -67,7 +67,7 @@
         {
             <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
-                       Class="mb-4"
+                       Class="mb-4" Disabled="@IsLoggingIn"
                        AnchorOrigin="Origin.BottomCenter">
                 @foreach (var realm in LoginRealms)
                 {
@@ -76,15 +76,15 @@
             </MudSelect>
 
             <MudTextField @bind-Value="Username" Label="Username" Variant="Variant.Outlined"
-                          Margin="Margin.Dense" Required="true" Immediate="true"
+                          Margin="Margin.Dense" Required="true" Immediate="true" Disabled="@IsLoggingIn"
                           OnKeyDown="OnLoginKeyDown" Class="mb-4"
                           UserAttributes='new Dictionary<string, object> { ["id"] = "sf-login-username" }' />
             <MudTextField @bind-Value="Password" Label="Password" Variant="Variant.Outlined"
                           Margin="Margin.Dense" Required="true" InputType="InputType.Password"
-                          Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4"
+                          Immediate="true" OnKeyDown="OnLoginKeyDown" Class="mb-4" Disabled="@IsLoggingIn"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "current-password" }' />
 
-            <MudLink Href="/password-reset" Typo="Typo.body2" Underline="Underline.None" Class="mud-text-secondary d-block mb-2">Already have a reset code?</MudLink>
+            <MudLink Href="/password-reset" Disabled="@IsLoggingIn" Typo="Typo.body2" Underline="Underline.None" Class="mud-text-secondary d-block mb-2">Already have a reset code?</MudLink>
 
             <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                        OnClick="ValidateCredentials"
@@ -107,7 +107,7 @@
                 <MudText Typo="Typo.caption" Class="mud-text-secondary mb-4">
                     Enter the 6-digit code from your authenticator app
                 </MudText>
-                <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" Id="sf-login-totp" />
+                <MfaTotpCodeInput Value="@TotpCode" ValueChanged="@OnTotpCodeChanged" Disabled="@IsLoggingIn" OnEnterKeyDown="OnLoginKeyDown" Class="mb-4" Id="sf-login-totp" />
 
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"
                            OnClick="VerifyTotpAndSignIn"
@@ -124,7 +124,7 @@
             else
             {
                 <MudTextField @bind-Value="RecoveryCode" Label="Recovery Code" Variant="Variant.Outlined"
-                              Margin="Margin.Dense" Immediate="true"
+                              Margin="Margin.Dense" Immediate="true" Disabled="@IsLoggingIn"
                               OnKeyDown="OnRecoveryCodeKeyDown" Class="mb-4" />
                 <MudButton Variant="Variant.Outlined" Color="Color.Warning" FullWidth="true"
                            OnClick="LoginWithRecoveryCode"
@@ -169,6 +169,7 @@
     private string? Message { get; set; }
     private bool DatabaseUnavailable { get; set; }
     private bool IsLoggingIn { get; set; }
+    private bool _navigationPending;
     private LoginStep _lastStep;
     private bool _lastRecovery;
     private bool _usernameFocused;
@@ -233,6 +234,9 @@
 
     private async Task RetryLoadRealms()
     {
+        if (IsLoadingRealms || !DatabaseUnavailable)
+            return;
+
         await LoadRealmsAsync();
     }
 
@@ -296,6 +300,9 @@
 
     private async Task ValidateCredentials()
     {
+        if (IsLoggingIn || IsLoadingRealms || CurrentStep != LoginStep.Credentials)
+            return;
+
         if (SelectedRealmId == Guid.Empty)
         {
             ErrorMessage = "Select an authentication realm.";
@@ -355,13 +362,13 @@
         }
         finally
         {
-            IsLoggingIn = false;
+            IsLoggingIn = _navigationPending;
         }
     }
 
     private async Task VerifyTotpAndSignIn()
     {
-        if (CurrentStep != LoginStep.Mfa)
+        if (IsLoggingIn || CurrentStep != LoginStep.Mfa || _showRecovery)
         {
             return;
         }
@@ -394,13 +401,13 @@
         }
         finally
         {
-            IsLoggingIn = false;
+            IsLoggingIn = _navigationPending;
         }
     }
 
     private async Task LoginWithRecoveryCode()
     {
-        if (CurrentStep != LoginStep.Mfa)
+        if (IsLoggingIn || CurrentStep != LoginStep.Mfa || !_showRecovery)
         {
             return;
         }
@@ -435,12 +442,15 @@
         }
         finally
         {
-            IsLoggingIn = false;
+            IsLoggingIn = _navigationPending;
         }
     }
 
     private void BackToCredentials()
     {
+        if (IsLoggingIn || CurrentStep != LoginStep.Mfa)
+            return;
+
         CurrentStep = LoginStep.Credentials;
         Password = null;
         TotpCode = null;
@@ -451,6 +461,9 @@
 
     private void ToggleRecoveryMode()
     {
+        if (IsLoggingIn || CurrentStep != LoginStep.Mfa)
+            return;
+
         _showRecovery = !_showRecovery;
         TotpCode = null;
         RecoveryCode = null;
@@ -516,6 +529,7 @@
 
         var nonce = cache.Store(result.Principal);
         Navigation.NavigateTo($"/auth/signin?nonce={nonce}&destination={destination}", forceLoad: true);
+        _navigationPending = true;
         return true;
     }
 }

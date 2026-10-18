@@ -230,6 +230,7 @@ else
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_userActionBusy"
                                OnClick="CloseDetail" aria-label="Close user details" />
             </div>
 
@@ -288,16 +289,19 @@ else
                         <MudButton Variant="Variant.Outlined"
                                    Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   Disabled="@_userActionBusy"
                                    OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
                             @(_selectedUser.Enabled ? "Disable User" : "Enable User")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   Disabled="@_userActionBusy"
                                    OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
                             @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Key"
+                                   Disabled="@_userActionBusy"
                                    OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
                             Generate Reset Code
                         </MudButton>
@@ -374,11 +378,11 @@ else
                 This is a high-risk administrator action. Fresh MFA verification may be required before it is executed.
             </MudAlert>
             <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
-                <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_mfaActionBusy"
+                <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_userActionBusy"
                            OnClick="CancelMfaConfirmation">
                     Cancel
                 </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@_mfaActionBusy"
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@_userActionBusy"
                            OnClick="ConfirmMfaActionAsync">
                     Confirm
                 </MudButton>
@@ -454,7 +458,7 @@ else
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "this action";
     private Func<Task>? _pendingReVerificationAction;
-    private bool _mfaActionBusy;
+    private bool _userActionBusy;
     private MfaAction _pendingMfaAction;
 
     private IEnumerable<UserRow> FilteredUsers
@@ -654,14 +658,23 @@ else
 
     private async Task ToggleEnable(Guid userId, bool enable)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => ToggleEnableCore(userId, enable),
-                enable ? "enabling this user" : "disabling this user"))
-        {
+        if (_userActionBusy)
             return;
-        }
 
-        await ToggleEnableCore(userId, enable);
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => ToggleEnableCore(userId, enable),
+                    enable ? "enabling this user" : "disabling this user"))
+            {
+                await ToggleEnableCore(userId, enable);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task ToggleEnableCore(Guid userId, bool enable)
@@ -687,14 +700,23 @@ else
 
     private async Task ToggleAdmin(Guid userId, bool makeAdmin)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => ToggleAdminCore(userId, makeAdmin),
-                makeAdmin ? "granting administrator access" : "revoking administrator access"))
-        {
+        if (_userActionBusy)
             return;
-        }
 
-        await ToggleAdminCore(userId, makeAdmin);
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => ToggleAdminCore(userId, makeAdmin),
+                    makeAdmin ? "granting administrator access" : "revoking administrator access"))
+            {
+                await ToggleAdminCore(userId, makeAdmin);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task ToggleAdminCore(Guid userId, bool makeAdmin)
@@ -720,14 +742,23 @@ else
 
     private async Task GenerateResetCode(Guid userId, string displayName)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => GenerateResetCodeCore(userId, displayName),
-                "generating a password reset code"))
-        {
+        if (_userActionBusy)
             return;
-        }
 
-        await GenerateResetCodeCore(userId, displayName);
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => GenerateResetCodeCore(userId, displayName),
+                    "generating a password reset code"))
+            {
+                await GenerateResetCodeCore(userId, displayName);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task GenerateResetCodeCore(Guid userId, string displayName)
@@ -807,16 +838,27 @@ else
     {
         var pendingAction = _pendingReVerificationAction;
         ClearPendingReVerification();
-        if (pendingAction != null)
+        if (pendingAction is null)
+            return;
+
+        try
         {
             await pendingAction();
+        }
+        finally
+        {
+            ReleaseUserActionLock();
         }
     }
 
     private Task HandleMfaCancelled()
     {
+        if (_pendingReVerificationAction is null)
+            return Task.CompletedTask;
+
         ClearPendingReVerification();
         _pendingMfaAction = MfaAction.None;
+        _userActionBusy = false;
         return Task.CompletedTask;
     }
 
@@ -833,20 +875,32 @@ else
 
     private async Task ShowDetailAsync(UserRow row)
     {
+        if (_userActionBusy)
+            return;
+
         StatusMessage = null;
-        _selectedUser = await Db.Users
+        var selectedUser = await Db.Users
             .AsNoTracking()
             .SingleOrDefaultAsync(user => user.Id == row.Id);
 
-        if (_selectedUser is null)
+        if (_userActionBusy)
+            return;
+
+        if (selectedUser is null)
         {
             SetStatus("The selected user could not be found.", true);
             return;
         }
 
-        _selectedMfaState = await Db.MfaStates
+        var selectedMfaState = await Db.MfaStates
             .AsNoTracking()
             .SingleOrDefaultAsync(state => state.UserId == row.Id);
+
+        if (_userActionBusy)
+            return;
+
+        _selectedUser = selectedUser;
+        _selectedMfaState = selectedMfaState;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         showMfaConfirmationDialog = false;
@@ -855,6 +909,9 @@ else
 
     private void CloseDetail()
     {
+        if (_userActionBusy)
+            return;
+
         showDetailDialog = false;
         showMfaConfirmationDialog = false;
         _showMfaReVerification = false;
@@ -881,42 +938,46 @@ else
 
     private async Task ConfirmMfaActionAsync()
     {
+        if (_userActionBusy)
+            return;
+
         if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
         {
             CancelMfaConfirmation();
             return;
         }
 
+        var action = _pendingMfaAction;
+        var targetUserId = _selectedUser.Id;
+        var actionDescription = GetPendingMfaActionDescription().ToLowerInvariant();
+        _pendingMfaAction = MfaAction.None;
         showMfaConfirmationDialog = false;
-        if (!await EnsureFreshMfaAsync(
-                ExecutePendingMfaActionAsync,
-                GetPendingMfaActionDescription().ToLowerInvariant()))
+        _userActionBusy = true;
+        try
         {
-            return;
+            if (await EnsureFreshMfaAsync(
+                    () => ExecuteMfaActionAsync(action, targetUserId),
+                    actionDescription))
+            {
+                await ExecuteMfaActionAsync(action, targetUserId);
+            }
         }
-
-        await ExecutePendingMfaActionAsync();
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
-    private async Task ExecutePendingMfaActionAsync()
+    private async Task ExecuteMfaActionAsync(MfaAction action, Guid targetUserId)
     {
-        if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
-            return;
-
         var authorization = await AdminAuth.GetCurrentAsync();
         if (!authorization.IsAdmin ||
             !authorization.IsMfaAuthenticated ||
             !authorization.IsMfaFresh)
         {
             SetStatus("Fresh MFA verification is required before this operation.", true);
-            _pendingMfaAction = MfaAction.None;
             return;
         }
-
-        var action = _pendingMfaAction;
-        var targetUserId = _selectedUser.Id;
-        _pendingMfaAction = MfaAction.None;
-        _mfaActionBusy = true;
 
         try
         {
@@ -938,10 +999,6 @@ else
         catch (Exception)
         {
             SetStatus("The MFA management operation could not be completed.", true);
-        }
-        finally
-        {
-            _mfaActionBusy = false;
         }
     }
 
@@ -1048,7 +1105,7 @@ else
 
     private bool IsMfaActionDisabled(MfaAction action)
     {
-        if (_mfaActionBusy || _selectedMfaState is null)
+        if (_userActionBusy || _selectedMfaState is null)
             return true;
 
         return action == MfaAction.ResetMfa && !_selectedMfaState.Enrolled;
@@ -1104,12 +1161,19 @@ else
         StatusMessageIsError = isError;
     }
 
+    private void ReleaseUserActionLock()
+    {
+        if (!_showMfaReVerification && !showResetCodeDialog)
+            _userActionBusy = false;
+    }
+
     private void DismissResetCodeDialog()
     {
         showResetCodeDialog = false;
         generatedPlaintextCode = null;
         resetCodeTargetUser = null;
         resetCodeTargetUserId = Guid.Empty;
+        ReleaseUserActionLock();
     }
 
     private async Task CopyCodeToClipboard()

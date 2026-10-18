@@ -1,0 +1,81 @@
+using Bunit;
+using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
+using SealForge.Web.Components.Layout.SessionDialogs;
+
+namespace SealForge.Tests;
+
+public sealed class SessionDialogTransitionLockTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SuccessfulSessionActionRejectsInFlightAndStaleCallbacks(bool idle)
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var provider = context.Render<MudDialogProvider>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        async Task Act()
+        {
+            calls++;
+            started.TrySetResult();
+            await release.Task;
+        }
+        var parameters = new DialogParameters { ["InitialSeconds"] = 300d };
+        if (idle)
+            parameters["OnContinue"] = new Func<Task<bool>>(async () => { await Act(); return true; });
+        else
+            parameters["OnSignOut"] = new Func<Task>(Act);
+        await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
+            .ShowAsync(idle ? typeof(IdleWarningDialog) : typeof(AbsoluteWarningDialog), string.Empty, parameters));
+        var button = provider.FindComponents<MudButton>().Single(component =>
+            component.Find("span.mud-button-label").TextContent.Trim() == (idle ? "Continue session" : "Sign out now")).Instance;
+        var first = provider.InvokeAsync(() => button.OnClick.InvokeAsync());
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.All(provider.FindComponents<MudButton>(), component => Assert.True(component.Instance.Disabled));
+            await provider.InvokeAsync(() => button.OnClick.InvokeAsync());
+            Assert.Equal(1, calls);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await first;
+        }
+
+        await provider.InvokeAsync(() => button.OnClick.InvokeAsync());
+        Assert.Equal(1, calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedSessionActionAllowsRetry(bool idle)
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var provider = context.Render<MudDialogProvider>();
+        var calls = 0;
+        Task Act()
+        {
+            calls++;
+            return calls == 1 ? Task.FromException(new IOException("Synthetic transport failure")) : Task.CompletedTask;
+        }
+        var parameters = new DialogParameters { ["InitialSeconds"] = 300d };
+        if (idle)
+            parameters["OnContinue"] = new Func<Task<bool>>(async () => { await Act(); return true; });
+        else
+            parameters["OnSignOut"] = new Func<Task>(Act);
+        await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
+            .ShowAsync(idle ? typeof(IdleWarningDialog) : typeof(AbsoluteWarningDialog), string.Empty, parameters));
+        var button = provider.FindComponents<MudButton>().Single(component =>
+            component.Find("span.mud-button-label").TextContent.Trim() == (idle ? "Continue session" : "Sign out now")).Instance;
+        await provider.InvokeAsync(() => button.OnClick.InvokeAsync());
+        Assert.Contains("Please try again.", provider.Markup);
+        Assert.False(button.Disabled);
+        await provider.InvokeAsync(() => button.OnClick.InvokeAsync());
+        Assert.Equal(2, calls);
+    }
+}
