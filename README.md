@@ -311,6 +311,7 @@ configuration records in PostgreSQL (`pkcs11.modules`,
 | Key access | Registered PKCS#11 token + certificate-use permission (not selected from ENV) |
 | Deployment | Docker Compose (4 long-running services + one-shot CA init; separate pcscd sidecar for physical USB access) |
 | API | Submit → poll status → download (asynchronous only) |
+| User UI | Jobs: submit through the New Job modal, filter and track your own jobs, and open row-level details |
 | Auth | Password + TOTP MFA, LDAP realms, API keys (scoped) |
 | Admin UI | Users, MFA reset, LDAP realms, API clients, Signing Permissions, jobs, audit, Tokens, health, Settings |
 

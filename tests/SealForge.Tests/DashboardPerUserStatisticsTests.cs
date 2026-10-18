@@ -41,7 +41,7 @@ public sealed class DashboardPerUserStatisticsTests
     [Fact]
     public void InteractiveSign_AssignsCreatedJobToAuthenticatedUser()
     {
-        var content = ReadWebFile("Components/Pages/Sign.razor");
+        var content = ReadWebFile("Components/Pages/Jobs.razor");
 
         // The interactive job gets its owner from the authenticated principal through the
         // explicit permission binding; there is no anonymous or default owner path.

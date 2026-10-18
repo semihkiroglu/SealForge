@@ -1,0 +1,5 @@
+.sf-job-id,
+.sf-job-file {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}

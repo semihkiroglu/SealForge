@@ -20,7 +20,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PermissionsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
 using SettingsPage = SealForge.Web.Components.Pages.Admin.Settings.Index;
-using SignPage = SealForge.Web.Components.Pages.Sign;
+using SignPage = SealForge.Web.Components.Pages.Jobs;
 using TokensPage = SealForge.Web.Components.Pages.Admin.Tokens.Index;
 
 namespace SealForge.Tests;
@@ -162,12 +162,12 @@ public sealed class CoreSigningUiConsistencyTests
             : SigningPermissionDecision.Denied();
 
         var cut = context.Render<SignPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Signing Requests", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Jobs", cut.Markup));
 
         // Creation (the upload form) lives behind the top-right modal.
         Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']"));
         Assert.Empty(cut.FindAll("[data-testid='signing-permission-selector']"));
-        Assert.Contains("New Signing Request", cut.Markup);
+        Assert.Contains("New Job", cut.Markup);
 
         await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-request-dialog']")));
@@ -181,7 +181,7 @@ public sealed class CoreSigningUiConsistencyTests
             permissionId,
             cut.FindComponents<MudSelectItem<Guid?>>().Select(option => option.Instance.Value));
 
-        // The API steps stay informational prose — no synthetic filter or listing.
+        // API instructions remain available alongside the real owner-scoped job listing.
         Assert.Contains("How to Submit a Signing Request via API", cut.Markup);
         Assert.Empty(cut.FindAll("[data-testid='sign-filter-toggle']"));
         Assert.Empty(cut.FindAll("[data-testid='signing-result-summary']"));
