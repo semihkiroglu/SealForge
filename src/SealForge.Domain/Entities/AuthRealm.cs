@@ -12,6 +12,7 @@ namespace SealForge.Domain.Entities;
 public class AuthRealm
 {
     public const string LocalRealmName = "local";
+    public const string DefaultLdapFilter = "(uid={0})";
 
     public Guid Id { get; private set; }
     public string Name { get; private set; } = null!;
@@ -91,6 +92,39 @@ public class AuthRealm
             throw new InvalidOperationException("The built-in local realm must remain enabled on the login screen.");
 
         LoginEnabled = enabled;
+    }
+
+    /// <summary>
+    /// Configures an LDAP-backed realm. The built-in local realm must never carry
+    /// LDAP connection settings.
+    /// </summary>
+    public void ConfigureLdap(
+        string server,
+        int port,
+        string baseDn,
+        string? bindDn,
+        string? bindSecret,
+        string? filter)
+    {
+        if (IsLocal)
+            throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
+
+        if (string.IsNullOrWhiteSpace(server))
+            throw new ArgumentException("LDAP server is required.", nameof(server));
+
+        if (port is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(port), "LDAP port must be between 1 and 65535.");
+
+        if (string.IsNullOrWhiteSpace(baseDn))
+            throw new ArgumentException("Base DN is required.", nameof(baseDn));
+
+        LdapServer = server.Trim();
+        LdapPort = port;
+        LdapBaseDn = baseDn.Trim();
+        LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
+        // Plaintext stays on the entity; the DbContext converter protects it at rest.
+        LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;
+        LdapFilter = string.IsNullOrWhiteSpace(filter) ? DefaultLdapFilter : filter.Trim();
     }
 
     /// <summary>

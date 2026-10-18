@@ -39,14 +39,19 @@ public class SealForgeDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(EntityConfigurationsMarker).Assembly);
 
-        // Apply protected-at-rest value converter for LdapBindSecret
-        // Attempt to resolve ISecretProtector from the context's services.
-        // If no protector is registered, fall back to a no-op conversion (development mode).
+        // Apply protected-at-rest value converter for LdapBindSecret.
+        // The application service provider carries ISecretProtector when the
+        // context is activated through DI; direct construction without one falls
+        // back to a no-op conversion (development mode).
         ISecretProtector? protector = null;
         try
         {
-            var serviceProvider = ((IInfrastructure<IServiceProvider>)this).Instance;
-            protector = serviceProvider.GetService(typeof(ISecretProtector)) as ISecretProtector;
+            var efServices = ((IInfrastructure<IServiceProvider>)this).Instance;
+            var contextOptions = efServices.GetService(typeof(IDbContextOptions)) as IDbContextOptions;
+            var applicationServices = contextOptions
+                ?.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
+            protector = (applicationServices ?? efServices)
+                .GetService(typeof(ISecretProtector)) as ISecretProtector;
         }
         catch
         {

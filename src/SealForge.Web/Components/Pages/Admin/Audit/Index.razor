@@ -17,19 +17,17 @@
         Review and export sanitized administrative audit events.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
-        <MudSelect id="audit-format" @bind-Value="exportFormat" Variant="Variant.Outlined" Label="Export format" Class="sf-filter-field">
-            <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
-            <MudSelectItem Value="@("json")">JSON</MudSelectItem>
-        </MudSelect>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading" OnClick="@ExportAuditLog">
-            Export Audit Log
-        </MudButton>
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
                    OnClick="@(() => _showFilters = !_showFilters)"
                    data-testid="audit-filter-toggle">
             @GetFilterButtonText()
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading"
+                   OnClick="@(() => _showExportModal = true)"
+                   data-testid="audit-export-open">
+            Export Audit Log
         </MudButton>
     </div>
 </div>
@@ -38,23 +36,20 @@
 {
     <MudPaper Class="pa-3 mb-4" data-testid="audit-filter-bar">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudDatePicker @bind-Date="fromDate" Variant="Variant.Outlined" Label="From (UTC)" Class="sf-filter-field--sm" />
-            <MudDatePicker @bind-Date="toDate" Variant="Variant.Outlined" Label="To (UTC)" Class="sf-filter-field--sm" />
-            <MudSelect @bind-Value="eventTypeFilter" Variant="Variant.Outlined" Label="Event type" Class="sf-filter-field">
+            <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="From (UTC)" Class="sf-filter-field--sm" />
+            <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="To (UTC)" Class="sf-filter-field--sm" />
+            <MudSelect @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Event type" Class="sf-filter-field">
                 <MudSelectItem Value="@string.Empty">All event types</MudSelectItem>
                 @foreach (var eventType in eventTypes)
                 {
                     <MudSelectItem Value="@eventType">@eventType</MudSelectItem>
                 }
             </MudSelect>
-            <MudSelect @bind-Value="outcomeFilter" Variant="Variant.Outlined" Label="Outcome" Class="sf-filter-field--sm">
+            <MudSelect @bind-Value="outcomeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Outcome" Class="sf-filter-field--sm">
                 <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
                 <MudSelectItem Value="@("Success")">Success</MudSelectItem>
                 <MudSelectItem Value="@("Failure")">Failure</MudSelectItem>
             </MudSelect>
-            <MudButton Variant="Variant.Filled" Color="Color.Default" Disabled="@isLoading" OnClick="@LoadEventsAsync">
-                Apply filters
-            </MudButton>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear"
@@ -65,10 +60,6 @@
     </MudPaper>
 }
 
-<MudText Typo="Typo.caption" Class="mud-text-secondary mb-3">
-    Export is limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) records.
-    Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
-</MudText>
 @if (!string.IsNullOrWhiteSpace(validationMessage))
 {
     <MudAlert Severity="Severity.Warning" Class="mb-3">@validationMessage</MudAlert>
@@ -84,26 +75,91 @@ else if (!events.Any())
 }
 else
 {
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Showing the latest @events.Count.ToString("N0", CultureInfo.InvariantCulture) matching records.</MudText>
     <MudTable Items="@events" Hover="true" Striped="true">
         <HeaderContent>
             <MudTh>Time (UTC)</MudTh>
             <MudTh>Event type</MudTh>
             <MudTh>Outcome</MudTh>
             <MudTh>Actor</MudTh>
-            <MudTh>Sanitized Data</MudTh>
+            <MudTh>Actions</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Time (UTC)">@context.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</MudTd>
             <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
             <MudTd DataLabel="Actor">@context.ActorType</MudTd>
-            <MudTd DataLabel="Sanitized Data"><code>@context.SanitizedData</code></MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Variant="Variant.Text" Size="Size.Small"
+                           OnClick="@(() => _selectedEvent = context)"
+                           data-testid="audit-details">
+                    Details
+                </MudButton>
+            </MudTd>
         </RowTemplate>
     <PagerContent>
         <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
     </PagerContent>
     </MudTable>
+}
+
+@if (_showExportModal)
+{
+    <MudOverlay Visible="true" Class="sf-audit-export-overlay">
+        <MudPaper Class="pa-6 sf-dialog-card" data-testid="audit-export-modal" role="dialog" aria-modal="true">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <MudText Typo="Typo.h5">Export audit log</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="@(() => _showExportModal = false)"
+                               aria-label="Close export dialog"
+                               data-testid="audit-export-close" />
+            </div>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                Exports are limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) matching records.
+                Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
+            </MudText>
+            <MudSelect id="audit-export-format" @bind-Value="exportFormat" Variant="Variant.Outlined"
+                       Label="Export format" Class="sf-filter-field mb-4">
+                <MudSelectItem Value="@("csv")">CSV</MudSelectItem>
+                <MudSelectItem Value="@("json")">JSON</MudSelectItem>
+            </MudSelect>
+            <div class="d-flex justify-end gap-2">
+                <MudButton Variant="Variant.Text" OnClick="@(() => _showExportModal = false)"
+                           data-testid="audit-export-cancel">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@ConfirmExport"
+                           data-testid="audit-export-confirm">
+                    Export
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (_selectedEvent is not null)
+{
+    <MudOverlay Visible="true" Class="sf-audit-details-overlay">
+        <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card-lg" data-testid="audit-details-modal" role="dialog" aria-modal="true">
+            <div class="d-flex align-center justify-space-between mb-4">
+                <div>
+                    <MudText Typo="Typo.h5">Audit event details</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        @(_selectedEvent.EventType ?? _selectedEvent.Category) · @_selectedEvent.Outcome · @_selectedEvent.ActorType
+                    </MudText>
+                </div>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="@(() => _selectedEvent = null)"
+                               aria-label="Close event details"
+                               data-testid="audit-details-close" />
+            </div>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">
+                @_selectedEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)
+            </MudText>
+            <MudPaper Outlined="true" Class="pa-3">
+                <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@_selectedEvent.SanitizedData</code></pre>
+            </MudPaper>
+        </MudPaper>
+    </MudOverlay>
 }
 
 @code {
@@ -112,6 +168,8 @@ else
     private List<AuditEvent>? events;
     private List<string> eventTypes = new();
     private bool _showFilters;
+    private bool _showExportModal;
+    private AuditEvent? _selectedEvent;
     private DateTime? fromDate;
     private DateTime? toDate;
     private string eventTypeFilter = string.Empty;
@@ -119,6 +177,7 @@ else
     private string exportFormat = "csv";
     private string? validationMessage;
     private bool isLoading;
+    private int _loadVersion;
 
     private int ActiveFilterCount =>
         (fromDate.HasValue ? 1 : 0) +
@@ -152,9 +211,14 @@ else
 
     private async Task LoadEventsAsync()
     {
+        var version = ++_loadVersion;
         validationMessage = null;
         if (!TryGetDateRange(out var fromUtc, out var toUtc))
+        {
+            if (version == _loadVersion)
+                isLoading = false;
             return;
+        }
 
         isLoading = true;
         try
@@ -169,25 +233,38 @@ else
             if (toUtc.HasValue)
                 query = query.Where(e => e.OccurredAt < toUtc.Value);
 
-            events = await query
-                .OrderByDescending(e => e.OccurredAt)
-                .ThenByDescending(e => e.Id)
-                .Take(DisplayLimit)
-                .ToListAsync();
+            var loaded = await QueryEventsAsync(query);
+            if (version != _loadVersion)
+                return;
+
+            events = loaded;
         }
         finally
         {
-            isLoading = false;
+            if (version == _loadVersion)
+                isLoading = false;
         }
     }
 
-    private void ExportAuditLog()
+    private void ConfirmExport()
     {
         if (!TryGetDateRange(out _, out _))
+        {
+            _showExportModal = false;
             return;
+        }
 
+        _showExportModal = false;
         Navigation.NavigateTo(BuildExportUrl(exportFormat), forceLoad: true);
     }
+
+    // Test seam: a subclass can hold a query open to prove the latest-wins guard.
+    protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
+        => query
+            .OrderByDescending(e => e.OccurredAt)
+            .ThenByDescending(e => e.Id)
+            .Take(DisplayLimit)
+            .ToListAsync();
 
     private bool TryGetDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
     {

@@ -64,12 +64,12 @@ public sealed class AdminListUiConsistencyTests
     {
         await using var context = CreateUsersContext(out _);
         var cut = context.Render<UsersPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Create User", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='users-create-open']")));
 
         Assert.Empty(cut.FindAll(".mud-overlay"));
 
-        var createButton = cut.FindAll("button")
-            .Single(button => button.TextContent.Contains("Create User", StringComparison.Ordinal));
+        var createButton = cut.Find("[data-testid='users-create-open']");
+        Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("Local authentication realm", cut.Markup));
@@ -154,7 +154,7 @@ public sealed class AdminListUiConsistencyTests
     }
 
     [Fact]
-    public async Task AuditPage_FiltersAreCollapsed_KeepExportVisible_AndInventNoRowActions()
+    public async Task AuditPage_FiltersAreCollapsed_KeepExportVisible_AndOfferDetailsAction()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -173,15 +173,15 @@ public sealed class AdminListUiConsistencyTests
         var cut = context.Render<AuditPage>();
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
 
-        // Read-only page: filters start collapsed, export stays reachable, rows have no actions.
+        // Read-only page: filters start collapsed, export stays reachable, rows expose sanitized details only.
         Assert.Empty(cut.FindAll("[data-testid='audit-filter-bar']"));
         Assert.Contains("Export Audit Log", cut.Markup);
-        Assert.Empty(cut.FindAll("tbody button"));
+        Assert.Single(cut.FindAll("[data-testid='audit-details']"));
 
         await cut.Find("[data-testid='audit-filter-toggle']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='audit-filter-bar']")));
         var bar = cut.Find("[data-testid='audit-filter-bar']");
-        Assert.Contains("Apply filters", bar.TextContent);
+        Assert.DoesNotContain("Apply filters", bar.TextContent);
         Assert.Contains("Clear", bar.TextContent);
         // Desktop single row: four labelled controls share one wrapping flex row.
         Assert.Equal(4, bar.QuerySelectorAll(".sf-filter-field, .sf-filter-field--sm").Length);
@@ -239,6 +239,11 @@ public sealed class AdminListUiConsistencyTests
             db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
             db.SaveChanges();
         }
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new UnusedSessionAuthorizationGuard()));
+        context.Services.AddScoped<AdminAuthRealmService>();
 
         var cut = context.Render<LdapRealmsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Local authentication", cut.Markup));

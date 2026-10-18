@@ -34,6 +34,22 @@
                           Placeholder="External job ID or file name" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "job-search" }' />
+            <MudSelect T="Guid?" @bind-Value="userFilter" @bind-Value:after="LoadJobsAsync" Label="User"
+                       Variant="Variant.Outlined" Class="sf-filter-field" data-testid="jobs-filter-user">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">All users</MudSelectItem>
+                @foreach (var user in availableUsers)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)user.Id)">@user.DisplayName</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="Guid?" @bind-Value="apiClientFilter" @bind-Value:after="LoadJobsAsync" Label="API client"
+                       Variant="Variant.Outlined" Class="sf-filter-field" data-testid="jobs-filter-api-client">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">All API clients</MudSelectItem>
+                @foreach (var client in availableApiClients)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)client.Id)">@client.Name</MudSelectItem>
+                }
+            </MudSelect>
             <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" Label="Status"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
@@ -62,7 +78,7 @@ else
         @if (!FilteredJobs.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(jobs.Count == 0 ? "No signing jobs found." : "No signing jobs match the selected filters.")
+                @(jobs.Count == 0 && !anyJobsExist ? "No signing jobs found." : "No signing jobs match the selected filters.")
             </MudText>
         }
         else
@@ -72,6 +88,7 @@ else
                     <MudTh>External Job ID</MudTh>
                     <MudTh>File Name</MudTh>
                     <MudTh>Type</MudTh>
+                    <MudTh>Owner</MudTh>
                     <MudTh>Status</MudTh>
                     <MudTh>Created</MudTh>
                     <MudTh>Leased By</MudTh>
@@ -81,6 +98,7 @@ else
                     <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
                     <MudTd DataLabel="File Name">@job.FileName</MudTd>
                     <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+                    <MudTd DataLabel="Owner">@JobOwner(job)</MudTd>
                     <MudTd DataLabel="Status">
                         <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
                     </MudTd>
@@ -108,13 +126,20 @@ else
 
 @code {
     private List<SigningJob>? jobs;
+    private List<User> availableUsers = new();
+    private List<ApiClient> availableApiClients = new();
     private bool _showFilters;
     private string searchText = string.Empty;
     private SigningJobStatus? statusFilter;
+    private Guid? userFilter;
+    private Guid? apiClientFilter;
+    private bool anyJobsExist;
 
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
-        (statusFilter.HasValue ? 1 : 0);
+        (statusFilter.HasValue ? 1 : 0) +
+        (userFilter.HasValue ? 1 : 0) +
+        (apiClientFilter.HasValue ? 1 : 0);
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
 
@@ -141,19 +166,57 @@ else
         }
     }
 
-    private void ClearFilters()
+    private async Task ClearFilters()
     {
         searchText = string.Empty;
         statusFilter = null;
+        userFilter = null;
+        apiClientFilter = null;
+        await LoadJobsAsync();
     }
 
     protected override async Task OnInitializedAsync()
     {
-        jobs = await Db.SigningJobs
+        availableUsers = await Db.Users
             .AsNoTracking()
-            .OrderByDescending(j => j.CreatedAt)
+            .OrderBy(user => user.DisplayName)
+            .ToListAsync();
+        availableApiClients = await Db.ApiClients
+            .AsNoTracking()
+            .OrderBy(client => client.Name)
+            .ToListAsync();
+
+        await LoadJobsAsync();
+    }
+
+    private async Task LoadJobsAsync()
+    {
+        jobs = null;
+
+        var query = Db.SigningJobs.AsNoTracking();
+        if (userFilter.HasValue)
+            query = query.Where(job => job.UserId == userFilter.Value);
+        if (apiClientFilter.HasValue)
+            query = query.Where(job => job.ApiClientId == apiClientFilter.Value);
+
+        jobs = await query
+            .OrderByDescending(job => job.CreatedAt)
             .Take(100)
             .ToListAsync();
+        anyJobsExist = jobs.Count > 0 || await Db.SigningJobs.AnyAsync();
+    }
+
+    private string JobOwner(SigningJob job)
+    {
+        if (job.ApiClientId.HasValue)
+            return availableApiClients.FirstOrDefault(client => client.Id == job.ApiClientId.Value)?.Name
+                ?? job.ApiClientId.Value.ToString();
+
+        if (job.UserId.HasValue)
+            return availableUsers.FirstOrDefault(user => user.Id == job.UserId.Value)?.DisplayName
+                ?? job.UserId.Value.ToString();
+
+        return "—";
     }
 
     private async Task OpenJobDetailsAsync(TableRowClickEventArgs<SigningJob> args)

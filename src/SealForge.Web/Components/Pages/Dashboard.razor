@@ -281,22 +281,39 @@ else
         IQueryable<SealForge.Domain.Entities.SigningJob> jobs,
         DateTimeOffset cutoff)
     {
-        var totalJobs = await jobs.CountAsync();
-        var readyJobs = await jobs.CountAsync(job => job.Status == SigningJobStatus.ReadyForDownload);
-        var inProgressJobs = await jobs.CountAsync(job =>
-            job.Status == SigningJobStatus.Created ||
-            job.Status == SigningJobStatus.Queued ||
-            job.Status == SigningJobStatus.Processing ||
-            job.Status == SigningJobStatus.AwaitingAdminApproval);
-        var failedJobs = await jobs.CountAsync(job =>
-            job.Status == SigningJobStatus.Failed ||
-            job.Status == SigningJobStatus.BlockedByTokenState);
-        var expiredCancelledJobs = await jobs.CountAsync(job =>
-            job.Status == SigningJobStatus.Cancelled ||
-            job.Status == SigningJobStatus.Expired);
-        var last24HourJobs = await jobs.CountAsync(job => job.CreatedAt >= cutoff);
+        // One aggregate query per scope: statuses are only compared in SQL, never
+        // used as a GROUP BY key, so unknown/NULL legacy strings cannot fail
+        // Enum.Parse while materializing the group key.
+        var aggregate = await jobs
+            .GroupBy(_ => 1)
+            .Select(group => new
+            {
+                Total = group.Count(),
+                Ready = group.Count(job => job.Status == SigningJobStatus.ReadyForDownload),
+                InProgress = group.Count(job =>
+                    job.Status == SigningJobStatus.Created ||
+                    job.Status == SigningJobStatus.Queued ||
+                    job.Status == SigningJobStatus.Processing ||
+                    job.Status == SigningJobStatus.AwaitingAdminApproval),
+                Failed = group.Count(job =>
+                    job.Status == SigningJobStatus.Failed ||
+                    job.Status == SigningJobStatus.BlockedByTokenState),
+                Expired = group.Count(job =>
+                    job.Status == SigningJobStatus.Cancelled ||
+                    job.Status == SigningJobStatus.Expired),
+                Last24 = group.Count(job => job.CreatedAt >= cutoff)
+            })
+            .SingleOrDefaultAsync();
 
-        return new ScopeStatistics(totalJobs, readyJobs, inProgressJobs, failedJobs, expiredCancelledJobs, last24HourJobs);
+        return aggregate is null
+            ? new ScopeStatistics(0, 0, 0, 0, 0, 0)
+            : new ScopeStatistics(
+                aggregate.Total,
+                aggregate.Ready,
+                aggregate.InProgress,
+                aggregate.Failed,
+                aggregate.Expired,
+                aggregate.Last24);
     }
 
     private static Guid? ParseUserId(ClaimsPrincipal principal)

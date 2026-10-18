@@ -455,7 +455,9 @@ public sealed class UserActionLockTests
     {
         await using var page = await PageFixture.CreateAsync(freshMfa: false, openDetails: false);
 
-        await page.Button("Create User").ClickAsync(new MouseEventArgs());
+        var createButton = page.Cut.Find("[data-testid='users-create-open']");
+        Assert.Equal("Create", createButton.TextContent.Trim());
+        await createButton.ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Initial Password", page.Cut.Markup));
 
         var fields = page.Cut.FindAll("input");
