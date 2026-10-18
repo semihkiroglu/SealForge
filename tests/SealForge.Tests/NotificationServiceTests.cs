@@ -110,7 +110,7 @@ public sealed class NotificationServiceTests
         Assert.Contains(notifications, notification => notification.Message == "Blocked by token state: blocked.nupkg");
         Assert.Contains(notifications, notification => notification.Message == "Signing expired: expired.exe");
         Assert.DoesNotContain(notifications, notification => notification.Message.Contains("other-user.exe", StringComparison.Ordinal));
-        Assert.All(notifications, notification => Assert.Equal("/requests", notification.TargetUrl));
+        Assert.All(notifications, notification => Assert.Equal("/jobs", notification.TargetUrl));
     }
 
     [Fact]

@@ -38,6 +38,18 @@ docker compose up -d sealforge-worker-jsign
 
 Hotplug restarts only the pcscd sidecar; restarting the Worker loses its ephemeral PIN key. Use the [PIN lifecycle](pin-file-guide.md) and [deployment](deployment-docker-compose.md) guides.
 
+## Interactive jobs
+
+Open **Jobs** (`/jobs`) to submit and track your own signing work. **New Job**
+opens the upload modal; choose an explicit Signing Permission and artifact. The
+modal closes after the job is queued, and the list refreshes its processing
+status automatically. Use **Filter** to search by job ID/file name or status,
+and the row-end **Details** button to inspect that job.
+
+The personal list does not include other users' or API Clients' jobs. Admin →
+Jobs remains the separate, administrator-only system-wide view; administrative
+diagnostics and audit details are not exposed by the personal screen.
+
 ## Logging and audit
 
 - `ILogger` → stdout/stderr: structured JSON per line; timestamp, level, correlationId, sourceContext, message, and exception when needed. Application requests use Information; framework/static/health noise uses Debug.

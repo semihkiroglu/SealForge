@@ -177,7 +177,7 @@ public sealed class NotificationService : INotificationService
             key,
             message,
             job.CompletedAt ?? job.CreatedAt,
-            "/requests");
+            "/jobs");
         return true;
     }
 

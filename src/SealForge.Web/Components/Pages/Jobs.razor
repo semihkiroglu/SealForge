@@ -1,4 +1,4 @@
-@page "/sign"
+@page "/jobs"
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Http
 @using Microsoft.EntityFrameworkCore
@@ -23,21 +23,27 @@
 @inject AuthenticationStateProvider AuthState
 @inject IServiceScopeFactory ScopeFactory
 @inject IConfiguration Configuration
-@inject ILogger<Sign> Logger
+@inject ILogger<Jobs> Logger
+@inject IPagePollingTimerFactory PagePollingTimerFactory
 
-<PageTitle>Sign — SealForge</PageTitle>
+<PageTitle>Jobs — SealForge</PageTitle>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Signing Requests</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">Jobs</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Upload a supported artifact to start the signing pipeline, or use the REST API for programmatic access.
+        Upload an artifact and track your signing jobs here. Only jobs submitted by your account are shown.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(_showFilters ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="user-jobs-filter-toggle">Filter</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add"
                    OnClick="OpenRequestDialog"
                    data-testid="signing-request-new">
-            New Signing Request
+            New Job
         </MudButton>
     </div>
 </div>
@@ -49,37 +55,63 @@
     </MudAlert>
 }
 
-@if (_jobStatus is not null)
+@if (_showFilters)
 {
-    <MudPaper Class="pa-4 mb-6" Outlined="true" data-testid="signing-result-summary">
-        <div class="d-flex flex-wrap align-center justify-space-between gap-3">
-            <div>
-                <MudText Typo="Typo.subtitle1">Last signing request</MudText>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                    @_jobStatus.FileName — status @_jobStatus.Status
-                </MudText>
-            </div>
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                       StartIcon="@Icons.Material.Filled.Visibility"
-                       OnClick="OpenResultDialog"
-                       data-testid="signing-result-details">
-                View Details
-            </MudButton>
+    <MudPaper Class="pa-3 mb-4" data-testid="user-jobs-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField T="string" @bind-Value="_searchText" Immediate="true" Label="Search"
+                          Placeholder="Job ID or file name" Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field" />
+            <MudSelect T="SigningJobStatus?" @bind-Value="_statusFilter" Label="Status" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
+                @foreach (var status in Enum.GetValues<SigningJobStatus>())
+                {
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@status</MudSelectItem>
+                }
+            </MudSelect>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters"
+                       data-testid="user-jobs-filter-clear">Clear</MudButton>
         </div>
     </MudPaper>
 }
 
-@* ── New Signing Request modal: creation stays out of the page body. ── *@
+@if (_jobs is null)
+{
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
+}
+else
+{
+    <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6" data-testid="user-jobs-table">
+        <HeaderContent>
+            <MudTh>Job ID</MudTh><MudTh>File Name</MudTh><MudTh>Type</MudTh>
+            <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="job">
+            <MudTd DataLabel="Job ID"><span class="font-monospace sf-job-id">@job.Id</span></MudTd>
+            <MudTd DataLabel="File Name"><span class="sf-job-file">@job.FileName</span></MudTd>
+            <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@job.Status</MudChip></MudTd>
+            <MudTd DataLabel="Created">@job.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
+                           OnClick="@(() => OpenJobDetailsAsync(job.Id))" data-testid="user-job-details">Details</MudButton>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? "You have no signing jobs yet. Use New Job to submit an artifact." : "No jobs match the selected filters.")</MudText></NoRecordsContent>
+        <PagerContent><MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" /></PagerContent>
+    </MudTable>
+}
+
+@* ── New Job modal: creation stays out of the page body. ── *@
 @if (_showRequestDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-request-dialog">
             <div class="d-flex align-center justify-space-between mb-4">
-                <MudText Typo="Typo.h5">New Signing Request</MudText>
+                <MudText Typo="Typo.h5">New Job</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@IsBusy"
                                OnClick="CloseRequestDialog"
-                               aria-label="Close signing request dialog"
+                               aria-label="Close new job dialog"
                                data-testid="signing-request-close" />
             </div>
 
@@ -170,13 +202,13 @@
     </MudOverlay>
 }
 
-@* ── Signing result details modal, reached from the summary card. ── *@
+@* ── Signing result details modal, reached from the owning job row. ── *@
 @if (_showResultDialog && _jobStatus is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-result-dialog">
             <div class="d-flex align-center justify-space-between mb-4">
-                <MudText Typo="Typo.h5">Signing Result</MudText>
+                <MudText Typo="Typo.h5">Job Details</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseResultDialog"
                                aria-label="Close signing result dialog"
@@ -220,7 +252,7 @@
             else if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
             {
                 <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
-                    The artifact was signed successfully and is ready for download through the API.
+                    The artifact was signed successfully and passed final verification.
                 </MudAlert>
             }
         </MudPaper>
@@ -271,6 +303,23 @@
     private List<SigningAssignment> _permissions = [];
     private bool _showRequestDialog;
     private bool _showResultDialog;
+    private List<SigningJob>? _jobs;
+    private string _searchText = string.Empty;
+    private SigningJobStatus? _statusFilter;
+    private bool _showFilters;
+    private Task? _refreshTask;
+
+    private IEnumerable<SigningJob> FilteredJobs => (_jobs ?? [])
+        .Where(job => string.IsNullOrWhiteSpace(_searchText) ||
+            job.FileName.Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            job.Id.ToString().Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase))
+        .Where(job => !_statusFilter.HasValue || job.Status == _statusFilter.Value);
+
+    private void ClearFilters()
+    {
+        _searchText = string.Empty;
+        _statusFilter = null;
+    }
     private bool CanSubmit => !IsBusy && _assignmentId.HasValue && _selectedFile is not null && _selectedFile.Size <= _maxUploadSizeBytes;
 
     protected override async Task OnInitializedAsync()
@@ -285,10 +334,19 @@
             foreach (var permission in candidates)
                 if ((await SigningPermissions.AuthorizeAsync(permission.Id, userId, null)).IsAuthorized) _permissions.Add(permission);
         }
+        await LoadJobsAsync(_lifetimeCts.Token);
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            _refreshTask = RefreshJobsAsync(_lifetimeCts.Token);
+        return Task.CompletedTask;
     }
 
     private void OpenRequestDialog()
     {
+        _assignmentId = null;
         _selectedFile = null;
         _message = null;
         _messageSeverity = Severity.Info;
@@ -305,7 +363,16 @@
         _showRequestDialog = false;
     }
 
-    private void OpenResultDialog() => _showResultDialog = true;
+    private async Task OpenJobDetailsAsync(Guid jobId)
+    {
+        _jobStatus = await LoadStatusAsync(jobId, _lifetimeCts.Token);
+        _showResultDialog = _jobStatus is not null;
+        if (_jobStatus is null)
+        {
+            SetError("This job is no longer available to your account.");
+            await LoadJobsAsync(_lifetimeCts.Token);
+        }
+    }
 
     private void CloseResultDialog() => _showResultDialog = false;
 
@@ -445,7 +512,7 @@
             inputArtifactReference = null;
 
             _jobStatus = ToStatusResponse(job);
-            _message = "The signing job was queued. Waiting for the worker to finish…";
+            _message = "The signing job was queued. Its progress will update in the list.";
             await RecordAccessSafeAsync(
                 AuditOutcomes.Success,
                 StatusCodes.Status201Created,
@@ -454,7 +521,9 @@
                 fileName: job.FileName);
             await RefreshAsync();
 
-            await PollStatusAsync(job.Id, _lifetimeCts.Token);
+            await LoadJobsAsync(_lifetimeCts.Token);
+            _selectedFile = null;
+            _assignmentId = null;
         }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
@@ -474,45 +543,61 @@
         finally
         {
             IsBusy = false;
-            // A queued job keeps its result reachable through the result details
-            // modal, so the request modal closes once it is no longer busy.
+            // A persisted job is tracked in the list, not a blocking upload dialog.
             if (_jobStatus is not null)
                 _showRequestDialog = false;
         }
     }
 
-    private async Task PollStatusAsync(Guid jobId, CancellationToken cancellationToken)
+    private async Task LoadJobsAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(StatusPollInterval);
-        while (await timer.WaitForNextTickAsync(cancellationToken))
+        var userId = await GetCurrentUserIdAsync();
+        if (!userId.HasValue)
         {
-            var status = await LoadStatusAsync(jobId, cancellationToken);
-            if (status is null)
-            {
-                SetError("The signing job could not be found while checking its status.");
-                return;
-            }
+            _jobs = [];
+            _jobStatus = null;
+            _showResultDialog = false;
+            return;
+        }
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        _jobs = await db.SigningJobs.AsNoTracking()
+            .Where(job => job.UserId == userId.Value && job.ApiClientId == null)
+            .OrderByDescending(job => job.CreatedAt)
+            .ThenByDescending(job => job.Id)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+        if (_showResultDialog && _jobStatus is not null)
+        {
+            _jobStatus = await LoadStatusAsync(_jobStatus.JobId, cancellationToken);
+            _showResultDialog = _jobStatus is not null;
+        }
+    }
 
-            _jobStatus = status;
-            if (IsTerminalStatus(status.Status))
+    private async Task RefreshJobsAsync(CancellationToken cancellationToken)
+    {
+        await using var timer = PagePollingTimerFactory.Create(StatusPollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                _message = status.Status switch
+                try
                 {
-                    nameof(SigningJobStatus.ReadyForDownload) => "Signing completed successfully.",
-                    nameof(SigningJobStatus.Failed) => "Signing failed. See the failure reason below.",
-                    nameof(SigningJobStatus.BlockedByTokenState) => "Signing is blocked because the hardware token requires administrator attention.",
-                    _ => $"The signing job finished with status {status.Status}."
-                };
-                _messageSeverity = status.Status == nameof(SigningJobStatus.ReadyForDownload)
-                    ? Severity.Success
-                    : Severity.Error;
-                await RefreshAsync();
-                return;
+                    await InvokeAsync(async () =>
+                    {
+                        await LoadJobsAsync(cancellationToken);
+                        StateHasChanged();
+                    });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    Logger.LogWarning(ex, "Could not refresh the current user's signing jobs.");
+                }
             }
-
-            _message = $"Signing job status: {status.Status}.";
-            _messageSeverity = Severity.Info;
-            await RefreshAsync();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Navigation cancels page-scoped refreshes.
         }
     }
 
@@ -521,6 +606,8 @@
         using var scope = ScopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         var currentUserId = await GetCurrentUserIdAsync();
+        if (!currentUserId.HasValue)
+            return null;
         var job = await db.SigningJobs
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == jobId && item.UserId == currentUserId && item.ApiClientId == null, cancellationToken);
@@ -548,7 +635,7 @@
                 outcome,
                 AuditActorTypes.User,
                 ActorUserId: userId,
-                Endpoint: "/sign",
+                Endpoint: "/jobs",
                 HttpMethod: "UPLOAD",
                 HttpStatus: statusCode,
                 JobId: jobId,
@@ -611,13 +698,6 @@
         job.FailureReason,
         job.ErrorCode);
 
-    private static bool IsTerminalStatus(string status) =>
-        status is nameof(SigningJobStatus.ReadyForDownload)
-            or nameof(SigningJobStatus.Failed)
-            or nameof(SigningJobStatus.Cancelled)
-            or nameof(SigningJobStatus.Expired)
-            or nameof(SigningJobStatus.BlockedByTokenState);
-
     private static Color GetStatusColor(string status) => status switch
     {
         nameof(SigningJobStatus.ReadyForDownload) => Color.Success,
@@ -645,10 +725,11 @@
         return $"{bytes} bytes";
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
-        _lifetimeCts.Cancel();
+        await _lifetimeCts.CancelAsync();
+        if (_refreshTask is not null)
+            await _refreshTask;
         _lifetimeCts.Dispose();
-        return ValueTask.CompletedTask;
     }
 }
