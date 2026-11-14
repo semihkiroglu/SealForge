@@ -160,7 +160,7 @@ public sealed class EnrollmentTransitionLockTests
     {
         var context = UiRenderTestHelpers.CreateContext();
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var user = new User("Enrollment Test", "enrollment@example.test");
+        var user = new User("Enrollment Test");
         if (!setup)
         {
             using var db = new SealForgeDbContext(options);

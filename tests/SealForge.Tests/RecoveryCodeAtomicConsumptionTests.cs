@@ -193,7 +193,7 @@ public sealed class RecoveryCodeAtomicConsumptionTests : IAsyncLifetime
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local Realm", isBuiltIn: true);
-        var user = new User("Recovery User", "recovery@example.com", isAdmin: true);
+        var user = new User("Recovery User", isAdmin: true);
         var hasher = new PasswordHasher<User>();
         var identity = new UserIdentity(
             Username,

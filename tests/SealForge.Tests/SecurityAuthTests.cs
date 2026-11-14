@@ -472,7 +472,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_DisabledLocalUser_Fails()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
@@ -501,7 +501,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_DisabledIdentity_Fails()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
@@ -520,7 +520,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_EnabledUserAndIdentity_Succeeds()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
@@ -534,7 +534,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_LocalIdentity_Rejected()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
         var identity = new UserIdentity("jdoe", realm, passwordHash: "hashed-password");
         user.AddIdentity(identity);
@@ -549,7 +549,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_MissingDistinguishedName_Rejected()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
         // Create an LDAP identity with empty DistinguishedName
         var identity = new UserIdentity("jdoe", realm, distinguishedName: "", isLdap: true);
@@ -567,7 +567,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_SameUsernameDifferentRealms_NotAutoMerged()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
         var ldapRealm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
 
@@ -596,7 +596,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_UserEnabled_Succeeds()
     {
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
@@ -881,7 +881,7 @@ public class InteractiveLoginServiceContractTests
     [Fact]
     public void PasswordHasher_CanHashAndVerify()
     {
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
         var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
         var hash = hasher.HashPassword(user, "test-password");
         Assert.NotNull(hash);
@@ -1173,7 +1173,7 @@ public class InteractiveLoginServiceContractTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -1208,7 +1208,7 @@ public class InteractiveLoginServiceContractTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Non-Admin User", "user@example.com", isAdmin: false);
+        var user = new User("Non-Admin User", isAdmin: false);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -1624,7 +1624,7 @@ public class InteractiveLoginClaimsTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -1663,7 +1663,7 @@ public class SecurityStampDomainTests
     [Fact]
     public void NewUser_HasNonEmptySecurityStamp()
     {
-        var user = new User("Test", "test@example.com");
+        var user = new User("Test");
         Assert.NotNull(user.SecurityStamp);
         Assert.NotEmpty(user.SecurityStamp);
     }
@@ -1671,7 +1671,7 @@ public class SecurityStampDomainTests
     [Fact]
     public void RotateSecurityStamp_ChangesStamp()
     {
-        var user = new User("Test", "test@example.com");
+        var user = new User("Test");
         var originalStamp = user.SecurityStamp;
 
         user.RotateSecurityStamp();
@@ -1684,7 +1684,7 @@ public class SecurityStampDomainTests
     [Fact]
     public void RotateSecurityStamp_TwoCalls_DifferentValues()
     {
-        var user = new User("Test", "test@example.com");
+        var user = new User("Test");
         user.RotateSecurityStamp();
         var first = user.SecurityStamp;
 
@@ -1697,7 +1697,7 @@ public class SecurityStampDomainTests
     [Fact]
     public void SecurityStamp_IsBase64Encoded256Bits()
     {
-        var user = new User("Test", "test@example.com");
+        var user = new User("Test");
         // 32 bytes in base64 produces 44 chars plus padding
         Assert.True(user.SecurityStamp.Length >= 40,
             $"Expected at least 40 chars, got {user.SecurityStamp.Length}");
@@ -1708,8 +1708,8 @@ public class SecurityStampDomainTests
     [Fact]
     public void TwoNewUsers_HaveDifferentStamps()
     {
-        var user1 = new User("User1", "u1@example.com");
-        var user2 = new User("User2", "u2@example.com");
+        var user1 = new User("User1");
+        var user2 = new User("User2");
 
         Assert.NotEqual(user1.SecurityStamp, user2.SecurityStamp);
     }
@@ -1791,7 +1791,7 @@ public class SecurityStampClaimTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -1966,7 +1966,7 @@ public class SecurityStampValidatorTests
             .Options;
         var db = new SealForgeDbContext(options);
 
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -2514,7 +2514,7 @@ public class AdminPasswordResetServiceTests
         var adminId = db.Users.First(u => u.IsAdmin).Id;
 
         // Create a user with no local identity
-        var ldapOnlyUser = new User("LDAP Only", "ldap@example.com");
+        var ldapOnlyUser = new User("LDAP Only");
         db.Users.Add(ldapOnlyUser);
         await db.SaveChangesAsync();
 
@@ -2705,11 +2705,11 @@ public class AdminPasswordResetServiceTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var admin = new User("Admin User", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin User", isAdmin: true);
         db.Users.Add(admin);
         db.SaveChanges();
 
-        var targetUser = new User("Target User", "target@example.com", isAdmin: false);
+        var targetUser = new User("Target User", isAdmin: false);
         db.Users.Add(targetUser);
         db.SaveChanges();
 
@@ -2776,11 +2776,11 @@ public class AdminRecoveryCommandTests
     }
 
     [Fact]
-    public async Task RecoverAdmin_ExplicitUserByEmail_Succeeds()
+    public async Task RecoverAdmin_ExplicitUserByUsername_Succeeds()
     {
         var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 2);
-        var targetEmail = "admin1@example.com";
-        var args = new[] { "recover-admin", "--user", targetEmail };
+        var targetUsername = "admin1";
+        var args = new[] { "recover-admin", "--user", targetUsername };
 
         var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
 
@@ -2813,7 +2813,7 @@ public class AdminRecoveryCommandTests
     public async Task RecoverAdmin_UnknownUser_Fails()
     {
         var (db, provider, logger) = CreateRecoveryTestEnvironment(adminCount: 1);
-        var args = new[] { "recover-admin", "--user", "nonexistent@example.com" };
+        var args = new[] { "recover-admin", "--user", "nonexistent.user" };
 
         var exitCode = await AdminRecoveryCommand.RunAsync(args, provider, logger);
 
@@ -2948,7 +2948,6 @@ public class AdminRecoveryCommandTests
         {
             var admin = new User(
                 $"Admin {i}",
-                $"admin{i}@example.com",
                 isAdmin: true);
             db.Users.Add(admin);
             db.SaveChanges();
@@ -3129,7 +3128,7 @@ public class InteractiveLoginServicePasswordFlowTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -3163,7 +3162,7 @@ public class InteractiveLoginServicePasswordFlowTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -3317,7 +3316,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 

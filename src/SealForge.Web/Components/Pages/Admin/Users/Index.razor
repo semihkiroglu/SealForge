@@ -7,7 +7,6 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @using SealForge.Web.Components.Pages.Admin
-@using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
@@ -81,11 +80,11 @@
                                       ErrorText="@_createDisplayNameError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createEmail" Label="Email"
+                        <MudTextField @bind-Value="_createUsername" Label="Username"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Required="true" RequiredError="Email is required."
-                                      Error="@(_createEmailError is not null)"
-                                      ErrorText="@_createEmailError" />
+                                      Required="true" RequiredError="Username is required."
+                                      Error="@(_createUsernameError is not null)"
+                                      ErrorText="@_createUsernameError" />
                     </MudItem>
                     <MudItem xs="12">
                         <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
@@ -145,7 +144,7 @@
     <MudPaper Class="pa-3 mb-4" data-testid="users-filter-bar">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Display name or email" Variant="Variant.Outlined"
+                          Placeholder="Display name or username" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
             <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
@@ -194,7 +193,7 @@ else
             <MudTable Items="@FilteredUsers" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Display Name</MudTh>
-                    <MudTh>Email</MudTh>
+                    <MudTh>Username</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Admin</MudTh>
                     <MudTh>MFA Enrolled</MudTh>
@@ -203,7 +202,7 @@ else
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
-                    <MudTd DataLabel="Email">@context.Email</MudTd>
+                    <MudTd DataLabel="Username">@context.Username</MudTd>
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
@@ -251,7 +250,7 @@ else
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                         <MudItem xs="12" md="6">
-                            <MudTextField T="string" Value="@_selectedUser.Email" Label="Email"
+                            <MudTextField T="string" Value="@_selectedUsername" Label="Username"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                         <MudItem xs="12">
@@ -432,13 +431,13 @@ else
     private bool showCreateUserDialog;
     private bool _createUserBusy;
     private string _createDisplayName = string.Empty;
-    private string _createEmail = string.Empty;
+    private string _createUsername = string.Empty;
     private string _createPassword = string.Empty;
     private string _createConfirmPassword = string.Empty;
     private bool _createIsAdmin;
     private string? _createUserError;
     private string? _createDisplayNameError;
-    private string? _createEmailError;
+    private string? _createUsernameError;
     private string? _createPasswordError;
     private string? _createConfirmPasswordError;
     private string searchText = string.Empty;
@@ -453,6 +452,7 @@ else
     private string? resetCodeTargetUser;
     private Guid resetCodeTargetUserId;
     private User? _selectedUser;
+    private string? _selectedUsername;
     private MfaState? _selectedMfaState;
     private bool showDetailDialog;
     private bool showMfaConfirmationDialog;
@@ -475,7 +475,7 @@ else
                 var search = searchText.Trim();
                 filteredUsers = filteredUsers.Where(user =>
                     user.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    user.Email.Contains(search, StringComparison.OrdinalIgnoreCase));
+                    user.Username.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
             if (enabledFilter == UserFlagFilter.EnabledOnly)
@@ -527,7 +527,13 @@ else
             {
                 Id = user.Id,
                 DisplayName = user.DisplayName,
-                Email = user.Email,
+                Username = Db.UserIdentities
+                    .Where(identity => identity.UserId == user.Id &&
+                        identity.AuthRealm != null &&
+                        identity.AuthRealm.IsBuiltIn &&
+                        identity.AuthRealm.Name.ToLower() == AuthRealm.LocalRealmName)
+                    .Select(identity => identity.Username)
+                    .FirstOrDefault() ?? "—",
                 Enabled = user.Enabled,
                 IsAdmin = user.IsAdmin,
                 MfaEnrolled = Db.MfaStates
@@ -557,13 +563,13 @@ else
     private void ResetCreateUserForm()
     {
         _createDisplayName = string.Empty;
-        _createEmail = string.Empty;
+        _createUsername = string.Empty;
         _createPassword = string.Empty;
         _createConfirmPassword = string.Empty;
         _createIsAdmin = false;
         _createUserError = null;
         _createDisplayNameError = null;
-        _createEmailError = null;
+        _createUsernameError = null;
         _createPasswordError = null;
         _createConfirmPasswordError = null;
     }
@@ -594,7 +600,7 @@ else
         {
             var result = await UserManagementService.CreateUserAsync(
                 _createDisplayName.Trim(),
-                _createEmail.Trim(),
+                _createUsername.Trim(),
                 string.IsNullOrWhiteSpace(_createPassword)
                     ? null
                     : _createPassword,
@@ -626,18 +632,15 @@ else
     private bool ValidateCreateUserForm()
     {
         _createDisplayNameError = null;
-        _createEmailError = null;
+        _createUsernameError = null;
         _createPasswordError = null;
         _createConfirmPasswordError = null;
 
         if (string.IsNullOrWhiteSpace(_createDisplayName))
             _createDisplayNameError = "Display name is required.";
 
-        var email = _createEmail.Trim();
-        if (string.IsNullOrWhiteSpace(email))
-            _createEmailError = "Email is required.";
-        else if (!new EmailAddressAttribute().IsValid(email))
-            _createEmailError = "Enter a valid email address.";
+        if (string.IsNullOrWhiteSpace(_createUsername))
+            _createUsernameError = "Username is required.";
 
         if (!string.IsNullOrWhiteSpace(_createPassword))
         {
@@ -651,7 +654,7 @@ else
         }
 
         return _createDisplayNameError is null &&
-               _createEmailError is null &&
+               _createUsernameError is null &&
                _createPasswordError is null &&
                _createConfirmPasswordError is null &&
                _createUserError is null;
@@ -901,6 +904,7 @@ else
             return;
 
         _selectedUser = selectedUser;
+        _selectedUsername = row.Username;
         _selectedMfaState = selectedMfaState;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
@@ -919,6 +923,7 @@ else
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         _selectedUser = null;
+        _selectedUsername = null;
         _selectedMfaState = null;
     }
 
@@ -1214,7 +1219,7 @@ else
     {
         public Guid Id { get; init; }
         public string DisplayName { get; init; } = null!;
-        public string Email { get; init; } = null!;
+        public string Username { get; init; } = null!;
         public bool Enabled { get; init; }
         public bool IsAdmin { get; init; }
         public bool MfaEnrolled { get; init; }

@@ -83,7 +83,7 @@ public sealed class SessionCLayerTests
 
         // Seed the in-memory DB with a matching user so stamp validation passes
         var db = CreateInMemoryDbContext();
-        var user = new SealForge.Domain.Entities.User("test", "test@example.com", isAdmin: true);
+        var user = new SealForge.Domain.Entities.User("test", isAdmin: true);
         typeof(SealForge.Domain.Entities.User).GetProperty("Id")!.SetValue(user, userId);
         db.Users.Add(user);
         await db.SaveChangesAsync();
@@ -109,7 +109,7 @@ public sealed class SessionCLayerTests
 
         // Seed DB + store with a valid session, then revoke it
         var db = CreateInMemoryDbContext();
-        var user = new SealForge.Domain.Entities.User("test", "test@example.com", isAdmin: true);
+        var user = new SealForge.Domain.Entities.User("test", isAdmin: true);
         typeof(SealForge.Domain.Entities.User).GetProperty("Id")!.SetValue(user, userId);
         db.Users.Add(user);
         await db.SaveChangesAsync();
@@ -142,7 +142,7 @@ public sealed class SessionCLayerTests
 
         // Seed DB with user whose stamp doesn't match the claim
         var db = CreateInMemoryDbContext();
-        var user = new SealForge.Domain.Entities.User("test", "test@example.com", isAdmin: true);
+        var user = new SealForge.Domain.Entities.User("test", isAdmin: true);
         typeof(SealForge.Domain.Entities.User).GetProperty("Id")!.SetValue(user, userId);
         db.Users.Add(user);
         await db.SaveChangesAsync();
@@ -254,7 +254,7 @@ public sealed class SessionCLayerTests
         var userId = Guid.NewGuid();
 
         var db = CreateInMemoryDbContext();
-        var user = new SealForge.Domain.Entities.User("test", "test@example.com", isAdmin: true);
+        var user = new SealForge.Domain.Entities.User("test", isAdmin: true);
         typeof(SealForge.Domain.Entities.User).GetProperty("Id")!.SetValue(user, userId);
         db.Users.Add(user);
         await db.SaveChangesAsync();

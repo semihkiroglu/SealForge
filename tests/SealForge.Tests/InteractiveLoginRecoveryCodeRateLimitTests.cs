@@ -152,7 +152,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
         db.AuthRealms.Add(realm);
         db.SaveChanges();
 
-        var user = new User("Alice", "alice@example.com");
+        var user = new User("Alice");
         db.Users.Add(user);
         db.SaveChanges();
 

@@ -74,10 +74,10 @@ Manage retention/session thresholds in Admin → Settings. Debug retention stops
 An authorized operator runs this in the environment containing the Web DLL:
 
 ```bash
-dotnet SealForge.Web.dll recover-admin --user admin@example.com
+dotnet SealForge.Web.dll recover-admin --user admin
 ```
 
-With one enabled local admin, `--user` can be omitted; multiple admins require an explicit choice. The command writes a high-entropy, single-use reset code valid for 30 minutes only to operator stdout; PostgreSQL stores its ASP.NET Core PasswordHasher hash. Mandatory MFA re-enrollment, unused recovery-code removal, and security-stamp rotation invalidate existing sessions; the audit event contains no secret. Set a new password/MFA on the reset page.
+With one enabled local admin, `--user` can be omitted; multiple admins require an explicit choice. `--user` matches the admin's local realm username. The command writes a high-entropy, single-use reset code valid for 30 minutes only to operator stdout; PostgreSQL stores its ASP.NET Core PasswordHasher hash. Mandatory MFA re-enrollment, unused recovery-code removal, and security-stamp rotation invalidate existing sessions; the audit event contains no secret. Set a new password/MFA on the reset page.
 
 ## Troubleshooting
 

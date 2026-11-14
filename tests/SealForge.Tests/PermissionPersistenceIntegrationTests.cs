@@ -110,8 +110,10 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     {
         await using var db = Context();
         var migrations = db.Database.GetMigrations().ToArray();
+        var guardIndex = Array.FindIndex(migrations, migration =>
+            migration.EndsWith("_CertificateSigningPermissions", StringComparison.Ordinal));
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[^2]);
+        await migrator.MigrateAsync(migrations[guardIndex - 1]);
         await db.Database.ExecuteSqlRawAsync("""
             INSERT INTO runtime_configuration ("Id", "Key", "Value", "Description", "IsRuntimeModifiable", "CreatedAt", "UpdatedAt")
             VALUES (gen_random_uuid(), 'token.selected_slot', '7', 'Legacy operator state', true, now(), now());
@@ -122,7 +124,7 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
             "SELECT \"Value\" FROM runtime_configuration WHERE \"Key\" = 'token.selected_slot'").SingleAsync());
         Assert.False(await db.Database.SqlQueryRaw<bool>(
             "SELECT to_regclass('public.registered_tokens') IS NOT NULL AS \"Value\"").SingleAsync());
-        Assert.DoesNotContain(migrations[^1], await db.Database.GetAppliedMigrationsAsync());
+        Assert.DoesNotContain(migrations[guardIndex], await db.Database.GetAppliedMigrationsAsync());
     }
 
     [Fact]
@@ -130,8 +132,10 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     {
         await using var db = Context();
         var migrations = db.Database.GetMigrations().ToArray();
+        var guardIndex = Array.FindIndex(migrations, migration =>
+            migration.EndsWith("_CertificateSigningPermissions", StringComparison.Ordinal));
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[^2]);
+        await migrator.MigrateAsync(migrations[guardIndex - 1]);
         var id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "AttemptCount")
@@ -164,7 +168,7 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     {
         var token = SigningTestInventory.Token();
         var certificate = SigningTestInventory.Certificate(token);
-        var user = new User("Owner", "owner@example.test");
+        var user = new User("Owner");
         var client = new ApiClient("Pipeline", "test-prefix", "fixture-hash", "submit;status;download");
         var permission = SigningTestInventory.Permission(certificate, userId: user.Id);
         var job = new SigningJob("owned-job", "artifact.exe", ArtifactType.Exe);

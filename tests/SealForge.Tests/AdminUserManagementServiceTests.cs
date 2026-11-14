@@ -14,8 +14,8 @@ public sealed class AdminUserManagementServiceTests
     public async Task SetEnabledAsync_DisablesUserAndPersistsSessionInvalidation()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var originalStamp = target.SecurityStamp;
@@ -38,8 +38,8 @@ public sealed class AdminUserManagementServiceTests
     public async Task SetAdminRoleAsync_PromotesUserAndPersistsSessionInvalidation()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var originalStamp = target.SecurityStamp;
@@ -62,7 +62,7 @@ public sealed class AdminUserManagementServiceTests
     public async Task CreateUserAsync_LocalRealmHashesPasswordAndLeavesMfaUnenrolled()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
         db.Users.Add(admin);
         db.AuthRealms.Add(localRealm);
@@ -72,7 +72,7 @@ public sealed class AdminUserManagementServiceTests
 
         var result = await service.CreateUserAsync(
             "  New User  ",
-            " NEW@example.com ",
+            "  newuser  ",
             "Initial-password-123",
             isAdmin: true,
             realmName: null);
@@ -81,7 +81,6 @@ public sealed class AdminUserManagementServiceTests
         Assert.True(result.Changed);
         Assert.NotNull(result.User);
         Assert.Equal("New User", result.User!.DisplayName);
-        Assert.Equal("NEW@example.com", result.User.Email);
         Assert.True(result.User.IsAdmin);
         Assert.False(result.User.MfaEnrolled);
         var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
@@ -90,7 +89,7 @@ public sealed class AdminUserManagementServiceTests
 
         var identity = await db.UserIdentities.SingleAsync(identity => identity.UserId == result.User.Id);
         Assert.Equal(localRealm.Id, identity.AuthRealmId);
-        Assert.Equal("NEW@example.com", identity.Username);
+        Assert.Equal("newuser", identity.Username);
         Assert.NotNull(identity.PasswordHash);
         Assert.NotEqual("Initial-password-123", identity.PasswordHash);
         Assert.Equal(
@@ -109,7 +108,7 @@ public sealed class AdminUserManagementServiceTests
     public async Task CreateUserAsync_WithoutPasswordCreatesResettableLocalIdentity()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         db.Users.Add(admin);
         db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
         await db.SaveChangesAsync();
@@ -117,7 +116,7 @@ public sealed class AdminUserManagementServiceTests
 
         var result = await service.CreateUserAsync(
             "Reset User",
-            "reset@example.com",
+            "reset.user",
             initialPassword: null,
             isAdmin: false,
             realmName: AuthRealm.LocalRealmName);
@@ -140,7 +139,7 @@ public sealed class AdminUserManagementServiceTests
     public async Task CreateUserAsync_NonLocalRealmIsRejected()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
         db.Users.Add(admin);
         db.AuthRealms.Add(localRealm);
@@ -149,7 +148,7 @@ public sealed class AdminUserManagementServiceTests
 
         var result = await service.CreateUserAsync(
             "Directory User",
-            "ldap@example.com",
+            "directory.user",
             initialPassword: "this-password-is-valid",
             isAdmin: false,
             realmName: "CORP");
@@ -162,11 +161,79 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
+    public async Task CreateUserAsync_WithoutUsernameIsRejected()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.CreateUserAsync(
+            "No Username",
+            "   ",
+            initialPassword: null,
+            isAdmin: false,
+            realmName: null);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("Username is required", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Empty(await db.UserIdentities.ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_DuplicateUsernameInLocalRealmIsRejected()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var first = await service.CreateUserAsync(
+            "First User", "duplicate.user", initialPassword: null, isAdmin: false, realmName: null);
+        var second = await service.CreateUserAsync(
+            "Second User", "DUPLICATE.USER", initialPassword: null, isAdmin: false, realmName: null);
+
+        Assert.True(first.Succeeded);
+        Assert.False(second.Succeeded);
+        Assert.Contains("already exists", second.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, await db.Users.CountAsync());
+        Assert.Equal(1, await db.UserIdentities.CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_CreatedUserCanBeLookedUpByUsername()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(localRealm);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        var result = await service.CreateUserAsync(
+            "Lookup User", "lookup.user", initialPassword: null, isAdmin: false, realmName: null);
+
+        Assert.True(result.Succeeded);
+        var found = await db.Users.SingleAsync(user =>
+            db.UserIdentities.Any(identity =>
+                identity.UserId == user.Id &&
+                identity.AuthRealmId == localRealm.Id &&
+                identity.Username == "lookup.user"));
+        Assert.Equal(result.User!.Id, found.Id);
+    }
+
+    [Fact]
     public async Task SetEnabledAsync_StaleMfaIsDeniedWithoutMutation()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var originalStamp = target.SecurityStamp;
@@ -186,7 +253,7 @@ public sealed class AdminUserManagementServiceTests
     public async Task SetAdminRoleAsync_LastEnabledAdminCannotBeDemoted()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         db.Users.Add(admin);
         await db.SaveChangesAsync();
         var originalStamp = admin.SecurityStamp;
@@ -207,8 +274,8 @@ public sealed class AdminUserManagementServiceTests
     public async Task SetEnabledAsync_ClaimedAdminWhoIsNotCurrentAdminIsDenied()
     {
         await using var db = CreateDbContext();
-        var claimedAdmin = new User("Former Admin", "former@example.com");
-        var target = new User("Target", "target@example.com");
+        var claimedAdmin = new User("Former Admin");
+        var target = new User("Target");
         db.Users.AddRange(claimedAdmin, target);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();

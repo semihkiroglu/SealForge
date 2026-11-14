@@ -608,7 +608,7 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
         var certificateB = new TokenCertificate(token.Id, "Certificate B", CreateCertificateDer("CN=MigrationSafety B"), keyId: null);
         db.TokenCertificates.AddRange(certificateA, certificateB);
 
-        var user = new User("Permission User", "permission-user@example.com");
+        var user = new User("Permission User");
         var apiClient = new ApiClient("Permission Client", "sfk_test_prefix", "key-hash-value");
         db.Users.Add(user);
         db.ApiClients.Add(apiClient);
@@ -632,7 +632,7 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
         await using var db = CreateDbContext();
 
         var (token, certificate) = await SeedTokenWithCertificateAsync(db);
-        var user = new User("Duplicate User", "duplicate-user@example.com");
+        var user = new User("Duplicate User");
         db.Users.Add(user);
         await db.SaveChangesAsync();
 

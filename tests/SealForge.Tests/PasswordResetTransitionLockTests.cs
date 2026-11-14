@@ -20,7 +20,7 @@ public sealed class PasswordResetTransitionLockTests
         await using var context = CreateContext();
         var db = context.Services.GetRequiredService<SealForgeDbContext>();
         var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
-        var user = new User("Reset Test", "reset@example.test", isAdmin: true);
+        var user = new User("Reset Test", isAdmin: true);
         db.AuthRealms.Add(realm);
         db.Users.Add(user);
         await db.SaveChangesAsync();

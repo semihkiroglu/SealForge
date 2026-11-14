@@ -13,8 +13,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_CreatesUserAssignment()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         var (certificate, _) = AddEnrolledCertificate(db);
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
@@ -46,8 +46,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task UpdateAsync_ReassignsUserAssignmentToApiClient()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         var client = new ApiClient("CI", "ci_", "hash", "sign");
         var (certificate, token) = AddEnrolledCertificate(db);
         var replacementCertificate = SigningTestInventory.Certificate(token, "Replacement");
@@ -82,8 +82,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_StaleMfaIsDeniedWithoutMutation()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
@@ -106,7 +106,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_UnknownPrincipalIsRejected()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         db.Users.Add(admin);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
@@ -129,8 +129,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_RequiresExactlyOnePrincipal()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         var client = new ApiClient("CI", "ci_", "hash", "sign");
         db.AddRange(admin, target, client);
         await db.SaveChangesAsync();

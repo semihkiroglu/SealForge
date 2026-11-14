@@ -411,7 +411,7 @@ public sealed class CoreSigningUiConsistencyTests
         db.RegisteredTokens.Add(token);
         db.TokenCertificates.AddRange(validCertificate, invalidCertificate);
 
-        var user = new User("Alice Example", "alice@example.com");
+        var user = new User("Alice Example");
         var apiClient = new ApiClient("CI Pipeline", "ci-pipe-01", "hash-ci");
         db.Users.Add(user);
         db.ApiClients.Add(apiClient);

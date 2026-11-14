@@ -670,7 +670,7 @@ public class UserAddIdentityTests
         var identity = new UserIdentity("jdoe", realm, passwordHash: "hash");
         Assert.Equal(Guid.Empty, identity.UserId);
 
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         user.AddIdentity(identity);
         Assert.NotEqual(Guid.Empty, identity.UserId);
         Assert.Equal(user.Id, identity.UserId);
@@ -683,7 +683,7 @@ public class UserAddIdentityTests
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         Assert.Equal(Guid.Empty, identity.UserId);
 
-        var user = new User("John Doe", "john@example.com");
+        var user = new User("John Doe");
         user.AddIdentity(identity);
         Assert.Equal(user.Id, identity.UserId);
     }

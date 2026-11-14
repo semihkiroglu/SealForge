@@ -181,7 +181,7 @@ public sealed class SuccessfulTransitionLockTests
             using (var db = new SealForgeDbContext(options))
             {
                 var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
-                var user = new User("Transition Test", "transition@example.test", isAdmin: true);
+                var user = new User("Transition Test", isAdmin: true);
                 db.AuthRealms.Add(realm);
                 db.Users.Add(user);
                 db.SaveChanges();

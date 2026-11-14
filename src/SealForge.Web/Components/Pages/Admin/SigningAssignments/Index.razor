@@ -112,7 +112,7 @@
                         <MudSelect T="string" @bind-Value="formUserId" Label="User" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-user">
                             @foreach (var user in availableUsers)
                             {
-                                <MudSelectItem T="string" Value="@user.Id.ToString()">@user.DisplayName (@user.Email)</MudSelectItem>
+                                <MudSelectItem T="string" Value="@user.Id.ToString()">@UserLabel(user)</MudSelectItem>
                             }
                         </MudSelect>
                     }
@@ -209,6 +209,7 @@ else
 @code {
     private List<SigningAssignment>? assignments;
     private List<User> availableUsers = new();
+    private Dictionary<Guid, string> userUsernames = new();
     private List<ApiClient> availableApiClients = new();
     private string? StatusMessage;
     private bool StatusMessageIsError;
@@ -261,6 +262,11 @@ else
             .Where(u => u.Enabled)
             .OrderBy(u => u.DisplayName)
             .ToListAsync();
+        userUsernames = await Db.UserIdentities
+            .Where(identity => identity.AuthRealm != null &&
+                identity.AuthRealm.IsBuiltIn &&
+                identity.AuthRealm.Name.ToLower() == AuthRealm.LocalRealmName)
+            .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
 
         availableApiClients = await Db.ApiClients
             .Where(c => c.Enabled && (c.ExpiresAt == null || c.ExpiresAt > DateTimeOffset.UtcNow))
@@ -320,6 +326,9 @@ else
         stateFilter = StateFilterAll;
         certificateFilter = null;
     }
+
+    private string UserLabel(User user) =>
+        $"{user.DisplayName} ({userUsernames.GetValueOrDefault(user.Id) ?? "—"})";
 
     private string PrincipalDisplayName(SigningAssignment assignment)
     {

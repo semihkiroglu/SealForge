@@ -268,7 +268,7 @@ public sealed class UserActionLockTests
             Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
 
         var adminDetails = page.Cut.FindAll("tr")
-            .Single(row => row.TextContent.Contains("admin@example.com", StringComparison.Ordinal))
+            .Single(row => row.TextContent.Contains("Admin User", StringComparison.Ordinal))
             .QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Details");
         await adminDetails.ClickAsync(new MouseEventArgs());
@@ -540,8 +540,8 @@ public sealed class UserActionLockTests
             Guid targetId;
             await using (var db = new SealForgeDbContext(fixture.DbOptions))
             {
-                var admin = new User("Admin User", "admin@example.com", isAdmin: true);
-                var target = new User("Target User", "target@example.com");
+                var admin = new User("Admin User", isAdmin: true);
+                var target = new User("Target User");
                 var mfaState = new MfaState(target.Id);
                 if (enrolled)
                     mfaState.MarkEnrolled("protected-totp-data");
@@ -767,7 +767,7 @@ public sealed class UserActionLockTests
 
         public Task<UserManagementResult> CreateUserAsync(
             string displayName,
-            string email,
+            string username,
             string? initialPassword,
             bool isAdmin,
             string? realmName,

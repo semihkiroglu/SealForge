@@ -124,7 +124,7 @@ internal sealed class UiUserManagementService : IUserManagementService
 
     public Task<UserManagementResult> CreateUserAsync(
         string displayName,
-        string email,
+        string username,
         string? initialPassword,
         bool isAdmin,
         string? realmName,

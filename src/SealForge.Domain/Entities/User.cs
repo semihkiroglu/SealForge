@@ -15,7 +15,6 @@ public class User
 
     public Guid Id { get; private set; }
     public string DisplayName { get; private set; } = null!;
-    public string Email { get; private set; } = null!;
     public bool Enabled { get; private set; } = true;
     public bool IsAdmin { get; private set; }
     public bool MfaEnrolled { get; private set; }
@@ -35,11 +34,10 @@ public class User
         _securityStamp = GenerateNewStamp();
     }
 
-    public User(string displayName, string email, bool isAdmin = false)
+    public User(string displayName, bool isAdmin = false)
     {
         Id = Guid.NewGuid();
         DisplayName = displayName;
-        Email = email;
         IsAdmin = isAdmin;
         CreatedAt = DateTimeOffset.UtcNow;
         _securityStamp = GenerateNewStamp();
