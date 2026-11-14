@@ -226,7 +226,6 @@ public class InitialSetupService
     public async Task<SetupCompletionResult> CompleteSetupAsync(
         SealForgeDbContext db,
         string displayName,
-        string email,
         string username,
         string password,
         string totpSecretBase32)
@@ -286,7 +285,7 @@ public class InitialSetupService
             // EF Core orders INSERTs correctly based on FK relationships.
 
             // 1. Create the admin user
-            var user = new User(displayName, email, isAdmin: true);
+            var user = new User(displayName, isAdmin: true);
             db.Users.Add(user);
 
             var hasher = new PasswordHasher<User>();

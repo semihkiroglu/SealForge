@@ -12,8 +12,8 @@ public sealed class SigningPermissionAuthorizationTests
     public async Task Authorization_DeniesMissingAndForeignPermissionEvenForAdmin()
     {
         await using var db = Db();
-        var owner = new User("Owner", "owner@example.com");
-        var admin = new User("Admin", "admin@example.com", true);
+        var owner = new User("Owner");
+        var admin = new User("Admin", true);
         var token = SigningTestInventory.Token();
         var cert = SigningTestInventory.Certificate(token);
         var permission = SigningTestInventory.Permission(cert, owner.Id);
@@ -29,8 +29,8 @@ public sealed class SigningPermissionAuthorizationTests
     public async Task Authorization_AllowsSeveralPrincipalsAndCertificatesOnOneToken()
     {
         await using var db = Db();
-        var first = new User("One", "one@example.com");
-        var second = new User("Two", "two@example.com");
+        var first = new User("One");
+        var second = new User("Two");
         var token = SigningTestInventory.Token();
         var cert = SigningTestInventory.Certificate(token);
         var otherCert = SigningTestInventory.Certificate(token, "Other");
@@ -53,7 +53,7 @@ public sealed class SigningPermissionAuthorizationTests
     public async Task PendingJob_IsDeniedWhenAuthorizationChanges(string mutation)
     {
         await using var db = Db();
-        var user = new User("Owner", "owner@example.com");
+        var user = new User("Owner");
         var token = SigningTestInventory.Token();
         var cert = SigningTestInventory.Certificate(token);
         var permission = SigningTestInventory.Permission(cert, user.Id);

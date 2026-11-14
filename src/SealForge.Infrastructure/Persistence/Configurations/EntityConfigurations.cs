@@ -104,13 +104,11 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.ToTable("users");
         builder.HasKey(e => e.Id);
         builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
-        builder.Property(e => e.Email).HasMaxLength(255).IsRequired();
         builder.Property(e => e.IsAdmin).HasDefaultValue(false);
         builder.Property(e => e.SecurityStamp)
             .HasColumnName("security_stamp")
             .HasMaxLength(128)
             .IsRequired();
-        builder.HasIndex(e => e.Email).IsUnique();
 
         builder.HasMany(e => e.Identities)
             .WithOne()

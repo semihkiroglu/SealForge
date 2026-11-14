@@ -50,7 +50,7 @@ public sealed class RealmAuthContractTests
     public void LdapLoginPolicy_MissingRealmNavigation_FailsClosed()
     {
         var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
-        var user = new User("LDAP User", "ldap@example.com");
+        var user = new User("LDAP User");
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
 
@@ -178,7 +178,7 @@ public sealed class RealmAuthContractTests
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
-        var user = new User("Local User", "local@example.com", isAdmin: true);
+        var user = new User("Local User", isAdmin: true);
         db.Users.Add(user);
         await db.SaveChangesAsync();
         var passwordHash = new PasswordHasher<User>().HashPassword(user, "local-password");
@@ -224,7 +224,7 @@ public sealed class RealmAuthContractTests
     {
         db.AuthRealms.Add(realm);
         db.SaveChanges();
-        var user = new User("LDAP User", "ldap@example.com");
+        var user = new User("LDAP User");
         db.Users.Add(user);
         db.SaveChanges();
         var identity = new UserIdentity(username, realm, distinguishedName, isLdap: true);

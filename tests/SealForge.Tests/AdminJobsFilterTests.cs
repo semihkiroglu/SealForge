@@ -16,8 +16,8 @@ public sealed class AdminJobsFilterTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var alice = new User("Alice Admin", "alice@example.com");
-        var bob = new User("Bob Builder", "bob@example.com");
+        var alice = new User("Alice Admin");
+        var bob = new User("Bob Builder");
         using (var db = new SealForgeDbContext(options))
         {
             db.Users.AddRange(alice, bob);
@@ -90,7 +90,7 @@ public sealed class AdminJobsFilterTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var alice = new User("Alice Admin", "alice@example.com");
+        var alice = new User("Alice Admin");
         using (var db = new SealForgeDbContext(options))
         {
             db.Users.Add(alice);
@@ -113,8 +113,8 @@ public sealed class AdminJobsFilterTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        var alice = new User("Alice Admin", "alice@example.com");
-        var bob = new User("Bob Builder", "bob@example.com");
+        var alice = new User("Alice Admin");
+        var bob = new User("Bob Builder");
         using (var db = new SealForgeDbContext(options))
         {
             db.Users.AddRange(alice, bob);

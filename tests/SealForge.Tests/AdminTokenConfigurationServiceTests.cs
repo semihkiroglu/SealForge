@@ -228,7 +228,7 @@ public sealed class AdminTokenConfigurationServiceTests
     public async Task RemoveAsync_NonAdminIsDeniedAndKeepsRegistration()
     {
         await using var db = CreateDbContext();
-        var nonAdmin = new User("User", "user@example.com");
+        var nonAdmin = new User("User");
         db.Users.Add(nonAdmin);
         await db.SaveChangesAsync();
         SeedRegistration(db);
@@ -258,7 +258,7 @@ public sealed class AdminTokenConfigurationServiceTests
 
     private static async Task<User> AddAdminAsync(SealForgeDbContext db)
     {
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         db.Users.Add(admin);
         await db.SaveChangesAsync();
         return admin;

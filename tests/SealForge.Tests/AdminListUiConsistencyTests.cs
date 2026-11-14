@@ -40,7 +40,7 @@ public sealed class AdminListUiConsistencyTests
         await using var context = CreateUsersContext(out var options);
         SeedUsers(options);
         var cut = context.Render<UsersPage>();
-        cut.WaitForAssertion(() => Assert.Contains("alice@example.com", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("alice.user", cut.Markup));
 
         // Collapsed by default — the list keeps the full viewport until Filter is pressed.
         Assert.Empty(cut.FindAll("[data-testid='users-filter-bar']"));
@@ -51,11 +51,11 @@ public sealed class AdminListUiConsistencyTests
 
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("alice"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("bob@example.com", cut.Markup));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("bob.user", cut.Markup));
         cut.WaitForAssertion(() => Assert.Contains("Filter (1)", cut.Find("[data-testid='users-filter-toggle']").TextContent));
 
         await cut.Find("[data-testid='users-filter-clear']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("bob@example.com", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("bob.user", cut.Markup));
         Assert.DoesNotContain("Filter (", cut.Find("[data-testid='users-filter-toggle']").TextContent);
     }
 
@@ -312,9 +312,13 @@ public sealed class AdminListUiConsistencyTests
     private static void SeedUsers(Microsoft.EntityFrameworkCore.DbContextOptions<SealForgeDbContext> options)
     {
         using var db = new SealForgeDbContext(options);
-        var alice = new User("Alice Example", "alice@example.com", isAdmin: true);
-        var bob = new User("Bob Example", "bob@example.com");
+        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var alice = new User("Alice Example", isAdmin: true);
+        var bob = new User("Bob Example");
+        alice.AddIdentity(new UserIdentity("alice.user", realm, "password-hash"));
+        bob.AddIdentity(new UserIdentity("bob.user", realm, "password-hash"));
         bob.Disable();
+        db.AuthRealms.Add(realm);
         db.Users.AddRange(alice, bob);
         db.SaveChanges();
     }

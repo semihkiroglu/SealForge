@@ -233,7 +233,7 @@ public sealed class ApiClientActionLockTests
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
 
-        var admin = new User("Admin User", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin User", isAdmin: true);
         using (var db = new SealForgeDbContext(options))
         {
             db.Users.Add(admin);

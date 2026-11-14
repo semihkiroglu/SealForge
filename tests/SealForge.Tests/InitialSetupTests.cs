@@ -453,7 +453,7 @@ public class SetupNoReopenTests
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 
@@ -512,7 +512,7 @@ public class CompleteSetupTests
         var service = CreateSetupService();
 
         var result = await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         // Verify admin user was created
@@ -530,7 +530,7 @@ public class CompleteSetupTests
         var service = CreateSetupService();
 
         await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.DisplayName == "Admin User");
@@ -553,7 +553,7 @@ public class CompleteSetupTests
         var service = CreateSetupService();
 
         await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.DisplayName == "Admin User");
@@ -577,7 +577,7 @@ public class CompleteSetupTests
         var service = CreateSetupService();
 
         var result = await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.DisplayName == "Admin User");
@@ -606,7 +606,7 @@ public class CompleteSetupTests
         var service = CreateSetupService();
 
         await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         var completed = await InitialSetupService.IsSetupCompletedAsync(db);
@@ -620,7 +620,7 @@ public class CompleteSetupTests
         var service = CreateSetupService();
 
         await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         var audit = await db.AuditEvents
@@ -646,13 +646,13 @@ public class CompleteSetupTests
 
         // First completion succeeds
         await service.CompleteSetupAsync(
-            db, "Admin User", "admin@example.com", "admin",
+            db, "Admin User", "admin",
             "StrongPassword123!", "JBSWY3DPEHPK3PXP");
 
         // Second attempt must fail
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.CompleteSetupAsync(
-                db, "Second Admin", "admin2@example.com", "admin2",
+                db, "Second Admin", "admin2",
                 "StrongPassword456!", "JBSWY3DPEHPK3PXP"));
     }
 

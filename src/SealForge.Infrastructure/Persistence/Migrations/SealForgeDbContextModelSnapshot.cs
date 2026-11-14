@@ -728,11 +728,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
-                    b.Property<string>("Email")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)");
-
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
@@ -751,9 +746,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasColumnName("security_stamp");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("Email")
-                        .IsUnique();
 
                     b.ToTable("users", (string)null);
                 });

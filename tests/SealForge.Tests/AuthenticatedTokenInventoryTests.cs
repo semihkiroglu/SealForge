@@ -569,7 +569,7 @@ public sealed class AdminTokenRegistrationInventoryTests
 
     private static User SeedAdmin(SealForgeDbContext db)
     {
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         db.Users.Add(admin);
         db.SaveChanges();
         return admin;

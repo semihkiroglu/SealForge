@@ -12,7 +12,7 @@ public sealed class UserDomainManagementTests
     [Fact]
     public void Disable_DisablesUserAndRotatesSecurityStamp()
     {
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
         var originalStamp = user.SecurityStamp;
 
         user.Disable();
@@ -24,7 +24,7 @@ public sealed class UserDomainManagementTests
     [Fact]
     public void Enable_EnablesUserAndRotatesSecurityStamp()
     {
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
         user.Disable();
         var disabledStamp = user.SecurityStamp;
 
@@ -37,7 +37,7 @@ public sealed class UserDomainManagementTests
     [Fact]
     public void RepeatingSameSecurityState_DoesNotRotateSecurityStamp()
     {
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
 
         user.Enable();
         var enabledStamp = user.SecurityStamp;
@@ -51,7 +51,7 @@ public sealed class UserDomainManagementTests
     [Fact]
     public void SetIsAdmin_WhenRoleChanges_RotatesSecurityStamp()
     {
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
         var originalStamp = user.SecurityStamp;
 
         user.SetIsAdmin(true);
