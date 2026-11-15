@@ -1,17 +1,28 @@
-/* ── Design Tokens ──────────────────────────────────────── */
+/* ── Design Tokens: Coast & Copper ──────────────────────── */
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("brand/inter.woff2") format("woff2");
+}
+
 :root {
-    --sf-bg: #f8f9fb;
+    --sf-bg: #f7f8f5;
     --sf-surface: #ffffff;
-    --sf-border: #e2e4e9;
-    --sf-text: #1a1d23;
-    --sf-muted: #6b7280;
-    --sf-accent: #4f46e5;
-    --sf-accent-hover: #4338ca;
+    --sf-border: #d8e1de;
+    --sf-text: #203033;
+    --sf-muted: #56666a;
+    --sf-accent: #316b73;
+    --sf-accent-hover: #28626a;
+    --sf-soft: #ebf2ef;
+    --sf-on-accent: #ffffff;
+    --sf-input-border: #7a8a8c;
     --sf-radius: 10px;
     --sf-radius-sm: 6px;
     --sf-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
     --sf-shadow-md: 0 4px 6px rgba(0,0,0,0.05), 0 2px 4px rgba(0,0,0,0.04);
-    --sf-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --sf-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
 }
 
 .sf-setting-hint {
@@ -39,7 +50,7 @@ a:hover, .btn-link:hover {
 }
 
 .btn-primary {
-    color: #fff;
+    color: var(--sf-on-accent);
     background-color: var(--sf-accent);
     border-color: var(--sf-accent);
     border-radius: var(--sf-radius-sm);
@@ -52,11 +63,11 @@ a:hover, .btn-link:hover {
     border-color: var(--sf-accent-hover);
 }
 .btn-primary:focus {
-    box-shadow: 0 0 0 0.2rem rgba(79,70,229,0.3);
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--sf-accent) 30%, transparent);
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem rgba(79,70,229,0.25);
+  box-shadow: 0 0 0 0.1rem var(--sf-surface), 0 0 0 0.25rem color-mix(in srgb, var(--sf-accent) 25%, transparent);
 }
 
 .content {
@@ -91,7 +102,7 @@ h1:focus {
     }
 
 .darker-border-checkbox.form-check-input {
-    border-color: #929292;
+    border-color: var(--sf-input-border);
 }
 
 /* ── #blazor-error-ui (global, kept from previous fix) ──── */
@@ -249,7 +260,7 @@ h1:focus {
 .navbar-modern .navbar-nav .nav-link:hover,
 .navbar-modern .navbar-nav .nav-link.active {
     color: var(--sf-accent);
-    background-color: rgba(79,70,229,0.06);
+    background-color: color-mix(in srgb, var(--sf-accent) 6%, transparent);
 }
 
 /* ── Sidebar (sidebar-modern) ────────────────────────────── */
@@ -287,18 +298,21 @@ h1:focus {
 }
 
 .table-modern tbody tr:hover {
-    background-color: rgba(79,70,229,0.03);
+    background-color: color-mix(in srgb, var(--sf-accent) 3%, transparent);
 }
 
 /* ── Theme persistence bootstrap ────────────────────────── */
 html[data-theme-mode="dark"] {
-    --sf-bg: #0f1117;
-    --sf-surface: #1a1d23;
-    --sf-border: #2a2d35;
-    --sf-text: #f3f4f6;
-    --sf-muted: #9ca3af;
-    --sf-accent: #818cf8;
-    --sf-accent-hover: #a5b4fc;
+    --sf-bg: #151b1d;
+    --sf-surface: #1c2426;
+    --sf-border: #33454a;
+    --sf-text: #eef5f3;
+    --sf-muted: #a7bcbb;
+    --sf-accent: #87c2c6;
+    --sf-accent-hover: #a6d5d6;
+    --sf-soft: #243033;
+    --sf-on-accent: #151b1d;
+    --sf-input-border: #7e8f94;
     color-scheme: dark;
 }
 
@@ -448,23 +462,23 @@ html[data-theme-mode="light"] {
 }
 
 .sf-stat-card--success {
-    --sf-stat-accent: #16a34a;
+    --sf-stat-accent: var(--mud-palette-success);
 }
 
 .sf-stat-card--info {
-    --sf-stat-accent: #0284c7;
+    --sf-stat-accent: var(--mud-palette-info);
 }
 
 .sf-stat-card--error {
-    --sf-stat-accent: #dc2626;
+    --sf-stat-accent: var(--mud-palette-error);
 }
 
 .sf-stat-card--warning {
-    --sf-stat-accent: #d97706;
+    --sf-stat-accent: var(--mud-palette-warning);
 }
 
 .sf-stat-card--secondary {
-    --sf-stat-accent: #0891b2;
+    --sf-stat-accent: var(--sf-muted);
 }
 
 .sf-stat-card--primary {
@@ -673,17 +687,17 @@ html[data-theme-mode="light"] {
 
 .sf-health-card--healthy,
 .sf-health-volume--healthy {
-    --sf-health-accent: #16a34a;
+    --sf-health-accent: var(--mud-palette-success);
 }
 
 .sf-health-card--degraded,
 .sf-health-volume--warning {
-    --sf-health-accent: #d97706;
+    --sf-health-accent: var(--mud-palette-warning);
 }
 
 .sf-health-card--unhealthy,
 .sf-health-volume--unavailable {
-    --sf-health-accent: #dc2626;
+    --sf-health-accent: var(--mud-palette-error);
 }
 
 .sf-health-card__body {
@@ -1246,7 +1260,7 @@ html[data-theme-mode="light"] {
     text-align: center;
 }
 .sf-info-box {
-    background: var(--mud-palette-background-gray);
+    background: var(--sf-soft);
 }
 .sf-warning-text {
     color: var(--mud-palette-warning);
@@ -1264,19 +1278,45 @@ html[data-theme-mode="light"] {
     backdrop-filter: blur(8px);
 }
 .sf-login-logo {
-    width: 56px;
-    height: 56px;
+    width: 100%;
+    max-width: 260px;
+    padding: .75rem 1rem;
     border-radius: 16px;
-    background: var(--mud-palette-primary-hover);
+    background: var(--sf-soft);
 }
-.sf-brand-mark {
-    width: 1em;
-    height: 1em;
+.sf-login-logo .sf-brand-logo {
+    width: 100%;
+}
+.sf-brand-logo {
+    display: inline-flex;
+    align-items: center;
+    width: clamp(7.5rem, 18vw, 12.5rem);
+    max-width: 100%;
     flex: 0 0 auto;
+    line-height: 0;
 }
-.sf-login-logo .sf-brand-mark {
-    font-size: 30px;
-    color: var(--sf-accent);
+.sf-brand-logo img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.sf-brand-logo__dark {
+    display: none;
+}
+.sf-brand-logo img.sf-brand-logo__dark {
+    display: none;
+}
+html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__light {
+    display: none;
+}
+html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
+    display: block;
+}
+@media (max-width: 600px) {
+    .sf-appbar .sf-brand-logo,
+    .sf-public-appbar .sf-brand-logo {
+        width: 6rem;
+    }
 }
 .sf-login-btn {
     height: 44px;
@@ -1799,7 +1839,7 @@ html[data-theme-mode="light"] {
     }
 
     .sf-api-section-label-secure {
-        background: rgba(16, 185, 129, .12);
+        background: color-mix(in srgb, var(--mud-palette-success) 12%, transparent);
         color: var(--mud-palette-success);
     }
 
@@ -1922,12 +1962,12 @@ html[data-theme-mode="light"] {
     }
 
     .sf-method-post {
-        background: rgba(16, 185, 129, .14);
+        background: color-mix(in srgb, var(--mud-palette-success) 14%, transparent);
         color: var(--mud-palette-success);
     }
 
     .sf-method-get {
-        background: rgba(59, 130, 246, .14);
+        background: color-mix(in srgb, var(--mud-palette-info) 14%, transparent);
         color: var(--mud-palette-info);
     }
 
@@ -2046,28 +2086,23 @@ html[data-theme-mode="light"] {
     }
 
     .sf-status-success {
-        background: rgba(16, 185, 129, .13);
+        background: color-mix(in srgb, var(--mud-palette-success) 13%, transparent);
         color: var(--mud-palette-success);
     }
 
     .sf-status-error {
-        background: rgba(239, 68, 68, .12);
+        background: color-mix(in srgb, var(--mud-palette-error) 12%, transparent);
         color: var(--mud-palette-error);
     }
 
     .sf-status-warning {
-        background: rgba(245, 158, 11, .15);
+        background: color-mix(in srgb, var(--mud-palette-warning) 15%, transparent);
         color: var(--mud-palette-warning);
     }
 
     .sf-status-public {
         background: var(--mud-palette-primary-hover);
         color: var(--mud-palette-primary);
-    }
-
-    .sf-status-admin {
-        background: rgba(168, 85, 247, .15);
-        color: rgb(168, 85, 247);
     }
 
     .sf-response-footer {
