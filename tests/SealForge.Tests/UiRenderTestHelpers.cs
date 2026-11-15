@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
+using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
@@ -21,6 +22,7 @@ internal static class UiRenderTestHelpers
         var pollingTimers = new ManualPagePollingTimerFactory();
         context.Services.AddSingleton<IPagePollingTimerFactory>(pollingTimers);
         context.Services.AddSingleton(pollingTimers);
+        context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         return context;
     }

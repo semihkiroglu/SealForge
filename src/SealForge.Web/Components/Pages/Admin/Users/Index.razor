@@ -17,6 +17,7 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject IPasswordResetRateLimiter PasswordResetRateLimiter
+@inject ILdapDirectoryService LdapDirectoryService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
 
@@ -69,7 +70,9 @@
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
                         <MudAlert Severity="Severity.Info" Dense="true">
-                            New users are created in the Local authentication realm and must enroll MFA on first login.
+                            @(IsCreateLdapRealm
+                                ? "New users are linked to an existing LDAP directory account and must enroll MFA on first login."
+                                : "New users are created in the Local authentication realm and must enroll MFA on first login.")
                         </MudAlert>
                     </MudItem>
                     <MudItem xs="12">
@@ -87,24 +90,65 @@
                                       ErrorText="@_createUsernameError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      InputType="InputType.Password"
-                                      UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
-                                      HelperText="Leave blank to activate the account through the reset-password flow."
-                                      Error="@(_createPasswordError is not null)"
-                                      ErrorText="@_createPasswordError" />
+                        <MudSelect T="string" @bind-Value="_createRealmName" Label="Authentication Realm"
+                                   Variant="Variant.Outlined" FullWidth="true"
+                                   Disabled="@_createUserBusy"
+                                   data-testid="users-create-realm">
+                            @foreach (var realm in _createRealms)
+                            {
+                                <MudSelectItem T="string" Value="@realm.Name">@realm.DisplayName</MudSelectItem>
+                            }
+                        </MudSelect>
                     </MudItem>
-                    @if (!string.IsNullOrWhiteSpace(_createPassword))
+                    @if (IsCreateLdapRealm)
                     {
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                            <MudTextField @bind-Value="_createDistinguishedName" Label="Distinguished Name"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          HelperText="Resolved from the directory; you may override it."
+                                          Error="@(_createDistinguishedNameError is not null)"
+                                          ErrorText="@_createDistinguishedNameError" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Search"
+                                       Disabled="@(_createUserBusy || _createLdapLookupBusy)"
+                                       OnClick="@LookUpDistinguishedNameAsync"
+                                       data-testid="users-create-ldap-lookup">
+                                @if (_createLdapLookupBusy)
+                                {
+                                    <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                    <span>Looking up…</span>
+                                }
+                                else
+                                {
+                                    <span>Look up in directory</span>
+                                }
+                            </MudButton>
+                        </MudItem>
+                    }
+                    else
+                    {
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
-                                          Error="@(_createConfirmPasswordError is not null)"
-                                          ErrorText="@_createConfirmPasswordError" />
+                                          HelperText="Leave blank to activate the account through the reset-password flow."
+                                          Error="@(_createPasswordError is not null)"
+                                          ErrorText="@_createPasswordError" />
                         </MudItem>
+                        @if (!string.IsNullOrWhiteSpace(_createPassword))
+                        {
+                            <MudItem xs="12">
+                                <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                                              Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                              InputType="InputType.Password"
+                                              UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
+                                              Error="@(_createConfirmPasswordError is not null)"
+                                              ErrorText="@_createConfirmPasswordError" />
+                            </MudItem>
+                        }
                     }
                     <MudItem xs="12">
                         <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
@@ -434,12 +478,17 @@ else
     private string _createUsername = string.Empty;
     private string _createPassword = string.Empty;
     private string _createConfirmPassword = string.Empty;
+    private string _createRealmName = AuthRealm.LocalRealmName;
+    private string _createDistinguishedName = string.Empty;
+    private List<AuthRealm> _createRealms = new();
+    private bool _createLdapLookupBusy;
     private bool _createIsAdmin;
     private string? _createUserError;
     private string? _createDisplayNameError;
     private string? _createUsernameError;
     private string? _createPasswordError;
     private string? _createConfirmPasswordError;
+    private string? _createDistinguishedNameError;
     private string searchText = string.Empty;
     private UserFlagFilter enabledFilter = UserFlagFilter.All;
     private UserFlagFilter adminFilter = UserFlagFilter.All;
@@ -516,7 +565,22 @@ else
     protected override async Task OnInitializedAsync()
     {
         users = await LoadUsersAsync();
+        await LoadCreateRealmsAsync();
     }
+
+    private async Task LoadCreateRealmsAsync()
+    {
+        _createRealms = await Db.AuthRealms
+            .AsNoTracking()
+            .Where(realm => realm.Enabled)
+            .OrderByDescending(realm => realm.IsBuiltIn)
+            .ThenBy(realm => realm.DisplayName)
+            .ToListAsync();
+    }
+
+    private bool IsCreateLdapRealm =>
+        _createRealms.FirstOrDefault(realm =>
+            string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase))?.IsLdap == true;
 
     private async Task<List<UserRow>> LoadUsersAsync()
     {
@@ -566,12 +630,16 @@ else
         _createUsername = string.Empty;
         _createPassword = string.Empty;
         _createConfirmPassword = string.Empty;
+        _createRealmName = AuthRealm.LocalRealmName;
+        _createDistinguishedName = string.Empty;
         _createIsAdmin = false;
+        _createLdapLookupBusy = false;
         _createUserError = null;
         _createDisplayNameError = null;
         _createUsernameError = null;
         _createPasswordError = null;
         _createConfirmPasswordError = null;
+        _createDistinguishedNameError = null;
     }
 
     private async Task CreateUserAsync()
@@ -598,14 +666,18 @@ else
         _createUserBusy = true;
         try
         {
+            var isLdap = IsCreateLdapRealm;
             var result = await UserManagementService.CreateUserAsync(
                 _createDisplayName.Trim(),
                 _createUsername.Trim(),
-                string.IsNullOrWhiteSpace(_createPassword)
+                isLdap || string.IsNullOrWhiteSpace(_createPassword)
                     ? null
                     : _createPassword,
                 _createIsAdmin,
-                AuthRealm.LocalRealmName);
+                _createRealmName,
+                isLdap && !string.IsNullOrWhiteSpace(_createDistinguishedName)
+                    ? _createDistinguishedName.Trim()
+                    : null);
 
             if (!result.Succeeded)
             {
@@ -635,6 +707,7 @@ else
         _createUsernameError = null;
         _createPasswordError = null;
         _createConfirmPasswordError = null;
+        _createDistinguishedNameError = null;
 
         if (string.IsNullOrWhiteSpace(_createDisplayName))
             _createDisplayNameError = "Display name is required.";
@@ -642,22 +715,70 @@ else
         if (string.IsNullOrWhiteSpace(_createUsername))
             _createUsernameError = "Username is required.";
 
-        if (!string.IsNullOrWhiteSpace(_createPassword))
+        if (!IsCreateLdapRealm)
         {
-            _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
-            if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
-                _createConfirmPasswordError = "Passwords do not match.";
-        }
-        else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
-        {
-            _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
+            if (!string.IsNullOrWhiteSpace(_createPassword))
+            {
+                _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
+                if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
+                    _createConfirmPasswordError = "Passwords do not match.";
+            }
+            else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
+            {
+                _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
+            }
         }
 
         return _createDisplayNameError is null &&
                _createUsernameError is null &&
                _createPasswordError is null &&
                _createConfirmPasswordError is null &&
+               _createDistinguishedNameError is null &&
                _createUserError is null;
+    }
+
+    private async Task LookUpDistinguishedNameAsync()
+    {
+        if (_createUserBusy || _createLdapLookupBusy)
+            return;
+
+        _createDistinguishedNameError = null;
+        var realm = _createRealms.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, _createRealmName, StringComparison.OrdinalIgnoreCase));
+        if (realm is null)
+        {
+            _createDistinguishedNameError = "Select an LDAP realm first.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_createUsername))
+        {
+            _createUsernameError = "Username is required.";
+            return;
+        }
+
+        _createLdapLookupBusy = true;
+        try
+        {
+            var result = await LdapDirectoryService.ResolveDistinguishedNameAsync(
+                realm, _createUsername.Trim());
+            if (!result.Succeeded)
+            {
+                _createDistinguishedNameError =
+                    result.FailureReason ?? "The LDAP directory account could not be resolved.";
+                return;
+            }
+
+            _createDistinguishedName = result.DistinguishedName ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            _createDistinguishedNameError = "The LDAP directory lookup failed. Please try again.";
+        }
+        finally
+        {
+            _createLdapLookupBusy = false;
+        }
     }
 
     private async Task ToggleEnable(Guid userId, bool enable)

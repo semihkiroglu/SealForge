@@ -22,6 +22,7 @@ using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Logging;
+using SealForge.Infrastructure.Ldap;
 using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
@@ -179,9 +180,10 @@ builder.Services.AddSingleton<IPasswordResetRateLimiter>(_ =>
         blockDurationSeconds: 900));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
-// LDAP is an explicit integration seam. The default provider fails closed;
-// deployments that enable LDAP must replace it with a configured provider.
-builder.Services.AddScoped<ILdapAuthenticator, UnavailableLdapAuthenticator>();
+// LDAP runs through System.DirectoryServices.Protocols. Login depends only on
+// ILdapAuthenticator; admin directory lookups use ILdapDirectoryService.
+builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
+builder.Services.AddScoped<ILdapDirectoryService, LdapDirectoryService>();
 builder.Services.AddScoped<ITotpVerificationService, TotpVerificationService>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
