@@ -205,8 +205,12 @@ services:
     profiles:
       - usb
     user: "0:0"
-    entrypoint: ["/usr/sbin/pcscd"]
-    command: ["--foreground", "--disable-polkit"]
+    # pcscd refuses to start when the shared volume still holds the socket and
+    # pid files of an earlier container, and its pidfile must sit beside the
+    # socket. Clearing both first makes every restart self-healing.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "rm -f /run/pcscd/pcscd.comm /run/pcscd/pcscd.pid && exec /usr/sbin/pcscd --foreground --disable-polkit"
     restart: unless-stopped
     volumes:
       - pcscd-socket:/run/pcscd
