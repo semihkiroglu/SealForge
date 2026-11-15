@@ -1189,26 +1189,22 @@ html[data-theme-mode="light"] {
     border-radius: 16px;
     backdrop-filter: blur(8px);
 }
-.sf-login-logo {
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
-    background: #0f1117;
-}
-
-/* Brand mark — inherits the surrounding text colour (appbar, login tile). */
-.sf-brand-mark {
-    display: block;
+/* The same outlined lockup is served by the app, site and downloadable kit. */
+.sf-brand-logo {
+    display: inline-flex;
+    width: 164px;
+    max-width: 100%;
     flex: none;
+    vertical-align: middle;
 }
-.sf-brand-mark--appbar {
-    width: 20px;
-    height: 20px;
-}
-.sf-brand-mark--login {
-    width: 30px;
-    height: 30px;
-    color: #8b7dff;
+.sf-brand-logo img { display: block; width: 100%; height: auto; }
+.sf-brand-logo .sf-brand-logo__dark { display: none; }
+html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__light { display: none; }
+html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: block; }
+.sf-brand-logo--login { width: 224px; }
+.sf-login-heading { margin: 0; font-size: 1rem; font-weight: 500; color: var(--sf-muted); text-align: center; }
+@media (max-width: 599px) {
+    .sf-brand-logo--appbar { width: 120px; }
 }
 .sf-login-btn {
     height: 44px;

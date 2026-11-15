@@ -1,0 +1,9 @@
+<span class="@($"sf-brand-logo {Class}".Trim())" role="img" aria-label="SealForge">
+    <img class="sf-brand-logo__light" src="@Assets["brand/logo-on-light.svg"]" width="300" height="64" alt="" />
+    <img class="sf-brand-logo__dark" src="@Assets["brand/logo-on-dark.svg"]" width="300" height="64" alt="" />
+</span>
+
+@code {
+    /// <summary>Optional placement class for the committed, font-independent logo.</summary>
+    [Parameter] public string? Class { get; set; }
+}
