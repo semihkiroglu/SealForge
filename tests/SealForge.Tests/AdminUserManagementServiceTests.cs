@@ -105,7 +105,7 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
-    public async Task CreateUserAsync_WithoutPasswordCreatesResettableLocalIdentity()
+    public async Task CreateUserAsync_WithoutPasswordReturnsGeneratedPasswordThatVerifies()
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
@@ -123,14 +123,16 @@ public sealed class AdminUserManagementServiceTests
 
         Assert.True(result.Succeeded);
         Assert.NotNull(result.User);
+        var generatedPassword = Assert.IsType<string>(result.InitialPassword);
+        Assert.Null(PasswordPolicy.ValidateNewPassword(generatedPassword));
         var identity = await db.UserIdentities.SingleAsync(identity => identity.UserId == result.User!.Id);
         Assert.NotNull(identity.PasswordHash);
         Assert.Equal(
-            PasswordVerificationResult.Failed,
+            PasswordVerificationResult.Success,
             new PasswordHasher<User>().VerifyHashedPassword(
                 result.User,
                 identity.PasswordHash,
-                "not-the-generated-password"));
+                generatedPassword));
         var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
         Assert.False(mfaState.Enrolled);
     }

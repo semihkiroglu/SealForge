@@ -144,8 +144,8 @@ public sealed class AdminUserManagementService : IUserManagementService
     /// state. The local realm stores a password hash; LDAP realms link an
     /// existing directory account by distinguished name and never store a
     /// password. When no local password is supplied, a random unusable password
-    /// is hashed so the existing reset-code flow can activate the account
-    /// without storing or returning a secret.
+    /// strong password is generated and returned once so the administrator can
+    /// hand it over; there is no self-service activation flow.
     /// </summary>
     public async Task<UserManagementResult> CreateUserAsync(
         string displayName,
@@ -197,6 +197,7 @@ public sealed class AdminUserManagementService : IUserManagementService
 
         var user = new User(normalizedDisplayName, isAdmin);
         UserIdentity identity;
+        string? generatedPassword = null;
 
         if (realm.IsLdap)
         {
@@ -228,7 +229,8 @@ public sealed class AdminUserManagementService : IUserManagementService
             var password = initialPassword;
             if (string.IsNullOrWhiteSpace(password))
             {
-                password = GenerateUnusablePassword();
+                password = GenerateInitialPassword();
+                generatedPassword = password;
             }
             else
             {
@@ -272,14 +274,16 @@ public sealed class AdminUserManagementService : IUserManagementService
             }),
             cancellationToken);
 
-        return UserManagementResult.Created(user);
+        return generatedPassword is null
+            ? UserManagementResult.Created(user)
+            : UserManagementResult.Created(user) with { InitialPassword = generatedPassword };
     }
 
     private static string DuplicateIdentityError(string realmName) =>
         $"An identity with this username already exists in the '{realmName}' realm.";
 
-    private static string GenerateUnusablePassword() =>
-        Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    private static string GenerateInitialPassword() =>
+        RandomNumberGenerator.GetHexString(20);
 
     private async Task<Guid?> GetAdminUserIdAsync()
     {

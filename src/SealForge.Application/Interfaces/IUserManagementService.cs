@@ -10,6 +10,12 @@ public sealed record UserManagementResult(bool Succeeded, bool Changed, string? 
     /// </summary>
     public User? User { get; init; }
 
+    /// <summary>
+    /// The generated local password, returned once when the caller left the
+    /// initial password blank. Null when the caller supplied the password.
+    /// </summary>
+    public string? InitialPassword { get; init; }
+
     /// <summary>Compatibility alias for callers that use the created-user terminology.</summary>
     public User? CreatedUser => User;
 

@@ -15,6 +15,36 @@ namespace SealForge.Tests;
 public sealed class UiHeaderAndCreateFormTests
 {
     [Fact]
+    public async Task UsersCreateForm_ForLdapRealm_HidesLocalPasswordAndRequiresDirectoryIdentity()
+    {
+        await using var context = CreateUsersContext(seed: db =>
+        {
+            var ldapRealm = new AuthRealm("corp", "Corp Directory", isBuiltIn: false);
+            ldapRealm.ConfigureLdap("ldap.corp.test", 636, "dc=corp,dc=test",
+                "cn=svc,dc=corp,dc=test", "secret", "(uid={0})");
+            db.AuthRealms.Add(ldapRealm);
+        });
+        var cut = context.Render<UsersPage>();
+        cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
+
+        await HeaderCreateButton(cut, "users-create-open").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Created in the Local realm", cut.Markup));
+
+        var realmSelect = cut.FindComponents<MudSelect<string>>()
+            .Single(select => select.Instance.Label == "Authentication Realm");
+        await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync("corp"));
+
+        cut.WaitForAssertion(() => Assert.Contains("Look up in directory", cut.Markup));
+        Assert.Contains("never stored by SealForge", cut.Markup);
+        Assert.DoesNotContain("Initial Password", cut.Markup);
+        Assert.DoesNotContain("Created in the Local realm", cut.Markup);
+
+        var dnField = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label == "Distinguished Name");
+        Assert.Contains("blocks sign-in", dnField.Instance.HelperText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task UsersCreateForm_IsSingleColumn_WithMfaNoticeFirst()
     {
         await using var context = CreateUsersContext();
@@ -22,17 +52,17 @@ public sealed class UiHeaderAndCreateFormTests
         cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
 
         await HeaderCreateButton(cut, "users-create-open").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Local authentication realm", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Created in the Local realm", cut.Markup));
 
         var dialog = cut.Find(".sf-dialog-card");
         var firstItem = dialog.QuerySelector(".mud-grid > .mud-grid-item");
         Assert.NotNull(firstItem);
-        Assert.Contains("Local authentication realm", firstItem.TextContent, StringComparison.Ordinal);
+        Assert.Contains("Created in the Local realm", firstItem.TextContent, StringComparison.Ordinal);
 
         AssertSingleColumnRows(dialog, expectedCount: 6);
 
         var password = cut.FindComponents<MudTextField<string>>()
-            .Single(field => field.Instance.Label == "Initial Password (optional)");
+            .Single(field => field.Instance.Label == "Initial Password");
         await cut.InvokeAsync(() => password.Instance.ValueChanged.InvokeAsync("Strong-Pass-12345"));
         cut.WaitForAssertion(() => Assert.Contains("Confirm Password", cut.Find(".sf-dialog-card").TextContent));
 
@@ -125,11 +155,17 @@ public sealed class UiHeaderAndCreateFormTests
         }
     }
 
-    private static BunitContext CreateUsersContext()
+    private static BunitContext CreateUsersContext(Action<SealForge.Infrastructure.Persistence.SealForgeDbContext>? seed = null)
     {
         var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        if (seed is not null)
+        {
+            using var db = new SealForge.Infrastructure.Persistence.SealForgeDbContext(options);
+            seed(db);
+            db.SaveChanges();
+        }
         UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity("Test")));
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(new UiAdminAuthorizationService()));

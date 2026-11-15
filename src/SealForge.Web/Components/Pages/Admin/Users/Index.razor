@@ -71,8 +71,8 @@
                     <MudItem xs="12">
                         <MudAlert Severity="Severity.Info" Dense="true">
                             @(IsCreateLdapRealm
-                                ? "New users are linked to an existing LDAP directory account and must enroll MFA on first login."
-                                : "New users are created in the Local authentication realm and must enroll MFA on first login.")
+                                ? "Linked to an existing directory account. The password is verified by the directory and is never stored by SealForge. MFA enrollment is required on first login."
+                                : "Created in the Local realm. There is no self-service password reset: give the initial password to the user yourself. MFA enrollment is required on first login.")
                         </MudAlert>
                     </MudItem>
                     <MudItem xs="12">
@@ -105,7 +105,7 @@
                         <MudItem xs="12">
                             <MudTextField @bind-Value="_createDistinguishedName" Label="Distinguished Name"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          HelperText="Resolved from the directory; you may override it."
+                                          HelperText="Use 'Look up in directory'. A DN that does not match the directory account blocks sign-in."
                                           Error="@(_createDistinguishedNameError is not null)"
                                           ErrorText="@_createDistinguishedNameError" />
                         </MudItem>
@@ -130,11 +130,11 @@
                     else
                     {
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
+                            <MudTextField @bind-Value="_createPassword" Label="Initial Password"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
-                                          HelperText="Leave blank to activate the account through the reset-password flow."
+                                          HelperText="At least 12 characters. Leave blank to generate a password that is shown once for you to hand over."
                                           Error="@(_createPasswordError is not null)"
                                           ErrorText="@_createPasswordError" />
                         </MudItem>
@@ -238,6 +238,7 @@ else
                 <HeaderContent>
                     <MudTh>Display Name</MudTh>
                     <MudTh>Username</MudTh>
+                    <MudTh>Realm</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Admin</MudTh>
                     <MudTh>MFA Enrolled</MudTh>
@@ -247,6 +248,7 @@ else
                 <RowTemplate>
                     <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
                     <MudTd DataLabel="Username">@context.Username</MudTd>
+                    <MudTd DataLabel="Realm">@context.Realm</MudTd>
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
@@ -297,6 +299,18 @@ else
                             <MudTextField T="string" Value="@_selectedUsername" Label="Username"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudTextField T="string" Value="@_selectedRealm" Label="Authentication Realm"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        @if (_selectedDistinguishedName is not null)
+                        {
+                            <MudItem xs="12">
+                                <MudTextField T="string" Value="@_selectedDistinguishedName" Label="Distinguished Name"
+                                              Variant="Variant.Outlined" FullWidth="true" ReadOnly="true"
+                                              HelperText="Password is verified by the directory and is never stored by SealForge." />
+                            </MudItem>
+                        }
                         <MudItem xs="12">
                             <MudTextField T="string" Value="@_selectedUser.Id.ToString()" Label="User ID"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
@@ -346,9 +360,17 @@ else
                         <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Key"
                                    Disabled="@_userActionBusy"
-                                   OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
+                                   OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
+                                   data-testid="user-generate-reset-code"
+                                   Hidden="@(!_selectedHasLocalIdentity)">
                             Generate Reset Code
                         </MudButton>
+                        @if (!_selectedHasLocalIdentity)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary align-self-center">
+                                Password reset is managed by the directory for this realm.
+                            </MudText>
+                        }
                     </div>
                 </MudTabPanel>
 
@@ -469,6 +491,34 @@ else
     </MudOverlay>
 }
 
+@if (generatedInitialPassword is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="pa-6 sf-dialog-card">
+            <MudText Typo="Typo.h5" Class="mb-3">User Created</MudText>
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                <strong>Important:</strong> This password is shown once.
+                Give it to the user now — it cannot be retrieved later.
+            </MudAlert>
+            <MudText Typo="Typo.body1" Class="mb-2">
+                Initial password for <strong>@generatedPasswordUsername</strong>:
+            </MudText>
+            <div class="mb-3">
+                <MudTextField Variant="Variant.Outlined" FullWidth="true"
+                              Value="@generatedInitialPassword" ReadOnly="true" Class="font-monospace"
+                              data-testid="generated-initial-password" />
+            </div>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                The user signs in with this password, then enrolls MFA.
+            </MudText>
+            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog"
+                           data-testid="generated-password-done">Done</MudButton>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
 @code {
     private List<UserRow>? users;
     private MudForm? _createUserForm;
@@ -499,9 +549,14 @@ else
     private bool showResetCodeDialog;
     private string? generatedPlaintextCode;
     private string? resetCodeTargetUser;
+    private string? generatedInitialPassword;
+    private string? generatedPasswordUsername;
     private Guid resetCodeTargetUserId;
     private User? _selectedUser;
     private string? _selectedUsername;
+    private string? _selectedRealm;
+    private string? _selectedDistinguishedName;
+    private bool _selectedHasLocalIdentity;
     private MfaState? _selectedMfaState;
     private bool showDetailDialog;
     private bool showMfaConfirmationDialog;
@@ -592,12 +647,17 @@ else
                 Id = user.Id,
                 DisplayName = user.DisplayName,
                 Username = Db.UserIdentities
-                    .Where(identity => identity.UserId == user.Id &&
-                        identity.AuthRealm != null &&
-                        identity.AuthRealm.IsBuiltIn &&
-                        identity.AuthRealm.Name.ToLower() == AuthRealm.LocalRealmName)
+                    .Where(identity => identity.UserId == user.Id)
+                    .OrderByDescending(identity => identity.AuthRealm!.IsBuiltIn)
                     .Select(identity => identity.Username)
                     .FirstOrDefault() ?? "—",
+                Realm = Db.UserIdentities
+                    .Where(identity => identity.UserId == user.Id)
+                    .OrderByDescending(identity => identity.AuthRealm!.IsBuiltIn)
+                    .Select(identity => identity.AuthRealm!.Name)
+                    .FirstOrDefault() ?? "—",
+                HasLocalIdentity = Db.UserIdentities.Any(identity => identity.UserId == user.Id &&
+                    identity.AuthRealm != null && identity.AuthRealm.IsBuiltIn),
                 Enabled = user.Enabled,
                 IsAdmin = user.IsAdmin,
                 MfaEnrolled = Db.MfaStates
@@ -686,8 +746,15 @@ else
             }
 
             showCreateUserDialog = false;
+            var createdUsername = _createUsername.Trim();
             ResetCreateUserForm();
             await RefreshUsers();
+            if (result.InitialPassword is not null)
+            {
+                generatedInitialPassword = result.InitialPassword;
+                generatedPasswordUsername = createdUsername;
+            }
+
             StatusMessage = "User created successfully.";
             StatusMessageIsError = false;
         }
@@ -1021,11 +1088,20 @@ else
             .AsNoTracking()
             .SingleOrDefaultAsync(state => state.UserId == row.Id);
 
+        var selectedDistinguishedName = await Db.UserIdentities
+            .AsNoTracking()
+            .Where(identity => identity.UserId == row.Id && identity.DistinguishedName != null)
+            .Select(identity => identity.DistinguishedName)
+            .FirstOrDefaultAsync();
+
         if (_userActionBusy)
             return;
 
         _selectedUser = selectedUser;
         _selectedUsername = row.Username;
+        _selectedRealm = row.Realm;
+        _selectedDistinguishedName = selectedDistinguishedName;
+        _selectedHasLocalIdentity = row.HasLocalIdentity;
         _selectedMfaState = selectedMfaState;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
@@ -1045,6 +1121,9 @@ else
         ClearPendingReVerification();
         _selectedUser = null;
         _selectedUsername = null;
+        _selectedRealm = null;
+        _selectedDistinguishedName = null;
+        _selectedHasLocalIdentity = false;
         _selectedMfaState = null;
     }
 
@@ -1303,6 +1382,12 @@ else
         ReleaseUserActionLock();
     }
 
+    private void DismissGeneratedPasswordDialog()
+    {
+        generatedInitialPassword = null;
+        generatedPasswordUsername = null;
+    }
+
     private async Task CopyCodeToClipboard()
     {
         if (!string.IsNullOrEmpty(generatedPlaintextCode))
@@ -1341,6 +1426,8 @@ else
         public Guid Id { get; init; }
         public string DisplayName { get; init; } = null!;
         public string Username { get; init; } = null!;
+        public string Realm { get; init; } = null!;
+        public bool HasLocalIdentity { get; init; }
         public bool Enabled { get; init; }
         public bool IsAdmin { get; init; }
         public bool MfaEnrolled { get; init; }
