@@ -1193,7 +1193,22 @@ html[data-theme-mode="light"] {
     width: 56px;
     height: 56px;
     border-radius: 16px;
-    background: var(--mud-palette-primary-hover);
+    background: #0f1117;
+}
+
+/* Brand mark — inherits the surrounding text colour (appbar, login tile). */
+.sf-brand-mark {
+    display: block;
+    flex: none;
+}
+.sf-brand-mark--appbar {
+    width: 20px;
+    height: 20px;
+}
+.sf-brand-mark--login {
+    width: 30px;
+    height: 30px;
+    color: #8b7dff;
 }
 .sf-login-btn {
     height: 44px;
