@@ -72,7 +72,7 @@ public sealed class AdminListUiConsistencyTests
         Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains("Local authentication realm", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Created in the Local realm", cut.Markup));
         Assert.Contains("mud-overlay", cut.Markup);
     }
 
