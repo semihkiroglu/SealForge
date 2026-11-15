@@ -122,7 +122,7 @@ else
             </div>
             <div class="mb-3">
                 <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="createScopes" Variant="Variant.Outlined" FullWidth="true"
-                           Label="Scopes" AnchorOrigin="Origin.BottomCenter" Class="sf-scope-select">
+                           Label="Scopes" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Class="sf-scope-select">
                     @foreach (var scope in Enum.GetValues<ApiScope>())
                     {
                         <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>

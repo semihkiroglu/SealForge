@@ -68,7 +68,7 @@
             <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
                        Class="mb-4" Disabled="@IsLoggingIn"
-                       AnchorOrigin="Origin.BottomCenter">
+                       AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
                 @foreach (var realm in LoginRealms)
                 {
                     <MudSelectItem T="Guid" Value="@realm.Id">@realm.DisplayName</MudSelectItem>
