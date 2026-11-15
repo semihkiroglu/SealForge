@@ -128,8 +128,25 @@ internal sealed class UiUserManagementService : IUserManagementService
         string? initialPassword,
         bool isAdmin,
         string? realmName,
+        string? distinguishedName = null,
         CancellationToken cancellationToken = default)
         => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));
+}
+
+internal sealed class UiLdapDirectoryService : ILdapDirectoryService
+{
+    public Task<LdapConnectionTestResult> TestConnectionAsync(
+        AuthRealm realm,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new LdapConnectionTestResult(
+            false, "LDAP is not configured in this render test."));
+
+    public Task<LdapDirectoryResult> ResolveDistinguishedNameAsync(
+        AuthRealm realm,
+        string username,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new LdapDirectoryResult(
+            false, "LDAP is not configured in this render test.", null));
 }
 
 internal sealed class UiSigningAssignmentManagementService : ISigningAssignmentManagementService

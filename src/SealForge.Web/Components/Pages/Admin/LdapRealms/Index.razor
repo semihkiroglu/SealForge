@@ -10,6 +10,7 @@
 @inject SealForgeDbContext Db
 @inject AdminAuthRealmService RealmService
 @inject IAdminActionAuthorizationService AdminAuth
+@inject ILdapDirectoryService LdapDirectoryService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Realms</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -215,7 +216,21 @@ else
                 </MudGrid>
             </MudForm>
 
+            @if (!string.IsNullOrEmpty(_testMessage))
+            {
+                <MudAlert Severity="@(_testSucceeded ? Severity.Success : Severity.Error)" Dense="true" Class="mt-4"
+                          data-testid="ldap-realm-test-result">
+                    @_testMessage
+                </MudAlert>
+            }
+
             <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                           Disabled="@(_createBusy || _testBusy)"
+                           OnClick="@TestConnectionAsync"
+                           data-testid="ldap-realm-test">
+                    @(_testBusy ? "Testing…" : "Test connection")
+                </MudButton>
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_createBusy"
                            OnClick="@CloseCreateDialog">
@@ -331,6 +346,9 @@ else
     private string _createFilter = AuthRealm.DefaultLdapFilter;
     private bool _createEnabled = true;
     private bool _createLoginEnabled = true;
+    private bool _testBusy;
+    private bool _testSucceeded;
+    private string? _testMessage;
     private string? _createError;
     private string? _nameError;
     private string? _displayNameError;
@@ -427,6 +445,9 @@ else
         _createFilter = AuthRealm.DefaultLdapFilter;
         _createEnabled = true;
         _createLoginEnabled = true;
+        _testBusy = false;
+        _testSucceeded = false;
+        _testMessage = null;
         _createError = null;
         ClearFieldErrors();
     }
@@ -441,6 +462,59 @@ else
         _bindDnError = null;
         _bindSecretError = null;
         _filterError = null;
+    }
+
+    private async Task TestConnectionAsync()
+    {
+        if (_createBusy || _testBusy)
+            return;
+
+        _testMessage = null;
+
+        if (!int.TryParse(_createPort.Trim(), out var port) || port is < 1 or > 65535)
+        {
+            _testSucceeded = false;
+            _testMessage = "Port must be between 1 and 65535.";
+            return;
+        }
+
+        AuthRealm probe;
+        try
+        {
+            var name = string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
+            var displayName = string.IsNullOrWhiteSpace(_createDisplayName) ? name : _createDisplayName.Trim();
+            probe = new AuthRealm(name, displayName, isBuiltIn: false);
+            probe.ConfigureLdap(
+                _createServer,
+                port,
+                _createBaseDn,
+                _createBindDn,
+                _createBindSecret,
+                _createFilter);
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            _testSucceeded = false;
+            _testMessage = exception.Message;
+            return;
+        }
+
+        _testBusy = true;
+        try
+        {
+            var result = await LdapDirectoryService.TestConnectionAsync(probe);
+            _testSucceeded = result.Reachable;
+            _testMessage = result.Message ?? (result.Reachable ? "Connection succeeded." : "Connection failed.");
+        }
+        catch (Exception)
+        {
+            _testSucceeded = false;
+            _testMessage = "The LDAP connection test failed. Please try again.";
+        }
+        finally
+        {
+            _testBusy = false;
+        }
     }
 
     private async Task CreateLdapRealmAsync()

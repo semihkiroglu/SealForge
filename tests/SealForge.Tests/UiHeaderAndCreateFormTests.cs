@@ -29,14 +29,14 @@ public sealed class UiHeaderAndCreateFormTests
         Assert.NotNull(firstItem);
         Assert.Contains("Local authentication realm", firstItem.TextContent, StringComparison.Ordinal);
 
-        AssertSingleColumnRows(dialog, expectedCount: 5);
+        AssertSingleColumnRows(dialog, expectedCount: 6);
 
         var password = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Initial Password (optional)");
         await cut.InvokeAsync(() => password.Instance.ValueChanged.InvokeAsync("Strong-Pass-12345"));
         cut.WaitForAssertion(() => Assert.Contains("Confirm Password", cut.Find(".sf-dialog-card").TextContent));
 
-        AssertSingleColumnRows(cut.Find(".sf-dialog-card"), expectedCount: 6);
+        AssertSingleColumnRows(cut.Find(".sf-dialog-card"), expectedCount: 7);
     }
 
     [Fact]

@@ -771,6 +771,7 @@ public sealed class UserActionLockTests
             string? initialPassword,
             bool isAdmin,
             string? realmName,
+            string? distinguishedName = null,
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _createUserCalls);

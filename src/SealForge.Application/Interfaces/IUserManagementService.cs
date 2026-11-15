@@ -39,5 +39,6 @@ public interface IUserManagementService
         string? initialPassword,
         bool isAdmin,
         string? realmName,
+        string? distinguishedName = null,
         CancellationToken cancellationToken = default);
 }

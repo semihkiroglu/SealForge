@@ -136,7 +136,7 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Fact]
-    public async Task CreateUserAsync_NonLocalRealmIsRejected()
+    public async Task CreateUserAsync_UnknownRealmIsRejected()
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
@@ -149,15 +149,107 @@ public sealed class AdminUserManagementServiceTests
         var result = await service.CreateUserAsync(
             "Directory User",
             "directory.user",
-            initialPassword: "this-password-is-valid",
+            initialPassword: null,
             isAdmin: false,
             realmName: "CORP");
 
         Assert.False(result.Succeeded);
-        Assert.Contains("Only local user creation", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not available", result.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, await db.Users.CountAsync());
         Assert.Empty(await db.UserIdentities.ToListAsync());
         Assert.Empty(await db.MfaStates.ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_LdapRealmRejectsInitialPassword()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(CreateLdapRealm());
+        await db.SaveChangesAsync();
+        var resolver = new StubLdapDirectoryService();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), resolver);
+
+        var result = await service.CreateUserAsync(
+            "Directory User",
+            "directory.user",
+            initialPassword: "Initial-password-123",
+            isAdmin: false,
+            realmName: "CORP");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("do not have a local password", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, resolver.ResolveCalls);
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Empty(await db.UserIdentities.ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_LdapRealmReturnsResolverFailureReason()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(CreateLdapRealm());
+        await db.SaveChangesAsync();
+        var resolver = new StubLdapDirectoryService
+        {
+            ResolveResult = new LdapDirectoryResult(false, "No matching directory entry was found.", null)
+        };
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), resolver);
+
+        var result = await service.CreateUserAsync(
+            "Directory User",
+            "directory.user",
+            initialPassword: null,
+            isAdmin: false,
+            realmName: "CORP");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("No matching directory entry was found.", result.Error);
+        Assert.Equal(1, resolver.ResolveCalls);
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Empty(await db.UserIdentities.ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateUserAsync_LdapRealmCreatesIdentityWithResolvedDistinguishedName()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var ldapRealm = CreateLdapRealm();
+        db.Users.Add(admin);
+        db.AuthRealms.Add(ldapRealm);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var resolver = new StubLdapDirectoryService
+        {
+            ResolveResult = new LdapDirectoryResult(
+                true, null, "CN=Directory User,OU=People,DC=corp,DC=test")
+        };
+        var service = CreateService(db, FreshAdmin(admin.Id), audit, resolver);
+
+        var result = await service.CreateUserAsync(
+            "Directory User",
+            "directory.user",
+            initialPassword: null,
+            isAdmin: false,
+            realmName: "CORP");
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(result.User);
+        var identity = await db.UserIdentities.SingleAsync(
+            candidate => candidate.UserId == result.User!.Id);
+        Assert.Equal(ldapRealm.Id, identity.AuthRealmId);
+        Assert.Equal("CN=Directory User,OU=People,DC=corp,DC=test", identity.DistinguishedName);
+        Assert.Null(identity.PasswordHash);
+        var mfaState = await db.MfaStates.SingleAsync(state => state.UserId == result.User.Id);
+        Assert.False(mfaState.Enrolled);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.UserCreated &&
+            record.Metadata is not null &&
+            Equals(record.Metadata["AuthRealm"], "CORP"));
     }
 
     [Fact]
@@ -296,13 +388,27 @@ public sealed class AdminUserManagementServiceTests
         return new SealForgeDbContext(options);
     }
 
+    private static AuthRealm CreateLdapRealm()
+    {
+        var realm = new AuthRealm("CORP", "Corporate Directory", isBuiltIn: false);
+        realm.ConfigureLdap(
+            "ldap.corp.test",
+            636,
+            "DC=corp,DC=test",
+            "CN=svc-sealforge,DC=corp,DC=test",
+            "service-secret",
+            null);
+        return realm;
+    }
+
     private static AdminUserManagementService CreateService(
         SealForgeDbContext db,
         AdminActionAuthorization authorization,
-        IAuditService auditService) =>
+        IAuditService auditService,
+        ILdapDirectoryService? ldapDirectoryService = null) =>
         new(db, new StubAdminActionAuthorizationService(authorization),
             new StubSessionAuthorizationGuard(), auditService,
-            new StubSessionActivityStore());
+            new StubSessionActivityStore(), ldapDirectoryService);
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {
@@ -375,4 +481,26 @@ internal sealed class StubSessionAuthorizationGuard : ISessionAuthorizationGuard
         bool requireMfaFresh = true,
         CancellationToken cancellationToken = default)
         => Task.FromResult(new SessionGuardResult(true, null));
+}
+
+internal sealed class StubLdapDirectoryService : ILdapDirectoryService
+{
+    public int ResolveCalls { get; private set; }
+
+    public LdapDirectoryResult ResolveResult { get; set; } =
+        new(false, "The LDAP directory account could not be resolved.", null);
+
+    public Task<LdapConnectionTestResult> TestConnectionAsync(
+        AuthRealm realm,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult(new LdapConnectionTestResult(false, "Not used by this test."));
+
+    public Task<LdapDirectoryResult> ResolveDistinguishedNameAsync(
+        AuthRealm realm,
+        string username,
+        CancellationToken cancellationToken = default)
+    {
+        ResolveCalls++;
+        return Task.FromResult(ResolveResult);
+    }
 }
