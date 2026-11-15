@@ -1269,6 +1269,15 @@ html[data-theme-mode="light"] {
     border-radius: 16px;
     background: var(--mud-palette-primary-hover);
 }
+.sf-brand-mark {
+    width: 1em;
+    height: 1em;
+    flex: 0 0 auto;
+}
+.sf-login-logo .sf-brand-mark {
+    font-size: 30px;
+    color: var(--sf-accent);
+}
 .sf-login-btn {
     height: 44px;
     font-weight: 600;
