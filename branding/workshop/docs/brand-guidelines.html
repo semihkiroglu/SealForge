@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SealForge — Brand guidelines</title>
+<style>
+@font-face{font-family:Inter;src:url("fonts/inter-latin.woff2") format("woff2");font-weight:100 900;font-display:block}
+:root{--teal:#316b73;--copper:#9f542e;--ink:#203033;--muted:#56666a;--paper:#f7f8f5;--line:#d8e1de;--soft:#ebf2ef;--dark:#151b1d;--darksurface:#1c2426}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:Inter,system-ui,sans-serif;color:var(--ink);background:#fff;font-size:10.5pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@page{size:A4;margin:0}
+.page{width:210mm;height:297mm;padding:20mm 22mm;position:relative;overflow:hidden;page-break-after:always;display:flex;flex-direction:column}
+.page:last-child{page-break-after:auto}
+h1{font-size:30pt;line-height:1.1;letter-spacing:-.035em;font-weight:550;margin:0 0 6mm}
+h2{font-size:17pt;line-height:1.2;letter-spacing:-.02em;font-weight:550;margin:0 0 4mm}
+h3{font-size:11pt;font-weight:600;margin:6mm 0 2mm}
+p{margin:0 0 3.5mm;max-width:150mm}
+.lede{font-size:12.5pt;color:var(--muted)}
+.small{font-size:8.5pt;color:var(--muted)}
+.eyebrow{font-size:8pt;letter-spacing:.16em;text-transform:uppercase;color:var(--teal);font-weight:600;margin-bottom:4mm}
+.rule{height:1px;background:var(--line);margin:6mm 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
+.card{border:1px solid var(--line);border-radius:3mm;padding:6mm;background:#fff}
+.card h3{margin-top:0}
+.swatch{height:16mm;border-radius:2mm;border:1px solid rgba(32,48,51,.22)}
+.code{font-family:ui-monospace,"SFMono-Regular",Menlo,monospace;font-size:8pt;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:9pt}
+th,td{text-align:left;padding:2.4mm 2mm;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:8pt;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.figure{background:var(--paper);border:1px solid var(--line);border-radius:3mm;padding:8mm;display:flex;align-items:center;justify-content:center}
+.figure img{max-width:100%;height:auto}
+.figure.dark{background:var(--dark);border-color:#2a3234}
+ul{margin:0 0 3.5mm;padding-left:5mm}
+li{margin-bottom:1.6mm}
+.footer{position:absolute;left:22mm;right:22mm;bottom:12mm;display:flex;justify-content:space-between;font-size:8pt;color:var(--muted);border-top:1px solid var(--line);padding-top:3mm}
+.cover{background:var(--paper);justify-content:space-between}
+.cover .mark{flex:1;display:flex;align-items:center;justify-content:center}
+.cover .mark img{width:78mm}
+.cover h1{font-size:34pt}
+.badge{display:inline-block;font-size:8pt;border:1px solid var(--teal);color:var(--teal);border-radius:20mm;padding:1.5mm 4mm;margin-bottom:5mm}
+.dont{color:#8a4526;font-weight:600}
+.anatomy{display:grid;grid-template-columns:60mm 1fr;gap:10mm;align-items:start}
+.anatomy ol{padding-left:5mm;margin:0}
+.anatomy li{margin-bottom:3mm}
+img.bleed{width:100%;display:block;border-radius:2mm}
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <div>
+    <div class="badge">Brand guidelines · version 1.0</div>
+    <h1>SealForge</h1>
+    <p class="lede">Your signing workshop.<br>A self-hosted place where keys stay private and signed files leave with a mark.</p>
+  </div>
+  <div class="mark"><img src="../symbol/symbol-color.svg" alt="SealForge symbol"></div>
+  <div class="footer"><span>SealForge brand guidelines</span><span>sealforge-site</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">01 · The idea</div>
+  <h2>The name carries two halves.</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Seal · the mark and the keeper</h3>
+      <p>A seal is a stamp of authenticity, and sealing means closing something so nothing leaks. The character is the keeper: it never lets go of the key.</p>
+    </div>
+    <div class="card">
+      <h3>Forge · the workshop</h3>
+      <p>A forge is a workshop where raw material is worked into a finished thing. For us it is the signing workshop: the file arrives, gets a mark, and leaves verifiable.</p>
+    </div>
+  </div>
+  <div class="rule"></div>
+  <h3>What we mean, and what we do not</h3>
+  <p>“Forge” also means to fake a signature. Our story is the opposite of that: every file is signed with a key the owner controls, and anyone can verify the result. Never use forgery, counterfeit or "undetectable" language.</p>
+  <p>Keep the character working. It is not a mascot that poses; it is a small craftsman doing the one thing the product does — pressing a mark onto a document while holding the key.</p>
+  <div class="figure"><img src="../logo/logo-on-light-1200.png" style="width:130mm" alt="SealForge horizontal logo"></div>
+  <div class="footer"><span>The idea</span><span>2</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">02 · The mark</div>
+  <h2>Four parts, one action.</h2>
+  <div class="anatomy">
+    <div class="figure" style="padding:4mm"><img src="../symbol/symbol-color.svg" alt="SealForge symbol anatomy"></div>
+    <ol>
+      <li><strong>The seal.</strong> Upright, front-facing, calm. One dot eye, small smile, a clear muzzle. Friendly, never childish.</li>
+      <li><strong>The key.</strong> Held at the chest. It is never handed over, dropped or hidden — custody is the product.</li>
+      <li><strong>The stamp.</strong> Copper, small, in the working flipper. This is the “forge”: deliberate making.</li>
+      <li><strong>The sheet and imprint.</strong> The artifact that leaves the workshop, carrying a mark anyone can check.</li>
+    </ol>
+  </div>
+  <div class="rule"></div>
+  <h3>Clear space</h3>
+  <p>Keep at least the height of the seal's eye-dot free on every side of the symbol, and half the wordmark's cap height around a full lockup. Nothing — text, borders, other logos — enters that space.</p>
+  <h3>Minimum size</h3>
+  <table>
+    <tr><th>Use</th><th>Minimum</th></tr>
+    <tr><td>Horizontal lockup (screen)</td><td>120 px wide</td></tr>
+    <tr><td>Horizontal lockup (print)</td><td>32 mm wide</td></tr>
+    <tr><td>Symbol alone</td><td>24 px / 7 mm</td></tr>
+    <tr><td>Micro icon</td><td>16 px (use the dedicated icon file)</td></tr>
+  </table>
+  <div class="footer"><span>The mark</span><span>3</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">03 · Colour</div>
+  <h2>Cool protection, warm craft.</h2>
+  <p>Petrol teal carries trust and custody. Copper appears only on the tool and its imprint — the act of making. Everything else stays neutral so the interface can do its job.</p>
+  <div class="grid2">
+    <div>
+      <h3>Light</h3>
+      <div class="grid3">
+        <div><div class="swatch" style="background:#316b73"></div><div class="code">#316b73 brand</div></div>
+        <div><div class="swatch" style="background:#9f542e"></div><div class="code">#9f542e warm</div></div>
+        <div><div class="swatch" style="background:#203033"></div><div class="code">#203033 ink</div></div>
+        <div><div class="swatch" style="background:#f7f8f5"></div><div class="code">#f7f8f5 paper</div></div>
+        <div><div class="swatch" style="background:#ebf2ef"></div><div class="code">#ebf2ef soft</div></div>
+        <div><div class="swatch" style="background:#56666a"></div><div class="code">#56666a muted</div></div>
+      </div>
+    </div>
+    <div>
+      <h3>Dark</h3>
+      <div class="grid3">
+        <div><div class="swatch" style="background:#87c2c6"></div><div class="code">#87c2c6 brand</div></div>
+        <div><div class="swatch" style="background:#e5ad7d"></div><div class="code">#e5ad7d warm</div></div>
+        <div><div class="swatch" style="background:#eef5f3"></div><div class="code">#eef5f3 ink</div></div>
+        <div><div class="swatch" style="background:#151b1d"></div><div class="code">#151b1d paper</div></div>
+        <div><div class="swatch" style="background:#1c2426"></div><div class="code">#1c2426 surface</div></div>
+        <div><div class="swatch" style="background:#a7bcbb"></div><div class="code">#a7bcbb muted</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="rule"></div>
+  <h3>Rules</h3>
+  <ul>
+    <li>The dark background is <strong>neutral charcoal</strong> (#151b1d), not teal. Tinting whole screens petrol reads as a heavy database console; the brand belongs to the mark and the accents.</li>
+    <li>Copper is a brand accent. Never use it for errors, warnings or destructive actions — those keep red/amber semantics.</li>
+    <li>Text contrast must stay at or above 4.5:1. Measured pairs: light ink on paper 12.4:1, light brand on paper 5.9:1, dark ink on #151b1d 15.9:1, dark brand on #151b1d 8.8:1.</li>
+    <li>No gradients, glows or shadows on the mark. Flat fills only.</li>
+  </ul>
+  <div class="footer"><span>Colour</span><span>4</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">04 · Typography</div>
+  <h2>Inter, quietly.</h2>
+  <p>The wordmark is Inter SemiBold, outlined to paths, with tight tracking. Interface type uses the same family so the product and the identity never drift apart.</p>
+  <div class="figure" style="padding:10mm"><img src="../logo/logo-black-1200.png" style="width:120mm" alt="SealForge wordmark"></div>
+  <div class="rule"></div>
+  <table>
+    <tr><th>Role</th><th>Size / weight</th><th>Use</th></tr>
+    <tr><td>Display</td><td>32–48 px · 500–550</td><td>Page titles, product hero</td></tr>
+    <tr><td>Heading</td><td>20–24 px · 550</td><td>Section titles</td></tr>
+    <tr><td>Body</td><td>15–16 px · 400–450</td><td>Prose, descriptions</td></tr>
+    <tr><td>UI label</td><td>13–14 px · 500</td><td>Buttons, tabs, table headers</td></tr>
+    <tr><td>Code</td><td>13 px · ui-monospace</td><td>Commands, thumbprints, paths</td></tr>
+  </table>
+  <p class="small">Inter is licensed under the SIL Open Font License. The kit includes the font and its licence text; the wordmark itself needs no font installed because it is outlined.</p>
+  <div class="footer"><span>Typography</span><span>5</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">05 · Versions</div>
+  <h2>Pick by background, not by mood.</h2>
+  <div class="grid2" style="gap:6mm">
+    <div class="figure"><img src="../logo/logo-on-light-1200.png" style="width:82mm" alt="Logo for light backgrounds"></div>
+    <div class="figure dark"><img src="../logo/logo-on-dark-1200.png" style="width:82mm" alt="Logo for dark backgrounds"></div>
+    <div class="figure"><img src="../logo/logo-stacked-on-light-900.png" style="width:60mm" alt="Stacked logo"></div>
+    <div class="figure"><img src="../logo/logo-black-1200.png" style="width:82mm" alt="One colour logo"></div>
+  </div>
+  <h3>Do</h3>
+  <ul>
+    <li>Use <em>on-light</em> on paper/white and <em>on-dark</em> on the charcoal background.</li>
+    <li>Use the one-colour version for faxes, stamps, engravings, single-colour print and favicons on busy backgrounds.</li>
+    <li>Scale proportionally, always from the SVG.</li>
+  </ul>
+  <h3 class="dont">Do not</h3>
+  <ul>
+    <li>Recolour the seal, move the key, or swap the copper accent for another hue.</li>
+    <li>Add outlines, shadows, gradients, badges or text inside the mark.</li>
+    <li>Place the colour version on a mid-tone photo or a teal background.</li>
+    <li>Recreate the character in another style — the silhouette is the identity.</li>
+  </ul>
+  <div class="footer"><span>Versions</span><span>6</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">06 · Icon</div>
+  <h2>Same story, fewer strokes.</h2>
+  <p>The favicon keeps the head, the tool and the sheet, and drops the key: below 32 px the key becomes noise. That is a deliberate reduction, not a different mark.</p>
+  <div class="grid2" style="align-items:start">
+    <div class="figure" style="background:var(--dark)"><img src="../icon/icon-512.png" style="width:52mm" alt="SealForge app icon"></div>
+    <div>
+      <h3>Sizes</h3>
+      <table>
+        <tr><td>16 / 32 px</td><td>favicon.ico, browser tab</td></tr>
+        <tr><td>180 px</td><td>apple-touch-icon</td></tr>
+        <tr><td>192 / 512 px</td><td>PWA / launcher</td></tr>
+        <tr><td>1024 px</td><td>store, press</td></tr>
+      </table>
+      <p class="small">The tile is charcoal (#151b1d) with 14 % corner radius. Place the glyph at 89 % of the tile, centred. Never put the tile on another tile.</p>
+    </div>
+  </div>
+  <div class="rule"></div>
+  <p>At 16 px the icon reads as a pale head above a document bar. Check it at real size before shipping; do not judge it from the 512 px export.</p>
+  <div class="footer"><span>Icon</span><span>7</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">07 · Applications</div>
+  <h2>Where it shows up.</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Application header</h3>
+      <p>Horizontal lockup at 180–200 px wide, vertically centred in the app bar. The header background follows the interface theme; the logo variant follows the same theme.</p>
+    </div>
+    <div class="card">
+      <h3>Email signature</h3>
+      <p>Use <span class="code">email/signature.html</span>. It loads an opaque light plate so the wordmark survives dark-mode clients. Keep the two lines of copy; do not add a personal address the product does not have.</p>
+    </div>
+    <div class="card">
+      <h3>Documents</h3>
+      <p>Letterhead: horizontal lockup top-left at 42 mm, one accent hairline beneath. Body text in Inter; never place body copy on the accent colour.</p>
+    </div>
+    <div class="card">
+      <h3>Social and press</h3>
+      <p>Use <span class="code">social/social-card.png</span> (1200×630) or rebuild it from the same SVG. Keep the symbol on the right and the wordmark on the left.</p>
+    </div>
+  </div>
+  <div class="rule"></div>
+  <h3>Naming</h3>
+  <p>One word, capital S and capital F: <strong>SealForge</strong>. Never “Seal Forge”, “Sealforge” or “SEALFORGE” in prose. In code and file names use lowercase <span class="code">sealforge</span>.</p>
+  <div class="figure"><img src="../social/social-card.png" style="width:120mm" alt="SealForge social card"></div>
+  <div class="footer"><span>Applications</span><span>8</span></div>
+</section>
+
+<section class="page">
+  <div class="eyebrow">08 · Files and licensing</div>
+  <h2>What is in the kit.</h2>
+  <table>
+    <tr><th>Folder</th><th>Contents</th></tr>
+    <tr><td><span class="code">logo/</span></td><td>Horizontal and stacked lockups: on-light, on-dark, black, white — SVG plus PNG.</td></tr>
+    <tr><td><span class="code">symbol/</span></td><td>The character alone: colour, on-dark, monochrome, white.</td></tr>
+    <tr><td><span class="code">icon/</span></td><td>Micro icon, tile, favicon.ico, apple-touch-icon and 16–1024 px PNGs.</td></tr>
+    <tr><td><span class="code">email/</span></td><td>Signature HTML and its hosted logo PNG/SVG.</td></tr>
+    <tr><td><span class="code">social/</span></td><td>1200×630 share card.</td></tr>
+    <tr><td><span class="code">raw/</span></td><td>Editable sources: master artwork, separated body and accent layers, palette and viewBox data.</td></tr>
+    <tr><td><span class="code">docs/</span></td><td>This document as HTML (editable) and PDF.</td></tr>
+    <tr><td><span class="code">manifest.json</span></td><td>SHA-256 for every file, so a copy can be verified.</td></tr>
+  </table>
+  <div class="rule"></div>
+  <h3>Editing the mark</h3>
+  <p>The SVGs are real vector paths, not embedded bitmaps: open them in any vector editor, or regenerate from <span class="code">raw/workshop-master.png</span> with <span class="code">tools/branding/workshop.py</span> in the product repository. Keep the geometry, change only what you must.</p>
+  <h3>Similarity check</h3>
+  <p>The seal is a sea creature, and two database brands also use sea creatures (MySQL's dolphin, MariaDB's sea lion). Our differentiators are the upright craftsman pose, the workshop props and the petrol/copper palette. Do not move the character back into a swimming or leaping profile, and do not tint it blue-white. A formal trademark search is still the owner's call.</p>
+  <h3>Font</h3>
+  <p>Inter, SIL Open Font License 1.1. The licence text ships with the kit. Do not redistribute modified font files under the Inter name.</p>
+  <div class="footer"><span>Files and licensing</span><span>9</span></div>
+</section>
+
+</body>
+</html>

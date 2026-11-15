@@ -1,0 +1,36 @@
+{
+  "palette": {
+    "light": {
+      "brand": "#316b73",
+      "brandHover": "#28626a",
+      "warm": "#9f542e",
+      "warmHover": "#8a4526",
+      "ink": "#203033",
+      "muted": "#56666a",
+      "paper": "#f7f8f5",
+      "surface": "#ffffff",
+      "soft": "#ebf2ef",
+      "line": "#d8e1de",
+      "onBrand": "#ffffff"
+    },
+    "dark": {
+      "brand": "#87c2c6",
+      "brandHover": "#a6d5d6",
+      "warm": "#e5ad7d",
+      "warmHover": "#f0c39a",
+      "ink": "#eef5f3",
+      "muted": "#a7bcbb",
+      "paper": "#151b1d",
+      "surface": "#1c2426",
+      "soft": "#243033",
+      "line": "#33454a",
+      "onBrand": "#151b1d"
+    }
+  },
+  "master": "workshop-master.png",
+  "layers": {
+    "body": "layer-body.png",
+    "accent": "layer-accent.png"
+  },
+  "note": "Teal is the brand colour. Copper marks the maker's tool and imprint only."
+}
