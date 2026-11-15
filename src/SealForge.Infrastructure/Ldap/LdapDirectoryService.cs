@@ -26,8 +26,9 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
         try
         {
-            return await Task.Run(() => TestConnectionCore(realm), cancellationToken)
-                .WaitAsync(cancellationToken);
+            using var timeout = LdapConnectionFactory.CreateTimeoutSource(cancellationToken);
+            return await Task.Run(() => TestConnectionCore(realm), timeout.Token)
+                .WaitAsync(timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -67,10 +68,11 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
         try
         {
+            using var timeout = LdapConnectionFactory.CreateTimeoutSource(cancellationToken);
             return await Task.Run(
                     () => ResolveCore(realm, username.Trim()),
-                    cancellationToken)
-                .WaitAsync(cancellationToken);
+                    timeout.Token)
+                .WaitAsync(timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

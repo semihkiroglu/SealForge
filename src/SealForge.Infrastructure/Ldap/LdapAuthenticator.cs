@@ -61,10 +61,11 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
         {
             // The directory client is synchronous; the connection timeout bounds
             // the native call while the token bounds how long the caller waits.
+            using var timeout = LdapConnectionFactory.CreateTimeoutSource(cancellationToken);
             var result = await Task.Run(
                     () => AuthenticateCore(realm, identity, password),
-                    cancellationToken)
-                .WaitAsync(cancellationToken);
+                    timeout.Token)
+                .WaitAsync(timeout.Token);
 
             if (!result.Succeeded)
                 LogFailure(realm, identity.Username, result.FailureReason);

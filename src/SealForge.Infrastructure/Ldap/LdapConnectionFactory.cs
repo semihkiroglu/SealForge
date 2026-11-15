@@ -13,6 +13,17 @@ internal static class LdapConnectionFactory
     private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// Bounds a directory call. The connection timeout alone does not cover a
+    /// blackholed server: the OS keeps retrying the TCP connect for minutes.
+    /// </summary>
+    public static CancellationTokenSource CreateTimeoutSource(CancellationToken cancellationToken)
+    {
+        var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        source.CancelAfter(ConnectionTimeout);
+        return source;
+    }
+
+    /// <summary>
     /// Creates a connection with a bounded network timeout. A credential selects
     /// a basic bind; without one the connection is anonymous.
     /// </summary>
