@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -160,6 +161,14 @@ def main() -> None:
                 f'stroke-width="2.2" stroke-linecap="round"/>')
     (KIT / "icon" / "icon.svg").write_text(svg(64, 64, icon(PALETTE["light"]["brand"], PALETTE["light"]["warm"])))
     (KIT / "icon" / "icon-mono.svg").write_text(svg(64, 64, icon("#203033", "#203033")))
+    # 16 px cannot carry the imprint: it turns into a smudge. Head, tool and sheet only.
+    micro = (f'<circle cx="31" cy="22" r="14.5" fill="{PALETTE["dark"]["brand"]}"/>'
+             f'<ellipse cx="41" cy="27.4" rx="6" ry="5" fill="{PALETTE["dark"]["brand"]}"/>'
+             f'<rect x="30" y="34" width="6" height="9.4" rx="2.6" fill="{PALETTE["dark"]["warm"]}"/>'
+             f'<rect x="7" y="42.4" width="50" height="16.4" rx="3.6" fill="#eef5f3"/>')
+    (KIT / "icon" / "icon-16.svg").write_text(
+        svg(64, 64, f'<rect width="64" height="64" rx="14" fill="{PALETTE["dark"]["paper"]}"/>'
+                    f'<g transform="translate(3.5 3.5) scale(.890625)">{micro}</g>'))
     tile = (f'<rect width="64" height="64" rx="14" fill="{PALETTE["dark"]["paper"]}"/>'
             f'<g transform="translate(3.5 3.5) scale(.890625)">'
             f'{icon(PALETTE["dark"]["brand"], PALETTE["dark"]["warm"], "#eef5f3")}</g>')
@@ -176,12 +185,24 @@ def main() -> None:
         render(KIT / f"logo/logo-{name}.svg", KIT / f"logo/logo-{name}-1200.png", 1200)
         render(KIT / f"logo/logo-stacked-{name}.svg", KIT / f"logo/logo-stacked-{name}-900.png", 900)
     for px in (16, 32, 48, 64, 128, 180, 192, 256, 512, 1024):
-        render(KIT / "icon/icon-tile.svg", KIT / f"icon/icon-{px}.png", px)
+        source = KIT / ("icon/icon-16.svg" if px == 16 else "icon/icon-tile.svg")
+        render(source, KIT / f"icon/icon-{px}.png", px)
     render(KIT / "icon/icon.svg", KIT / "icon/icon-512.png", 512)
     render(KIT / "icon/icon-mono.svg", KIT / "icon/icon-mono-512.png", 512)
-    with Image.open(KIT / "icon/icon-1024.png") as big:
-        big.save(KIT / "icon/favicon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
-        big.resize((180, 180), Image.Resampling.LANCZOS).save(KIT / "icon/apple-touch-icon.png")
+    # Pillow only resamples one source for ICO; write PNG-compressed entries so 16 px
+    # comes from the micro drawing instead of a downscaled smudge.
+    sizes = (16, 32, 48, 64)
+    images = [(px, (KIT / f"icon/icon-{px}.png").read_bytes()) for px in sizes]
+    header = struct.pack("<HHH", 0, 1, len(images))
+    offset = 6 + 16 * len(images)
+    directory, payload = b"", b""
+    for px, data in images:
+        directory += struct.pack("<BBBBHHII", px, px, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+        payload += data
+    (KIT / "icon/favicon.ico").write_bytes(header + directory + payload)
+    with Image.open(KIT / "icon/icon-180.png") as touch:
+        touch.save(KIT / "icon/apple-touch-icon.png")
 
     card = Image.new("RGB", (1200, 630), PALETTE["dark"]["paper"])
     draw = ImageDraw.Draw(card)
