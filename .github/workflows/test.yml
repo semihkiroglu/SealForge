@@ -69,6 +69,10 @@ jobs:
           # Download Jsign
           sudo mkdir -p /opt
           sudo curl -fsSL -o /opt/jsign.jar https://github.com/ebourg/jsign/releases/download/${JSIGN_VERSION}/jsign-${JSIGN_VERSION}.jar
+          # Same wrapper the worker image ships, so PATH-based probes and tests
+          # exercise the real signer instead of skipping it.
+          sudo sh -c 'printf "#!/bin/sh\nexec java -jar /opt/jsign.jar \"\$@\"\n" > /usr/local/bin/jsign'
+          sudo chmod +x /usr/local/bin/jsign
           # Verify key binaries are on PATH
           command -v wixl >/dev/null 2>&1 && echo "wixl ($(wixl --version)) ready" || { echo "::error ::wixl not found after msitools install"; exit 1; }
           command -v softhsm2-util >/dev/null 2>&1 && echo "SoftHSM ready" || { echo "::error ::softhsm2-util not found"; exit 1; }
