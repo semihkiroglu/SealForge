@@ -19,14 +19,6 @@ with explicit certificate-use permissions.
 - [Physical token E2E](physical-token-smoke-test.md) — Real API/Worker flow; not counted as passing without physical hardware
 - [Local development](development.md) — Build, debug, and SoftHSM fixtures
 
-## Archived audit records
-
-These records pertain to the stated historical source state; they are not
-current evidence, test results, or an open issue list.
-
-- [Test suite audit](test-audit-report.md)
-- [`SOFTHSM2_CONF` audit](SOFTHSM2_CONF-audit-report.md)
-
 ## Quick links
 
 - [Main README](../README.md)
