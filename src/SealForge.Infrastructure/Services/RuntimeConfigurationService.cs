@@ -210,31 +210,10 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
 
         return definition.Key switch
         {
-            RuntimeConfigurationDefaults.TimestampUrlKey => NormalizeTimestampUrl(text),
+            RuntimeConfigurationDefaults.TimestampUrlKey => TimestampAuthorityUrl.Normalize(text),
             RuntimeConfigurationDefaults.Pkcs11ModulesKey => NormalizePkcs11Modules(text),
             _ => text
         };
-    }
-
-    private static string NormalizeTimestampUrl(string text)
-    {
-        // Empty disables timestamping (development only); the default is a real URL.
-        if (text.Length == 0)
-        {
-            return text;
-        }
-
-        if (text.Any(char.IsControl) ||
-            !Uri.TryCreate(text, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
-            !string.IsNullOrEmpty(uri.UserInfo))
-        {
-            throw new ArgumentException(
-                $"'{RuntimeConfigurationDefaults.TimestampUrlKey}' must be an absolute http(s) URL without user information.",
-                nameof(text));
-        }
-
-        return text;
     }
 
     private static string NormalizePkcs11Modules(string text)

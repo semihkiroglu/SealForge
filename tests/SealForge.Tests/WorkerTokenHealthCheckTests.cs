@@ -119,6 +119,43 @@ public sealed class WorkerTokenHealthCheckTests
     }
 
     [Fact]
+    public async Task CheckHealthAsync_NoRegisteredToken_DoesNotAddTimestampIssue()
+    {
+        var status = HardwareTokenStatusResponse.Unavailable("No signing token is registered.") with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.NotConfigured,
+                null,
+                "No signing token is registered."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "No signing token is registered."),
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_CONFIGURED",
+                "No signing token is registered."),
+            TimestampReachable = false,
+            TimestampUrl = null
+        };
+        using var client = new HttpClient(new StubHandler(status));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("Signing token is not available", result.Description);
+        Assert.DoesNotContain("Timestamp authority", result.Description);
+    }
+
+    [Fact]
     public async Task CheckHealthAsync_TokenSlotsSuccess_PopulatesLoadedLibraries()
     {
         var status = UiTestData.DetectedToken();

@@ -132,11 +132,12 @@ else
                 <MudItem xs="12" md="6">
                     <MudTextField T="string" @bind-Value="_timestampUrl" Label="Timestamp authority URL (RFC 3161)"
                                   Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                  Placeholder="https://tsa.example.com"
                                   data-testid="setting-timestamp-url" />
                     <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                        Recommended: @RuntimeConfigurationDefaults.TimestampUrlDefault. Leave empty to skip timestamping (development only).
+                        No default is applied. Configure an absolute http(s) RFC 3161 endpoint. Timestamping is mandatory:
+                        an empty value blocks signing and is reported as a critical health issue while a token is registered.
                     </MudText>
-                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetTimestampUrl">Reset to recommended</MudButton>
                 </MudItem>
 
                 <MudItem xs="12">
@@ -229,7 +230,7 @@ else
     private int _sessionAbsoluteLifetime;
     private int _mfaFreshnessWindow;
     private bool _pinPersist;
-    private string _timestampUrl = RuntimeConfigurationDefaults.TimestampUrlDefault;
+    private string _timestampUrl = "";
     private string _pkcs11Modules = "";
 
     private bool _isDirty =>
@@ -451,7 +452,7 @@ else
     private void ResetSessionIdleTimeout() => _sessionIdleTimeout = RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes;
     private void ResetSessionAbsoluteLifetime() => _sessionAbsoluteLifetime = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes;
     private void ResetMfaFreshnessWindow() => _mfaFreshnessWindow = RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes;
-    private void ResetTimestampUrl() => _timestampUrl = RuntimeConfigurationDefaults.TimestampUrlDefault;
+    private void ResetTimestampUrl() => _timestampUrl = RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl;
     private void ResetPkcs11Modules() => _pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault;
 
     private static bool InRange(int value, int minimum, int maximum)

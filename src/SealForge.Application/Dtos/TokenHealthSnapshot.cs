@@ -20,6 +20,7 @@ public sealed record TokenHealthSnapshot(
     bool JsignAvailable = false,
     bool VerificationAvailable = false,
     bool TimestampReachable = false,
+    string? TimestampUrl = null,
     // Missing current component metadata is treated as unavailable.
     Pkcs11ModuleStatus? Pkcs11Module = null,
     HardwareTokenDetails? Token = null,

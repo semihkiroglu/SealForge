@@ -436,7 +436,7 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
         "pinConfigured": true,
         "toolsReady": true,
         "timestampReachable": true,
-        "timestampUrl": "https://timestamp.digicert.com",
+        "timestampUrl": "https://tsa.example.com",
         "pkcs11Module": { "state": "Loaded", "failureCode": "", "reason": "" },
         "token": { "state": "TokenPresent", "label": "Example EV Code Signing Token", "serialNumber": "0123456789ABCDEF", "reason": "" },
         "signingReadiness": { "state": "Ready", "reasonCode": "", "reason": "" },

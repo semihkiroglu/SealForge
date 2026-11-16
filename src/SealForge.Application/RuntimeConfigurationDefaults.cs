@@ -56,7 +56,8 @@ public static class RuntimeConfigurationDefaults
     public const int MfaFreshnessWindowMinimumMinutes = 1;
     public const int MfaFreshnessWindowMaximumMinutes = 60;
 
-    public const string TimestampUrlDefault = "https://timestamp.digicert.com";
+    // The timestamp authority has no default: signing is fail-closed until an
+    // operator explicitly configures an RFC 3161 endpoint.
     public const int TimestampUrlMaximumLength = 2048;
 
     public const string Pkcs11ModulesDefault = "";
@@ -74,7 +75,7 @@ public static class RuntimeConfigurationDefaults
         SessionIdleTimeout: TimeSpan.FromMinutes(SessionIdleTimeoutDefaultMinutes),
         SessionAbsoluteLifetime: TimeSpan.FromMinutes(SessionAbsoluteLifetimeDefaultMinutes),
         MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
-        TimestampUrl: TimestampUrlDefault,
+        TimestampUrl: string.Empty,
         Pkcs11Modules: Pkcs11ModulesDefault);
 
     public static IReadOnlyList<RuntimeConfigurationDefinition> Definitions { get; } =
@@ -166,7 +167,7 @@ public static class RuntimeConfigurationDefaults
             "RFC 3161 timestamp authority URL",
             "Timestamp authority used for signed artifacts. Empty blocks signing because timestamping is mandatory.",
             "Text",
-            TimestampUrlDefault,
+            string.Empty,
             null,
             null,
             IsText: true,
@@ -211,7 +212,7 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan SessionIdleTimeout,
     TimeSpan SessionAbsoluteLifetime,
     TimeSpan MfaFreshnessWindow,
-    string TimestampUrl = RuntimeConfigurationDefaults.TimestampUrlDefault,
+    string TimestampUrl = "",
     string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault)
 {
     public static RuntimeConfigurationSnapshot Defaults => RuntimeConfigurationDefaults.DefaultSnapshot;

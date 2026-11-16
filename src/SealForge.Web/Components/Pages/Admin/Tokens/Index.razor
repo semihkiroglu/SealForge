@@ -343,6 +343,34 @@
                             </MudAlert>
                         }
 
+                        <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="tokens-wizard-timestamp">
+                            <MudText Typo="Typo.subtitle2">Timestamp authority</MudText>
+                            <MudTextField T="string"
+                                          @bind-Value="_wizardTimestampUrl"
+                                          Label="RFC 3161 timestamp authority URL"
+                                          Variant="Variant.Outlined"
+                                          FullWidth="true"
+                                          Immediate="true"
+                                          Placeholder="https://tsa.example.com"
+                                          data-testid="tokens-wizard-timestamp-url" />
+                            @if (string.IsNullOrWhiteSpace(_wizardTimestampUrl))
+                            {
+                                <MudAlert Severity="Severity.Warning"
+                                          Dense="true"
+                                          Class="mt-3"
+                                          data-testid="tokens-wizard-timestamp-missing">
+                                    No timestamp authority is configured. The token can be saved, but signing stays blocked and
+                                    Health reports a critical issue until a TSA is configured in Admin → Settings → Signing.
+                                </MudAlert>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                    Timestamping is mandatory. The worker must reach this endpoint before signing can run.
+                                </MudText>
+                            }
+                        </MudPaper>
+
                         @if (_wizardSelectedToken is null)
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true">Select a token before saving.</MudAlert>
@@ -366,6 +394,10 @@
                                     <MudItem xs="12">
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">Source library</MudText>
                                         <MudText Typo="Typo.body2"><code>@_wizardSelectedToken.SourceLib</code></MudText>
+                                    </MudItem>
+                                    <MudItem xs="12">
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Timestamp authority</MudText>
+                                        <MudText Typo="Typo.body2">@TimestampAuthorityLabel(_wizardTimestampUrl)</MudText>
                                     </MudItem>
                                     <MudItem xs="12">
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
@@ -467,6 +499,7 @@
                             <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
                             <DetailField Label="PIN storage" Value="Encrypted worker flow" />
                             <DetailField Label="PIN persistence" Value="@GetPinPersistenceLabel()" />
+                            <DetailField Label="Timestamp authority" Value="@TimestampAuthorityLabel(RuntimeConfiguration.Current.TimestampUrl)" />
                             <DetailField Label="Last status" Value="@GetLastStatusLabel()" />
                             <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
                             <div>
@@ -743,6 +776,7 @@
     private bool _wizardScanning;
     private bool _wizardSaving;
     private bool _wizardPinPersist;
+    private string _wizardTimestampUrl = "";
     private int _wizardStep;
     private DateTimeOffset? _lastWizardScanAt;
     private CancellationTokenSource? _wizardPollingCts;
@@ -780,6 +814,11 @@
     private string SelectedTokenDisplayName => _selectedTokenRow is null
         ? "—"
         : _selectedTokenRow.PrimaryLabel;
+
+    private static string TimestampAuthorityLabel(string? timestampUrl)
+        => string.IsNullOrWhiteSpace(timestampUrl)
+            ? "Not configured — signing blocked"
+            : timestampUrl;
 
     protected override async Task OnInitializedAsync()
     {
@@ -1127,6 +1166,7 @@
         {
             var configuration = await RuntimeConfiguration.RefreshAsync();
             _wizardPinPersist = configuration.PinPersist;
+            _wizardTimestampUrl = configuration.TimestampUrl;
             await ScanWizardAsync();
         }
         catch (OperationCanceledException) when (_wizardPollingCts?.IsCancellationRequested == true)
@@ -1488,34 +1528,35 @@
                 return;
             }
 
+            RuntimeConfigurationChange timestampChange;
             RuntimeConfigurationChange persistChange;
             try
             {
+                timestampChange = await RuntimeConfiguration.SetValueAsync(
+                    RuntimeConfigurationDefaults.TimestampUrlKey,
+                    _wizardTimestampUrl);
                 persistChange = await RuntimeConfiguration.SetValueAsync(
                     RuntimeConfigurationDefaults.PinPersistKey,
                     _wizardPinPersist ? "true" : "false");
             }
+            catch (ArgumentException)
+            {
+                _wizardMessage = "Token enrollment was not completed because the timestamp authority URL is invalid. " +
+                    "Enter an absolute http(s) URL or leave it empty.";
+                _wizardMessageIsError = true;
+                return;
+            }
             catch
             {
-                _wizardMessage = "Token enrollment was not completed because the PIN persistence setting could not be applied.";
+                _wizardMessage = "Token enrollment was not completed because the signing runtime settings could not be applied.";
                 _wizardMessageIsError = true;
                 return;
             }
 
-            if (persistChange.Changed && Guid.TryParse(authorization.AdminUserId, out var actorUserId))
+            if (Guid.TryParse(authorization.AdminUserId, out var actorUserId))
             {
-                await AuditService.RecordAuditAsync(new AuditRecord(
-                    Category: "RuntimeConfiguration",
-                    EventType: AuditEventTypes.RuntimeConfigurationChanged,
-                    Outcome: AuditOutcomes.Success,
-                    ActorType: AuditActorTypes.AdminUser,
-                    ActorUserId: actorUserId,
-                    Metadata: new Dictionary<string, object?>
-                    {
-                        ["key"] = persistChange.Key,
-                        ["oldValue"] = persistChange.OldValue,
-                        ["newValue"] = persistChange.NewValue
-                    }));
+                await RecordRuntimeConfigurationChangeAsync(timestampChange, actorUserId);
+                await RecordRuntimeConfigurationChangeAsync(persistChange, actorUserId);
             }
 
             bool pinRequested;
@@ -1605,6 +1646,11 @@
             _message = pinProvisioned
                 ? "Token saved and PIN provisioned through the encrypted worker flow."
                 : "Token registration saved to PostgreSQL.";
+            if (string.IsNullOrWhiteSpace(_wizardTimestampUrl))
+            {
+                _message += " No timestamp authority is configured; signing remains blocked until one is set in Admin → Settings → Signing.";
+            }
+
             _messageIsError = false;
             _messageHasHardwareTokenLink = true;
             await StopWizardPollingAsync();
@@ -1627,6 +1673,27 @@
             _wizardSaving = false;
             await ClearWizardPinInputAsync();
         }
+    }
+
+    private Task RecordRuntimeConfigurationChangeAsync(
+        RuntimeConfigurationChange change,
+        Guid actorUserId)
+    {
+        if (!change.Changed)
+            return Task.CompletedTask;
+
+        return AuditService.RecordAuditAsync(new AuditRecord(
+            Category: "RuntimeConfiguration",
+            EventType: AuditEventTypes.RuntimeConfigurationChanged,
+            Outcome: AuditOutcomes.Success,
+            ActorType: AuditActorTypes.AdminUser,
+            ActorUserId: actorUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["key"] = change.Key,
+                ["oldValue"] = change.OldValue,
+                ["newValue"] = change.NewValue
+            }));
     }
 
     private void RequestWizardMfa(string actionDescription, Func<Task> pendingAction)
