@@ -660,7 +660,7 @@
                         <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
                             Enter a PIN only when provisioning or re-provisioning the worker.
                         </MudText>
-                        <MudButton Variant="Variant.Outlined"
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="Color.Warning"
                                    OnClick="ProvisionTokenPinAsync"
                                    Disabled="@IsTokenDetailsBusy"
@@ -674,8 +674,8 @@
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
                             Removing clears the registered token and zeroizes the worker PIN. This action requires a fresh MFA-authenticated administrator session.
                         </MudText>
-                        <div class="d-flex flex-wrap align-center gap-2 mt-3">
-                            <MudButton Variant="Variant.Outlined"
+                        <div class="sf-detail-actions mt-3">
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                        Color="Color.Error"
                                        StartIcon="@Icons.Material.Filled.Delete"
                                        OnClick="RemoveTokenAsync"
@@ -685,7 +685,7 @@
                             </MudButton>
                             @if (_removeArmed)
                             {
-                                <MudButton Variant="Variant.Outlined"
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                            Color="Color.Default"
                                            OnClick="CancelRemoveToken"
                                            Disabled="@IsTokenDetailsBusy"

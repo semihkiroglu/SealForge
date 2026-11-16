@@ -179,9 +179,8 @@ else
             </MudGrid>
 
             <MudDivider Class="my-4" />
-            <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
-            <div class="d-flex flex-wrap" style="gap: 8px;">
-                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+            <div class="sf-detail-actions">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.LockOpen"
                            OnClick="@UnlockSelectedEntryAsync"
                            data-testid="blocked-entry-unlock">

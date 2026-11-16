@@ -785,6 +785,14 @@ html[data-theme-mode="light"] {
     margin-top: 1rem;
 }
 
+/* Shared action row for detail dialogs: small outlined buttons, no heading. */
+.sf-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
 .sf-health-detail-grid > div,
 .sf-detail-grid > div {
     min-width: 0;

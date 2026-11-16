@@ -257,6 +257,18 @@ public sealed class AdminManagementUiContractTests
 #pragma warning restore MUD0012
     }
 
+    [Fact]
+    public void DetailDialogs_ShareTheCompactActionRowStandard()
+    {
+        foreach (var pageName in new[] { "Users", "ApiClients", "SigningAssignments", "Tokens", "LoginLimit" })
+        {
+            var page = ReadAdminPage(pageName);
+            Assert.DoesNotContain(">Actions</MudText>", page);
+            if (pageName != "SigningAssignments")
+                Assert.Contains("sf-detail-actions", page);
+        }
+    }
+
     private static void RegisterApiClientPageServices(BunitContext context, IAuditService auditService)
     {
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
