@@ -320,7 +320,7 @@ else
 
                     @* The actions belong to the whole record, so they sit below it. *@
                     <MudDivider Class="my-4" />
-                    <div class="d-flex flex-wrap align-center" style="gap: 8px;">
+                    <div class="sf-detail-actions">
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
@@ -364,7 +364,7 @@ else
                         </div>
 
                         <MudDivider Class="my-4" />
-                        <div class="d-flex flex-wrap" style="gap: 8px;">
+                        <div class="sf-detail-actions">
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                        StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
                                        Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"

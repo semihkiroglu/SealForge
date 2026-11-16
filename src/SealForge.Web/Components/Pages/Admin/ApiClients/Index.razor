@@ -204,7 +204,7 @@ else
                         <MudSelectItem T="string" Value="@owner.Id.ToString()">@OwnerLabel(owner)</MudSelectItem>
                     }
                 </MudSelect>
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Save"
                            Disabled="@(_manageActionBusy || !CanAssignOwner)"
                            OnClick="AssignOwner"
@@ -257,16 +257,15 @@ else
             }
 
             <MudDivider Class="my-4" />
-            <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
-            <div class="d-flex flex-wrap" style="gap: 8px;">
-                <MudButton Variant="Variant.Outlined"
+            <div class="sf-detail-actions">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small"
                            Color="@(_selectedClient.Enabled ? Color.Error : Color.Success)"
                            StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                            Disabled="@_manageActionBusy"
                            OnClick="@(() => ToggleEnable(_selectedClient.Id, !_selectedClient.Enabled))">
                     @(_selectedClient.Enabled ? "Disable API Client" : "Enable API Client")
                 </MudButton>
-                <MudButton Variant="Variant.Outlined" Color="Color.Warning"
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.Refresh"
                            Disabled="@_manageActionBusy"
                            OnClick="@(() => RotateKey(_selectedClient.Id, _selectedClient.Name))">
