@@ -80,8 +80,8 @@
 @if (_showPermissionDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-permission-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-permission-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">@(editingAssignmentId.HasValue ? "Edit Permission" : "New Permission")</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseDialog"
@@ -90,6 +90,7 @@
                                Disabled="@_saving" />
             </div>
 
+            <div class="sf-modal__body">
             @* Actions taken inside this modal report here, not on the page behind it. *@
             @if (!string.IsNullOrEmpty(StatusMessage))
             {
@@ -140,12 +141,14 @@
                     <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" data-testid="permission-enabled" />
                 </MudItem>
             </MudGrid>
-
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" data-testid="signing-permission-cancel" Disabled="@_saving">Cancel</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" data-testid="signing-permission-save" Disabled="@_saving">
-                    @(editingAssignmentId.HasValue ? "Save Changes" : "Create Permission")
+                    @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>

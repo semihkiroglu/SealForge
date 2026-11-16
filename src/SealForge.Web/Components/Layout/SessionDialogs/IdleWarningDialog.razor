@@ -2,9 +2,12 @@
 @using MudBlazor
 @implements IDisposable
 
-@* SweetAlert-style idle warning dialog — triggered when idle timeout ≤ 1 minute. *@
+@* Idle warning dialog — triggered when idle timeout ≤ 1 minute. *@
 
-<MudDialog Class="sf-dialog-session">
+<MudDialog Class="sf-modal sf-dialog-session">
+    <TitleContent>
+        <MudText Typo="Typo.h6">Session inactivity</MudText>
+    </TitleContent>
     <DialogContent>
         @if (_errorMessage is not null)
         {
@@ -28,13 +31,13 @@
         </div>
     </DialogContent>
     <DialogActions>
-        <div class="sf-dialog-session-actions">
+        <div class="sf-modal__primary-actions">
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        OnClick="OnContinueAsync"
                        Disabled="@_continueInFlight"
                        Class="sf-dialog-session__btn">
-                Continue session
+                Continue
             </MudButton>
         </div>
     </DialogActions>

@@ -106,8 +106,8 @@ else
 @if (_showRequestDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-request-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-request-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">New Job</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@IsBusy"
@@ -116,7 +116,7 @@ else
                                data-testid="signing-request-close" />
             </div>
 
-            <div data-testid="signing-request-form">
+            <div class="sf-modal__body" data-testid="signing-request-form">
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                     Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.
                 </MudText>
@@ -180,7 +180,8 @@ else
                 }
             </div>
 
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@IsBusy"
                            OnClick="CloseRequestDialog"
@@ -198,9 +199,10 @@ else
                     }
                     else
                     {
-                        <span>Start Signing</span>
+                        <span>Sign</span>
                     }
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -210,8 +212,8 @@ else
 @if (_showResultDialog && _jobStatus is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card" data-testid="signing-result-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-result-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Job Details</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseResultDialog"
@@ -219,6 +221,7 @@ else
                                data-testid="signing-result-close" />
             </div>
 
+            <div class="sf-modal__body">
             <MudGrid Spacing="2">
                 <MudItem xs="12" sm="6">
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Job ID</MudText>
@@ -259,6 +262,12 @@ else
                     The artifact was signed successfully and passed final verification.
                 </MudAlert>
             }
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
+                </div>
+            </div>
         </MudPaper>
     </MudOverlay>
 }

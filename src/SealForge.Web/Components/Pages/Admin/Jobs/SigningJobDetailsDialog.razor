@@ -2,7 +2,7 @@
 @using SealForge.Domain.Entities
 @using SealForge.Domain.ValueObjects
 
-<MudDialog Class="sf-job-details-dialog">
+<MudDialog Class="sf-modal sf-job-details-dialog">
     <TitleContent>
         <div class="d-flex align-center justify-space-between flex-wrap gap-2">
             <MudText Typo="Typo.h6">Signing job details</MudText>
@@ -108,9 +108,17 @@
             </MudPaper>
         </div>
     </DialogContent>
+    <DialogActions>
+        <div class="sf-modal__primary-actions">
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+        </div>
+    </DialogActions>
 </MudDialog>
 
 @code {
+    [CascadingParameter]
+    public IMudDialogInstance MudDialog { get; set; } = default!;
+
     [Parameter]
     public SigningJob Job { get; set; } = null!;
 

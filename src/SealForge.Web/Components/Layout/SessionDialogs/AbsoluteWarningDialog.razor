@@ -2,11 +2,14 @@
 @using MudBlazor
 @implements IDisposable
 
-@* SweetAlert-style absolute warning dialog — triggered when absolute deadline ≤ 5 minutes.
+@* Absolute warning dialog — triggered when absolute deadline ≤ 5 minutes.
    Dismiss closes the warning WITHOUT extending the absolute lifetime; the automatic
    sign-out at 00:00 still runs. *@
 
-<MudDialog Class="sf-dialog-session">
+<MudDialog Class="sf-modal sf-dialog-session">
+    <TitleContent>
+        <MudText Typo="Typo.h6">Session limit</MudText>
+    </TitleContent>
     <DialogContent>
         @if (_errorMessage is not null)
         {
@@ -26,6 +29,16 @@
         </div>
     </DialogContent>
     <DialogActions>
+        <div class="sf-modal__secondary-actions">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Error"
+                       OnClick="OnSignOutNowAsync"
+                       Disabled="@_actionInProgress"
+                       Class="sf-dialog-session__btn">
+                Sign Out
+            </MudButton>
+        </div>
+        <div class="sf-modal__primary-actions">
         <MudButton Variant="Variant.Outlined"
                    Color="Color.Default"
                    OnClick="OnDismissAsync"
@@ -33,13 +46,7 @@
                    Class="sf-dialog-session__btn">
             Dismiss
         </MudButton>
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Error"
-                   OnClick="OnSignOutNowAsync"
-                   Disabled="@_actionInProgress"
-                   Class="sf-dialog-session__btn">
-            Sign out now
-        </MudButton>
+        </div>
     </DialogActions>
 </MudDialog>
 

@@ -1,7 +1,7 @@
 @using Microsoft.Extensions.Diagnostics.HealthChecks
 @using MudBlazor
 
-<MudDialog Class="sf-health-details-dialog">
+<MudDialog Class="sf-modal sf-health-details-dialog">
     <TitleContent>
         <div class="d-flex align-center" style="gap: 0.75rem;">
             <span class="sf-health-card__label">@Title</span>
@@ -120,6 +120,11 @@
             </MudAlert>
         }
     </DialogContent>
+    <DialogActions>
+        <div class="sf-modal__primary-actions">
+            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+        </div>
+    </DialogActions>
 </MudDialog>
 
 @code {
