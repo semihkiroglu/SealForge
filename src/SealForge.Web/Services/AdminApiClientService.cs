@@ -40,6 +40,7 @@ public sealed class AdminApiClientService
     /// </summary>
     public async Task<(ApiClient Client, string PlaintextKey)?> CreateAsync(
         string name,
+        Guid ownerUserId,
         string? scopes,
         DateTimeOffset? expiresAt,
         string? ipAllowlist,
@@ -54,8 +55,12 @@ public sealed class AdminApiClientService
         if (authFailure != null)
             return null;
 
+        if (!await IsEligibleOwnerAsync(ownerUserId, cancellationToken))
+            return null;
+
         var result = _credentialService.CreateKey(name, scopes);
         var client = result.Client;
+        client.AssignOwner(ownerUserId);
 
         if (expiresAt.HasValue)
             client.SetExpiry(expiresAt.Value);
@@ -76,6 +81,7 @@ public sealed class AdminApiClientService
             {
                 ["ApiClientId"] = client.Id,
                 ["ApiClientName"] = name,
+                ["OwnerUserId"] = ownerUserId,
                 ["HasScopes"] = !string.IsNullOrWhiteSpace(scopes),
                 ["HasExpiry"] = expiresAt.HasValue,
                 ["HasIpAllowlist"] = !string.IsNullOrWhiteSpace(ipAllowlist)
@@ -164,6 +170,55 @@ public sealed class AdminApiClientService
     }
 
     /// <summary>
+    /// Assigns the accountable owner for an existing client. This is metadata
+    /// only and never changes the client's enabled state or permissions.
+    /// </summary>
+    public async Task<bool> AssignOwnerAsync(
+        Guid clientId,
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return false;
+
+        var authFailure = await AuthorizeAsync(cancellationToken);
+        if (authFailure != null)
+            return false;
+
+        if (!await IsEligibleOwnerAsync(ownerUserId, cancellationToken))
+            return false;
+
+        var client = await _db.ApiClients
+            .SingleOrDefaultAsync(c => c.Id == clientId, cancellationToken);
+        if (client == null || client.OwnerUserId == ownerUserId)
+            return false;
+
+        var previousOwnerUserId = client.OwnerUserId;
+        client.AssignOwner(ownerUserId);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "ApiClientManagement",
+            AuditEventTypes.ApiClientOwnerAssigned,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["ApiClientId"] = clientId,
+                ["ApiClientName"] = client.Name,
+                ["PreviousOwnerUserId"] = previousOwnerUserId,
+                ["OwnerUserId"] = ownerUserId
+            }),
+            cancellationToken);
+
+        return true;
+    }
+
+    /// <summary>
     /// Rotates the API key for an existing client.
     /// Returns the new plaintext key — this is the ONLY time it is available.
     /// </summary>
@@ -204,6 +259,16 @@ public sealed class AdminApiClientService
             cancellationToken);
 
         return (client, result.PlaintextKey);
+    }
+
+    private Task<bool> IsEligibleOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken)
+    {
+        if (ownerUserId == Guid.Empty)
+            return Task.FromResult(false);
+
+        return _db.Users.AsNoTracking().AnyAsync(
+            user => user.Id == ownerUserId && user.Enabled,
+            cancellationToken);
     }
 
     private async Task<Guid?> GetAdminUserIdAsync()

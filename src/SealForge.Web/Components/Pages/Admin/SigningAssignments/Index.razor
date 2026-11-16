@@ -121,7 +121,7 @@
                         <MudSelect T="string" @bind-Value="formApiClientId" Label="API Client" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-api-client">
                             @foreach (var client in availableApiClients)
                             {
-                                <MudSelectItem T="string" Value="@client.Id.ToString()">@client.Name</MudSelectItem>
+                                <MudSelectItem T="string" Value="@client.Id.ToString()">@ApiClientLabel(client)</MudSelectItem>
                             }
                         </MudSelect>
                     }
@@ -244,9 +244,40 @@ else
     private const string StateFilterEnabled = "enabled";
     private const string StateFilterDisabled = "disabled";
 
+    [SupplyParameterFromQuery(Name = "clientId")]
+    public string? ClientIdQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "userId")]
+    public string? UserIdQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
+        OpenPrefilledDialogFromQuery();
+    }
+
+    private void OpenPrefilledDialogFromQuery()
+    {
+        if (Guid.TryParse(ClientIdQuery, out var clientId) &&
+            availableApiClients.Any(client => client.Id == clientId))
+        {
+            ClearForm();
+            editingAssignmentId = null;
+            principalKind = PermissionPrincipalKind.ApiClient;
+            formApiClientId = clientId.ToString();
+            _showPermissionDialog = true;
+            return;
+        }
+
+        if (Guid.TryParse(UserIdQuery, out var userId) &&
+            availableUsers.Any(user => user.Id == userId))
+        {
+            ClearForm();
+            editingAssignmentId = null;
+            principalKind = PermissionPrincipalKind.User;
+            formUserId = userId.ToString();
+            _showPermissionDialog = true;
+        }
     }
 
     private async Task LoadData()
@@ -269,6 +300,7 @@ else
             .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
 
         availableApiClients = await Db.ApiClients
+            .Include(c => c.OwnerUser)
             .Where(c => c.Enabled && (c.ExpiresAt == null || c.ExpiresAt > DateTimeOffset.UtcNow))
             .OrderBy(c => c.Name)
             .ToListAsync();
@@ -329,6 +361,11 @@ else
 
     private string UserLabel(User user) =>
         $"{user.DisplayName} ({userUsernames.GetValueOrDefault(user.Id) ?? "—"})";
+
+    private static string ApiClientLabel(ApiClient client) =>
+        client.OwnerUser is null
+            ? client.Name
+            : $"{client.Name} (owner: {client.OwnerUser.DisplayName})";
 
     private string PrincipalDisplayName(SigningAssignment assignment)
     {
