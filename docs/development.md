@@ -357,7 +357,7 @@ equivalents or override paths.
 | Setting | Default | UI | Behavior |
 |---|---|---|---|
 | `pkcs11.modules` | Empty | Admin → Settings → Signing | Absolute Linux `.so` paths to scan in addition to OpenSC |
-| `signing.timestamp_url` | `https://timestamp.digicert.com` | Admin → Settings → Signing | Mandatory timestamp authority; an empty value blocks signing (no bypass) |
+| `signing.timestamp_url` | Empty (no default) | Admin → Settings → Signing, or the Add Token wizard | Mandatory timestamp authority; an empty value blocks signing (no bypass) and is reported as a critical health issue while a token is registered |
 | Token/slot/certificate inventory | No records | Admin → Tokens | Full inventory, no default certificate |
 | Certificate use permission | No permissions | Admin → Signing Permissions | Certificate permission per principal; the request selects an explicit `assignmentId` |
 | PIN persistence | Off | Admin → Settings → Signing (`token.pin_persist`) | Persistence of the encrypted PIN envelope / worker RSA key across restarts |

@@ -291,8 +291,15 @@ configuration records in PostgreSQL (`pkcs11.modules`,
 
 ## Documentation
 
-- [Cove brand identity and assets](branding-cove/README.md)
-- [Brand production tooling](tools/branding/README.md)
+- [Brand story and Cove transition (private)](https://github.com/semihkiroglu/sealforge-branding/blob/main/branding-cove/docs/identity-story.md)
+- [Brand identity, artwork and corporate templates (private)](https://github.com/semihkiroglu/sealforge-branding)
+- [Website publication — GitHub Pages](https://github.com/semihkiroglu/sealforge-branding/blob/main/docs/github-pages.md)
+
+Branding sources, guides, templates and production tools are maintained in the
+separate private `sealforge-branding` repository. This application retains its
+committed static logo, icon and font files in `src/SealForge.Web/wwwroot/`,
+including their font notices. Building or running it does not require the
+branding repository or its tools.
 
 - [Architecture](docs/architecture.md)
 - [Security model](docs/security-model.md)

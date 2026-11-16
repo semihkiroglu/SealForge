@@ -71,6 +71,7 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             JsignAvailable: tokenResponse.Tools?.JsignAvailable ?? false,
             VerificationAvailable: tokenResponse.Tools?.VerificationAvailable ?? false,
             TimestampReachable: tokenResponse.TimestampReachable,
+            TimestampUrl: tokenResponse.TimestampUrl,
             Pkcs11Module: tokenResponse.Pkcs11Module,
             Token: tokenResponse.Token,
             SigningReadiness: tokenResponse.SigningReadiness,

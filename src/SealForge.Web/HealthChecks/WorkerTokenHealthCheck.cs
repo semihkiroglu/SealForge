@@ -177,10 +177,13 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             issues.Add("Signing or verification tools are unavailable.");
         }
 
-        // TSA check
-        if (!status.TimestampReachable)
+        // TSA check — only meaningful once a token is registered. Before that,
+        // the missing-token issue already describes the blocked signing path.
+        if (status.RegisteredTokenId is not null && !status.TimestampReachable)
         {
-            issues.Add("Timestamp authority is unreachable or not configured.");
+            issues.Add(string.IsNullOrWhiteSpace(status.TimestampUrl)
+                ? "Timestamp authority is not configured."
+                : "Timestamp authority is unreachable.");
         }
 
         // Locked instances

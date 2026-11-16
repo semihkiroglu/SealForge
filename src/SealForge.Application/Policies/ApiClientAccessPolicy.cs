@@ -15,6 +15,9 @@ public class ApiClientAccessPolicy : IApiClientAccessPolicy
         if (isAdminEndpoint)
             return AccessValidationResult.Denied("Clients cannot access admin endpoints");
 
+        if (client.IsDeleted)
+            return AccessValidationResult.Denied("Client has been deleted");
+
         if (!client.Enabled)
             return AccessValidationResult.Denied("Client is disabled");
 

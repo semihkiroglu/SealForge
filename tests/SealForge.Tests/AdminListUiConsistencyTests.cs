@@ -97,6 +97,8 @@ public sealed class AdminListUiConsistencyTests
 
         await cut.Find("[data-testid='api-clients-filter-toggle']").ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll("[data-testid='api-clients-filter-bar']"));
+        Assert.Single(cut.FindAll("[data-testid='api-clients-filter-owner']"));
+        Assert.Single(cut.FindAll("[data-testid='api-clients-filter-scopes']"));
 
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("ci"));

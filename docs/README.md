@@ -5,6 +5,7 @@ with explicit certificate-use permissions.
 
 ## Contents
 
+- [Brand identity (private repository)](https://github.com/semihkiroglu/sealforge-branding/blob/main/branding-cove/docs/identity-story.md) — SealForge meaning, Cove design transition, and source/runtime boundaries
 - [Architecture](architecture.md) — Components and data flow
 - [Signing Permissions design](signing-permissions-design.md) — Token inventory, certificate permissions, and fail-closed signing
 - [Upgrading incompatible installations](signing-permissions-upgrade.md) — Backup, migration prerequisites, and explicit reset procedure

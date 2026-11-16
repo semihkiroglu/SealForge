@@ -150,6 +150,7 @@ public class ApiClientConfiguration : IEntityTypeConfiguration<ApiClient>
             .HasForeignKey(e => e.OwnerUserId)
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => e.OwnerUserId);
+        builder.HasIndex(e => e.DeletedAt);
     }
 }
 

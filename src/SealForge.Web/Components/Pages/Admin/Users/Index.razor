@@ -172,7 +172,8 @@
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createUserBusy"
-                           OnClick="@CreateUserAsync">
+                           OnClick="@CreateUserAsync"
+                           data-testid="users-create-submit">
                     @if (_createUserBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
@@ -383,7 +384,21 @@ else
                     }
 
                     <MudDivider Class="my-4" />
-                    <MudText Typo="Typo.h6" Class="mb-2">Signing permissions</MudText>
+                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
+                        <div>
+                            <MudText Typo="Typo.h6">Direct signing permissions</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Granted directly to this user. Permissions held by clients they own are separate and appear in each client's details.
+                            </MudText>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="AddSigningPermission"
+                                   data-testid="user-add-signing-permission">
+                            Add Permission
+                        </MudButton>
+                    </div>
                     @if (_selectedUserPermissions.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">

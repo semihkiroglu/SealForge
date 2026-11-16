@@ -28,9 +28,11 @@ public sealed class AdminSettingsUiContractTests
         await signingTab!.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-timestamp-url']")));
 
-        // The signing defaults from the snapshot are rendered and editable.
+        // No TSA is injected by default; the field is editable and explains the
+        // fail-closed behavior when empty.
         Assert.Single(cut.FindAll("[data-testid='setting-pkcs11-modules']"));
-        Assert.Contains(RuntimeConfigurationDefaults.TimestampUrlDefault, cut.Markup);
+        Assert.Contains("No default is applied", cut.Markup);
+        Assert.DoesNotContain("timestamp.digicert.com", cut.Markup);
 
         Input(cut, "setting-timestamp-url", "https://tsa.example.test/timestamp");
         Input(cut, "setting-pkcs11-modules", "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so");

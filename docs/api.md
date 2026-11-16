@@ -436,7 +436,7 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
         "pinConfigured": true,
         "toolsReady": true,
         "timestampReachable": true,
-        "timestampUrl": "https://timestamp.digicert.com",
+        "timestampUrl": "https://tsa.example.com",
         "pkcs11Module": { "state": "Loaded", "failureCode": "", "reason": "" },
         "token": { "state": "TokenPresent", "label": "Example EV Code Signing Token", "serialNumber": "0123456789ABCDEF", "reason": "" },
         "signingReadiness": { "state": "Ready", "reasonCode": "", "reason": "" },
@@ -567,7 +567,7 @@ The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 | Admin Settings | `/admin/settings` | PostgreSQL-backed runtime configuration: retention/session thresholds with recommended defaults, RFC 3161 timestamp URL (`signing.timestamp_url`), and additional PKCS#11 modules (`pkcs11.modules`) |
 | Signing Permissions | `/admin/signing-permissions` | Grant an enrolled certificate to a user or API client (selected from a dropdown; fresh-MFA admin) |
 | Health | `/admin/health` | Health snapshot + security warnings (25s background refresh) |
-| Users / Clients / Jobs / Audit / LDAP Realms / Backup / Rate Limits | `/admin/*` | Standard administration pages. Clients (`/admin/clients`) shows each machine credential's accountable owner and signing permissions; User Details has a Clients & Permissions tab for owned clients and direct permissions. |
+| Users / Clients / Jobs / Audit / LDAP Realms / Backup / Rate Limits | `/admin/*` | Standard administration pages. Clients (`/admin/clients`) shows each machine credential's accountable owner, scopes, expiry, IP allowlist, signing permissions and soft-delete lifecycle; User Details has a Clients & Permissions tab for owned clients and direct permissions. |
 
 ### Audit Log Export
 
