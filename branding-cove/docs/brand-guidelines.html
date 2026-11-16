@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SealForge — Brand guidelines</title>
+<style>
+@font-face{font-family:Manrope;src:url("fonts/manrope.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:block}
+@font-face{font-family:Inter;src:url("fonts/inter.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:block}
+:root{
+  --bg:#f7f8f5;--surface:#ffffff;--ink:#203033;--muted:#56666a;--primary:#316b73;
+  --hover:#28626a;--copper:#9f542e;--line:#d8e1de;--soft:#ebf2ef;--onprimary:#ffffff;
+  --inputborder:#7a8a8c;--dark:#151b1d;--darksurface:#1c2426;--darkink:#eef5f3;
+  --darkmuted:#a7bcbb;--darkline:#33454a;--darksoft:#243033;
+  --brand:Manrope,"Helvetica Neue",Arial,sans-serif;--body:Inter,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:var(--body);color:var(--ink);background:var(--bg);
+  font-size:10pt;line-height:1.55;font-weight:400;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:optimizeLegibility
+}
+@page{size:A4;margin:0}
+.page{
+  width:210mm;height:297mm;padding:18mm 22mm 12mm;background:var(--bg);
+  position:relative;overflow:hidden;display:flex;flex-direction:column;
+  page-break-after:always;break-after:page
+}
+.page:last-child{page-break-after:auto;break-after:auto}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--brand);font-weight:600}
+h1{font-size:27pt;line-height:1.08;letter-spacing:-.025em}
+h2{font-size:19pt;line-height:1.16;letter-spacing:-.02em}
+h3{font-size:11pt;line-height:1.3;letter-spacing:-.01em;margin-bottom:2.5mm}
+p{max-width:150mm;margin-bottom:3.5mm}
+strong{font-family:var(--brand);font-weight:600}
+em{font-style:normal;color:var(--primary)}
+.small{font-size:8.5pt;line-height:1.5;color:var(--muted)}
+.mono{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:8pt;letter-spacing:0}
+.eyebrow{
+  font-family:var(--brand);font-size:7.5pt;line-height:1.2;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--primary);font-weight:600;margin-bottom:5mm
+}
+.lead{font-family:var(--brand);font-size:12pt;line-height:1.5;color:var(--muted);max-width:146mm;font-weight:600}
+.rule{height:1px;background:var(--line);margin:6mm 0}
+.pagefoot{
+  margin-top:auto;padding-top:2.5mm;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;align-items:baseline;gap:10mm;
+  font-size:7.5pt;line-height:1.4;color:var(--muted)
+}
+.pagefoot .no{font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9mm}
+.card{border:1px solid var(--line);border-radius:2mm;padding:5.5mm 6mm;background:var(--surface)}
+.card h3{margin-bottom:1.5mm}
+.card p{margin:0;font-size:9pt;line-height:1.5;color:var(--muted)}
+.figure{
+  background:var(--surface);border:1px solid var(--line);border-radius:2mm;
+  display:flex;align-items:center;justify-content:center;overflow:hidden
+}
+.figure img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.figure.dark{background:var(--dark);border-color:var(--darkline)}
+.figcaption{font-size:7.5pt;line-height:1.45;color:var(--muted);margin-top:2mm}
+table{width:100%;border-collapse:collapse;font-size:8.5pt;line-height:1.4}
+th,td{text-align:left;padding:2mm 1.5mm;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:7pt;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600;padding-bottom:1.5mm}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+ul{margin:0 0 3mm;padding-left:4.5mm}
+li{margin-bottom:1.6mm}
+li::marker{color:var(--primary)}
+.dodont{display:grid;grid-template-columns:1fr 1fr;gap:9mm;margin-top:4mm}
+.dodont h3{font-size:8pt;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:2.5mm}
+.dodont ul{font-size:8.5pt;line-height:1.45;color:var(--ink);padding-left:0;list-style:none;margin:0}
+.dodont li{padding-left:4mm;position:relative;margin-bottom:2.2mm}
+.dodont li::before{position:absolute;left:0;top:0;color:var(--primary);font-weight:600}
+.dodont .yes li::before{content:"+"}
+.dodont .no li::before{content:"–";color:var(--muted)}
+
+/* Cover */
+.cover{padding-top:20mm}
+.cover-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12mm;border-bottom:1px solid var(--line);padding-bottom:4.5mm}
+.cover-top .eyebrow{margin:0;padding-top:2mm}
+.cover-meta{font-size:7.5pt;line-height:1.6;color:var(--muted);text-align:right}
+.cover-mark{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6mm 0 0}
+.cover-mark img{width:118mm;max-height:150mm;display:block}
+.cover-line{font-family:var(--brand);font-size:26pt;line-height:1.2;letter-spacing:-.022em;font-weight:600;max-width:138mm;margin-bottom:4mm}
+.cover-line span{color:var(--primary)}
+.cover-note{font-size:9pt;line-height:1.55;color:var(--muted);max-width:118mm;margin:0 0 5mm}
+
+/* Idea */
+.idea-head{display:grid;grid-template-columns:1fr 54mm;gap:10mm;align-items:start}
+.idea-head .figure{height:46mm}
+.idea-head .figure img{width:44mm}
+.idea-list{margin-top:7mm}
+.idea-list .card{min-height:34mm}
+.gesture{margin-top:6mm;border-top:1px solid var(--line);padding-top:5mm}
+.gesture p{max-width:158mm}
+
+/* Mark */
+.anatomy{display:grid;grid-template-columns:82mm 1fr;gap:10mm;align-items:start;margin-top:2mm}
+.anatomy .figure{height:78mm;padding:4mm}
+.anatomy .figure img{width:70mm}
+.anatomy ol{list-style:none;margin:0;padding:0;counter-reset:anat}
+.anatomy li{position:relative;padding-left:10mm;margin-bottom:5mm;font-size:9.5pt;line-height:1.45;color:var(--muted)}
+.anatomy li::before{
+  counter-increment:anat;content:"0" counter(anat);position:absolute;left:0;top:.2mm;
+  font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:7.5pt;color:var(--primary)
+}
+.anatomy li strong{color:var(--ink)}
+.construction{margin-top:5mm;background:var(--soft);border-radius:2mm;padding:5mm 6mm;display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+.construction h3{font-size:8pt;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:2mm}
+.construction p{font-size:8.5pt;line-height:1.5;color:var(--ink);margin:0;max-width:none}
+
+/* Variants */
+.variants{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-bottom:6mm}
+.variants .figure{height:34mm;padding:4mm}
+.variants .figure img{max-width:88%}
+.variants .figure.symbol{height:38mm}
+.variants .figure.symbol img{height:28mm;width:auto}
+.variants + table td:first-child{white-space:nowrap}
+.variants + table td:nth-child(2){white-space:nowrap}
+
+/* Colour */
+.tokens{display:grid;grid-template-columns:1fr 1fr;gap:9mm;margin-top:2mm}
+.tokens h3{margin-bottom:2mm}
+.tokens h3 .note{font-family:var(--body);font-size:7.5pt;font-weight:400;color:var(--muted);letter-spacing:0}
+.tokentable td{padding:2.1mm 1.2mm;font-size:8.4pt}
+.tokentable th{padding:1.2mm;font-size:6.6pt}
+.tokentable td.sw{width:7mm;padding-right:0}
+.chip-swatch{width:4mm;height:4mm;border-radius:.8mm;border:1px solid rgba(32,48,51,.18);display:block}
+.darkswatch{border-color:rgba(238,245,243,.2)}
+.semantic{display:grid;grid-template-columns:1fr 1fr;gap:9mm;margin-top:6mm}
+.semantic h3{margin-bottom:2.5mm}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm}
+.chip{border-radius:1.5mm;padding:3mm 2.4mm;min-height:17mm;display:flex;flex-direction:column;justify-content:space-between}
+.chip b{font-family:var(--brand);font-size:7.5pt;font-weight:600;letter-spacing:.02em}
+.chip span{font-size:7pt;font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;opacity:.9}
+.chip i{font-style:normal;font-size:7pt;opacity:.9}
+
+/* Type */
+.typespec{background:var(--surface);border:1px solid var(--line);border-radius:2mm;padding:8mm 10mm;margin-bottom:6mm}
+.typespec .wordmark{width:84mm;display:block;margin-bottom:6mm}
+.typespec .alphabet{font-family:var(--brand);font-size:19pt;line-height:1.2;font-weight:600;letter-spacing:-.01em;margin-bottom:2mm}
+.typespec .sample{font-size:10pt;line-height:1.55;color:var(--ink);max-width:150mm;margin:0}
+.typespec .sample span{color:var(--muted)}
+.typetable td:first-child{width:30mm;font-family:var(--brand);font-weight:600}
+.typetable td:nth-child(2){width:46mm}
+.typetable td:last-child{color:var(--muted)}
+
+/* Space */
+.clearspace{
+  background:var(--surface);border:1px dashed var(--inputborder);border-radius:2mm;
+  padding:10mm;width:72mm;margin:2mm auto 4mm;display:flex;align-items:center;justify-content:center
+}
+.clearspace img{width:52mm;display:block}
+.sizerow{display:flex;align-items:flex-end;gap:7mm;background:var(--surface);border:1px solid var(--line);border-radius:2mm;padding:5mm 6mm;margin:3mm 0 2mm}
+.sizerow figure{margin:0;text-align:center}
+.sizerow img{display:block;margin:0 auto 2mm}
+.sizerow figcaption{font-size:6.5pt;color:var(--muted);font-variant-numeric:tabular-nums}
+.spacegrid{display:grid;grid-template-columns:74mm 1fr;gap:10mm;align-items:start}
+.iconfoot{display:grid;grid-template-columns:1fr 66mm;gap:10mm;align-items:start;margin-top:4mm}
+.iconfoot .small{max-width:none;margin:0}
+.iconmap{font-size:8pt}
+.iconmap td{padding:1.7mm 1.2mm}
+.iconmap td:first-child{width:25mm;white-space:nowrap}
+.minhead{font-size:8pt;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:2.5mm}
+
+/* Applications */
+.apps{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+.apps .card{min-height:40mm}
+.apps .card h3{font-size:10pt}
+.apps .card p{font-size:8.5pt}
+.email-preview{background:var(--surface);border:1px solid var(--line);border-radius:2mm;padding:6mm;display:flex;align-items:center;justify-content:center;height:54mm}
+.email-preview img{width:52mm;max-height:24mm;object-fit:contain}
+.social-preview{background:var(--dark);border-color:var(--darkline);height:54mm}
+.social-preview img{width:96mm;max-height:45mm;object-fit:contain}
+.medialine{margin-top:5mm;background:var(--soft);border-radius:2mm;padding:4mm 5mm;font-size:8.5pt;line-height:1.5}
+
+/* Sources */
+.files td:first-child{width:44mm;font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:7.5pt}
+.files td:nth-child(2){color:var(--muted);font-size:8pt}
+.voiceband{display:grid;grid-template-columns:repeat(3,1fr);gap:8mm;border-top:1px solid var(--line);margin-top:6mm;padding-top:4mm}
+.voiceband h3{font-size:8pt;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:1.5mm}
+.voiceband p{font-size:8.5pt;line-height:1.5;color:var(--ink);margin:0;max-width:none}
+.pullquote{margin-top:7mm;border-top:1px solid var(--line);padding-top:5mm}
+.pullquote p{font-family:var(--brand);font-size:15pt;line-height:1.35;letter-spacing:-.015em;color:var(--primary);max-width:152mm;margin:0;font-weight:600}
+.checklist{margin-top:5mm;border-top:1px solid var(--line);padding-top:4mm}
+.checklist h3{font-size:8pt;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:2.5mm}
+.checkgrid{display:grid;grid-template-columns:1fr 1fr;gap:2mm 9mm;font-size:8.5pt;line-height:1.45}
+.checkgrid > span{padding-left:4mm;position:relative}
+.checkgrid > span::before{content:"+";position:absolute;left:0;color:var(--primary);font-weight:600}
+.limits{margin-top:5mm}
+.limits ul{columns:2;column-gap:9mm;font-size:8.5pt;line-height:1.45;margin:0}
+.limits li{break-inside:avoid;margin-bottom:2.4mm}
+.final-note{margin-top:5mm;background:var(--soft);border-radius:2mm;padding:4.5mm 5.5mm;font-size:8.5pt;line-height:1.5}
+</style>
+</head>
+<body>
+
+<!-- 1 · Cover -->
+<section class="page cover">
+  <div class="cover-top">
+    <img src="../assets/logo-on-light.svg" alt="SealForge" style="width:52mm;display:block">
+    <div class="cover-meta">Corporate identity<br>Cove · Round 11<br>November 2026</div>
+  </div>
+  <div class="cover-mark">
+    <img src="../assets/symbol-on-light.svg" alt="The SealForge emblem: one seal head in profile, drawn as a single compact mark">
+  </div>
+  <p class="cover-line">One emblem,<br>held <span>steady.</span></p>
+  <p class="cover-note">SealForge keeps a signing key with its owner. The mark that carries that promise is a single seal head: calm, compact, and the same at 16 pixels as on a cover. This book defines the mark, the type and the rules that keep it recognisable.</p>
+  <div class="pagefoot"><span>SealForge brand guidelines</span><span class="no">1</span></div>
+</section>
+
+<!-- 2 · Concept -->
+<section class="page">
+  <div class="eyebrow">01 · The idea</div>
+  <div class="idea-head">
+    <div>
+      <h2>A cove is shelter.<br>A mark is a promise.</h2>
+      <p class="lead" style="margin-top:5mm">The name is the idea: a quiet, sheltered place where something valuable can be kept.</p>
+    </div>
+    <div class="figure"><img src="../assets/head-on-light.svg" alt="The SealForge seal head emblem"></div>
+  </div>
+  <div class="grid2 idea-list">
+    <div class="card">
+      <h3>Cove — shelter</h3>
+      <p>A cove is a small inlet where the water stills and a boat can rest out of the weather. It is a place of custody that needs no lock, no prop and no explanation. The identity borrows that calm rather than illustrating it.</p>
+    </div>
+    <div class="card">
+      <h3>Forge — craft</h3>
+      <p>A forge is where raw material becomes a finished thing through deliberate work. SealForge signs documents with a key its owner controls; the mark should feel made, not applied: one contour, one ink, no ornament.</p>
+    </div>
+  </div>
+  <div class="gesture">
+    <h3>One emblem, not a scene</h3>
+    <p>The approved mark is a single seal head in profile. It has no body, no tools and no second object: the head is cropped to a near-square frame and reads as a stamp or a carved seal. That is the whole character. Earlier prop-based or full-animal drawings are superseded and must not be reintroduced.</p>
+    <p class="small">“Forge” can also mean to fake a signature. We take the opposite position: the owner signs with a key they control, and the result can be verified. Never use forgery, counterfeit, “undetectable” or bypass language in brand copy.</p>
+  </div>
+  <h3 style="margin-top:5mm">The name</h3>
+  <p>One word, capital S and capital F: <strong>SealForge</strong>. Not “Seal Forge”, “Sealforge” or “SEALFORGE” in prose. Preserve the supplied file names and the existing casing of code identifiers.</p>
+  <div class="voiceband">
+    <div><h3>Plain</h3><p>Use the verbs of the product: sign, verify, keep, seal.</p></div>
+    <div><h3>Calm</h3><p>One idea per sentence. No sparkle, no urgency, no exclamation marks.</p></div>
+    <div><h3>Straight</h3><p>No threat language, no playful chatter, no promises the file cannot keep.</p></div>
+  </div>
+  <div class="pagefoot"><span>The idea</span><span class="no">2</span></div>
+</section>
+
+<!-- 3 · The mark -->
+<section class="page">
+  <div class="eyebrow">02 · The mark</div>
+  <h2>One contour, one ink, one head.</h2>
+  <p class="lead" style="margin-top:3mm;margin-bottom:5mm;font-weight:600">Five decisions hold the emblem together. Keep their relationships intact at every size.</p>
+  <div class="anatomy">
+    <div class="figure"><img src="../assets/symbol-on-light.svg" alt="SealForge emblem anatomy: head contour, crescent eye, whisker strokes and muzzle line"></div>
+    <ol>
+      <li><strong>The silhouette.</strong> A rounded head and muzzle in profile, facing right. The neck is cut clean with no body below it and no shoulder line.</li>
+      <li><strong>The crop.</strong> The head fills a near-square frame. Nothing floats in the corners; the negative space is part of the shape.</li>
+      <li><strong>The eye.</strong> A crescent, not a dot. It gives the face attention without turning it into a cartoon expression.</li>
+      <li><strong>The whiskers.</strong> Three tapered strokes that follow the muzzle. They are cut out of the fill, never drawn on top as a second colour.</li>
+      <li><strong>The muzzle.</strong> One line opens into a closed, calm smile. The mouth stays closed: no teeth, tongue or open grin.</li>
+    </ol>
+  </div>
+  <div class="construction">
+    <div>
+      <h3>Single ink</h3>
+      <p>The emblem is one flat fill. Petrol on light surfaces, mint on dark ones, black or white for single-ink reproduction. There is no copper inside the mark and no second tone.</p>
+    </div>
+    <div>
+      <h3>One geometry</h3>
+      <p><span class="mono">raw/master.svg</span> and <span class="mono">raw/head.svg</span> are the same drawing; every export is generated from it. Do not trace, smooth or redraw the contour by hand.</p>
+    </div>
+  </div>
+  <p class="figcaption" style="margin-top:3mm">Approved Cove artwork, selection A, Round 11: a single organic trace of the approved reference. The letters in the lockups are outlined Manrope 600 glyphs, not live text.</p>
+  <div class="pullquote"><p>The key stays with its owner.<br>The mark never needs to say it twice.</p></div>
+  <div class="pagefoot"><span>The mark</span><span class="no">3</span></div>
+</section>
+
+<!-- 4 · Variants -->
+<section class="page">
+  <div class="eyebrow">03 · Variants</div>
+  <h2>Choose by background and reproduction.</h2>
+  <p style="margin-top:3mm">Not by mood, and not by what looks best on a slide. The file names state the surface they are drawn for.</p>
+  <div class="variants" style="margin-top:5mm">
+    <div class="figure"><img src="../assets/logo-on-light.svg" alt="Horizontal SealForge logo for light backgrounds"></div>
+    <div class="figure dark"><img src="../assets/logo-on-dark.svg" alt="Horizontal SealForge logo for dark backgrounds"></div>
+    <div class="figure symbol"><img src="../assets/symbol-on-light.svg" alt="SealForge emblem for light backgrounds"></div>
+    <div class="figure"><img src="../assets/logo-black.svg" alt="One-colour SealForge logo"></div>
+  </div>
+  <table>
+    <tr><th>Variant</th><th>Files</th><th>Use</th></tr>
+    <tr><td>Horizontal</td><td class="mono">logo-on-light.svg<br>logo-on-dark.svg</td><td>Full logo for documents, editorial artwork and email. 393 × 112.</td></tr>
+    <tr><td>Stacked</td><td class="mono">logo-stacked-*.svg</td><td>Narrow or centred placements where the horizontal lockup would run too small. 280 × 294.</td></tr>
+    <tr><td>Emblem</td><td class="mono">symbol-on-light.svg<br>symbol-on-dark.svg</td><td>Avatar, loading state, short spaces. No wordmark beside it.</td></tr>
+    <tr><td>Head</td><td class="mono">head-on-light.svg<br>head-on-dark.svg</td><td>Compact interface use and the source for the tiny icons.</td></tr>
+    <tr><td>Wordmark</td><td class="mono">wordmark-on-light.svg<br>wordmark-on-dark.svg</td><td>Places that already show the emblem, or text-only reproductions.</td></tr>
+    <tr><td>One colour</td><td class="mono">logo-black.svg<br>logo-white.svg</td><td>Single-ink print, engraving, stamps and busy backgrounds.</td></tr>
+  </table>
+  <div class="dodont">
+    <div class="yes">
+      <h3>Do</h3>
+      <ul>
+        <li>Use <em>on-light</em> on paper or white and <em>on-dark</em> on the charcoal surface.</li>
+        <li>Scale proportionally from the SVG; keep the whole lockup, never a cropped part.</li>
+        <li>Use a one-colour file when only one ink is available.</li>
+        <li>Give the emblem a quiet area; the page around it is part of the identity.</li>
+      </ul>
+    </div>
+    <div class="no">
+      <h3>Don’t</h3>
+      <ul>
+        <li>Add a key, press, document, badge or body back into the emblem.</li>
+        <li>Redraw the head in another pose or style, or add decorative elements.</li>
+        <li>Add outlines, shadows, gradients or a second colour inside the mark.</li>
+        <li>Place the colour version on a mid-tone photo or a petrol field.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="pagefoot"><span>Variants</span><span class="no">4</span></div>
+</section>
+
+<!-- 5 · Colour -->
+<section class="page">
+  <div class="eyebrow">04 · Colour</div>
+  <h2>Cool custody, warm accent.</h2>
+  <p style="margin-top:3mm">Petrol carries the emblem. Copper is a layout accent only: a rule, a small emphasis, never the mark itself and never a status colour. Neutrals do the interface work, and dark mode is neutral charcoal rather than a tinted teal screen.</p>
+  <div class="tokens">
+    <div>
+      <h3>Light <span class="note">surface #ffffff</span></h3>
+      <table class="tokentable">
+        <tr><th></th><th>Token</th><th>Hex</th><th class="num">Contrast</th></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#f7f8f5"></span></td><td>background</td><td class="mono">#f7f8f5</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#ffffff"></span></td><td>surface</td><td class="mono">#ffffff</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#203033"></span></td><td>ink</td><td class="mono">#203033</td><td class="num">12.9:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#56666a"></span></td><td>muted</td><td class="mono">#56666a</td><td class="num">5.6:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#316b73"></span></td><td>primary</td><td class="mono">#316b73</td><td class="num">5.7:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#28626a"></span></td><td>hover</td><td class="mono">#28626a</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#9f542e"></span></td><td>copper</td><td class="mono">#9f542e</td><td class="num">5.2:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#d8e1de"></span></td><td>line</td><td class="mono">#d8e1de</td><td class="num">decor.</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#ebf2ef"></span></td><td>soft</td><td class="mono">#ebf2ef</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#ffffff"></span></td><td>onPrimary</td><td class="mono">#ffffff</td><td class="num">6.0:1*</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#7a8a8c"></span></td><td>inputBorder</td><td class="mono">#7a8a8c</td><td class="num">3.4:1</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>Dark <span class="note">surface #1c2426</span></h3>
+      <table class="tokentable">
+        <tr><th></th><th>Token</th><th>Hex</th><th class="num">Contrast</th></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#151b1d"></span></td><td>background</td><td class="mono">#151b1d</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#1c2426"></span></td><td>surface</td><td class="mono">#1c2426</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#eef5f3"></span></td><td>ink</td><td class="mono">#eef5f3</td><td class="num">14.3:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#a7bcbb"></span></td><td>muted</td><td class="mono">#a7bcbb</td><td class="num">7.9:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#87c2c6"></span></td><td>primary</td><td class="mono">#87c2c6</td><td class="num">8.8:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#a6d5d6"></span></td><td>hover</td><td class="mono">#a6d5d6</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#e5ad7d"></span></td><td>copper</td><td class="mono">#e5ad7d</td><td class="num">8.8:1</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#33454a"></span></td><td>line</td><td class="mono">#33454a</td><td class="num">decor.</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#243033"></span></td><td>soft</td><td class="mono">#243033</td><td class="num">—</td></tr>
+        <tr><td class="sw"><span class="chip-swatch" style="background:#151b1d"></span></td><td>onPrimary</td><td class="mono">#151b1d</td><td class="num">8.8:1*</td></tr>
+        <tr><td class="sw"><span class="chip-swatch darkswatch" style="background:#7e8f94"></span></td><td>inputBorder</td><td class="mono">#7e8f94</td><td class="num">4.7:1</td></tr>
+      </table>
+    </div>
+  </div>
+  <h3 style="margin-top:6mm">Semantic colour stays separate</h3>
+  <div class="semantic" style="margin-top:0">
+    <div>
+      <h3>Light · white label</h3>
+      <div class="chips">
+        <div class="chip" style="background:#236a45;color:#ffffff"><b>success</b><span>#236a45</span><i>6.5:1</i></div>
+        <div class="chip" style="background:#a42c37;color:#ffffff"><b>error</b><span>#a42c37</span><i>7.0:1</i></div>
+        <div class="chip" style="background:#865111;color:#ffffff"><b>warning</b><span>#865111</span><i>6.6:1</i></div>
+        <div class="chip" style="background:#2b638a;color:#ffffff"><b>info</b><span>#2b638a</span><i>6.5:1</i></div>
+      </div>
+    </div>
+    <div>
+      <h3>Dark · charcoal label</h3>
+      <div class="chips">
+        <div class="chip" style="background:#91d2aa;color:#151b1d"><b>success</b><span>#91d2aa</span><i>9.9:1</i></div>
+        <div class="chip" style="background:#f29ca5;color:#151b1d"><b>error</b><span>#f29ca5</span><i>8.4:1</i></div>
+        <div class="chip" style="background:#e2bc74;color:#151b1d"><b>warning</b><span>#e2bc74</span><i>9.7:1</i></div>
+        <div class="chip" style="background:#9dc6e3;color:#151b1d"><b>info</b><span>#9dc6e3</span><i>9.6:1</i></div>
+      </div>
+    </div>
+  </div>
+  <div class="rule" style="margin:5mm 0"></div>
+  <ul style="font-size:8.5pt">
+    <li>Copper is not a warning, error, success or link colour. In the artwork it appears only as a separate layout accent, never inside the emblem.</li>
+    <li>Decorative hairlines may sit below 3:1. Anything that must be perceived as a control uses <span class="mono">inputBorder</span>, which passes 3:1 on both surfaces.</li>
+    <li>No token changed in this review. Ratios are computed for the listed opaque pairs; the dark column is measured against <span class="mono">#1c2426</span>.</li>
+  </ul>
+  <p class="small" style="margin:0">* onPrimary is measured against its primary fill, not the surface. Ratios use the WCAG 2.x relative-luminance formula, rounded to one decimal; the full list is <span class="mono">assets/contrast.json</span>.</p>
+  <div class="pagefoot"><span>Colour</span><span class="no">5</span></div>
+</section>
+
+<!-- 6 · Typography -->
+<section class="page">
+  <div class="eyebrow">05 · Typography</div>
+  <h2>Manrope speaks. Inter works.</h2>
+  <p style="margin-top:3mm">Two families, two jobs. <strong>Manrope 600</strong> carries the brand, the wordmark, headings and short statements. <strong>Inter</strong> carries interface text, body copy and anything the reader has to work through. Neither family is used to imitate the other.</p>
+  <div class="typespec" style="margin-top:5mm">
+    <img class="wordmark" src="../assets/wordmark-on-light.svg" alt="SealForge wordmark, Manrope SemiBold outlined">
+    <div class="alphabet">Aa Bb Cc Dd Ee Ff Gg 0123456789</div>
+    <p class="sample">SealForge keeps the signing key with its owner and sends the document out with a verifiable mark. <span>The interface is quiet, the type is plain, and one petrol accent is enough.</span></p>
+  </div>
+  <table class="typetable">
+    <tr><th>Role</th><th>Size / weight</th><th>Use</th></tr>
+    <tr><td>Wordmark</td><td>Manrope 600 · artwork</td><td>Outlined in the SVG; never rebuilt as live text inside the logo</td></tr>
+    <tr><td>Display</td><td>Manrope 600 · 26–34 pt · −2.5%</td><td>Cover statement or slide title, one per page</td></tr>
+    <tr><td>Section</td><td>Manrope 600 · 18–19 pt · −2%</td><td>Page and panel titles</td></tr>
+    <tr><td>Live brand text</td><td>Manrope 600 · 19 px</td><td>Application header beside the emblem</td></tr>
+    <tr><td>Body</td><td>Inter 400 · 10–11 pt · 1.55</td><td>Running text, measure ≤ 150 mm</td></tr>
+    <tr><td>Label</td><td>Inter 600 · 7.5–9 pt · +6–16%</td><td>Captions, table heads, eyebrows</td></tr>
+    <tr><td>Code</td><td>8–10 pt · monospace</td><td>Paths, hashes, commands</td></tr>
+  </table>
+  <p class="small" style="margin-top:4mm">Manrope and Inter are used under the SIL Open Font License 1.1; <span class="mono">raw/fonts/OFL-Manrope.txt</span> and <span class="mono">raw/fonts/OFL.txt</span> ship with the kit. The lettering is part of the artwork, so no installed font is needed to display it. Follow both licences when redistributing the fonts or derivatives.</p>
+  <h3 style="margin-top:6mm">Setting notes</h3>
+  <ul style="font-size:8.5pt;max-width:158mm">
+    <li>Left-align body text; never justify. The ragged right is part of the calm.</li>
+    <li>Keep petrol for the one thing that matters — an eyebrow, a link or a single emphasis. Copper is not a link colour.</li>
+    <li>Use tabular figures in tables, hashes and prices; proportional figures in prose.</li>
+    <li>Do not set Manrope 600 in a synthetic bold or use it for paragraphs of body text; switch to Inter instead.</li>
+  </ul>
+  <div class="pagefoot"><span>Typography</span><span class="no">6</span></div>
+</section>
+
+<!-- 7 · Space and size -->
+<section class="page">
+  <div class="eyebrow">06 · Space and size</div>
+  <h2>Give it air. Then check it small.</h2>
+  <div class="spacegrid" style="margin-top:5mm">
+    <div>
+      <div class="clearspace">
+        <img src="../assets/symbol-on-light.svg" alt="SealForge emblem inside its clear-space boundary">
+      </div>
+      <p class="figcaption" style="text-align:center">Dashed edge = H/4 clear space. Emblem 52 mm wide; gap ≈ 13 mm.</p>
+    </div>
+    <div>
+      <h3>One rule, no spreadsheet</h3>
+      <p>Clear space is <strong>one quarter of the emblem’s height (H/4)</strong> on every side. For a horizontal lockup, measure H from the emblem, not from the wordmark. In print, never let the gap fall below 6 mm.</p>
+      <p>Nothing enters that band: no text, rules, borders, screenshots or other logos. Backgrounds may continue through it; objects may not.</p>
+      <h3 style="margin-top:5mm">Minimum sizes</h3>
+      <table style="font-size:8pt">
+        <tr><th>Use</th><th class="num">Floor</th></tr>
+        <tr><td>Horizontal lockup</td><td class="num">180 px / 48 mm wide</td></tr>
+        <tr><td>Stacked lockup</td><td class="num">120 px / 32 mm wide</td></tr>
+        <tr><td>Emblem alone</td><td class="num">80 px / 22 mm wide</td></tr>
+        <tr><td>Tiny icon</td><td class="num">16 px (icon-16.png)</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="minhead" style="margin-top:5mm">Tiny icon · actual pixel size on a 96 dpi reference</div>
+  <div class="sizerow">
+    <figure><img src="../assets/icon-16.png" width="16" height="16" alt="16 pixel SealForge icon"><figcaption>16</figcaption></figure>
+    <figure><img src="../assets/icon-32.png" width="32" height="32" alt="32 pixel SealForge icon"><figcaption>32</figcaption></figure>
+    <figure><img src="../assets/icon-48.png" width="48" height="48" alt="48 pixel SealForge icon"><figcaption>48</figcaption></figure>
+    <figure><img src="../assets/icon-64.png" width="64" height="64" alt="64 pixel SealForge icon"><figcaption>64</figcaption></figure>
+    <figure><img src="../assets/icon-128.png" width="128" height="128" alt="128 pixel SealForge icon"><figcaption>128</figcaption></figure>
+  </div>
+  <div class="iconfoot">
+    <p class="small">The icon is the same emblem at every pixel size, with the same contour and the same whisker count. Nothing is added at small sizes: no second character, no tool, no badge. These floors are practical working limits, not a legibility guarantee, so inspect the exported PNG at 100%. When the emblem would fall below its floor, use the head crop as supplied rather than redrawing it.</p>
+    <table class="iconmap">
+      <tr><th>Export</th><th>Use</th></tr>
+      <tr><td class="mono">16 · 32</td><td>favicon, browser tab</td></tr>
+      <tr><td class="mono">48 · 64</td><td>compact app surfaces</td></tr>
+      <tr><td class="mono">128 · 256</td><td>store and press</td></tr>
+      <tr><td class="mono">180 · 192 · 512</td><td>touch icon, installable app</td></tr>
+    </table>
+  </div>
+  <div class="pagefoot"><span>Space and size</span><span class="no">7</span></div>
+</section>
+
+<!-- 8 · Applications -->
+<section class="page">
+  <div class="eyebrow">07 · Applications</div>
+  <h2>The same mark, at work.</h2>
+  <div class="apps" style="margin-top:5mm">
+    <div class="card">
+      <h3>Application header</h3>
+      <p>The app pairs the supplied head with live text: a 32 px emblem box, 19 px Manrope 600 <strong>SealForge</strong>, 0.55 rem gap. The artwork switches with the light/dark interface theme. Do not squeeze the full lockup into the app bar, and do not put it in a tinted pill.</p>
+    </div>
+    <div class="card">
+      <h3>Letterhead</h3>
+      <p>Stationery carries the lockup top-left with one petrol hairline under the header. Body copy Inter at 10 pt; headings Manrope 600. The editable A4 template ships with bracketed fields; no address or contact details are invented.</p>
+    </div>
+    <div class="card">
+      <h3>Email signature</h3>
+      <p>Use <span class="mono">email-signature.html</span> with the opaque <span class="mono">email-logo.png</span> on white. Mail clients often ignore font requests, so the signature degrades to a system stack. Keep the alt text and the plain link. Brand-only: no personal name, role or address is supplied.</p>
+    </div>
+    <div class="card">
+      <h3>Documents and reports</h3>
+      <p>Emblem on the cover or in the footer, horizontal lockup inside. Never set body copy over the mark or use it as a watermark behind text. The editable Word and PowerPoint templates carry the same two-font contract.</p>
+    </div>
+  </div>
+  <div class="grid2" style="gap:6mm;margin-top:6mm">
+    <div>
+      <div class="email-preview"><img src="../assets/email-logo.png" alt="Email logo on an opaque white plate"></div>
+      <p class="figcaption">Email plate: opaque white, so the wordmark is not composited onto a dark client background.</p>
+    </div>
+    <div>
+      <div class="figure social-preview"><img src="../assets/social-card.png" alt="SealForge social share card"></div>
+      <p class="figcaption">Social card, 1200 × 630: emblem right, wordmark and statement left.</p>
+    </div>
+  </div>
+  <div class="medialine"><strong>Press and media.</strong> Use the kit SVGs and the 1200 × 630 card; never screenshot the applied interface as a logo, and never rebuild the lockup in system type.</div>
+  <p style="margin:5mm 0 0"><strong>One link to remember.</strong> The public face of the identity is <span class="mono">https://semihkiroglu.github.io/sealforge-site/</span>. Press and partner material should point there rather than to a repository. The product repository is private.</p>
+  <div class="pagefoot"><span>Applications</span><span class="no">8</span></div>
+</section>
+
+<!-- 9 · Sources and limits -->
+<section class="page">
+  <div class="eyebrow">08 · Sources and limits</div>
+  <h2>What ships, and what it does not prove.</h2>
+  <table class="files" style="margin-top:5mm">
+    <tr><th>Path</th><th>Contents</th></tr>
+    <tr><td>raw/master.svg</td><td>Canonical editable artwork. Edit here first, then regenerate exports.</td></tr>
+    <tr><td>raw/head.svg</td><td>The same emblem geometry, used by the compact interface mark and the icons.</td></tr>
+    <tr><td>raw/geometry.json</td><td>Identity Cove, selection A, approval round 11, master/head viewBoxes and reference hashes.</td></tr>
+    <tr><td>raw/palette.json</td><td>Light, dark and semantic tokens plus the Manrope/Inter typography contract.</td></tr>
+    <tr><td>raw/approved-reference.png</td><td>Approved Round 11 raster reference for visual comparison only.</td></tr>
+    <tr><td>assets/</td><td>Lockups, emblem, head, one-colour files, icon PNGs, favicon, social card and email assets.</td></tr>
+    <tr><td>raw/fonts/Manrope.ttf · OFL-Manrope.txt</td><td>Licensed Manrope source and its licence. The wordmark outlines come from it at weight 600.</td></tr>
+    <tr><td>raw/fonts/Inter.ttf · OFL.txt</td><td>Licensed Inter source and its licence. Documents use <span class="mono">docs/fonts/inter.woff2</span>.</td></tr>
+    <tr><td>docs/</td><td>This book and the letterhead as editable HTML; local fonts for rendering.</td></tr>
+    <tr><td>manifest.json</td><td>SHA-256 for every file in the kit.</td></tr>
+  </table>
+  <div class="final-note">
+    <strong>Generator.</strong> <span class="mono">tools/branding/cove.py</span> is developer-only. It builds committed assets from the traced master; the application serves those files and never generates a logo at runtime. There is no mail sender in the product.
+  </div>
+  <div class="limits">
+    <h3 style="margin-top:5mm">Limitations</h3>
+    <ul>
+      <li>The master is real vector artwork: one organic trace of the approved reference, with no embedded raster image.</li>
+      <li>The letters in the lockups are outlined Manrope 600 glyphs. Do not edit them as text or replace them with another family.</li>
+      <li>Minimum sizes are working floors taken from the exports, not a measured legibility study.</li>
+      <li>Contrast values cover the opaque token pairs listed. This is not a whole-application WCAG certification.</li>
+      <li>No trademark clearance or similarity search is claimed; that remains the owner’s call.</li>
+      <li>The product repository is private. Do not describe SealForge as open source or as a public installer.</li>
+    </ul>
+  </div>
+  <div class="checklist">
+    <h3>Before publishing</h3>
+    <div class="checkgrid">
+      <span>Hashes match <span class="mono">manifest.json</span></span>
+      <span>Variant matches the background</span>
+      <span>Icon checked at 16 and 32 px</span>
+      <span>Document placeholders removed</span>
+    </div>
+  </div>
+  <div class="pagefoot"><span>Sources and limits</span><span class="no">9</span></div>
+</section>
+
+</body>
+</html>

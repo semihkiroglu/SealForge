@@ -1,0 +1,35 @@
+{
+  "identity": "Cove",
+  "approvalRound": 11,
+  "selection": "A / Cove",
+  "masterViewBox": [
+    0,
+    0,
+    1024,
+    1024
+  ],
+  "headViewBox": [
+    0,
+    0,
+    1024,
+    1024
+  ],
+  "method": "Single organic trace from the approved transparent reference; all exports share these paths. Typography is outlined from licensed font glyphs.",
+  "referenceSha256": "a415af373b41c57aac6b52f18741ce7412e1b8b9ba880697639bc0e597ed2315",
+  "masterSha256": "17efe5f34c627c38f2416cf5eaa1675bd9eea8d5f918009e0fe948c37be1cd25",
+  "typography": {
+    "brandFamily": "Manrope",
+    "brandWeight": 600,
+    "bodyFamily": "Inter",
+    "bodyWeights": [
+      400,
+      600
+    ]
+  },
+  "fontSource": {
+    "Manrope.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf",
+    "OFL-Manrope.txt": "https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/OFL.txt"
+  },
+  "fullAnimal": false,
+  "trademarkClearance": false
+}

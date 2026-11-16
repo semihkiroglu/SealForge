@@ -58,24 +58,29 @@ class CorporatePackageTests(unittest.TestCase):
                     if name != 'manifest.json':
                         self.assertEqual(sha(archive.read(name)), manifest[name], name)
                 self.assertTrue(any(n.endswith('/OFL.txt') for n in names), file.name)
+                self.assertTrue(any(n.endswith('/OFL-Manrope.txt') for n in names), file.name)
+                self.assertFalse(any(n.startswith('corporate/digital/product/') for n in names), file.name)
+                self.assertNotIn('corporate/fonts/Inter.ttf', names, file.name)
 
     def test_complete_set_contains_actual_office_print_digital_and_sources(self):
         with zipfile.ZipFile(DOWNLOADS / MAIN) as archive:
             names = set(archive.namelist())
-            for name in ('branding/raw/master.svg', 'branding/raw/head.svg',
-                         'branding/docs/brand-guidelines.pdf', 'branding/docs/letterhead.pdf',
+            for name in ('branding-cove/raw/master.svg', 'branding-cove/raw/head.svg',
+                         'branding-cove/docs/brand-guidelines.pdf', 'branding-cove/docs/letterhead.pdf',
                          'corporate/office/sealforge-letterhead.docx',
                          'corporate/office/sealforge-report-template.docx',
                          'corporate/office/sealforge-presentation.pptx',
-                         'tools/branding/mark.py', 'tools/branding/source/master.svg',
-                         'tools/branding/source/Inter.ttf', 'README.md'):
+                         'tools/branding/cove.py', 'tools/branding/source/cove/master.svg',
+                         'tools/branding/source/cove/Inter.ttf', 'tools/branding/source/cove/Manrope.ttf', 'README.md'):
                 self.assertIn(name, names)
             self.assertTrue(any(n.startswith('corporate/print/') and n.endswith('.pdf') for n in names))
             self.assertTrue(any(n.startswith('corporate/digital/') and n.endswith('.png') for n in names))
             self.assertTrue(any(n.startswith('corporate/digital/') and n.endswith('.html') for n in names))
             self.assertTrue(any(n.startswith('corporate/source/') and n.endswith('.py') for n in names))
-            self.assertEqual(archive.read('branding/raw/master.svg'), (ROOT / 'branding/raw/master.svg').read_bytes())
-            self.assertEqual(archive.read('branding/raw/head.svg'), (ROOT / 'branding/raw/head.svg').read_bytes())
+            self.assertEqual(archive.read('branding-cove/raw/master.svg'), (ROOT / 'branding-cove/raw/master.svg').read_bytes())
+            self.assertEqual(archive.read('branding-cove/raw/head.svg'), (ROOT / 'branding-cove/raw/head.svg').read_bytes())
+            self.assertNotIn('tools/branding/source/master.svg', names)
+            self.assertIn('branding-cove/raw/fonts/OFL-Manrope.txt', names)
 
     def check_office_relationships(self, archive):
         names = set(archive.namelist())
@@ -133,12 +138,13 @@ class CorporatePackageTests(unittest.TestCase):
     def test_source_archive_is_rebuildable_not_a_stale_full_manifest(self):
         with zipfile.ZipFile(DOWNLOADS / 'sealforge-editable-sources.zip') as archive:
             names = set(archive.namelist())
-            self.assertIn('tools/branding/source/Inter.ttf', names)
-            self.assertIn('branding/docs/brand-guidelines.html', names)
+            self.assertIn('tools/branding/source/cove/Inter.ttf', names)
+            self.assertIn('tools/branding/source/cove/Manrope.ttf', names)
+            self.assertIn('branding-cove/docs/brand-guidelines.html', names)
             self.assertIn('corporate/office/sealforge-presentation.pptx', names)
-            self.assertNotIn('branding/manifest.json', names)
+            self.assertNotIn('branding-cove/manifest.json', names)
             self.assertNotIn('corporate/manifest.json', names)
-            self.assertNotIn('branding/docs/brand-guidelines.pdf', names)
+            self.assertNotIn('branding-cove/docs/brand-guidelines.pdf', names)
             self.assertFalse(any(n.endswith('.png') and not n.endswith('approved-reference.png') for n in names))
 
 

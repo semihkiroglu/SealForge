@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="src/SealForge.Web/wwwroot/brand/logo-on-dark.svg">
+  <img src="src/SealForge.Web/wwwroot/brand/logo-on-light.svg" alt="SealForge" width="330">
+</picture>
+
 # SealForge — Self-Hosted Code Signing Infrastructure
 
 **SealForge** is an open-source, self-hosted code signing platform built around
@@ -285,6 +290,9 @@ configuration records in PostgreSQL (`pkcs11.modules`,
 ---
 
 ## Documentation
+
+- [Cove brand identity and assets](branding-cove/README.md)
+- [Brand production tooling](tools/branding/README.md)
 
 - [Architecture](docs/architecture.md)
 - [Security model](docs/security-model.md)
