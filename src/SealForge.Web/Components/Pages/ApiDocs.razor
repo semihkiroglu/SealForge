@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using SealForge.Web.Auth
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+@inject NavigationManager Navigation
 
 <PageTitle>API Docs — SealForge</PageTitle>
 
@@ -27,13 +28,13 @@
         <aside class="sf-api-toc" aria-label="API documentation navigation">
             <MudText Typo="Typo.overline" Class="sf-api-toc-title">On this page</MudText>
             <nav>
-                <a href="#overview">Overview</a>
-                <a href="#authentication">Authentication</a>
-                <a href="#submit-signing-job">Submit a signing job</a>
-                <a href="#get-signing-job">Get job status</a>
-                <a href="#download-signed-artifact">Download artifact</a>
-                <a href="#health">Health check</a>
-                <a href="#errors">Errors</a>
+                <a href="@SectionHref("overview")">Overview</a>
+                <a href="@SectionHref("authentication")">Authentication</a>
+                <a href="@SectionHref("submit-signing-job")">Submit a signing job</a>
+                <a href="@SectionHref("get-signing-job")">Get job status</a>
+                <a href="@SectionHref("download-signed-artifact")">Download artifact</a>
+                <a href="@SectionHref("health")">Health check</a>
+                <a href="@SectionHref("errors")">Errors</a>
             </nav>
             <MudDivider Class="my-4" />
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
@@ -380,3 +381,8 @@
     </div>
 </div>
 
+@code {
+    // The document base is "/", so a bare "#section" would navigate to the
+    // homepage instead of scrolling this page.
+    private string SectionHref(string id) => $"{Navigation.Uri.Split('#')[0]}#{id}";
+}

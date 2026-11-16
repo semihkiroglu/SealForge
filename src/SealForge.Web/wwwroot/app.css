@@ -769,18 +769,21 @@ html[data-theme-mode="light"] {
     line-height: 1.4;
 }
 
-.sf-health-detail-grid {
+.sf-health-detail-grid,
+.sf-detail-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.65rem;
     margin-top: 1rem;
 }
 
-.sf-health-detail-grid > div {
+.sf-health-detail-grid > div,
+.sf-detail-grid > div {
     min-width: 0;
 }
 
 .sf-health-detail-grid span,
+.sf-detail-grid span,
 .sf-health-volume__header span {
     display: block;
     color: var(--sf-muted);
@@ -788,7 +791,8 @@ html[data-theme-mode="light"] {
     line-height: 1.3;
 }
 
-.sf-health-detail-grid strong {
+.sf-health-detail-grid strong,
+.sf-detail-grid strong {
     display: block;
     margin-top: 0.15rem;
     overflow: hidden;
@@ -800,7 +804,8 @@ html[data-theme-mode="light"] {
     white-space: nowrap;
 }
 
-.sf-health-detail-code {
+.sf-health-detail-code,
+.sf-detail-code {
     display: block;
     margin-top: 0.15rem;
     overflow: hidden;
@@ -883,7 +888,8 @@ html[data-theme-mode="light"] {
     color: var(--mud-palette-error) !important;
 }
 
-.sf-health-detail-grid--full {
+.sf-health-detail-grid--full,
+.sf-detail-grid--full {
     grid-column: 1 / -1;
 }
 
@@ -1087,6 +1093,24 @@ html[data-theme-mode="light"] {
 /* User Details modal — separate the tab header from the tab content. */
 .sf-user-details-tabs .mud-tabs-panels {
     padding-top: 1.25rem;
+}
+
+/* User details modal: fixed height so switching tabs never resizes the paper;
+   the panel scrolls instead. */
+.sf-user-details-dialog {
+    display: flex;
+    flex-direction: column;
+    height: min(78vh, 720px);
+}
+.sf-user-details-dialog .sf-user-details-tabs {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    overflow: hidden;
+}
+.sf-user-details-dialog .sf-user-details-tabs .mud-tabs-panels {
+    flex: 1 1 auto;
+    overflow-y: auto;
 }
 
 /* Admin Tokens details modal — keep the key-access table readable without

@@ -40,7 +40,9 @@
     </div>
 </div>
 
-@if (!string.IsNullOrEmpty(StatusMessage))
+@* While the details modal is open it owns the feedback; repeating it behind the
+   overlay produced a second, stale-looking alert after closing. *@
+@if (!string.IsNullOrEmpty(StatusMessage) && !showDetailDialog)
 {
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
@@ -191,6 +193,15 @@
                           Placeholder="Display name or username" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
+            <MudSelect T="string" @bind-Value="realmFilter" Label="Realm"
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm"
+                       data-testid="users-filter-realm">
+                <MudSelectItem T="string" Value="@string.Empty">All realms</MudSelectItem>
+                @foreach (var realm in AvailableRealms)
+                {
+                    <MudSelectItem T="string" Value="@realm">@realm</MudSelectItem>
+                }
+            </MudSelect>
             <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
@@ -248,10 +259,18 @@ else
                 <RowTemplate>
                     <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
                     <MudTd DataLabel="Username">@context.Username</MudTd>
-                    <MudTd DataLabel="Realm">@context.Realm</MudTd>
-                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Realm">
+                        <MudChip T="string" Size="Size.Small" Color="@(context.HasLocalIdentity ? Color.Default : Color.Info)">@context.Realm</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Enabled">
+                        <MudChip T="string" Size="Size.Small" Color="@(context.Enabled ? Color.Success : Color.Error)">@(context.Enabled ? "Enabled" : "Disabled")</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Admin">
+                        <MudChip T="string" Size="Size.Small" Color="@(context.IsAdmin ? Color.Warning : Color.Default)">@(context.IsAdmin ? "Admin" : "User")</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="MFA Enrolled">
+                        <MudChip T="string" Size="Size.Small" Color="@(context.MfaEnrolled ? Color.Success : Color.Default)">@(context.MfaEnrolled ? "Enrolled" : "Not enrolled")</MudChip>
+                    </MudTd>
                     <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
@@ -272,7 +291,7 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card-xl">
+        <MudPaper Class="pa-6 sf-dialog-card-xl sf-user-details-dialog">
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -290,88 +309,79 @@ else
 
             <MudTabs Rounded="true" Elevation="0" Class="sf-user-details-tabs">
                 <MudTabPanel Text="User Info">
-                    <MudGrid Spacing="2">
-                        <MudItem xs="12" md="6">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Display Name</MudText>
-                            <MudText Typo="Typo.body1">@_selectedUser.DisplayName</MudText>
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Username</MudText>
-                            <MudText Typo="Typo.body1">@_selectedUsername</MudText>
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Authentication Realm</MudText>
-                            <MudText Typo="Typo.body1">@_selectedRealm</MudText>
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Created</MudText>
-                            <MudText Typo="Typo.body1">@_selectedUser.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudText>
-                        </MudItem>
+                    <div class="sf-detail-grid">
+                        <div>
+                            <span>Display Name</span>
+                            <strong>@_selectedUser.DisplayName</strong>
+                        </div>
+                        <div>
+                            <span>Username</span>
+                            <strong>@_selectedUsername</strong>
+                        </div>
+                        <div>
+                            <span>Authentication Realm</span>
+                            <strong>@_selectedRealm</strong>
+                        </div>
+                        <div>
+                            <span>Created</span>
+                            <strong>@_selectedUser.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</strong>
+                        </div>
+                        <div>
+                            <span>Account</span>
+                            <strong>@(_selectedUser.Enabled ? "Enabled" : "Disabled")</strong>
+                        </div>
+                        <div>
+                            <span>Role</span>
+                            <strong>@(_selectedUser.IsAdmin ? "Administrator" : "User")</strong>
+                        </div>
+                        <div>
+                            <span>Last activity / updated</span>
+                            <strong>@GetLastActivityDisplay()</strong>
+                        </div>
+                        <div>
+                            <span>Password</span>
+                            <strong>@(_selectedHasLocalIdentity ? "Resettable here" : "Managed by the directory for this realm.")</strong>
+                        </div>
+                        <div class="sf-detail-grid--full">
+                            <span>User ID</span>
+                            <code class="sf-detail-code" title="@_selectedUser.Id">@_selectedUser.Id</code>
+                        </div>
                         @if (_selectedDistinguishedName is not null)
                         {
-                            <MudItem xs="12">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Distinguished Name</MudText>
-                                <MudText Typo="Typo.body1" Class="font-monospace">@_selectedDistinguishedName</MudText>
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                    Password is verified by the directory and is never stored by SealForge.
-                                </MudText>
-                            </MudItem>
+                            <div class="sf-detail-grid--full">
+                                <span>Distinguished Name</span>
+                                <code class="sf-detail-code" title="@_selectedDistinguishedName">@_selectedDistinguishedName</code>
+                            </div>
                         }
-                        <MudItem xs="12" sm="6">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Account</MudText>
-                            <div class="d-flex align-center flex-wrap" style="gap: 4px 12px;">
-                                <MudChip T="string" Size="Size.Small" Color="@(_selectedUser.Enabled ? Color.Success : Color.Error)">
-                                    @(_selectedUser.Enabled ? "Enabled" : "Disabled")
-                                </MudChip>
-                                <MudButton Variant="Variant.Text" Class="px-0"
-                                           Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
-                                           Disabled="@_userActionBusy"
-                                           OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
-                                    @(_selectedUser.Enabled ? "Disable User" : "Enable User")
-                                </MudButton>
-                            </div>
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Role</MudText>
-                            <div class="d-flex align-center flex-wrap" style="gap: 4px 12px;">
-                                <MudChip T="string" Size="Size.Small" Color="@(_selectedUser.IsAdmin ? Color.Warning : Color.Default)">
-                                    @(_selectedUser.IsAdmin ? "Administrator" : "User")
-                                </MudChip>
-                                <MudButton Variant="Variant.Text" Class="px-0" Color="Color.Primary"
-                                           Disabled="@_userActionBusy"
-                                           OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
-                                    @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
-                                </MudButton>
-                            </div>
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Password</MudText>
-                            @if (_selectedHasLocalIdentity)
-                            {
-                                <MudButton Variant="Variant.Text" Class="px-0" Color="Color.Primary"
-                                           StartIcon="@Icons.Material.Filled.Key"
-                                           Disabled="@_userActionBusy"
-                                           OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
-                                           data-testid="user-generate-reset-code">
-                                    Generate Reset Code
-                                </MudButton>
-                            }
-                            else
-                            {
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                    Managed by the directory for this realm.
-                                </MudText>
-                            }
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">User ID</MudText>
-                            <MudText Typo="Typo.body2" Class="font-monospace mud-text-secondary">@_selectedUser.Id</MudText>
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Last activity / updated</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@GetLastActivityDisplay()</MudText>
-                        </MudItem>
-                    </MudGrid>
+                    </div>
+
+                    @* The actions belong to the whole record, so they sit below it. *@
+                    <MudDivider Class="my-4" />
+                    <div class="d-flex flex-wrap align-center" style="gap: 8px;">
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
+                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
+                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
+                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
+                        </MudButton>
+                        @if (_selectedHasLocalIdentity)
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Key"
+                                       Disabled="@_userActionBusy"
+                                       OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
+                                       data-testid="user-generate-reset-code">
+                                Generate Reset Code
+                            </MudButton>
+                        }
+                    </div>
                 </MudTabPanel>
 
                 <MudTabPanel Text="MFA Management">
@@ -383,10 +393,6 @@ else
                     }
                     else
                     {
-                        <MudAlert Severity="@GetMfaHealthSeverity(_selectedMfaState)" Dense="true" Class="mb-4">
-                            @GetMfaHealthMessage(_selectedMfaState)
-                        </MudAlert>
-
                         <MudGrid Spacing="2">
                             <MudItem xs="12" sm="6">
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary">Enrolled</MudText>
@@ -552,6 +558,7 @@ else
     private string? generatedPasswordUsername;
     private Guid resetCodeTargetUserId;
     private User? _selectedUser;
+    private string realmFilter = string.Empty;
     private string? _selectedUsername;
     private string? _selectedRealm;
     private string? _selectedDistinguishedName;
@@ -581,6 +588,9 @@ else
                     user.Username.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
+            if (!string.IsNullOrWhiteSpace(realmFilter))
+                filteredUsers = filteredUsers.Where(user => user.Realm == realmFilter);
+
             if (enabledFilter == UserFlagFilter.EnabledOnly)
                 filteredUsers = filteredUsers.Where(user => user.Enabled);
             else if (enabledFilter == UserFlagFilter.DisabledOnly)
@@ -600,8 +610,12 @@ else
         }
     }
 
+    private IEnumerable<string> AvailableRealms =>
+        (users ?? []).Select(user => user.Realm).Distinct(StringComparer.OrdinalIgnoreCase).Order();
+
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
+        (string.IsNullOrWhiteSpace(realmFilter) ? 0 : 1) +
         (enabledFilter != UserFlagFilter.All ? 1 : 0) +
         (adminFilter != UserFlagFilter.All ? 1 : 0) +
         (mfaFilter != UserFlagFilter.All ? 1 : 0);
@@ -611,6 +625,7 @@ else
     private void ClearFilters()
     {
         searchText = string.Empty;
+        realmFilter = string.Empty;
         enabledFilter = UserFlagFilter.All;
         adminFilter = UserFlagFilter.All;
         mfaFilter = UserFlagFilter.All;
@@ -1114,6 +1129,9 @@ else
             return;
 
         showDetailDialog = false;
+        // The modal owned this message; discarding it keeps it from reappearing
+        // on the page once the overlay is gone.
+        StatusMessage = null;
         showMfaConfirmationDialog = false;
         _showMfaReVerification = false;
         _pendingMfaAction = MfaAction.None;
@@ -1326,29 +1344,6 @@ else
     private string GetLastActivityDisplay() => _selectedMfaState is null
         ? "Not available"
         : _selectedMfaState.UpdatedAt.ToString("g");
-
-    private static Severity GetMfaHealthSeverity(MfaState state)
-    {
-        if (state.ResetRequired || !state.Enrolled)
-            return Severity.Warning;
-
-        return state.RecoveryCodeReenrollRequired
-            ? Severity.Info
-            : Severity.Success;
-    }
-
-    private static string GetMfaHealthMessage(MfaState state)
-    {
-        if (state.ResetRequired)
-            return "MFA requires reset.";
-
-        if (!state.Enrolled)
-            return "MFA is not enrolled.";
-
-        return state.RecoveryCodeReenrollRequired
-            ? "Recovery codes need re-enrollment."
-            : "MFA is active and healthy.";
-    }
 
     private void SetStatus(string message, bool isError)
     {
