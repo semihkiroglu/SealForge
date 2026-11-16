@@ -583,11 +583,33 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
               AND column_name IN ('RegisteredTokenId', 'TokenCertificateId', 'PermissionRevision', 'CertificateFingerprint')
             """));
 
-        // New settings rows exist.
-        Assert.Equal(2, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Key\" IN ('signing.timestamp_url', 'pkcs11.modules')"));
+        // The additional PKCS#11 module setting exists; the timestamp authority
+        // seed is removed by the later TIMESTAMP001 migration so that no TSA
+        // default is applied without an explicit operator decision.
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Key\" = 'pkcs11.modules'"));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Key\" = 'signing.timestamp_url'"));
 
         // The finished job's history row is retained with its status.
         Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM signing_jobs WHERE \"Id\" = {finishedJobId} AND \"Status\" = 'ReadyForDownload'"));
+    }
+
+    [Fact]
+    public async Task TimestampDefaultMigration_RemovesOnlyTheUntouchedSeedValue()
+    {
+        // Land on the schema that seeds the DigiCert URL, then let an operator
+        // replace it: only the untouched seed may be deleted afterwards.
+        await MigrateToAsync(LatestMigrationId);
+        await ExecuteSqlAsync($"""
+            UPDATE runtime_configuration
+            SET "Value" = 'https://tsa.example.com/'
+            WHERE "Key" = 'signing.timestamp_url'
+            """);
+
+        await MigrateToAsync(null);
+
+        Assert.Equal(
+            "https://tsa.example.com/",
+            await ScalarStringAsync($"""SELECT "Value"::text FROM runtime_configuration WHERE "Key" = 'signing.timestamp_url'"""));
     }
 
     // ───────────────────────────────────────────────────────────────────
@@ -689,6 +711,12 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
     {
         await using var db = CreateDbContext();
         return await db.Database.SqlQuery<int>(sql).SingleAsync();
+    }
+
+    private async Task<string> ScalarStringAsync(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQuery<string>(sql).SingleAsync();
     }
 
     private async Task SeedLegacyStateAsync(string legacyVariant, Guid rowId)

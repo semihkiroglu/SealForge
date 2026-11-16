@@ -279,6 +279,7 @@ public sealed class HardwareTokenStatusProbe
             token,
             pinStatus,
             tools,
+            timestampUrl,
             timestampReachable,
             lockedInstances);
         var status = DeriveTokenStatus(pkcs11Module.State, token.State);
@@ -345,6 +346,7 @@ public sealed class HardwareTokenStatusProbe
         HardwareTokenDetails token,
         SecretFileLeaseStatus pinStatus,
         ToolsStatus tools,
+        string? timestampUrl,
         bool timestampReachable,
         IReadOnlyList<LockedInstanceEntry> lockedInstances)
     {
@@ -421,11 +423,18 @@ public sealed class HardwareTokenStatusProbe
                 "Verification tool is not available on the worker.");
         }
 
+        if (string.IsNullOrWhiteSpace(timestampUrl))
+        {
+            return Blocked(
+                "TIMESTAMP_NOT_CONFIGURED",
+                "Timestamp authority is not configured. Set signing.timestamp_url before signing.");
+        }
+
         if (!timestampReachable)
         {
             return Blocked(
                 "TIMESTAMP_UNAVAILABLE",
-                "Timestamp authority is unreachable or not configured.");
+                "Timestamp authority is unreachable.");
         }
 
         if (lockedInstances.Count > 0)

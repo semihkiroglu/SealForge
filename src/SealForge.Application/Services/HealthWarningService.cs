@@ -232,12 +232,18 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
-            if (!snapshot.TimestampReachable)
+            // A registered token makes TSA configuration mandatory. Without a
+            // token, the TOKEN_NOT_CONFIGURED warning already explains the
+            // blocked signing path, so a second timestamp warning is noise.
+            if (snapshot.TokenRegistered && !snapshot.TimestampReachable)
             {
+                var timestampConfigured = !string.IsNullOrWhiteSpace(snapshot.TimestampUrl);
                 warnings.Add(new HealthWarning
                 {
-                    Code = "TIMESTAMP_UNAVAILABLE",
-                    Message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.",
+                    Code = timestampConfigured ? "TIMESTAMP_UNAVAILABLE" : "TIMESTAMP_NOT_CONFIGURED",
+                    Message = timestampConfigured
+                        ? "Timestamp authority (TSA) server is unreachable or returned errors. Signed artifacts cannot be timestamped until it responds."
+                        : "Timestamp authority (TSA) is not configured. Configure signing.timestamp_url under Admin → Settings → Signing; signing remains blocked without mandatory timestamping.",
                     Severity = HealthWarningSeverity.Critical
                 });
             }
