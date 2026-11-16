@@ -1,6 +1,7 @@
 using System.DirectoryServices.Protocols;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using Microsoft.Extensions.Logging;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
@@ -36,12 +37,9 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         }
         catch (Exception exception) when (IsExpected(exception))
         {
-            if (LdapError.IsUnavailable(exception))
-                return Unreachable(realm, "The LDAP server could not be reached.");
-
-            var message = LdapError.IsInvalidCredentials(exception)
-                ? "The LDAP service bind credentials were rejected."
-                : "The LDAP connection test failed.";
+            // Administrators get the directory's own diagnosis; that is the whole
+            // point of the test button.
+            var message = LdapError.Describe(exception);
             _logger.LogWarning(
                 "LDAP connection test failed for realm {Realm}: {Message}", realm.Name, message);
             return new LdapConnectionTestResult(false, message);
@@ -80,12 +78,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
         }
         catch (Exception exception) when (IsExpected(exception))
         {
-            if (LdapError.IsUnavailable(exception))
-                return UnreachableLookup(realm, "The LDAP server could not be reached.");
-
-            var reason = LdapError.IsInvalidCredentials(exception)
-                ? "The LDAP service bind credentials were rejected."
-                : "The LDAP directory lookup failed.";
+            var reason = LdapError.Describe(exception);
             _logger.LogWarning(
                 "LDAP directory lookup failed for {Username} in realm {Realm}: {Reason}",
                 username, realm.Name, reason);
@@ -134,7 +127,7 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
     private static bool IsExpected(Exception exception) =>
         exception is LdapException or SocketException or TimeoutException or IOException
-            or DirectoryOperationException or ArgumentException;
+            or DirectoryOperationException or ArgumentException or AuthenticationException;
 
     private LdapConnectionTestResult Unreachable(AuthRealm realm, string message)
     {
