@@ -39,7 +39,7 @@
                either set from growing into an unusable dropdown. *@
             <MudAutocomplete T="JobOwnerOption" @bind-Value="_ownerFilter" @bind-Value:after="LoadJobsAsync"
                              Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
-                             SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.Label ?? string.Empty)"
+                             SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true"
                              data-testid="jobs-filter-owner" />
             <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" Label="Status"
@@ -214,14 +214,14 @@ else
     {
         if (job.ApiClientId is { } apiClientId)
         {
-            return _ownerOptions.FirstOrDefault(option => option.IsApiClient && option.Id == apiClientId)?.Label
-                ?? apiClientId.ToString();
+            return _ownerOptions.FirstOrDefault(option => option.IsApiClient && option.Id == apiClientId)?.DisplayLabel
+                ?? $"{apiClientId} (API client)";
         }
 
         if (job.UserId is { } userId)
         {
-            return _ownerOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)?.Label
-                ?? userId.ToString();
+            return _ownerOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)?.DisplayLabel
+                ?? $"{userId} (user)";
         }
 
         return "—";
