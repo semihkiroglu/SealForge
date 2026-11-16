@@ -1103,22 +1103,11 @@ html[data-theme-mode="light"] {
     padding-top: 1.25rem;
 }
 
-/* User details modal: fixed height so switching tabs never resizes the paper;
-   the panel scrolls instead. */
+/* User details modal: fixed width so the paper never follows its content;
+   height stays content-driven. */
 .sf-user-details-dialog {
-    display: flex;
-    flex-direction: column;
-    height: min(78vh, 720px);
-}
-.sf-user-details-dialog .sf-user-details-tabs {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    overflow: hidden;
-}
-.sf-user-details-dialog .sf-user-details-tabs .mud-tabs-panels {
-    flex: 1 1 auto;
-    overflow-y: auto;
+    min-width: 0;
+    width: min(96vw, 700px);
 }
 
 /* Admin Tokens details modal — keep the key-access table readable without

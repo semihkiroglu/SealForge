@@ -461,64 +461,34 @@
                             </MudAlert>
                         }
 
-                        <MudGrid Spacing="2">
-                            <MudItem xs="12" sm="6">
-                                <MudTextField T="string"
-                                              Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)"
-                                              Label="Slot"
-                                              Variant="Variant.Outlined"
-                                              FullWidth="true"
-                                              ReadOnly="true" />
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudTextField T="string"
-                                              Value="@DisplayValue(_selectedTokenRow.TokenLabel)"
-                                              Label="Token label"
-                                              Variant="Variant.Outlined"
-                                              FullWidth="true"
-                                              ReadOnly="true" />
-                            </MudItem>
-                            <MudItem xs="12">
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Registered certificates</MudText>
-                                <MudTable Items="@(_persistedSelection?.Certificates ?? Array.Empty<TokenCertificateInfo>())" Dense="true" Hover="true" Class="sf-token-inventory">
-                                    <HeaderContent>
-                                        <MudTh>Certificate label</MudTh>
-                                        <MudTh>SHA-1 thumbprint</MudTh>
-                                    </HeaderContent>
-                                    <RowTemplate>
-                                        <MudTd DataLabel="Certificate label">@DisplayValue(context.Label)</MudTd>
-                                        <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
-                                    </RowTemplate>
-                                </MudTable>
-                            </MudItem>
-                            <MudItem xs="12">
-                                <MudTextField T="string"
-                                              Value="@_selectedTokenRow.SourceLib"
-                                              Label="Source library"
-                                              Variant="Variant.Outlined"
-                                              FullWidth="true"
-                                              ReadOnly="true"
-                                              Class="sf-token-code" />
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN state</MudText>
+                        <div class="sf-detail-grid">
+                            <DetailField Label="Slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
+                            <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
+                            <DetailField Label="PIN storage" Value="Encrypted worker flow" />
+                            <DetailField Label="PIN persistence" Value="@GetPinPersistenceLabel()" />
+                            <DetailField Label="Last status" Value="@GetLastStatusLabel()" />
+                            <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
+                            <div>
+                                <span>PIN state</span>
                                 <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small" data-testid="tokens-details-pin-state">
                                     @_selectedTokenRow.PinState
                                 </MudChip>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN storage</MudText>
-                                <MudText Typo="Typo.body2">Encrypted worker flow</MudText>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
-                                <MudText Typo="Typo.body2">@GetPinPersistenceLabel()</MudText>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.caption" Class="mud-text-secondary">Last status</MudText>
-                                <MudText Typo="Typo.body2">@GetLastStatusLabel()</MudText>
-                            </MudItem>
-                        </MudGrid>
+                            </div>
+                        </div>
+
+                        <div class="mt-4">
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Registered certificates</MudText>
+                            <MudTable Items="@(_persistedSelection?.Certificates ?? Array.Empty<TokenCertificateInfo>())" Dense="true" Hover="true" Class="sf-token-inventory">
+                                <HeaderContent>
+                                    <MudTh>Certificate label</MudTh>
+                                    <MudTh>SHA-1 thumbprint</MudTh>
+                                </HeaderContent>
+                                <RowTemplate>
+                                    <MudTd DataLabel="Certificate label">@DisplayValue(context.Label)</MudTd>
+                                    <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
+                                </RowTemplate>
+                            </MudTable>
+                        </div>
 
                         <MudDivider Class="my-4" />
                         <MudText Typo="Typo.h6" GutterBottom="true">Operational status</MudText>
