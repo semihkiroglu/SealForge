@@ -1090,9 +1090,77 @@ html[data-theme-mode="light"] {
 
 .sf-dialog-card {
     max-width: 500px;
-    margin: 10vh auto;
-    max-height: calc(100vh - 160px);
+}
+
+/* Shared modal contract: fixed header/footer, content-height scrollable body.
+   MudDialog uses its native slots; MudOverlay papers use explicit regions. */
+.sf-modal {
+    display: flex;
+    flex-direction: column;
+    width: calc(100vw - 32px);
+    min-width: 0;
+    max-height: calc(100dvh - 64px);
+    margin: 0;
+    overflow: hidden;
+}
+.sf-modal__header,
+.sf-modal > .mud-dialog-title {
+    flex-shrink: 0;
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    background: var(--sf-soft);
+}
+.sf-modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.sf-modal__header > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.sf-modal__body,
+.sf-modal .mud-dialog-content {
+    min-height: 0;
+    padding: 1.5rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.sf-modal__footer,
+.sf-modal .mud-dialog-actions {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+.sf-modal__secondary-actions,
+.sf-modal__primary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.sf-modal__primary-actions {
+    margin-inline-start: auto;
+    justify-content: flex-end;
+}
+.sf-modal__secondary-actions {
+    justify-content: flex-start;
+}
+@media (max-width: 600px) {
+    .sf-modal__header,
+    .sf-modal__body,
+    .sf-modal__footer,
+    .sf-modal > .mud-dialog-title,
+    .sf-modal .mud-dialog-content,
+    .sf-modal .mud-dialog-actions {
+        padding: 1rem;
+    }
 }
 
 /* MudBlazor 9 z-index defaults (--mud-zindex-* CSS variables):
@@ -1127,7 +1195,7 @@ html[data-theme-mode="light"] {
     width: min(96vw, 980px);
     max-height: calc(100vh - 64px);
     margin: 0;
-    overflow-y: auto;
+    overflow: hidden;
 }
 .sf-token-details-tabs .mud-tabs-panels {
     padding-top: 1.25rem;
@@ -1176,7 +1244,10 @@ html[data-theme-mode="light"] {
     width: min(96vw, 1100px);
     max-height: calc(100vh - 64px);
     margin: 0;
-    overflow-y: auto;
+    overflow: hidden;
+}
+.sf-token-wizard-dialog .mud-stepper-content {
+    padding-bottom: 0;
 }
 .sf-token-wizard-dialog .mud-table-container {
     overflow-x: auto;
@@ -1191,9 +1262,6 @@ html[data-theme-mode="light"] {
 /* Admin signing job details dialog — keep L1/L2 and long audit payloads readable. */
 .sf-job-details-dialog {
     width: min(96vw, 1100px);
-}
-.sf-job-details-dialog .mud-dialog-content {
-    padding-bottom: 1.5rem;
 }
 .sf-job-details__preformatted,
 .sf-job-details__audit-data {
@@ -1239,17 +1307,6 @@ html[data-theme-mode="light"] {
     }
 }
 
-/* Health card details dialog — no DialogActions anymore, so give the
-   content extra bottom breathing room instead of hugging the dialog edge. */
-.sf-health-details-dialog .mud-dialog-content {
-    padding-bottom: 28px;
-}
-
-/* Health card details dialog — subtle 1px divider between header and content
-   (lines-default is a light gray, not a heavy line). */
-.sf-health-details-dialog .mud-dialog-title {
-    border-bottom: 1px solid var(--mud-palette-lines-default);
-}
 .sf-dialog-card--sm {
     max-width: 420px;
 }
@@ -1262,27 +1319,23 @@ html[data-theme-mode="light"] {
 }
 .sf-mfa-modal {
     margin: 0;
-    max-height: calc(100vh - 160px);
-    overflow-y: auto;
+    overflow: hidden;
 }
 
 /* Health card details dialog — content is naturally narrow (short labels),
    so give the Medium-sized dialog a floor width to stay readable. */
 .sf-health-details-dialog {
-    min-width: 560px;
+    width: min(96vw, 640px);
+    min-width: 0;
 }
 .sf-dialog-card--wide {
     max-width: 550px;
 }
 .sf-dialog-card-lg {
     max-width: 650px;
-    width: calc(100% - 32px);
-    margin: 8vh auto;
 }
 .sf-dialog-card-xl {
-    min-width: 600px;
     max-width: 700px;
-    margin: 8vh auto;
 }
 
 .sf-empty-state {
@@ -1621,17 +1674,12 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     color: var(--mud-palette-error) !important;
 }
 
-/* ── Session warning dialogs (Part 2/3) ── SweetAlert-style ────────── */
-.sf-dialog-session .mud-dialog-content {
-    padding: 0 !important;
-}
-
+/* ── Session warning dialogs ────────────────────────────── */
 .sf-dialog-session__body {
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    padding: 1.5rem 1.25rem 0.75rem;
     gap: .625rem;
 }
 
@@ -1671,17 +1719,10 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
 }
 
 .sf-dialog-session__btn {
-    min-width: 160px;
+    min-width: 0;
     font-weight: 600;
     text-transform: none;
     letter-spacing: .02em;
-}
-
-/* Center the single action button instead of MudBlazor's default right-aligned actions row. */
-.sf-dialog-session-actions {
-    display: flex;
-    justify-content: center;
-    width: 100%;
 }
 
 @keyframes sf-pulse {

@@ -31,7 +31,7 @@ public sealed class SessionDialogTransitionLockTests
         await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
             .ShowAsync(idle ? typeof(IdleWarningDialog) : typeof(AbsoluteWarningDialog), string.Empty, parameters));
         var button = provider.FindComponents<MudButton>().Single(component =>
-            component.Find("span.mud-button-label").TextContent.Trim() == (idle ? "Continue session" : "Sign out now")).Instance;
+            component.Find("span.mud-button-label").TextContent.Trim() == (idle ? "Continue" : "Sign Out")).Instance;
         var first = provider.InvokeAsync(() => button.OnClick.InvokeAsync());
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
@@ -71,7 +71,7 @@ public sealed class SessionDialogTransitionLockTests
         await provider.InvokeAsync(() => context.Services.GetRequiredService<IDialogService>()
             .ShowAsync(idle ? typeof(IdleWarningDialog) : typeof(AbsoluteWarningDialog), string.Empty, parameters));
         var button = provider.FindComponents<MudButton>().Single(component =>
-            component.Find("span.mud-button-label").TextContent.Trim() == (idle ? "Continue session" : "Sign out now")).Instance;
+            component.Find("span.mud-button-label").TextContent.Trim() == (idle ? "Continue" : "Sign Out")).Instance;
         await provider.InvokeAsync(() => button.OnClick.InvokeAsync());
         Assert.Contains("Please try again.", provider.Markup);
         Assert.False(button.Disabled);

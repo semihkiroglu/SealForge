@@ -135,8 +135,8 @@
     @if (_showAddTokenWizard)
     {
         <MudOverlay Visible="true" Class="sf-token-wizard-overlay">
-            <MudPaper Class="pa-6 sf-token-wizard-dialog" data-testid="tokens-add-wizard">
-                <div class="d-flex align-center justify-space-between mb-4">
+            <MudPaper Class="sf-modal sf-token-wizard-dialog" data-testid="tokens-add-wizard">
+                <div class="sf-modal__header">
                     <MudText Typo="Typo.h5">Add Token</MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Close"
                                    Color="Color.Default"
@@ -145,8 +145,10 @@
                                    data-testid="tokens-wizard-close" />
                 </div>
 
+            <div class="sf-modal__body">
             <MudStepper @ref="_tokenWizard"
                         ActiveIndex="@_wizardStep"
+                        ActiveIndexChanged="GoToWizardStep"
                         NonLinear="false"
                         ScrollableNavigation="false"
                         CenterLabels="true"
@@ -271,20 +273,6 @@
                             </MudPaper>
                         }
 
-                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text"
-                                       Color="Color.Default"
-                                       OnClick="CloseAddTokenWizardAsync">
-                                Cancel
-                            </MudButton>
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       OnClick="@(() => GoToWizardStep(1))"
-                                       Disabled="@(_wizardSelectedToken is null || _wizardScanning)"
-                                       data-testid="tokens-wizard-scan-next">
-                                Continue to PIN
-                            </MudButton>
-                        </div>
                     </MudStep>
 
                     <MudStep Title="PIN">
@@ -337,18 +325,6 @@
                             </MudAlert>
                         }
 
-                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(0))">
-                                Back to Scan
-                            </MudButton>
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       OnClick="@(() => GoToWizardStep(2))"
-                                       Disabled="@(_wizardSelectedToken is null)"
-                                       data-testid="tokens-wizard-pin-next">
-                                Continue to Verify
-                            </MudButton>
-                        </div>
                     </MudStep>
 
                     <MudStep Title="Verify &amp; Save">
@@ -399,21 +375,45 @@
                             </MudPaper>
                         }
 
-                        <div class="d-flex justify-space-between flex-wrap gap-2 mt-4">
-                            <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => GoToWizardStep(1))">
-                                Back to PIN
-                            </MudButton>
-                            <MudButton Variant="Variant.Filled"
-                                       Color="Color.Primary"
-                                       OnClick="SaveWizardAsync"
-                                       Disabled="@(_wizardSelectedToken is null || _wizardSaving)"
-                                       data-testid="tokens-wizard-save">
-                                @(_wizardSaving ? "Saving..." : "Save token")
-                            </MudButton>
-                        </div>
                     </MudStep>
                 </ChildContent>
             </MudStepper>
+            </div>
+            <div class="sf-modal__footer">
+                @if (_wizardStep > 0)
+                {
+                    <div class="sf-modal__secondary-actions">
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
+                                   OnClick="@(() => GoToWizardStep(_wizardStep - 1))"
+                                   Disabled="@_wizardSaving">Back</MudButton>
+                    </div>
+                }
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               OnClick="CloseAddTokenWizardAsync" Disabled="@_wizardSaving">Cancel</MudButton>
+                    @if (_wizardStep == 0)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="@(() => GoToWizardStep(1))"
+                                   Disabled="@(_wizardSaving || _wizardSelectedToken is null || _wizardScanning)"
+                                   data-testid="tokens-wizard-scan-next">Next</MudButton>
+                    }
+                    else if (_wizardStep == 1)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="@(() => GoToWizardStep(2))"
+                                   Disabled="@(_wizardSaving || _wizardSelectedToken is null)"
+                                   data-testid="tokens-wizard-pin-next">Next</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="SaveWizardAsync"
+                                   Disabled="@(_wizardSelectedToken is null || _wizardSaving)"
+                                   data-testid="tokens-wizard-save">@(_wizardSaving ? "Saving..." : "Save")</MudButton>
+                    }
+                </div>
+            </div>
             </MudPaper>
         </MudOverlay>
     }
@@ -423,8 +423,8 @@
 @if (_showTokenDetails && _selectedTokenRow is not null)
 {
     <MudOverlay Visible="true" Class="sf-token-details-overlay">
-        <MudPaper Class="pa-6 sf-token-details-dialog" data-testid="tokens-details-overlay">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-token-details-dialog" data-testid="tokens-details-overlay">
+            <div class="sf-modal__header">
                 <div>
                     <MudText Typo="Typo.h5">Token Details</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">@SelectedTokenDisplayName</MudText>
@@ -437,6 +437,7 @@
                                data-testid="tokens-details-close" />
             </div>
 
+            <div class="sf-modal__body">
             @if (_detailsMessage is not null)
             {
                 <MudAlert Severity="@(_detailsMessageIsError ? Severity.Error : Severity.Success)"
@@ -697,6 +698,13 @@
                     </div>
                 </MudTabPanel>
             </MudTabs>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               OnClick="CloseTokenDetailsAsync" Disabled="@IsTokenDetailsBusy">Close</MudButton>
+                </div>
+            </div>
         </MudPaper>
     </MudOverlay>
 }
@@ -1407,6 +1415,9 @@
 
     private void GoToWizardStep(int step)
     {
+        if (_wizardSaving)
+            return;
+
         _wizardStep = Math.Clamp(step, 0, 2);
         _wizardMessage = null;
         _wizardMessageIsError = false;
