@@ -1277,28 +1277,35 @@ html[data-theme-mode="light"] {
     border-radius: 16px;
     backdrop-filter: blur(8px);
 }
-.sf-login-logo {
-    width: 100%;
-    max-width: 260px;
-    padding: .75rem 1rem;
-    border-radius: 16px;
-    background: var(--sf-soft);
-}
-.sf-login-logo .sf-brand-logo {
-    width: 100%;
-}
 .sf-brand-logo {
     display: inline-flex;
     align-items: center;
-    width: clamp(7.5rem, 18vw, 12.5rem);
-    max-width: 100%;
+    gap: .55rem;
+    min-width: 0;
     flex: 0 0 auto;
-    line-height: 0;
+    line-height: 1;
+}
+.sf-brand-logo__mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 1.875rem;
+    flex: 0 0 auto;
+}
+.sf-brand-logo__text {
+    font-size: 1.1875rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    white-space: nowrap;
 }
 .sf-brand-logo img {
     display: block;
-    width: 100%;
+    width: auto;
     height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
 }
 .sf-brand-logo__dark {
     display: none;
@@ -1313,9 +1320,23 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     display: block;
 }
 @media (max-width: 600px) {
-    .sf-appbar .sf-brand-logo,
-    .sf-public-appbar .sf-brand-logo {
-        width: 6rem;
+    .sf-appbar .mud-toolbar {
+        padding-inline: .25rem;
+    }
+    .sf-appbar .mud-icon-button {
+        width: 2.75rem;
+        height: 2.75rem;
+        padding: .625rem;
+    }
+    .sf-brand-logo {
+        gap: .45rem;
+    }
+    .sf-brand-logo__mark {
+        width: 2.25rem;
+        height: 1.75rem;
+    }
+    .sf-brand-logo__text {
+        font-size: 1.125rem;
     }
 }
 .sf-login-btn {

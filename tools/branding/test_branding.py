@@ -135,7 +135,7 @@ class BrandAssetsTests(unittest.TestCase):
         self.assertIn(b'SIL OPEN FONT LICENSE',self.read(KIT/'raw/fonts/OFL.txt'))
 
     def test_app_serves_the_canonical_bytes(self):
-        for name in ('logo-on-light.svg','logo-on-dark.svg','symbol-on-light.svg','symbol-on-dark.svg','icon-192.png','icon-512.png','inter.woff2'):
+        for name in ('logo-on-light.svg','logo-on-dark.svg','symbol-on-light.svg','symbol-on-dark.svg','head-on-light.svg','head-on-dark.svg','icon-192.png','icon-512.png','inter.woff2'):
             self.assertEqual(self.read(ASSETS/name),self.read(WEB/'brand'/name))
         for destination,source in {'favicon.svg':'icon-16.svg','favicon.png':'icon-64.png','favicon.ico':'favicon.ico','apple-touch-icon.png':'icon-180.png','mark.svg':'symbol-on-light.svg'}.items():
             self.assertEqual(self.read(ASSETS/source),self.read(WEB/destination))

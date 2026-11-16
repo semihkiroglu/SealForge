@@ -24,7 +24,16 @@ The asset-only step prepares artwork and local fonts before document editing. Th
 
 ```bash
 python tools/branding/mark.py --site ../sealforge-site
-python -W error -m unittest discover -s tools/branding -p 'test_*.py' -v
+python tools/branding/test_branding.py
+```
+
+Corporate templates are kept separately under `corporate/`; their generation
+source and usage instructions live there. To build the complete identity and
+its focused stationery, digital and editable-source archives:
+
+```bash
+python tools/branding/package_corporate.py --output /path/to/downloads --site ../sealforge-site
+SEALFORGE_DOWNLOADS=/path/to/downloads python tools/branding/test_corporate.py
 ```
 
 Omit `--site` when only the product kit should change. Site HTML and CSS are maintained separately; synchronization never commits or publishes either repository.
