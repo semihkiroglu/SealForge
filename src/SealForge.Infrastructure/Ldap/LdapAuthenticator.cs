@@ -100,8 +100,7 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
         if (HasServiceBind(realm))
         {
             using var serviceConnection = LdapConnectionFactory.Create(
-                realm,
-                new NetworkCredential(realm.LdapBindDn, realm.LdapBindSecret));
+                realm, LdapConnectionFactory.CreateServiceCredential(realm));
             serviceConnection.Bind();
 
             var entry = FindSingleEntry(serviceConnection, realm, identity.Username);

@@ -88,7 +88,8 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
     private static LdapConnectionTestResult TestConnectionCore(AuthRealm realm)
     {
-        using var connection = LdapConnectionFactory.Create(realm, CreateServiceCredential(realm));
+        using var connection = LdapConnectionFactory.Create(
+            realm, LdapConnectionFactory.CreateServiceCredential(realm));
         connection.Bind();
 
         var request = new SearchRequest(
@@ -108,7 +109,8 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
 
     private static LdapDirectoryResult ResolveCore(AuthRealm realm, string username)
     {
-        using var connection = LdapConnectionFactory.Create(realm, CreateServiceCredential(realm));
+        using var connection = LdapConnectionFactory.Create(
+            realm, LdapConnectionFactory.CreateServiceCredential(realm));
         connection.Bind();
 
         var entry = LdapAuthenticator.FindSingleEntry(connection, realm, username);
@@ -120,10 +122,6 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             : new LdapDirectoryResult(true, null, entry.DistinguishedName);
     }
 
-    private static NetworkCredential? CreateServiceCredential(AuthRealm realm) =>
-        LdapAuthenticator.HasServiceBind(realm)
-            ? new NetworkCredential(realm.LdapBindDn, realm.LdapBindSecret)
-            : null;
 
     private static bool IsExpected(Exception exception) =>
         exception is LdapException or SocketException or TimeoutException or IOException

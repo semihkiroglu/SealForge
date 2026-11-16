@@ -60,6 +60,51 @@ internal static class LdapConnectionFactory
 
         return connection;
     }
+
+    /// <summary>
+    /// Builds the service-bind credential, or null when the realm has none.
+    /// </summary>
+    public static NetworkCredential? CreateServiceCredential(AuthRealm realm)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+
+        return LdapAuthenticator.HasServiceBind(realm)
+            ? new NetworkCredential(ResolveBindName(realm, realm.LdapBindDn!), realm.LdapBindSecret)
+            : null;
+    }
+
+    /// <summary>
+    /// Directories accept a bind name as a distinguished name, a user principal
+    /// name or a Windows logon name. A bare account name is turned into a UPN
+    /// using the DNS domain spelled by the base DN's <c>DC=</c> components, so an
+    /// administrator does not have to look up the account's DN first.
+    /// </summary>
+    public static string ResolveBindName(AuthRealm realm, string bindName)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+
+        var name = bindName.Trim();
+        if (name.Contains('=') || name.Contains('@') || name.Contains('\\'))
+            return name;
+
+        var domain = DomainFromBaseDn(realm.LdapBaseDn);
+        return domain.Length == 0 ? name : $"{name}@{domain}";
+    }
+
+    private static string DomainFromBaseDn(string? baseDn)
+    {
+        if (string.IsNullOrWhiteSpace(baseDn))
+            return string.Empty;
+
+        var parts = baseDn
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(part => part.StartsWith("DC=", StringComparison.OrdinalIgnoreCase))
+            .Select(part => part[3..].Trim())
+            .Where(part => part.Length > 0)
+            .ToArray();
+
+        return string.Join('.', parts);
+    }
 }
 
 /// <summary>
