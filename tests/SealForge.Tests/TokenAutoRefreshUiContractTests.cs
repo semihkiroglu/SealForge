@@ -102,10 +102,9 @@ public sealed class TokenAutoRefreshUiContractTests
 
         await cut.Find("[data-testid='tokens-wizard-pin-next']").ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll("[data-testid='tokens-wizard-summary']"));
-        // The TSA has no default: the verify step collects it and warns that an
-        // empty value blocks signing after the token is registered.
-        Assert.Single(cut.FindAll("[data-testid='tokens-wizard-timestamp-url']"));
-        Assert.Single(cut.FindAll("[data-testid='tokens-wizard-timestamp-missing']"));
+        // The TSA is a global signing setting: the token wizard only reports it,
+        // it is edited in Admin → Settings → Signing.
+        Assert.Empty(cut.FindAll("[data-testid='tokens-wizard-timestamp-url']"));
         await cut.Find("[data-testid='tokens-wizard-save']").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
