@@ -19,6 +19,16 @@ public class ApiClient
     public string? Scopes { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>
+    /// The human accountable for this machine credential. Ownership is
+    /// accountability metadata only: it grants no access and disabling the
+    /// owner must never disable or revoke the API client. Signing authority is
+    /// granted separately through an explicit signing permission.
+    /// </summary>
+    public Guid? OwnerUserId { get; private set; }
+
+    public User? OwnerUser { get; private set; }
+
     private ApiClient() { } // EF Core
 
     public ApiClient(string name, string keyPrefix, string keyHash, string? scopes = null)
@@ -29,6 +39,15 @@ public class ApiClient
         KeyHash = keyHash;
         Scopes = scopes;
         CreatedAt = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// Assigns the accountable owner. This changes metadata only; it does not
+    /// affect the enabled state, scopes or signing permissions of the client.
+    /// </summary>
+    public void AssignOwner(Guid? ownerUserId)
+    {
+        OwnerUserId = ownerUserId == Guid.Empty ? null : ownerUserId;
     }
 
     /// <summary>Disables this API client.</summary>

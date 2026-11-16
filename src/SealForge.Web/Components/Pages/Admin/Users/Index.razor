@@ -267,7 +267,8 @@ else
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => ShowDetailAsync(context))">
+                                   OnClick="@(() => ShowDetailAsync(context))"
+                                   data-testid="users-details">
                             Details
                         </MudButton>
                     </MudTd>
@@ -377,6 +378,85 @@ else
                                 Reset Recovery Codes
                             </MudButton>
                         </div>
+                    }
+                </MudTabPanel>
+
+                <MudTabPanel Text="API Access">
+                    <MudText Typo="Typo.h6" GutterBottom="true">Owned API clients</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+                        Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
+                    </MudText>
+                    @if (_selectedOwnedClients.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            This user does not own any API clients.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Key Prefix</th>
+                                    <th>Enabled</th>
+                                    <th>Permissions</th>
+                                    <th>Expires</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var client in _selectedOwnedClients)
+                                {
+                                    <tr>
+                                        <td>@client.Name</td>
+                                        <td><code>@client.KeyPrefix...</code></td>
+                                        <td>@(client.Enabled ? "Yes" : "No")</td>
+                                        <td>@OwnedClientPermissionCount(client.Id)</td>
+                                        <td>@(client.ExpiresAt?.ToString("g") ?? "No expiry")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    <MudDivider Class="my-4" />
+                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
+                        <MudText Typo="Typo.h6">Signing permissions</MudText>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="AddSigningPermission"
+                                   data-testid="user-add-signing-permission">
+                            Add Permission
+                        </MudButton>
+                    </div>
+                    @if (_selectedUserPermissions.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            No direct signing permissions. Access is granted only through an explicit certificate permission.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
+                            <thead>
+                                <tr>
+                                    <th>Permission</th>
+                                    <th>Certificate</th>
+                                    <th>Enabled</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var permission in _selectedUserPermissions)
+                                {
+                                    <tr>
+                                        <td>@permission.Name</td>
+                                        <td>@permission.TokenCertificate.Label</td>
+                                        <td>@(permission.Enabled ? "Yes" : "No")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
                     }
                 </MudTabPanel>
             </MudTabs>
@@ -512,6 +592,9 @@ else
     private string? _selectedDistinguishedName;
     private bool _selectedHasLocalIdentity;
     private MfaState? _selectedMfaState;
+    private List<ApiClient> _selectedOwnedClients = new();
+    private Dictionary<Guid, int> _selectedOwnedClientPermissionCounts = new();
+    private List<SigningAssignment> _selectedUserPermissions = new();
     private bool showDetailDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerification;
@@ -1056,6 +1139,30 @@ else
             .Select(identity => identity.DistinguishedName)
             .FirstOrDefaultAsync();
 
+        var selectedOwnedClients = await Db.ApiClients
+            .AsNoTracking()
+            .Where(client => client.OwnerUserId == row.Id)
+            .OrderBy(client => client.Name)
+            .ToListAsync();
+
+        var selectedUserPermissions = await Db.SigningAssignments
+            .AsNoTracking()
+            .Include(assignment => assignment.TokenCertificate)
+            .Where(assignment => assignment.UserId == row.Id)
+            .OrderBy(assignment => assignment.Name)
+            .ToListAsync();
+
+        var ownedClientIds = selectedOwnedClients.Select(client => client.Id).ToList();
+        var ownedClientPermissionCounts = ownedClientIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await Db.SigningAssignments
+                .AsNoTracking()
+                .Where(assignment => assignment.ApiClientId.HasValue &&
+                    ownedClientIds.Contains(assignment.ApiClientId.Value))
+                .GroupBy(assignment => assignment.ApiClientId!.Value)
+                .Select(group => new { ApiClientId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(row => row.ApiClientId, row => row.Count);
+
         if (_userActionBusy)
             return;
 
@@ -1065,6 +1172,9 @@ else
         _selectedDistinguishedName = selectedDistinguishedName;
         _selectedHasLocalIdentity = row.HasLocalIdentity;
         _selectedMfaState = selectedMfaState;
+        _selectedOwnedClients = selectedOwnedClients;
+        _selectedOwnedClientPermissionCounts = ownedClientPermissionCounts;
+        _selectedUserPermissions = selectedUserPermissions;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         showMfaConfirmationDialog = false;
@@ -1090,6 +1200,22 @@ else
         _selectedDistinguishedName = null;
         _selectedHasLocalIdentity = false;
         _selectedMfaState = null;
+        _selectedOwnedClients = new();
+        _selectedOwnedClientPermissionCounts = new();
+        _selectedUserPermissions = new();
+    }
+
+    private string OwnedClientPermissionCount(Guid clientId) =>
+        _selectedOwnedClientPermissionCounts.TryGetValue(clientId, out var count) && count > 0
+            ? count.ToString()
+            : "None";
+
+    private void AddSigningPermission()
+    {
+        if (_selectedUser is null || _userActionBusy)
+            return;
+
+        Navigation.NavigateTo($"/admin/signing-permissions?userId={_selectedUser.Id}");
     }
 
     private void BeginMfaAction(MfaAction action)

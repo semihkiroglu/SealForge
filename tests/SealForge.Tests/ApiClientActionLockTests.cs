@@ -3,6 +3,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -23,7 +24,7 @@ public sealed class ApiClientActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<ApiClientsPage>();
-        await OpenCreateDialog(cut);
+        await OpenCreateDialog(cut, fixture.AdminUserId);
         FillCreateName(cut);
 
         var createClick = CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
@@ -63,7 +64,7 @@ public sealed class ApiClientActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<ApiClientsPage>();
-        await OpenCreateDialog(cut);
+        await OpenCreateDialog(cut, fixture.AdminUserId);
         FillCreateName(cut);
 
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
@@ -92,7 +93,7 @@ public sealed class ApiClientActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<ApiClientsPage>();
-        await OpenCreateDialog(cut);
+        await OpenCreateDialog(cut, fixture.AdminUserId);
         FillCreateName(cut);
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
 
@@ -129,7 +130,7 @@ public sealed class ApiClientActionLockTests
 
         await using var context = fixture.Context;
         var cut = context.Render<ApiClientsPage>();
-        await OpenCreateDialog(cut);
+        await OpenCreateDialog(cut, fixture.AdminUserId);
         FillCreateName(cut);
 
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
@@ -253,13 +254,17 @@ public sealed class ApiClientActionLockTests
         return (context, authorization, guard, credentials, admin.Id);
     }
 
-    private static async Task OpenCreateDialog(IRenderedComponent<ApiClientsPage> cut)
+    private static async Task OpenCreateDialog(IRenderedComponent<ApiClientsPage> cut, Guid ownerId)
     {
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-clients-create-open']")));
         var createButton = cut.Find("[data-testid='api-clients-create-open']");
         Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Expiry (optional)", cut.Markup));
+
+        var ownerSelect = cut.FindComponents<MudSelect<string>>()
+            .Single(select => select.Instance.Label == "Owner");
+        await cut.InvokeAsync(() => ownerSelect.Instance.ValueChanged.InvokeAsync(ownerId.ToString()));
     }
 
     private static void FillCreateName(IRenderedComponent<ApiClientsPage> cut)

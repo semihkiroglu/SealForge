@@ -145,6 +145,11 @@ public class ApiClientConfiguration : IEntityTypeConfiguration<ApiClient>
         builder.Property(e => e.KeyHash).HasMaxLength(500).IsRequired();
         builder.Property(e => e.IpAllowlist).HasMaxLength(2000);
         builder.Property(e => e.Scopes).HasMaxLength(500);
+        builder.HasOne(e => e.OwnerUser)
+            .WithMany()
+            .HasForeignKey(e => e.OwnerUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => e.OwnerUserId);
     }
 }
 

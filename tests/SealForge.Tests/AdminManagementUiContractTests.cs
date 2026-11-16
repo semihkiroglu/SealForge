@@ -1,9 +1,15 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
+using SealForge.Web.Services;
 using UsersPage = SealForge.Web.Components.Pages.Admin.Users.Index;
 using AssignmentsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
+using ApiClientsPage = SealForge.Web.Components.Pages.Admin.ApiClients.Index;
 
 namespace SealForge.Tests;
 
@@ -94,6 +100,149 @@ public sealed class AdminManagementUiContractTests
         await cut.Find("[data-testid='signing-permission-save']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Fresh MFA verification required", cut.Markup));
+    }
+
+    [Fact]
+    public async Task ApiClientsPage_ShowsOwnerAndSigningPermissions_AndLinksToGrantFlow()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+
+        var owner = new User("Release Manager");
+        var client = new ApiClient("CI Pipeline", "sf_ci_prefix", "hash", "submit");
+        client.AssignOwner(owner.Id);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var assignment = new SigningAssignment("Windows signing");
+        assignment.Configure("Windows signing", null, client.Id, certificate.Id, enabled: true);
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AddRange(owner, token, certificate, client, assignment);
+            db.SaveChanges();
+        }
+
+        RegisterApiClientPageServices(context, new UiAuditService());
+
+        var cut = context.Render<ApiClientsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Release Manager", cut.Markup));
+        Assert.Contains("Permissions", cut.Markup);
+        var clientRow = cut.FindAll("tbody tr")
+            .Single(row => row.TextContent.Contains("CI Pipeline", StringComparison.Ordinal));
+        Assert.Contains("1", clientRow.TextContent);
+
+        await cut.Find("[data-testid='api-client-details']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Grant Signing Permission", cut.Markup));
+        Assert.Contains("Signing permissions", cut.Markup);
+        Assert.Contains("Windows signing", cut.Markup);
+
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        await cut.Find("[data-testid='api-client-grant-permission']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.Contains($"clientId={client.Id}", navigation.Uri);
+    }
+
+    [Fact]
+    public async Task UsersPage_AccessTab_ShowsOwnedClientsAndSigningPermissions()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity("Test")));
+
+        var admin = new User("Admin User", isAdmin: true);
+        var user = new User("Release Manager");
+        var client = new ApiClient("CI Pipeline", "sf_ci_prefix", "hash", "submit");
+        client.AssignOwner(user.Id);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var assignment = new SigningAssignment("Windows signing");
+        assignment.Configure("Windows signing", user.Id, null, certificate.Id, enabled: true);
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.AddRange(admin, user, token, certificate, client, assignment);
+            db.SaveChanges();
+        }
+
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IUserManagementService>(new UiUserManagementService()));
+        context.Services.Add(ServiceDescriptor.Describe(
+            typeof(AdminPasswordResetService),
+            typeof(AdminPasswordResetService),
+            ServiceLifetime.Scoped));
+        context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
+
+        var cut = context.Render<UsersPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Release Manager", cut.Markup));
+        var releaseManagerRow = cut.FindAll("tbody tr")
+            .Single(row => row.TextContent.Contains("Release Manager", StringComparison.Ordinal));
+        await releaseManagerRow.QuerySelector("[data-testid='users-details']")!
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("API Access", cut.Markup));
+
+        await cut.FindAll(".mud-tab")
+            .Single(tab => tab.TextContent.Contains("API Access", StringComparison.Ordinal))
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
+        Assert.Contains("Windows signing", cut.Markup);
+        Assert.Contains("Owned API clients", cut.Markup);
+    }
+
+    [Fact]
+    public async Task SigningAssignmentsPage_PrefillsPrincipalFromQuery()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+
+        var client = new ApiClient("CI Pipeline", "sf_ci_prefix", "hash", "submit");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Add(client);
+            db.SaveChanges();
+        }
+
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningAssignmentManagementService>(
+            new UiSigningAssignmentManagementService()));
+
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(navigation.GetUriWithQueryParameter("clientId", client.Id.ToString()));
+        var cut = context.Render<AssignmentsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        var clientSelect = cut.FindComponents<MudSelect<string>>()
+            .Single(select => select.Instance.Label == "API Client");
+#pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
+        Assert.Equal(client.Id.ToString(), clientSelect.Instance.Value);
+#pragma warning restore MUD0012
+    }
+
+    private static void RegisterApiClientPageServices(BunitContext context, IAuditService auditService)
+    {
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(auditService));
+        context.Services.Add(ServiceDescriptor.Singleton<IApiKeyCredentialService>(
+            new UiApiKeyCredentialService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(
+            new StubSessionAuthorizationGuard()));
+        context.Services.Add(ServiceDescriptor.Scoped<AdminApiClientService, AdminApiClientService>());
+    }
+
+    private sealed class UiApiKeyCredentialService : IApiKeyCredentialService
+    {
+        public ApiKeyCredentialResult CreateKey(string name, string? scopes = null)
+            => throw new NotSupportedException();
+
+        public ApiKeyCredentialResult RotateKey(ApiClient client)
+            => throw new NotSupportedException();
     }
 
     private static string ReadAdminPage(string pageName) => File.ReadAllText(Path.Combine(

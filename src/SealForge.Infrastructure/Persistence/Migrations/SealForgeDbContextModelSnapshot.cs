@@ -131,11 +131,16 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Scopes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
 
                     b.ToTable("api_clients", (string)null);
                 });
@@ -816,6 +821,16 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.HasIndex("SigningJobId");
 
                     b.ToTable("job_events", (string)null);
+                });
+
+            modelBuilder.Entity("SealForge.Domain.Entities.ApiClient", b =>
+                {
+                    b.HasOne("SealForge.Domain.Entities.User", "OwnerUser")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("OwnerUser");
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.SigningAssignment", b =>
