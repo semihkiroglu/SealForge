@@ -138,7 +138,7 @@ public class UiLayoutSeparationTests
         UiRenderTestHelpers.SetUser(adminContext, isAdmin: true);
         var adminCut = adminContext.Render<NavMenu>();
         Assert.Contains("/admin/users", adminCut.Markup);
-        Assert.Contains("/admin/api-clients", adminCut.Markup);
+        Assert.Contains("/admin/clients", adminCut.Markup);
         Assert.Contains("/admin/jobs", adminCut.Markup);
     }
 
@@ -156,7 +156,7 @@ public class UiLayoutSeparationTests
         {
             "/admin/health",
             "/admin/users",
-            "/admin/api-clients",
+            "/admin/clients",
             "/admin/signing-permissions",
             "/admin/jobs",
             "/admin/audit",
@@ -449,12 +449,12 @@ public class UiLayoutSeparationTests
         await using var userContext = CreateSignRenderContext(isAdmin: false);
         var userCut = userContext.Render<SignPage>();
         Assert.Contains("/api-docs", userCut.Markup);
-        Assert.DoesNotContain("/admin/api-clients", userCut.Markup);
+        Assert.DoesNotContain("/admin/clients", userCut.Markup);
 
         await using var adminContext = CreateSignRenderContext(isAdmin: true);
         var adminCut = adminContext.Render<SignPage>();
         Assert.Contains("/api-docs", adminCut.Markup);
-        Assert.DoesNotContain("/admin/api-clients", adminCut.Markup);
+        Assert.DoesNotContain("/admin/clients", adminCut.Markup);
     }
 
     // ── Requests page ───────────────────────────────────────

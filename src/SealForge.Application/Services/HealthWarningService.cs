@@ -172,7 +172,7 @@ public class HealthWarningService : IHealthWarningService
                 warnings.Add(new HealthWarning
                 {
                     Code = "API_CLIENT_IP_ALLOWLIST_MISSING",
-                    Message = "One or more API clients have no IP allowlist configured. Consider restricting API client access by source IP.",
+                    Message = "One or more clients have no IP allowlist configured. Consider restricting their access by source IP.",
                     Severity = HealthWarningSeverity.Warning
                 });
             }

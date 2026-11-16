@@ -82,7 +82,7 @@
                 <div class="sf-api-section-heading">
                     <div>
                         <MudText Typo="Typo.h5">Authentication</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Use an API client key with the Bearer scheme on every <code>/api/v1</code> request.</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Use an API key with the Bearer scheme on every <code>/api/v1</code> request.</MudText>
                     </div>
                     <span class="sf-api-section-label sf-api-section-label-secure">SECURE</span>
                 </div>
@@ -109,7 +109,7 @@
                     </div>
                     <MudDivider Class="my-5" />
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        The interactive Admin UI uses an MFA-protected cookie session. That session is not accepted by the V1 API; API clients must use a Bearer API key.
+                        The interactive Admin UI uses an MFA-protected cookie session. That session is not accepted by the V1 API; Clients must use a Bearer API key.
                     </MudText>
                 </MudPaper>
             </section>
@@ -318,7 +318,7 @@
   --url https://your-sealforge-host/health \
   --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
-                                Requires <code>health:read</code> scope on the API client key.
+                                Requires <code>health:read</code> scope on the client's API key.
                             </MudText>
                         </div>
                         <div>

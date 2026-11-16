@@ -281,9 +281,9 @@ else
             return $"{userName} (user)";
 
         if (auditEvent.ActorApiClientId is { } apiClientId && _apiClientNames.TryGetValue(apiClientId, out var clientName))
-            return $"{clientName} (API client)";
+            return $"{clientName} (client)";
 
-        return auditEvent.ActorType ?? "—";
+        return DisplayActorType(auditEvent.ActorType);
     }
 
     protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
@@ -292,6 +292,9 @@ else
             .ThenByDescending(e => e.Id)
             .Take(DisplayLimit)
             .ToListAsync();
+
+    private static string DisplayActorType(string? actorType) =>
+        actorType == AuditActorTypes.ApiClient ? "Client" : actorType ?? "—";
 
     private bool TryGetDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
     {

@@ -1,4 +1,4 @@
-@page "/admin/api-clients"
+@page "/admin/clients"
 <PageTitle>Clients — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
@@ -73,7 +73,7 @@ else
         @if (!FilteredClients.Any())
         {
             <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
-                @(clients.Count == 0 ? "No API clients configured. Click \"Create\" to add one." : "No API clients match the selected filters.")
+                @(clients.Count == 0 ? "No clients configured. Click \"Create\" to add one." : "No clients match the selected filters.")
             </MudText>
         }
         else
@@ -133,7 +133,7 @@ else
                     }
                 </MudSelect>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                    The accountable user for this machine credential. Disabling the owner does not disable the API client.
+                    The accountable user for this machine credential. Disabling the owner does not disable the client.
                 </MudText>
             </div>
             <div class="mb-3">
@@ -170,7 +170,7 @@ else
             <div class="d-flex align-center justify-space-between mb-4">
                 <MudText Typo="Typo.h5">Client — @_selectedClient.Name</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               OnClick="@CloseManageDialog" aria-label="Close API client details"
+                               OnClick="@CloseManageDialog" aria-label="Close client details"
                                Disabled="@_manageActionBusy" />
             </div>
 
@@ -213,7 +213,7 @@ else
                 </MudButton>
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                Ownership is accountability metadata. It grants no signing authority and does not affect the API client when the owner is disabled.
+                Ownership is accountability metadata. It grants no signing authority and does not affect the client when the owner is disabled.
             </MudText>
 
             <MudDivider Class="my-4" />
@@ -263,7 +263,7 @@ else
                            StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
                            Disabled="@_manageActionBusy"
                            OnClick="@(() => ToggleEnable(_selectedClient.Id, !_selectedClient.Enabled))">
-                    @(_selectedClient.Enabled ? "Disable API Client" : "Enable API Client")
+                    @(_selectedClient.Enabled ? "Disable Client" : "Enable Client")
                 </MudButton>
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.Refresh"
@@ -507,7 +507,7 @@ else
 
         if (_selectedClient is null)
         {
-            StatusMessage = "The selected API client could not be found.";
+            StatusMessage = "The selected client could not be found.";
             StatusMessageIsError = true;
             return;
         }
@@ -581,7 +581,7 @@ else
 
             if (!await EnsureFreshMfaAsync(
                     CreateClientCore,
-                    "creating this API client"))
+                    "creating this client"))
             {
                 // The MFA modal now owns the lock; its cancel handler releases it.
                 keepLocked = _showMfaReVerification;
@@ -641,13 +641,13 @@ else
             plaintextKey = result.Value.PlaintextKey;
             showKeyDialog = true;
 
-            StatusMessage = $"API client \"{result.Value.Client.Name}\" created successfully.";
+            StatusMessage = $"Client \"{result.Value.Client.Name}\" created successfully.";
             StatusMessageIsError = false;
             await RefreshClients();
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to create API client: {ex.Message}";
+            StatusMessage = $"Failed to create client: {ex.Message}";
             StatusMessageIsError = true;
         }
         finally
@@ -669,7 +669,7 @@ else
         {
             if (!await EnsureFreshMfaAsync(
                     () => ToggleEnableCore(clientId, enable),
-                    enable ? "enabling this API client" : "disabling this API client"))
+                    enable ? "enabling this client" : "disabling this client"))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -699,7 +699,7 @@ else
 
             if (changed)
             {
-                StatusMessage = $"API client {(enable ? "enabled" : "disabled")} successfully.";
+                StatusMessage = $"Client {(enable ? "enabled" : "disabled")} successfully.";
                 StatusMessageIsError = false;
                 await RefreshClients();
                 if (_selectedClient?.Id == clientId)
@@ -708,8 +708,8 @@ else
             else
             {
                 StatusMessage = enable
-                    ? "API client not found or already enabled."
-                    : "API client not found or already disabled.";
+                    ? "Client not found or already enabled."
+                    : "Client not found or already disabled.";
                 StatusMessageIsError = true;
             }
         }
@@ -735,7 +735,7 @@ else
         var keepLocked = false;
         try
         {
-            if (!await EnsureFreshMfaAsync(AssignOwnerCore, "changing this API client owner"))
+            if (!await EnsureFreshMfaAsync(AssignOwnerCore, "changing this client owner"))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -775,7 +775,7 @@ else
             }
             else
             {
-                StatusMessage = "API client not found, owner is not enabled, or the owner is unchanged.";
+                StatusMessage = "Client not found, owner is not enabled, or the owner is unchanged.";
                 StatusMessageIsError = true;
             }
         }
@@ -812,7 +812,7 @@ else
         {
             if (!await EnsureFreshMfaAsync(
                     () => RotateKeyCore(clientId, clientName),
-                    "rotating this API client key"))
+                    "rotating this client key"))
             {
                 keepLocked = _showMfaReVerification;
                 return;
@@ -838,7 +838,7 @@ else
 
             if (result == null)
             {
-                StatusMessage = "API client not found or authorization failed.";
+                StatusMessage = "Client not found or authorization failed.";
                 StatusMessageIsError = true;
                 return;
             }
