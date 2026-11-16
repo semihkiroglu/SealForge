@@ -48,7 +48,7 @@ public sealed class ApiClientActionLockTests
         fixture.Guard.Gate.SetResult();
         await createClick;
 
-        cut.WaitForAssertion(() => Assert.Contains("API Client Created", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client Created", cut.Markup));
         Assert.Equal(1, fixture.Credentials.CreateCalls);
         Assert.False(FindButton(cut, "Done").HasAttribute("disabled"));
 
@@ -80,7 +80,7 @@ public sealed class ApiClientActionLockTests
         fixture.Authorization.Current = FreshAuthorization(fixture.AdminUserId);
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains("API Client Created", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client Created", cut.Markup));
         Assert.Equal(1, fixture.Credentials.CreateCalls);
     }
 
@@ -116,7 +116,7 @@ public sealed class ApiClientActionLockTests
         fixture.Guard.Gate.SetResult();
         await verifyClick;
 
-        cut.WaitForAssertion(() => Assert.Contains("API Client Created", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client Created", cut.Markup));
         Assert.Equal(1, fixture.Credentials.CreateCalls);
         Assert.False(FindButton(cut, "Done").HasAttribute("disabled"));
     }
@@ -162,7 +162,7 @@ public sealed class ApiClientActionLockTests
         fixture.Guard.Gate.SetResult();
         await verifyClick;
 
-        cut.WaitForAssertion(() => Assert.Contains("API Client Created", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client Created", cut.Markup));
         Assert.Equal(1, fixture.Credentials.CreateCalls);
     }
 

@@ -1,5 +1,5 @@
 @page "/admin/api-clients"
-<PageTitle>API Clients — SealForge</PageTitle>
+<PageTitle>Clients — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
@@ -14,7 +14,7 @@
 @inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Nav
 
-<MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Clients</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage API clients used to access SealForge programmatically.</MudText>
     <div class="d-flex flex-wrap align-center gap-2">
@@ -119,7 +119,7 @@ else
 {
     <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">Create API Client</MudText>
+            <MudText Typo="Typo.h5">Create Client</MudText>
             <div class="mb-3">
                 <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
             </div>
@@ -168,7 +168,7 @@ else
     <MudOverlay Visible="true" DarkBackground="true">
         <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card-lg">
             <div class="d-flex align-center justify-space-between mb-4">
-                <MudText Typo="Typo.h5">API Client — @_selectedClient.Name</MudText>
+                <MudText Typo="Typo.h5">Client — @_selectedClient.Name</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@CloseManageDialog" aria-label="Close API client details"
                                Disabled="@_manageActionBusy" />
@@ -636,7 +636,7 @@ else
             showCreateDialog = false;
 
             // Show the plaintext key once
-            keyDialogTitle = "API Client Created";
+            keyDialogTitle = "Client Created";
             keyDialogClientName = result.Value.Client.Name;
             plaintextKey = result.Value.PlaintextKey;
             showKeyDialog = true;

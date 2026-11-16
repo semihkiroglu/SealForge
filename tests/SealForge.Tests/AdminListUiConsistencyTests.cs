@@ -105,9 +105,9 @@ public sealed class AdminListUiConsistencyTests
 
         // Row-end Details opens the manage dialog that owns the mutations.
         await cut.Find("[data-testid='api-client-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("API Client — CI Pipeline", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client — CI Pipeline", cut.Markup));
         var dialog = cut.FindAll(".sf-dialog-card")
-            .Single(element => element.TextContent.Contains("API Client — CI Pipeline", StringComparison.Ordinal));
+            .Single(element => element.TextContent.Contains("Client — CI Pipeline", StringComparison.Ordinal));
 
         Assert.Contains("Rotate Key", dialog.TextContent);
         Assert.Contains("Disable API Client", dialog.TextContent);
