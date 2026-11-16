@@ -1,6 +1,7 @@
 using System.DirectoryServices.Protocols;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using SealForge.Domain.Entities;
 
 namespace SealForge.Infrastructure.Ldap;
@@ -72,4 +73,127 @@ internal static class LdapError
 
     public static bool IsInvalidCredentials(Exception exception) =>
         exception is LdapException { ErrorCode: 49 };
+
+    /// <summary>
+    /// Administrator-facing explanation of a failed directory call: the result
+    /// code, what it means for this deployment, and the directory's own
+    /// diagnostic line. The bind secret never appears in either.
+    /// </summary>
+    public static string Describe(Exception exception) => exception switch
+    {
+        LdapException ldap => DescribeResult(ldap),
+        AuthenticationException tls => $"TLS negotiation failed: {OneLine(tls.Message)}",
+        SocketException socket => $"The TCP connection failed: {OneLine(socket.Message)}",
+        TimeoutException => "The LDAP server did not respond in time.",
+        DirectoryOperationException operation =>
+            $"The directory operation failed: {OneLine(operation.Message)}",
+        _ => OneLine(exception.Message)
+    };
+
+    /// <summary>
+    /// Result codes an administrator can act on. Anything else falls back to the
+    /// raw code plus the server diagnostic text.
+    /// </summary>
+    private static string? Explain(int errorCode) => errorCode switch
+    {
+        1 => "the server rejected the request (operationsError)",
+        2 => "the request was malformed (protocolError)",
+        8 => "the server requires a secure connection; simple bind over port 389 is refused " +
+             "(strongAuthRequired)",
+        12 => "the server requires a critical extension that was not supplied",
+        32 => "the base DN does not exist (noSuchObject)",
+        34 => "the base DN is not valid LDAP syntax (invalidDNSyntax)",
+        48 => "this account cannot bind with the requested method, for example an expired or " +
+              "blank password (inappropriateAuthentication)",
+        49 => "the bind credentials were rejected (invalidCredentials)",
+        50 => "the bound account is not allowed to perform this search; anonymous search is " +
+              "usually disabled (insufficientAccessRights)",
+        52 => "the server is unavailable",
+        53 => "the server refused to perform the operation (unwillingToPerform)",
+        81 => "the server is busy",
+        85 => "the server timed out",
+        89 => "the server rejected a request parameter",
+        91 => "the server could not be reached (connectError)",
+        _ => null
+    };
+
+    /// <summary>
+    /// Active Directory reports the real cause in the "data XXX" token of the
+    /// server diagnostic text, not in the result code.
+    /// </summary>
+    private static readonly Dictionary<string, string> ActiveDirectorySubCodes =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["525"] = "the account does not exist",
+            ["52e"] = "the password is wrong",
+            ["530"] = "this account is not permitted to sign in at this time",
+            ["531"] = "this account is not permitted to sign in from this workstation",
+            ["532"] = "the password has expired",
+            ["533"] = "the account is disabled",
+            ["701"] = "the account has expired",
+            ["773"] = "the user must change the password before signing in",
+            ["775"] = "the account is locked out"
+        };
+
+    /// <summary>
+    /// Causes that directories state in prose rather than in the result code.
+    /// Only consulted when no Active Directory sub-code matched.
+    /// </summary>
+    private static readonly (string Phrase, string Meaning)[] DiagnosticHints =
+    [
+        ("successful bind must be completed",
+            "The directory refuses anonymous requests; set a bind DN and bind secret."),
+        ("AcceptSecurityContext error",
+            "The bind reached the directory but the credentials were rejected.")
+    ];
+
+    private static string DescribeResult(LdapException exception)
+    {
+        var diagnostic = OneLine(exception.ServerErrorMessage);
+        var explanation = Explain(exception.ErrorCode);
+
+        var message = explanation is null
+            ? $"LDAP result {exception.ErrorCode}"
+            : $"LDAP result {exception.ErrorCode}: {explanation}.";
+
+        var subCodeMatched = false;
+        foreach (var (code, meaning) in ActiveDirectorySubCodes)
+        {
+            if (diagnostic.Contains($"data {code}", StringComparison.OrdinalIgnoreCase))
+            {
+                message += $" Active Directory reports {meaning} (data {code}).";
+                subCodeMatched = true;
+                break;
+            }
+        }
+
+        if (!subCodeMatched)
+        {
+            foreach (var (phrase, meaning) in DiagnosticHints)
+            {
+                if (diagnostic.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+                {
+                    message += $" {meaning}";
+                    break;
+                }
+            }
+        }
+
+        if (diagnostic.Length > 0)
+            message += $" Server said: {diagnostic}";
+
+        return message;
+    }
+
+    private static string OneLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        var single = string.Join(
+            ' ',
+            text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+        return single.Length <= 300 ? single : string.Concat(single.AsSpan(0, 300), "…");
+    }
 }
