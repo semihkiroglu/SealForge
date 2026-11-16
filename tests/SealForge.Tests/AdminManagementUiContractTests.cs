@@ -182,7 +182,7 @@ public sealed class AdminManagementUiContractTests
             .Single(row => row.TextContent.Contains("Release Manager", StringComparison.Ordinal));
         await releaseManagerRow.QuerySelector("[data-testid='users-details']")!
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Clients & Permissions", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Clients &amp; Permissions", cut.Markup));
 
         await cut.FindAll(".mud-tab")
             .Single(tab => tab.TextContent.Contains("Clients & Permissions", StringComparison.Ordinal))
