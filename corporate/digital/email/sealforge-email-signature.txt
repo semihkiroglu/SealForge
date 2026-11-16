@@ -1,6 +1,0 @@
-{{name}}
-{{role}}
-{{contact}}
-
-SealForge — Self-hosted code signing.
-Your keys. Your signature. Your signing workshop.
