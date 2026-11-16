@@ -382,7 +382,16 @@ else
                 </MudTabPanel>
 
                 <MudTabPanel Text="API Access">
-                    <MudText Typo="Typo.h6" GutterBottom="true">Owned API clients</MudText>
+                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
+                        <MudText Typo="Typo.h6">Owned API clients</MudText>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="CreateApiClientForUser"
+                                   data-testid="user-create-api-client">
+                            Create API Client
+                        </MudButton>
+                    </div>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
                         Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
                     </MudText>
@@ -1209,6 +1218,14 @@ else
         _selectedOwnedClientPermissionCounts.TryGetValue(clientId, out var count) && count > 0
             ? count.ToString()
             : "None";
+
+    private void CreateApiClientForUser()
+    {
+        if (_selectedUser is null || _userActionBusy || !_selectedUser.Enabled)
+            return;
+
+        Navigation.NavigateTo($"/admin/api-clients?ownerId={_selectedUser.Id}");
+    }
 
     private void AddSigningPermission()
     {
