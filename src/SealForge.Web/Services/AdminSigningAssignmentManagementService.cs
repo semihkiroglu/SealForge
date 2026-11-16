@@ -38,7 +38,8 @@ public sealed class AdminSigningAssignmentManagementService(
             return SigningAssignmentManagementResult.Failure("Assigned user was not found or is disabled.");
         if (change.ApiClientId.HasValue)
         {
-            var client = await db.ApiClients.AsNoTracking().SingleOrDefaultAsync(c => c.Id == change.ApiClientId && (!change.Enabled || c.Enabled), ct);
+            var client = await db.ApiClients.AsNoTracking().SingleOrDefaultAsync(
+                c => c.Id == change.ApiClientId && c.DeletedAt == null && (!change.Enabled || c.Enabled), ct);
             if (client is null || (change.Enabled && client.IsExpired()))
                 return SigningAssignmentManagementResult.Failure("Assigned client was not found, is disabled or has expired.");
         }

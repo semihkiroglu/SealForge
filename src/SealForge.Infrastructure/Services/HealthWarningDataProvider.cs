@@ -40,7 +40,7 @@ public sealed class HealthWarningDataProvider : IHealthWarningDataProvider
         try
         {
             return await _db.ApiClients
-                .AnyAsync(c => string.IsNullOrWhiteSpace(c.IpAllowlist), cancellationToken);
+                .AnyAsync(c => c.DeletedAt == null && string.IsNullOrWhiteSpace(c.IpAllowlist), cancellationToken);
         }
         catch
         {

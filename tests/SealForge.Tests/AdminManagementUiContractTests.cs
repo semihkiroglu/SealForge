@@ -133,8 +133,12 @@ public sealed class AdminManagementUiContractTests
 
         await cut.Find("[data-testid='api-client-details']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Add Permission", cut.Find("[data-testid='api-client-grant-permission']").TextContent));
-        Assert.Contains("Signing permissions", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains("Client Info", cut.Markup));
+        await cut.FindAll(".mud-tab")
+            .Single(tab => tab.TextContent.Contains("Permissions", StringComparison.Ordinal))
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Add Permission", cut.Markup));
+        Assert.Contains("Signing permissions for this client", cut.Markup);
         Assert.Contains("Windows signing", cut.Markup);
 
         var navigation = context.Services.GetRequiredService<NavigationManager>();
@@ -196,6 +200,44 @@ public sealed class AdminManagementUiContractTests
         await cut.Find("[data-testid='user-create-client']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Contains($"ownerId={user.Id}", navigation.Uri);
+    }
+
+    [Fact]
+    public async Task ApiClientsPage_DetailsTabs_ExposeRuntimeSettingsAndDeleteConfirmation()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        var client = new ApiClient("CI Pipeline", "sf_ci_prefix", "hash", "submit");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Add(client);
+            db.SaveChanges();
+        }
+
+        RegisterApiClientPageServices(context, new UiAuditService());
+        var cut = context.Render<ApiClientsPage>();
+        await cut.Find("[data-testid='api-client-details']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("Client Info", cut.Markup));
+        Assert.Contains("Permissions", cut.Markup);
+        Assert.Contains("Settings", cut.Markup);
+
+        await cut.FindAll(".mud-tab")
+            .Single(tab => tab.TextContent.Contains("Settings", StringComparison.Ordinal))
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Runtime access", cut.Markup));
+        Assert.Contains("Save Settings", cut.Markup);
+        Assert.Single(cut.FindAll("[data-testid='api-client-edit-scopes']"));
+        Assert.Single(cut.FindAll("[data-testid='api-client-edit-ip-allowlist']"));
+
+        await cut.Find("[data-testid='api-client-delete']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-client-delete-confirm']")));
+        await cut.Find("[data-testid='api-client-delete-cancel']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-client-delete']")));
     }
 
     [Fact]
