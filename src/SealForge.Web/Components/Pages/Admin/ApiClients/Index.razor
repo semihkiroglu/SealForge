@@ -25,7 +25,7 @@
                    data-testid="api-clients-filter-toggle">
             @GetFilterButtonText()
         </MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog"
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="@(() => OpenCreateDialog())"
                    data-testid="api-clients-create-open">
             Create
         </MudButton>
@@ -424,9 +424,17 @@ else
         enabledFilter = ClientEnabledFilter.All;
     }
 
+    [SupplyParameterFromQuery(Name = "ownerId")]
+    public string? OwnerIdQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
+        if (Guid.TryParse(OwnerIdQuery, out var ownerId) &&
+            availableOwners.Any(owner => owner.Id == ownerId))
+        {
+            OpenCreateDialog(ownerId.ToString());
+        }
     }
 
     private async Task LoadData()
@@ -524,14 +532,14 @@ else
 
     // ── Create ──────────────────────────────────────────────────
 
-    private void OpenCreateDialog()
+    private void OpenCreateDialog(string? ownerId = null)
     {
         if (isCreating || showKeyDialog)
             return;
 
         StatusMessage = null;
         createName = string.Empty;
-        createOwnerId = string.Empty;
+        createOwnerId = ownerId ?? string.Empty;
         createScopes = new HashSet<ApiScope>();
         createIpAllowlist = string.Empty;
         createExpiry = null;

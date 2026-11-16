@@ -191,6 +191,39 @@ public sealed class AdminManagementUiContractTests
         cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
         Assert.Contains("Windows signing", cut.Markup);
         Assert.Contains("Owned API clients", cut.Markup);
+
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        await cut.Find("[data-testid='user-create-api-client']")
+            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        Assert.Contains($"ownerId={user.Id}", navigation.Uri);
+    }
+
+    [Fact]
+    public async Task ApiClientsPage_PrefillsOwnerFromQuery()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+
+        var owner = new User("Release Manager");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Add(owner);
+            db.SaveChanges();
+        }
+
+        RegisterApiClientPageServices(context, new UiAuditService());
+
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(navigation.GetUriWithQueryParameter("ownerId", owner.Id.ToString()));
+        var cut = context.Render<ApiClientsPage>();
+
+        cut.WaitForAssertion(() => Assert.Contains("Create API Client", cut.Markup));
+        var ownerSelect = cut.FindComponents<MudSelect<string>>()
+            .Single(select => select.Instance.Label == "Owner");
+#pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
+        Assert.Equal(owner.Id.ToString(), ownerSelect.Instance.Value);
+#pragma warning restore MUD0012
     }
 
     [Fact]
