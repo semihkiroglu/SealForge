@@ -190,7 +190,7 @@ public sealed class AdminManagementUiContractTests
 
         cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
         Assert.Contains("Windows signing", cut.Markup);
-        Assert.Contains("Owned API clients", cut.Markup);
+        Assert.Contains("Owned clients", cut.Markup);
 
         var navigation = context.Services.GetRequiredService<NavigationManager>();
         await cut.Find("[data-testid='user-create-api-client']")
@@ -218,7 +218,7 @@ public sealed class AdminManagementUiContractTests
         navigation.NavigateTo(navigation.GetUriWithQueryParameter("ownerId", owner.Id.ToString()));
         var cut = context.Render<ApiClientsPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("Create API Client", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Create Client", cut.Markup));
         var ownerSelect = cut.FindComponents<MudSelect<string>>()
             .Single(select => select.Instance.Label == "Owner");
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
