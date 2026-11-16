@@ -4,13 +4,13 @@
 
 There is no backward compatibility with the single-certificate model. The new version does not create permissions from old thumbprint selection or infer authority from similar token labels/slots. PIN/private-key data is not migrated. Do not connect the old database and expect automatic success.
 
-The `CertificateSigningPermissions` migration raises **`SEALFORGE_UPGRADE_REQUIRED` before DDL starts** if any of these conditions holds:
+The migration performs no compatibility checks and no conversions:
 
-- An old signing assignment exists.
-- Runtime configuration contains old global token/certificate selection keys (`token.selected_*`, `token.source_lib`, `token.registered_*`, `token.certificate_inventory`), old module-list keys (`PKCS11_EXTRA_LIBS` variants), or other legacy-named setting keys.
-- The old job queue contains Created, Queued, Processing, BlockedByTokenState, or AwaitingAdminApproval jobs: pending work without a permission binding.
+- Old runtime configuration aliases (`token.selected_*`, `token.source_lib`, `token.registered_*`, `token.certificate_inventory`, `PKCS11_EXTRA_LIBS` variants, old session/retention key names) are never read; they are inert rows.
+- A database that still contains old signing assignments cannot satisfy the required `TokenCertificateId`/`Revision` columns, so PostgreSQL aborts the migration and the transaction rolls back: assignments, inventory, and job history are unchanged.
+- Jobs from the old queue have no permission binding, so they stay unauthorized at submission and at private-key access and are never signed with a fictional permission. Terminal historical jobs are preserved as history.
 
-PostgreSQL rolls back the migration transaction; assignments, inventory, and job history are not silently deleted. The application does not start with incompatible state. Downgrade is unsupported: `Down` raises an explicit error rather than dropping permissions, ownership, or inventory.
+Downgrade is unsupported: `Down` raises an explicit error rather than dropping permissions, ownership, or inventory.
 
 ## Recommended path: archive the old installation and create a new database
 
@@ -22,15 +22,15 @@ PostgreSQL rolls back the migration transaction; assignments, inventory, and job
 6. Select the physical identity in Admin → Tokens → Add Token. Tokens requiring a PIN or exposing no public certificates remain selectable. Provision the browser-encrypted PIN first, then use Verify & Save to record the Worker's complete authenticated inventory. There is no default certificate. In Admin → Signing Permissions, explicitly select a certificate from the dropdown for each principal and grant authority.
 7. Test explicit permission selection in Web/API. Verify that an API Client can query/download only its own jobs and revoked queued work is not signed. Run physical SafeNet E2E separately.
 
-Restoring the old database into the new installation is not a reset: old signing state triggers the migration guard again. Keep the old version/backup accessible as a separate archive.
+Restoring the old database into the new installation is not a reset: old signing assignments still block the migration. Keep the old version/backup accessible as a separate archive.
 
 ## When is an in-place upgrade possible?
 
-Only installations with no old assignments/global token aliases and no pending signing jobs pass migration directly. Users, canonical Settings values, audit, and completed job history are retained; new inventory/permission tables and two runtime settings are added.
+Only installations with no old signing assignments pass migration directly. Users, canonical Settings values, audit, and completed job history are retained; new inventory/permission tables and two runtime settings are added.
 
 Old API jobs did not record API Client ownership, so ownership is not guessed: these jobs cannot be queried/downloaded through the new API and remain in the admin archive. Existing UserId ownership on historical interactive jobs is retained. Historical jobs are not re-signed using newly granted permissions.
 
-No automatic conversion or delete/trim script is provided for databases containing old state. Removing that state in place requires a separate backup/retention plan and explicit operator authorization to delete data; archive + new DB is the safest option.
+No automatic conversion or delete/trim script is provided for databases containing old assignments. Removing that state in place requires a separate backup/retention plan and explicit operator authorization to delete data; archive + new DB is the safest option.
 
 ## Rollback
 

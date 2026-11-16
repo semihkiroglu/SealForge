@@ -30,6 +30,6 @@ V1 supports one **enabled physical token**, multiple certificates, and multiple 
 
 ## Compatibility and acceptance
 
-There is no backward compatibility. Old global selection/runtime aliases are not read or automatically converted to authority. Incompatible signing state causes an explicit pre-DDL migration error. Follow the [safe upgrade and archive/reset procedure](signing-permissions-upgrade.md); silent data loss and destructive downgrade are not allowed.
+There is no backward compatibility. Old global selection/runtime aliases are not read or automatically converted to authority. A database with old signing assignments cannot satisfy the new required columns, so PostgreSQL aborts the migration and the transaction rolls back unchanged. Follow the [safe upgrade and archive/reset procedure](signing-permissions-upgrade.md); silent data loss and destructive downgrade are not allowed.
 
 Unit, integration, security/regression, and real SoftHSM/Jsign tests do not replace physical SafeNet verification. Report build/test results and physical test status separately. Commits use `[skip ci]` when instructed; never claim CI success when no run was triggered.

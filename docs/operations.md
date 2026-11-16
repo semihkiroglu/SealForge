@@ -14,7 +14,7 @@ Healthy status does not grant a signing permission or prove physical-token E2E s
 
 ## Startup
 
-1. Verify PostgreSQL and migrations. On `SEALFORGE_UPGRADE_REQUIRED`, do not delete data; follow the [upgrade procedure](signing-permissions-upgrade.md).
+1. Verify PostgreSQL and migrations. If a migration fails on an old signing schema, do not delete data; follow the [upgrade procedure](signing-permissions-upgrade.md).
 2. `sealforge-secret-init` provisions the internal authentication secret. The Worker exposes no public port; every path except exact `/health` requires the shared secret.
 3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules` and `signing.timestamp_url` in Admin → Settings → Signing. OpenSC is the discovery default, not a signing target.
 4. Select the physical identity in Admin → Tokens → Add Token. A token that requires a PIN or exposes no public certificates remains selectable. Provision the browser-encrypted PIN first; Verify & Save then records the complete authenticated inventory.
@@ -65,7 +65,7 @@ docker compose logs --follow sealforge-web
 
 ## Backup, retention, and updates
 
-Back up the database regularly through Admin → Backup & Restore or `pg_dump`; verify restoration into a separate temporary database. DB backups exclude artifact/secret volumes; protect protector, DataProtection, and any required Worker key/blob backups separately. Restoring an incompatible old database does not bypass the migration guard. `down -v` on live volumes is not a maintenance shortcut.
+Back up the database regularly through Admin → Backup & Restore or `pg_dump`; verify restoration into a separate temporary database. DB backups exclude artifact/secret volumes; protect protector, DataProtection, and any required Worker key/blob backups separately. Restoring an old database into a new installation does not make its old signing state usable. `down -v` on live volumes is not a maintenance shortcut.
 
 Manage retention/session thresholds in Admin → Settings. Debug retention stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).
 

@@ -106,36 +106,14 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LegacySelection_AbortsMigrationBeforeDdlOrConfigurationMutation()
-    {
-        await using var db = Context();
-        var migrations = db.Database.GetMigrations().ToArray();
-        var guardIndex = Array.FindIndex(migrations, migration =>
-            migration.EndsWith("_CertificateSigningPermissions", StringComparison.Ordinal));
-        var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[guardIndex - 1]);
-        await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO runtime_configuration ("Id", "Key", "Value", "Description", "IsRuntimeModifiable", "CreatedAt", "UpdatedAt")
-            VALUES (gen_random_uuid(), 'token.selected_slot', '7', 'Legacy operator state', true, now(), now());
-            """);
-        var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync());
-        Assert.Contains("SEALFORGE_UPGRADE_REQUIRED", error.MessageText);
-        Assert.Equal("7", await db.Database.SqlQueryRaw<string>(
-            "SELECT \"Value\" FROM runtime_configuration WHERE \"Key\" = 'token.selected_slot'").SingleAsync());
-        Assert.False(await db.Database.SqlQueryRaw<bool>(
-            "SELECT to_regclass('public.registered_tokens') IS NOT NULL AS \"Value\"").SingleAsync());
-        Assert.DoesNotContain(migrations[guardIndex], await db.Database.GetAppliedMigrationsAsync());
-    }
-
-    [Fact]
     public async Task TerminalLegacyJob_IsPreservedWithoutInventingCertificateAuthority()
     {
         await using var db = Context();
         var migrations = db.Database.GetMigrations().ToArray();
-        var guardIndex = Array.FindIndex(migrations, migration =>
+        var certificateMigrationIndex = Array.FindIndex(migrations, migration =>
             migration.EndsWith("_CertificateSigningPermissions", StringComparison.Ordinal));
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync(migrations[guardIndex - 1]);
+        await migrator.MigrateAsync(migrations[certificateMigrationIndex - 1]);
         var id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "AttemptCount")

@@ -60,6 +60,6 @@ The Worker's DB role reads only the required metadata; it cannot modify job owne
 
 ## Upgrade and verification
 
-The old token/certificate selection model is not supported. Incompatible assignment/runtime selections or pending unbound jobs stop the migration before DDL; terminal historical jobs are preserved and are not assigned fictional permissions. The backup and explicit upgrade/reset procedure is [here](signing-permissions-upgrade.md).
+The old token/certificate selection model is not supported. Old selections and runtime aliases are never converted into authority: unbound old jobs stay unauthorized, and a database with old signing assignments rolls the whole migration back unchanged. Terminal historical jobs are preserved and are not assigned fictional permissions. The backup and explicit upgrade/reset procedure is [here](signing-permissions-upgrade.md).
 
 Details: [permissions design](signing-permissions-design.md), [security model](security-model.md), [deployment](deployment-docker-compose.md), [tests](testing.md). SoftHSM simulation is not physical SafeNet E2E evidence.

@@ -506,11 +506,6 @@ if (!app.Environment.IsEnvironment("IntegrationTest"))
             await DbRoleBootstrapper.EnsureWorkerRoleAsync(db, workerDbPassword);
             app.Logger.LogInformation("Database migrations applied, local authentication realm verified, worker role ensured");
         }
-        catch (PostgresException ex) when (ex.MessageText.StartsWith("SEALFORGE_UPGRADE_REQUIRED:", StringComparison.Ordinal))
-        {
-            app.Logger.LogCritical("Database upgrade requires operator action. Follow docs/signing-permissions-upgrade.md; existing data was not changed.");
-            throw;
-        }
         catch (Exception ex)
         {
             app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
