@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor.Services;
 using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
@@ -25,6 +27,27 @@ internal static class UiRenderTestHelpers
         context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         return context;
+    }
+
+    /// <summary>
+    /// Registers the cached health snapshot the Dashboard reads. An empty health
+    /// check registry produces a Healthy report without touching a database,
+    /// a worker, or the network.
+    /// </summary>
+    public static HealthSnapshotService AddHealthSnapshot(BunitContext context)
+    {
+        // bUnit forbids adding to its provider once anything was resolved from it,
+        // so the health-check service is built in a throwaway container.
+        var probeServices = new ServiceCollection();
+        probeServices.AddLogging();
+        probeServices.AddHealthChecks();
+        var probe = probeServices.BuildServiceProvider();
+        var snapshot = new HealthSnapshotService(
+            probe.GetRequiredService<HealthCheckService>(),
+            NullLogger<HealthSnapshotService>.Instance);
+        snapshot.RefreshNowAsync(CancellationToken.None).GetAwaiter().GetResult();
+        context.Services.AddSingleton(snapshot);
+        return snapshot;
     }
 
     public static DbContextOptions<SealForgeDbContext> AddDatabase(BunitContext context)

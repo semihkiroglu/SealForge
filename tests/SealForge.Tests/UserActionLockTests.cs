@@ -111,17 +111,16 @@ public sealed class UserActionLockTests
     }
 
     [Fact]
-    public async Task GenerateResetCode_FailureReleasesWithoutOpeningDialog()
+    public async Task GenerateResetCode_IsNotOfferedForDirectoryBackedRealm()
     {
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
 
-        await page.Button("Generate Reset Code").ClickAsync(new MouseEventArgs());
-
-        page.Cut.WaitForAssertion(() =>
-            Assert.Contains("Failed to generate reset code", page.Cut.Markup));
-        Assert.DoesNotContain("Password Reset Code Generated", page.Cut.Markup);
-        Assert.False(page.Button("Generate Reset Code").HasAttribute("disabled"));
-        Assert.False(page.CloseButton.HasAttribute("disabled"));
+        // A directory-backed identity cannot be reset here, so the control is not
+        // rendered at all — the panel explains who owns the password instead.
+        Assert.DoesNotContain(
+            page.Cut.FindAll("button"),
+            button => button.TextContent.Trim() == "Generate Reset Code");
+        Assert.Contains("Managed by the directory for this realm.", page.Cut.Markup);
     }
 
     [Fact]
@@ -675,7 +674,7 @@ public sealed class UserActionLockTests
                 .Where(button => button.TextContent.Trim() == "Details")
                 .ToList();
             await details[^1].ClickAsync(new MouseEventArgs());
-            Cut.WaitForAssertion(() => Assert.Contains("User Actions", Cut.Markup));
+            Cut.WaitForAssertion(() => Assert.Contains("User Info", Cut.Markup));
         }
     }
 

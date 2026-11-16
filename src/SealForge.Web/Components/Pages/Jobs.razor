@@ -10,6 +10,7 @@
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @using System.Security.Claims
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @implements IAsyncDisposable
@@ -89,7 +90,7 @@ else
             <MudTd DataLabel="Job ID"><span class="font-monospace sf-job-id">@job.Id</span></MudTd>
             <MudTd DataLabel="File Name"><span class="sf-job-file">@job.FileName</span></MudTd>
             <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
-            <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@job.Status</MudChip></MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@job.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
@@ -231,7 +232,7 @@ else
                 <MudItem xs="12" sm="6">
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
                     <MudChip T="string" Color="@GetStatusColor(_jobStatus.Status)" Size="Size.Small">
-                        @_jobStatus.Status
+                        @SigningJobStatusText.Of(_jobStatus.Status)
                     </MudChip>
                 </MudItem>
                 @if (_jobStatus.CompletedAt is not null)
@@ -259,33 +260,10 @@ else
     </MudOverlay>
 }
 
-<MudAlert Severity="Severity.Info" Class="mb-6">
-    Interactive signing requests use your authenticated session. For automation, use the
-    <code>POST /api/v1/signing-jobs</code> endpoint with an API key.
+<MudAlert Severity="Severity.Info" Class="mb-6" Dense="true">
+    Interactive signing requests use your authenticated session. Signing automation is documented in the
+    <MudLink Href="/api-docs" Underline="Underline.None">API Docs</MudLink>.
 </MudAlert>
-
-<MudText Typo="Typo.h5" GutterBottom="true">How to Submit a Signing Request via API</MudText>
-<MudList T="string">
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">1. Obtain an API client key from an administrator.</MudListItem>
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">2. Include the <code>Authorization: Bearer &lt;your-api-key&gt;</code> header in your request.</MudListItem>
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">3. POST the artifact file to <code>/api/v1/signing-jobs</code> with an explicit <code>assignmentId</code> from <code>GET /api/v1/signing-permissions</code>.</MudListItem>
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">4. Poll <code>GET /api/v1/signing-jobs/{jobId}</code> for status.</MudListItem>
-    <MudListItem T="string" Icon="@Icons.Material.Filled.Numbers">5. Download the signed artifact when status is <code>ReadyForDownload</code>.</MudListItem>
-</MudList>
-
-<MudText Typo="Typo.body1" Class="mt-4">
-    For more details, see the <MudLink Href="/api-docs" Underline="Underline.None">API Docs</MudLink>.
-</MudText>
-
-<AuthorizeView Policy="@AuthConstants.InteractiveAdminPolicy">
-    <Authorized>
-        <div class="mt-6">
-            <MudButton Href="/admin/api-clients" Variant="Variant.Outlined" Color="Color.Primary">
-                Manage API Clients
-            </MudButton>
-        </div>
-    </Authorized>
-</AuthorizeView>
 
 @code {
     private const long StorageOverheadBytes = 64L * 1024 * 1024;

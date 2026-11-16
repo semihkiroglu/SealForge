@@ -214,7 +214,7 @@ public class BrandingUiContractTests
             b.CloseComponent();
         }));
 
-        cut.WaitForAssertion(() => Assert.Contains("Sign in to your account", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-login-card")));
 
         Assert.Single(cut.FindAll(".sf-brand-logo"));
         Assert.Empty(cut.FindAll(".sf-login-card .sf-brand-logo"));

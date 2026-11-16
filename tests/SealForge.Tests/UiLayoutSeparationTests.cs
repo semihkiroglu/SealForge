@@ -294,11 +294,7 @@ public class UiLayoutSeparationTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context);
         UiRenderTestHelpers.AddDatabase(context);
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(new HttpClient(
-            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
-        {
-            BaseAddress = new Uri("http://localhost/")
-        })));
+        UiRenderTestHelpers.AddHealthSnapshot(context);
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
 
         var cut = context.Render<DashboardPage>();
@@ -312,11 +308,7 @@ public class UiLayoutSeparationTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(new HttpClient(
-            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
-        {
-            BaseAddress = new Uri("http://localhost/")
-        })));
+        UiRenderTestHelpers.AddHealthSnapshot(context);
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
 
         var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -450,24 +442,19 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public async Task SignPage_AdminApiClientLinkGuarded()
+    public async Task SignPage_PointsAutomationToTheApiDocsInsteadOfClientAdministration()
     {
+        // API guidance lives in the API Docs page; the signing page keeps one line
+        // pointing there for every role, and no client-management shortcut.
         await using var userContext = CreateSignRenderContext(isAdmin: false);
         var userCut = userContext.Render<SignPage>();
+        Assert.Contains("/api-docs", userCut.Markup);
         Assert.DoesNotContain("/admin/api-clients", userCut.Markup);
 
         await using var adminContext = CreateSignRenderContext(isAdmin: true);
         var adminCut = adminContext.Render<SignPage>();
-        Assert.Contains("/admin/api-clients", adminCut.Markup);
-    }
-
-    [Fact]
-    public async Task SignPage_UsesJobIdNotExternalJobId()
-    {
-        await using var context = CreateSignRenderContext(isAdmin: false);
-        var cut = context.Render<SignPage>();
-        Assert.Contains("jobId", cut.Markup);
-        Assert.DoesNotContain("externalJobId", cut.Markup);
+        Assert.Contains("/api-docs", adminCut.Markup);
+        Assert.DoesNotContain("/admin/api-clients", adminCut.Markup);
     }
 
     // ── Requests page ───────────────────────────────────────

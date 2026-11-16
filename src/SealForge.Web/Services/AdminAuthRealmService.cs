@@ -234,6 +234,72 @@ public sealed class AdminAuthRealmService
         }
     }
 
+    /// <summary>
+    /// Enables or disables an LDAP realm, or shows/hides it on the login screen.
+    /// Same high-risk contract as creation: fresh MFA is re-checked here, the
+    /// built-in local realm is refused, and the change is audited.
+    /// </summary>
+    public async Task<LdapRealmCreationResult> SetRealmStateAsync(
+        Guid realmId,
+        bool enabled,
+        bool loginEnabled,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            AuditCategory,
+            requireAdmin: true,
+            requireMfaFresh: true,
+            cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return LdapRealmCreationResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
+        var authorization = await _authorizationService.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh)
+            return LdapRealmCreationResult.Failure(AuthorizationError);
+
+        var realm = await _db.AuthRealms.SingleOrDefaultAsync(r => r.Id == realmId, cancellationToken);
+        if (realm is null)
+            return LdapRealmCreationResult.Failure("The authentication realm no longer exists.");
+
+        if (realm.IsLocal)
+            return LdapRealmCreationResult.Failure(
+                "The built-in local realm must stay enabled and visible on the login screen.");
+
+        var previousEnabled = realm.Enabled;
+        var previousLoginEnabled = realm.LoginEnabled;
+
+        try
+        {
+            realm.SetEnabled(enabled);
+            realm.SetLoginEnabled(loginEnabled);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            realm.SetEnabled(previousEnabled);
+            realm.SetLoginEnabled(previousLoginEnabled);
+            return LdapRealmCreationResult.Failure(SaveError);
+        }
+
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            AuditCategory,
+            AuditEventTypes.AuthRealmStateChanged,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: Guid.TryParse(authorization.AdminUserId, out var adminUserId) ? adminUserId : null,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["RealmId"] = realm.Id,
+                ["RealmName"] = realm.Name,
+                ["PreviousEnabled"] = previousEnabled,
+                ["Enabled"] = realm.Enabled,
+                ["PreviousLoginEnabled"] = previousLoginEnabled,
+                ["LoginEnabled"] = realm.LoginEnabled
+            }), cancellationToken);
+
+        return LdapRealmCreationResult.Success(realm);
+    }
+
     private static PostgresException? FindPostgresException(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)

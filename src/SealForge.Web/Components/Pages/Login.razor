@@ -7,6 +7,7 @@
 @using SealForge.Web.Services
 @using SealForge.Web.Auth
 @using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.JSInterop
 @using Npgsql
 @attribute [AllowAnonymous]
 @inject InteractiveLoginService LoginService
@@ -16,16 +17,6 @@
 @inject IJSRuntime Js
 
 <MudPaper Class="pa-8 sf-login-card sf-page-card sf-page-card--sm" Elevation="3">
-    <div class="d-flex flex-column align-center mb-6">
-        <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
-            Sign in to your account
-        </MudText>
-    </div>
-
-    <MudText Typo="Typo.caption" Align="Align.Center" Class="d-block mb-4 mud-text-secondary">
-        Step @((int)CurrentStep) of 2
-    </MudText>
-
     @if (!string.IsNullOrEmpty(ErrorMessage) && !DatabaseUnavailable)
     {
         <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
@@ -62,6 +53,7 @@
         else if (CurrentStep == LoginStep.Credentials)
         {
             <MudSelect T="Guid" @bind-Value="SelectedRealmId" Label="Authentication realm"
+                       @bind-Value:after="PersistRealmSelectionAsync"
                        Variant="Variant.Outlined" Margin="Margin.Dense" Required="true"
                        Class="mb-4" Disabled="@IsLoggingIn"
                        AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
@@ -169,6 +161,7 @@
     private LoginStep _lastStep;
     private bool _lastRecovery;
     private bool _usernameFocused;
+    private bool _realmRestored;
 
     private string SelectedRealmDisplayName =>
         LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.DisplayName
@@ -184,6 +177,11 @@
         // Do not autofocus when the database-unavailable state is active.
         if (DatabaseUnavailable)
             return;
+
+        // The browser remembers the last realm used on this device. Reading it
+        // needs an interactive circuit, so it is restored on the first render
+        // rather than during prerendering.
+        await RestoreStoredRealmAsync();
 
         // Focus the username field when the credentials step first becomes visible
         // (also after returning from the MFA step), and the TOTP field whenever the
@@ -202,6 +200,52 @@
 
         _lastStep = CurrentStep;
         _lastRecovery = _showRecovery;
+    }
+
+    private async Task RestoreStoredRealmAsync()
+    {
+        if (_realmRestored || LoginRealms.Count == 0)
+            return;
+
+        _realmRestored = true;
+        try
+        {
+            var stored = await Js.InvokeAsync<string?>("sealForge.getStoredRealm");
+            if (Guid.TryParse(stored, out var realmId) &&
+                LoginRealms.Any(realm => realm.Id == realmId) &&
+                realmId != SelectedRealmId)
+            {
+                SelectedRealmId = realmId;
+                StateHasChanged();
+            }
+        }
+        catch (JSException)
+        {
+            // Storage is a convenience; a blocked store keeps the first realm.
+        }
+        catch (InvalidOperationException)
+        {
+            // Interop unavailable during prerendering.
+        }
+    }
+
+    private async Task PersistRealmSelectionAsync()
+    {
+        if (SelectedRealmId == Guid.Empty)
+            return;
+
+        try
+        {
+            await Js.InvokeVoidAsync("sealForge.setStoredRealm", SelectedRealmId.ToString());
+        }
+        catch (JSException)
+        {
+            // Storage is a convenience; the login itself must not fail here.
+        }
+        catch (InvalidOperationException)
+        {
+            // Interop unavailable during prerendering.
+        }
     }
 
     protected override async Task OnInitializedAsync()

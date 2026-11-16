@@ -182,7 +182,7 @@ public sealed class CoreSigningUiConsistencyTests
             cut.FindComponents<MudSelectItem<Guid?>>().Select(option => option.Instance.Value));
 
         // API instructions remain available alongside the real owner-scoped job listing.
-        Assert.Contains("How to Submit a Signing Request via API", cut.Markup);
+        Assert.Contains("href=\"/api-docs\"", cut.Markup);
         Assert.Empty(cut.FindAll("[data-testid='sign-filter-toggle']"));
         Assert.Empty(cut.FindAll("[data-testid='signing-result-summary']"));
 

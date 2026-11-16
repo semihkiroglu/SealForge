@@ -112,8 +112,22 @@ else
                             @(realm.IsLdap ? "LDAP" : "Local")
                         </MudChip>
                     </MudTd>
-                    <MudTd DataLabel="Enabled">@(realm.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Login">@(realm.LoginEnabled ? "Shown" : "Hidden")</MudTd>
+                    <MudTd DataLabel="Enabled">
+                        <MudTooltip Text="Disabled realms cannot sign anyone in. The local realm cannot be disabled." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudSwitch T="bool" Value="@realm.Enabled" Color="Color.Primary"
+                                       Disabled="@(_realmStateBusy || realm.IsLocal)"
+                                       ValueChanged="@(value => SetRealmStateAsync(realm, value, realm.LoginEnabled))"
+                                       data-testid="ldap-realm-enabled-switch" />
+                        </MudTooltip>
+                    </MudTd>
+                    <MudTd DataLabel="Login">
+                        <MudTooltip Text="Controls whether the realm appears in the login realm list. The local realm is always listed." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudSwitch T="bool" Value="@realm.LoginEnabled" Color="Color.Primary"
+                                       Disabled="@(_realmStateBusy || realm.IsLocal)"
+                                       ValueChanged="@(value => SetRealmStateAsync(realm, realm.Enabled, value))"
+                                       data-testid="ldap-realm-login-switch" />
+                        </MudTooltip>
+                    </MudTd>
                     <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
                     <MudTd DataLabel="Base DN">@(realm.LdapBaseDn ?? "—")</MudTd>
                     <MudTd DataLabel="Actions">
@@ -155,10 +169,13 @@ else
             <MudForm>
                 <MudGrid Spacing="2">
                     <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createName" Label="Name"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      HelperText="Unique identifier, for example corp-eu."
-                                      Error="@(_nameError is not null)" ErrorText="@_nameError" />
+                        <MudTooltip Text="Unique identifier, for example corp-eu." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudTextField @bind-Value="_createName" Label="Name"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
+                                          AdornmentAriaLabel="Name help"
+                                          Error="@(_nameError is not null)" ErrorText="@_nameError" />
+                        </MudTooltip>
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
@@ -166,28 +183,43 @@ else
                                       Error="@(_displayNameError is not null)" ErrorText="@_displayNameError" />
                     </MudItem>
                     <MudItem xs="12" md="8">
-                        <MudTextField @bind-Value="_createServer" Label="LDAP Server"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Placeholder="ldap.example.com"
-                                      Error="@(_serverError is not null)" ErrorText="@_serverError" />
+                        <MudTooltip Text="Host name or IP only — no ldap:// prefix and no port." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudTextField @bind-Value="_createServer" Label="LDAP Server"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Placeholder="ldap.example.com"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
+                                          AdornmentAriaLabel="LDAP server help"
+                                          Error="@(_serverError is not null)" ErrorText="@_serverError" />
+                        </MudTooltip>
                     </MudItem>
                     <MudItem xs="12" md="4">
-                        <MudTextField @bind-Value="_createPort" Label="Port"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      InputType="InputType.Number"
-                                      Error="@(_portError is not null)" ErrorText="@_portError" />
+                        <MudTooltip Text="389 for plain LDAP. TLS is used only on port 636." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudTextField @bind-Value="_createPort" Label="Port"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Number"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
+                                          AdornmentAriaLabel="Port help"
+                                          Error="@(_portError is not null)" ErrorText="@_portError" />
+                        </MudTooltip>
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createBaseDn" Label="Base DN"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Placeholder="DC=example,DC=com"
-                                      Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
+                        <MudTooltip Text="Search root, for example DC=example,DC=com." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudTextField @bind-Value="_createBaseDn" Label="Base DN"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Placeholder="DC=example,DC=com"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
+                                          AdornmentAriaLabel="Base DN help"
+                                          Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
+                        </MudTooltip>
                     </MudItem>
                     <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createBindDn" Label="Bind DN or account name"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      HelperText="Accepts a distinguished name, a UPN, or a bare account name, which is expanded to account@domain from the base DN. Optional for anonymous bind."
-                                      Error="@(_bindDnError is not null)" ErrorText="@(_bindDnError)" />
+                        <MudTooltip Text="A bare account name is expanded to account@domain from the base DN. A full DN also works. Leave empty only when the directory allows anonymous search." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudTextField @bind-Value="_createBindDn" Label="Bind DN or account name"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
+                                          AdornmentAriaLabel="Bind identity help"
+                                          Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
+                        </MudTooltip>
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createBindSecret" Label="Bind Secret"
@@ -198,10 +230,14 @@ else
                                       Error="@(_bindSecretError is not null)" ErrorText="@_bindSecretError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createFilter" Label="Search Filter"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      HelperText="Use {0} for the username."
-                                      Error="@(_filterError is not null)" ErrorText="@_filterError" />
+                        <MudTooltip Text="Use {0} for the username. OpenLDAP: (uid={0}) · Active Directory: (sAMAccountName={0}) · eDirectory: (cn={0})" Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
+                            <MudTextField @bind-Value="_createFilter" Label="Search Filter"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Placeholder="(sAMAccountName={0})"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
+                                          AdornmentAriaLabel="Search filter help"
+                                          Error="@(_filterError is not null)" ErrorText="@_filterError" />
+                        </MudTooltip>
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudSwitch @bind-Value="_createEnabled" Color="Color.Primary" Disabled="@_createBusy">
@@ -224,13 +260,15 @@ else
                 </MudAlert>
             }
 
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            <div class="mt-4 d-flex align-center" style="gap: 8px;">
+                @* Secondary action sits on the left; the dialog's decisions stay on the right. *@
                 <MudButton Variant="Variant.Outlined" Color="Color.Default"
                            Disabled="@(_createBusy || _testBusy)"
                            OnClick="@TestConnectionAsync"
                            data-testid="ldap-realm-test">
-                    @(_testBusy ? "Testing…" : "Test connection")
+                    @(_testBusy ? "Testing…" : "Test")
                 </MudButton>
+                <div style="flex: 1"></div>
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_createBusy"
                            OnClick="@CloseCreateDialog">
@@ -348,6 +386,7 @@ else
     private bool _createLoginEnabled = true;
     private bool _testBusy;
     private bool _testSucceeded;
+    private bool _realmStateBusy;
     private string? _testMessage;
     private string? _createError;
     private string? _nameError;
@@ -616,7 +655,10 @@ else
         finally
         {
             if (!_showMfaReVerification)
+            {
                 _createBusy = false;
+                _realmStateBusy = false;
+            }
         }
     }
 
@@ -628,7 +670,69 @@ else
         _pendingCreateAction = null;
         _mfaActionDescription = "creating this LDAP realm";
         _createBusy = false;
-        return Task.CompletedTask;
+        _realmStateBusy = false;
+
+        // A cancelled re-verification must leave the table on stored state.
+        return LoadRealmsAsync();
+    }
+
+    /// <summary>
+    /// Persists a realm's availability from the table toggles. Toggling is a
+    /// high-risk action, so a stale MFA window routes through re-verification.
+    /// </summary>
+    private async Task SetRealmStateAsync(AuthRealm realm, bool enabled, bool loginEnabled)
+    {
+        if (_realmStateBusy || _createBusy)
+            return;
+
+        _realmStateBusy = true;
+        StatusMessage = null;
+
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                StatusMessage = "Current administrator authentication is no longer valid.";
+                StatusMessageIsError = true;
+                await LoadRealmsAsync();
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingCreateAction = () => ApplyRealmStateAsync(realm.Id, enabled, loginEnabled);
+                _mfaActionDescription = "changing this realm's availability";
+                _showMfaReVerification = true;
+                return;
+            }
+
+            await ApplyRealmStateAsync(realm.Id, enabled, loginEnabled);
+        }
+        catch (Exception)
+        {
+            StatusMessage = "The realm could not be updated. Please try again.";
+            StatusMessageIsError = true;
+            await LoadRealmsAsync();
+        }
+        finally
+        {
+            if (!_showMfaReVerification)
+                _realmStateBusy = false;
+        }
+    }
+
+    private async Task ApplyRealmStateAsync(Guid realmId, bool enabled, bool loginEnabled)
+    {
+        var result = await RealmService.SetRealmStateAsync(realmId, enabled, loginEnabled);
+
+        // Reload either way: the switch must show the stored state, not the click.
+        await LoadRealmsAsync();
+
+        StatusMessageIsError = !result.Succeeded;
+        StatusMessage = result.Succeeded
+            ? "Realm availability updated."
+            : result.Error ?? "The realm could not be updated.";
     }
 
     private void OpenDetailsDialog(AuthRealm realm)

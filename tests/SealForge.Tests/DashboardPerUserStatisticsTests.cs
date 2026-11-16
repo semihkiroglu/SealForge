@@ -25,7 +25,7 @@ public sealed class DashboardPerUserStatisticsTests
         Assert.Contains("if (IsAdmin)", content, StringComparison.Ordinal);
         Assert.Contains("LoadScopeStatisticsAsync(Db.SigningJobs.AsNoTracking(), cutoff)", content, StringComparison.Ordinal);
         Assert.Contains("data-testid=\"dashboard-stat-system-total\"", content, StringComparison.Ordinal);
-        Assert.Contains("data-testid=\"dashboard-token-status\"", content, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"dashboard-health-summary\"", content, StringComparison.Ordinal);
     }
 
     [Fact]
