@@ -5,7 +5,6 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Npgsql;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
@@ -479,24 +478,17 @@ public sealed class MigrationSafetyTests
 }
 
 /// <summary>
-/// Upgrade-guard regression tests against real PostgreSQL containers:
-/// a legacy signing deployment must be rejected with SEALFORGE_UPGRADE_REQUIRED
-/// before any DDL or data change, a clean deployment must migrate to the
-/// certificate-permission schema, and the new relational constraints must hold.
-/// Requires Docker (Testcontainers).
+/// Migration regression tests against real PostgreSQL containers: a clean
+/// deployment must migrate to the certificate-permission schema, and the new
+/// relational constraints must hold. Requires Docker (Testcontainers).
 /// </summary>
 public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
 {
     private const string LatestMigrationId = "20261013225127_CertificateSigningPermissions";
 
     // The migration the certificate-permission schema supersedes; migrating to it
-    // rebuilds the exact legacy shape the guard protects.
+    // rebuilds the schema shape the certificate-permission migration upgrades from.
     private const string PreviousMigrationId = "20260805130050_INFOFLOW003_AddSigningJobErrorCode";
-
-    private const string LegacyAssignmentVariant = "legacy_signing_assignment_row";
-    private const string LegacyRuntimeKeySlotVariant = "legacy_runtime_key_token_selected_slot";
-    private const string LegacyRuntimeKeyPkcs11Variant = "legacy_runtime_key_pkcs11_extra_libs";
-    private const string LegacyPendingJobVariant = "legacy_pending_signing_job";
 
     private readonly PostgreSqlContainer _container = PostgreSqlFixture.CreateContainer();
     private string _connectionString = null!;
@@ -508,51 +500,6 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
     }
 
     public Task DisposeAsync() => _container.DisposeAsync().AsTask();
-
-    // ───────────────────────────────────────────────────────────────────
-    // Legacy deployments are rejected before any DDL, and nothing changes
-    // ───────────────────────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData(LegacyAssignmentVariant)]
-    [InlineData(LegacyRuntimeKeySlotVariant)]
-    [InlineData(LegacyRuntimeKeyPkcs11Variant)]
-    [InlineData(LegacyPendingJobVariant)]
-    public async Task LatestMigration_WithLegacySigningState_IsRejectedAndChangesNothing(string legacyVariant)
-    {
-        var legacyRowId = Guid.NewGuid();
-        var legacyRowQuery = LegacyRowQuery(legacyVariant, legacyRowId);
-
-        await MigrateToAsync(PreviousMigrationId);
-        await SeedLegacyStateAsync(legacyVariant, legacyRowId);
-        Assert.Equal(1, await ScalarAsync(legacyRowQuery));
-
-        Exception thrown;
-        await using (var db = CreateDbContext())
-        {
-            thrown = await Assert.ThrowsAnyAsync<Exception>(() => db.Database.MigrateAsync());
-        }
-
-        // The guard raises SEALFORGE_UPGRADE_REQUIRED (SQLSTATE P0001), which aborts
-        // the whole migration transaction before any DDL runs.
-        var postgres = FindPostgresException(thrown);
-        Assert.NotNull(postgres);
-        Assert.Equal("P0001", postgres!.SqlState);
-        Assert.Contains("SEALFORGE_UPGRADE_REQUIRED", thrown.ToString());
-
-        // Schema unchanged: obsolete table still present, new tables never created,
-        // new job columns never added, new migration not recorded.
-        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.signing_assignments') IS NOT NULL)::int AS \"Value\""));
-        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.signing_permissions') IS NULL)::int AS \"Value\""));
-        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.registered_tokens') IS NULL)::int AS \"Value\""));
-        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.token_certificates') IS NULL)::int AS \"Value\""));
-        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM information_schema.columns WHERE table_name = 'signing_jobs' AND column_name = 'RegisteredTokenId'"));
-        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = {LatestMigrationId}"));
-        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Key\" IN ('signing.timestamp_url', 'pkcs11.modules')"));
-
-        // Seeded legacy data is intact, values included.
-        Assert.Equal(1, await ScalarAsync(legacyRowQuery));
-    }
 
     // ───────────────────────────────────────────────────────────────────
     // Clean upgrade succeeds and lands on the certificate-permission schema
@@ -719,54 +666,6 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
         return await db.Database.SqlQuery<string>(sql).SingleAsync();
     }
 
-    private async Task SeedLegacyStateAsync(string legacyVariant, Guid rowId)
-    {
-        switch (legacyVariant)
-        {
-            case LegacyAssignmentVariant:
-                await ExecuteSqlAsync($"""
-                    INSERT INTO signing_assignments ("Id", "Name", "CertificateThumbprint", "Enabled", "CreatedAt")
-                    VALUES ({rowId}, 'legacy-assignment', 'LEGACY-THUMBPRINT', true, now())
-                    """);
-                break;
-            case LegacyRuntimeKeySlotVariant:
-                await ExecuteSqlAsync($"""
-                    INSERT INTO runtime_configuration ("Id", "Key", "Value", "Description", "IsRuntimeModifiable", "CreatedAt", "UpdatedAt")
-                    VALUES ({rowId}, 'token.selected_slot', '1', 'legacy slot selection', true, now(), now())
-                    """);
-                break;
-            case LegacyRuntimeKeyPkcs11Variant:
-                await ExecuteSqlAsync($"""
-                    INSERT INTO runtime_configuration ("Id", "Key", "Value", "Description", "IsRuntimeModifiable", "CreatedAt", "UpdatedAt")
-                    VALUES ({rowId}, 'pkcs11.extra_libs', '/opt/pkcs11/lib.so', 'legacy pkcs11 extra libs', true, now(), now())
-                    """);
-                break;
-            case LegacyPendingJobVariant:
-                await ExecuteSqlAsync($"""
-                    INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "AttemptCount")
-                    VALUES ({rowId}, 'LEGACY-JOB-1', 'legacy-input.bin', 'Pdf', 'Queued', now(), 0)
-                    """);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(legacyVariant), legacyVariant, "Unknown legacy variant.");
-        }
-    }
-
-    // Counts the seeded legacy row with its exact values; used before and after the
-    // rejected migration to prove the data was not touched.
-    private static FormattableString LegacyRowQuery(string legacyVariant, Guid rowId) => legacyVariant switch
-    {
-        LegacyAssignmentVariant =>
-            $"SELECT COUNT(*)::int AS \"Value\" FROM signing_assignments WHERE \"Id\" = {rowId} AND \"Name\" = 'legacy-assignment' AND \"CertificateThumbprint\" = 'LEGACY-THUMBPRINT'",
-        LegacyRuntimeKeySlotVariant =>
-            $"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Id\" = {rowId} AND \"Key\" = 'token.selected_slot' AND \"Value\" = '1'",
-        LegacyRuntimeKeyPkcs11Variant =>
-            $"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Id\" = {rowId} AND \"Key\" = 'pkcs11.extra_libs' AND \"Value\" = '/opt/pkcs11/lib.so'",
-        LegacyPendingJobVariant =>
-            $"SELECT COUNT(*)::int AS \"Value\" FROM signing_jobs WHERE \"Id\" = {rowId} AND \"Status\" = 'Queued'",
-        _ => throw new ArgumentOutOfRangeException(nameof(legacyVariant), legacyVariant, "Unknown legacy variant."),
-    };
-
     private static async Task<(RegisteredToken Token, TokenCertificate Certificate)> SeedTokenWithCertificateAsync(SealForgeDbContext db)
     {
         var token = new RegisteredToken(1UL, "/usr/lib/softhsm/libsofthsm2.so", "Migration Token", "SERIAL-0001", "SoftHSM");
@@ -786,15 +685,5 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
         var request = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         return certificate.Export(X509ContentType.Cert);
-    }
-
-    private static PostgresException? FindPostgresException(Exception? exception)
-    {
-        for (; exception != null; exception = exception.InnerException)
-        {
-            if (exception is PostgresException postgres)
-                return postgres;
-        }
-        return null;
     }
 }

@@ -11,24 +11,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // No legacy signing state is silently converted into certificate-use authority.
-            migrationBuilder.Sql("""
-                DO $$ BEGIN
-                    IF EXISTS (SELECT 1 FROM signing_assignments)
-                       OR EXISTS (SELECT 1 FROM runtime_configuration WHERE "Key" IN (
-                           'token.selected_slot', 'token.selected_label', 'token.selected_thumbprint', 'token.source_lib',
-                           'token.registered_label', 'token.registered_serial', 'token.certificate_inventory',
-                           'artifacts.per_job_post_download_expiry', 'session.idle_timeout', 'session.absolute_lifetime',
-                           'mfa.freshness_window', 'PKCS11_EXTRA_LIBS', 'pkcs11.extra_libs', 'worker.pkcs11_extra_libs', 'Worker:Pkcs11ExtraLibs'))
-                       OR EXISTS (SELECT 1 FROM signing_jobs WHERE "Status" IN
-                           ('Created', 'Queued', 'Processing', 'BlockedByTokenState', 'AwaitingAdminApproval'))
-                    THEN
-                        RAISE EXCEPTION 'SEALFORGE_UPGRADE_REQUIRED: Legacy signing state is incompatible. No data was changed. Back up and follow docs/signing-permissions-upgrade.md before retrying.';
-                    END IF;
-                END $$;
-                """);
-
-
             migrationBuilder.Sql("""
                 INSERT INTO runtime_configuration ("Id", "Key", "Value", "Description", "IsRuntimeModifiable", "CreatedAt", "UpdatedAt")
                 VALUES (gen_random_uuid(), 'signing.timestamp_url', 'https://timestamp.digicert.com', 'Timestamp authority URL.', true, now(), now()),

@@ -6,7 +6,7 @@
 - Complete public/PIN-protected X.509 inventory with persistent token/certificate identities; no default or first-certificate selection.
 - Explicit certificate-use permissions for one user or API client; shared certificates may have multiple principals.
 - Immutable permission revision/owner/target job binding, queued revocation, exact native key proof and final permission-bound SHA-256 signer verification.
-- UI + PostgreSQL is the sole runtime configuration source; incompatible old signing state fails before migration DDL. See docs/signing-permissions-upgrade.md.
+- UI + PostgreSQL is the sole runtime configuration source; no ENV fallback for signing settings and no compatibility layer for old signing state — aliases are inert and unbound old jobs stay unauthorized. See docs/signing-permissions-upgrade.md.
 - Admin list filters and add/details modals standardized; Health desktop layout is two rows of five cards.
 
 ### Fixed
