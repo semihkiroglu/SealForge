@@ -33,7 +33,7 @@ public sealed class AdminJobsFilterTests
         Assert.DoesNotContain("job-alice-old", cut.Markup);
 
         await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
-        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync((Guid?)alice.Id));
+        await SelectOwnerAsync(cut, alice.Id, "Alice Admin", isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("job-alice-old", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
@@ -41,7 +41,7 @@ public sealed class AdminJobsFilterTests
         Assert.Contains("Alice Admin", ownerRow.TextContent);
         Assert.Contains("Filter (1)", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
 
-        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync(null));
+        await SelectOwnerAsync(cut, Guid.Empty, string.Empty, isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
         Assert.DoesNotContain("job-alice-old", cut.Markup);
@@ -70,7 +70,7 @@ public sealed class AdminJobsFilterTests
         Assert.DoesNotContain("job-ci-old", cut.Markup);
 
         await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
-        await cut.InvokeAsync(() => PrincipalSelect(cut, "API client").Instance.ValueChanged.InvokeAsync((Guid?)ciClient.Id));
+        await SelectOwnerAsync(cut, ciClient.Id, "CI Pipeline", isApiClient: true);
 
         cut.WaitForAssertion(() => Assert.Contains("job-ci-old", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
@@ -101,7 +101,7 @@ public sealed class AdminJobsFilterTests
         cut.WaitForAssertion(() => Assert.Contains("No signing jobs found.", cut.Markup));
 
         await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
-        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync((Guid?)alice.Id));
+        await SelectOwnerAsync(cut, alice.Id, "Alice Admin", isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("No signing jobs found.", cut.Markup));
         Assert.DoesNotContain("No signing jobs match the selected filters.", cut.Markup);
@@ -126,16 +126,23 @@ public sealed class AdminJobsFilterTests
         cut.WaitForAssertion(() => Assert.Contains("job-bob-001", cut.Markup));
 
         await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
-        await cut.InvokeAsync(() => PrincipalSelect(cut, "User").Instance.ValueChanged.InvokeAsync((Guid?)alice.Id));
+        await SelectOwnerAsync(cut, alice.Id, "Alice Admin", isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("No signing jobs match the selected filters.", cut.Markup));
         Assert.DoesNotContain("No signing jobs found.", cut.Markup);
     }
 
-    private static IRenderedComponent<MudSelect<Guid?>> PrincipalSelect(
+    private static Task SelectOwnerAsync(
         IRenderedComponent<JobsPage> cut,
-        string label) =>
-        cut.FindComponents<MudSelect<Guid?>>().Single(select => select.Instance.Label == label);
+        Guid id,
+        string label,
+        bool isApiClient) =>
+        cut.InvokeAsync(() => OwnerAutocomplete(cut).Instance.ValueChanged.InvokeAsync(
+            id == Guid.Empty ? null : new SealForge.Web.Ui.JobOwnerOption(id, label, isApiClient)));
+
+    private static IRenderedComponent<MudAutocomplete<SealForge.Web.Ui.JobOwnerOption>> OwnerAutocomplete(
+        IRenderedComponent<JobsPage> cut) =>
+        cut.FindComponents<MudAutocomplete<SealForge.Web.Ui.JobOwnerOption>>().Single();
 
     private static void SeedJob(
         SealForgeDbContext db,

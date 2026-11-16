@@ -87,7 +87,7 @@ else
             <MudTd DataLabel="Time (UTC)">@context.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</MudTd>
             <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
-            <MudTd DataLabel="Actor">@context.ActorType</MudTd>
+            <MudTd DataLabel="Actor">@ActorLabel(context)</MudTd>
             <MudTd DataLabel="Actions">
                 <MudButton Variant="Variant.Text" Size="Size.Small"
                            OnClick="@(() => _selectedEvent = context)"
@@ -144,7 +144,7 @@ else
                 <div>
                     <MudText Typo="Typo.h5">Audit event details</MudText>
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @(_selectedEvent.EventType ?? _selectedEvent.Category) · @_selectedEvent.Outcome · @_selectedEvent.ActorType
+                        @(_selectedEvent.EventType ?? _selectedEvent.Category) · @_selectedEvent.Outcome · @ActorLabel(_selectedEvent)
                     </MudText>
                 </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -206,6 +206,15 @@ else
             .OrderBy(e => e)
             .ToListAsync();
 
+        _userNames = await Db.Users
+            .AsNoTracking()
+            .Select(user => new { user.Id, user.DisplayName })
+            .ToDictionaryAsync(user => user.Id, user => user.DisplayName);
+        _apiClientNames = await Db.ApiClients
+            .AsNoTracking()
+            .Select(client => new { client.Id, client.Name })
+            .ToDictionaryAsync(client => client.Id, client => client.Name);
+
         await LoadEventsAsync();
     }
 
@@ -259,6 +268,24 @@ else
     }
 
     // Test seam: a subclass can hold a query open to prove the latest-wins guard.
+    private Dictionary<Guid, string> _userNames = new();
+    private Dictionary<Guid, string> _apiClientNames = new();
+
+    /// <summary>
+    /// Audit rows store an actor id, so the column can name the actor instead of
+    /// only repeating the actor kind. Ids that no longer resolve fall back to it.
+    /// </summary>
+    private string ActorLabel(AuditEvent auditEvent)
+    {
+        if (auditEvent.ActorUserId is { } userId && _userNames.TryGetValue(userId, out var userName))
+            return $"{userName} (user)";
+
+        if (auditEvent.ActorApiClientId is { } apiClientId && _apiClientNames.TryGetValue(apiClientId, out var clientName))
+            return $"{clientName} (API client)";
+
+        return auditEvent.ActorType ?? "—";
+    }
+
     protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
         => query
             .OrderByDescending(e => e.OccurredAt)

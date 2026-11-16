@@ -66,7 +66,7 @@
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
                 {
-                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@status</MudSelectItem>
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
             <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters"
@@ -122,26 +122,29 @@ else
                 </MudText>
 
                 <MudForm @ref="_form">
-                    <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
-                               Disabled="@IsBusy" Class="mb-4" data-testid="signing-permission-selector">
-                        @foreach (var permission in _permissions)
-                        {
-                            <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">@permission.Name — @permission.TokenCertificate.Label (@permission.TokenCertificate.Thumbprint)</MudSelectItem>
-                        }
-                    </MudSelect>
                     @if (_permissions.Count == 0)
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">No usable signing permission is granted to your account. Contact an administrator.</MudAlert>
                     }
+                    else
+                    {
+                        <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
+                                   Disabled="@IsBusy" Class="mb-4" data-testid="signing-permission-selector">
+                            @foreach (var permission in _permissions)
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">@permission.Name — @permission.TokenCertificate.Label (@permission.TokenCertificate.Thumbprint)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
                     <MudFileUpload T="IBrowserFile"
                                    FilesChanged="OnFileSelected"
                                    Accept=".exe,.dll,.msi,.nupkg"
-                                   Disabled="@IsBusy"
+                                   Disabled="@(IsBusy || _permissions.Count == 0)"
                                    Class="sf-full-width">
                         <CustomContent Context="fileUpload">
                             <MudButton Variant="Variant.Outlined"
                                        Color="Color.Primary"
-                                       Disabled="@IsBusy"
+                                       Disabled="@(IsBusy || _permissions.Count == 0)"
                                        StartIcon="@Icons.Material.Filled.UploadFile"
                                        OnClick="@fileUpload.OpenFilePickerAsync"
                                        FullWidth="true">
