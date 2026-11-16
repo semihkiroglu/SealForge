@@ -75,7 +75,7 @@ public sealed class AdminJobsFilterTests
         cut.WaitForAssertion(() => Assert.Contains("job-ci-old", cut.Markup));
         Assert.DoesNotContain("job-recent-000", cut.Markup);
         var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-ci-old", StringComparison.Ordinal));
-        Assert.Contains("CI Pipeline (API client)", ownerRow.TextContent);
+        Assert.Contains("CI Pipeline (client)", ownerRow.TextContent);
 
         await cut.Find("[data-testid='jobs-filter-clear']").ClickAsync(new MouseEventArgs());
 

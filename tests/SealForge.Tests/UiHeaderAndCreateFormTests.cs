@@ -83,7 +83,7 @@ public sealed class UiHeaderAndCreateFormTests
         await using (var context = CreateApiClientsContext())
         {
             var cut = context.Render<ApiClientsPage>();
-            cut.WaitForAssertion(() => Assert.Contains("No API clients configured", cut.Markup));
+            cut.WaitForAssertion(() => Assert.Contains("No clients configured", cut.Markup));
             Assert.Equal("Create", HeaderCreateButton(cut, "api-clients-create-open").TextContent.Trim());
             Assert.DoesNotContain("Create Client", cut.Markup);
         }
@@ -102,7 +102,7 @@ public sealed class UiHeaderAndCreateFormTests
     {
         await using var context = CreateApiClientsContext();
         var cut = context.Render<ApiClientsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("No API clients configured", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("No clients configured", cut.Markup));
 
         await HeaderCreateButton(cut, "api-clients-create-open").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Create Client", cut.Markup));
@@ -121,8 +121,8 @@ public sealed class UiHeaderAndCreateFormTests
         await using (var context = CreateApiClientsContext())
         {
             var cut = context.Render<ApiClientsPage>();
-            cut.WaitForAssertion(() => Assert.Contains("No API clients configured", cut.Markup));
-            Assert.Contains("No API clients configured. Click \"Create\" to add one.", cut.Markup);
+            cut.WaitForAssertion(() => Assert.Contains("No clients configured", cut.Markup));
+            Assert.Contains("No clients configured. Click \"Create\" to add one.", cut.Markup);
             Assert.DoesNotContain("Click \"Create Client\"", cut.Markup);
         }
 

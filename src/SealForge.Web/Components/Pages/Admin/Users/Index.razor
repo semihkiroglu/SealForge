@@ -381,15 +381,15 @@ else
                     }
                 </MudTabPanel>
 
-                <MudTabPanel Text="API Access">
+                <MudTabPanel Text="Clients &amp; Permissions">
                     <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
                         <MudText Typo="Typo.h6">Owned clients</MudText>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
                                    Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
                                    OnClick="CreateApiClientForUser"
-                                   data-testid="user-create-api-client">
-                            Create API Client
+                                   data-testid="user-create-client">
+                            Create Client
                         </MudButton>
                     </div>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
@@ -398,7 +398,7 @@ else
                     @if (_selectedOwnedClients.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            This user does not own any API clients.
+                            This user does not own any clients.
                         </MudText>
                     }
                     else
@@ -1224,7 +1224,7 @@ else
         if (_selectedUser is null || _userActionBusy || !_selectedUser.Enabled)
             return;
 
-        Navigation.NavigateTo($"/admin/api-clients?ownerId={_selectedUser.Id}");
+        Navigation.NavigateTo($"/admin/clients?ownerId={_selectedUser.Id}");
     }
 
     private void AddSigningPermission()

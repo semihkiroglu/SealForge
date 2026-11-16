@@ -15,7 +15,7 @@
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Permissions</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Grant a user or API client access to one enrolled certificate. Multiple principals can use the same certificate.</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Grant a user or client access to one enrolled certificate. Multiple principals can use the same certificate.</MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
@@ -44,7 +44,7 @@
             <MudSelect T="string" @bind-Value="principalFilter" Label="Principal" Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="string" Value="@PrincipalFilterAll">All principals</MudSelectItem>
                 <MudSelectItem T="string" Value="@PrincipalFilterUser">User</MudSelectItem>
-                <MudSelectItem T="string" Value="@PrincipalFilterApiClient">API client</MudSelectItem>
+                <MudSelectItem T="string" Value="@PrincipalFilterApiClient">Client</MudSelectItem>
             </MudSelect>
             <MudSelect T="string" @bind-Value="stateFilter" Label="State" Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="string" Value="@StateFilterAll">All states</MudSelectItem>
@@ -105,7 +105,7 @@
                 <MudItem xs="12" md="6">
                     <MudRadioGroup T="PermissionPrincipalKind" @bind-Value="principalKind" data-testid="permission-principal-kind">
                         <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.User">User</MudRadio>
-                        <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.ApiClient">API Client</MudRadio>
+                        <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.ApiClient">Client</MudRadio>
                     </MudRadioGroup>
                     @if (principalKind == PermissionPrincipalKind.User)
                     {
@@ -118,7 +118,7 @@
                     }
                     else
                     {
-                        <MudSelect T="string" @bind-Value="formApiClientId" Label="API Client" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-api-client">
+                        <MudSelect T="string" @bind-Value="formApiClientId" Label="Client" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-api-client">
                             @foreach (var client in availableApiClients)
                             {
                                 <MudSelectItem T="string" Value="@client.Id.ToString()">@ApiClientLabel(client)</MudSelectItem>
@@ -179,7 +179,7 @@ else
                 <RowTemplate Context="assignment">
                     <MudTd DataLabel="Name">@assignment.Name<MudText Typo="Typo.caption" Class="font-monospace sf-permission-id">@assignment.Id</MudText></MudTd>
                     <MudTd DataLabel="Assigned To">@PrincipalDisplayName(assignment)</MudTd>
-                    <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
+                    <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
                     <MudTd DataLabel="Certificate Thumbprint"><code class="sf-permission-thumbprint">@assignment.TokenCertificate.Thumbprint</code></MudTd>
                     <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Actions">

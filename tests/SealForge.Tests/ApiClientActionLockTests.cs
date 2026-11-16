@@ -176,21 +176,21 @@ public sealed class ApiClientActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<ApiClientsPage>();
         await FindButton(cut, "Details").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Disable API Client", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Disable Client", cut.Markup));
 
-        var toggleClick = FindButton(cut, "Disable API Client").ClickAsync(new MouseEventArgs());
+        var toggleClick = FindButton(cut, "Disable Client").ClickAsync(new MouseEventArgs());
         await fixture.Guard.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() =>
         {
-            Assert.True(FindButton(cut, "Disable API Client").HasAttribute("disabled"));
+            Assert.True(FindButton(cut, "Disable Client").HasAttribute("disabled"));
             Assert.True(FindButton(cut, "Rotate Key").HasAttribute("disabled"));
             Assert.True(FindCloseManageButton(cut).HasAttribute("disabled"));
         });
 
         fixture.Guard.Gate.SetResult();
         await toggleClick;
-        cut.WaitForAssertion(() => Assert.Contains("Enable API Client", cut.Markup));
-        Assert.False(FindButton(cut, "Enable API Client").HasAttribute("disabled"));
+        cut.WaitForAssertion(() => Assert.Contains("Enable Client", cut.Markup));
+        Assert.False(FindButton(cut, "Enable Client").HasAttribute("disabled"));
 
         fixture.Guard.Gate = new TaskCompletionSource();
         fixture.Guard.Entered = new TaskCompletionSource();
@@ -221,7 +221,7 @@ public sealed class ApiClientActionLockTests
 
         await FindButton(cut, "Rotate Key").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Contains("API client not found or authorization failed.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Client not found or authorization failed.", cut.Markup));
         Assert.False(FindButton(cut, "Rotate Key").HasAttribute("disabled"));
         Assert.False(FindCloseManageButton(cut).HasAttribute("disabled"));
     }
@@ -284,7 +284,7 @@ public sealed class ApiClientActionLockTests
         => cut.FindAll(".sf-mfa-modal button").Single(button => button.TextContent.Trim() == text);
 
     private static AngleSharp.Dom.IElement FindCloseManageButton(IRenderedComponent<ApiClientsPage> cut)
-        => cut.Find("button[aria-label='Close API client details']");
+        => cut.Find("button[aria-label='Close client details']");
 
     private static void SetupMfaSuccess(BunitContext context)
     {

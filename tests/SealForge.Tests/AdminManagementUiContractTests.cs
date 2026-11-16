@@ -95,7 +95,7 @@ public sealed class AdminManagementUiContractTests
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
         Assert.Contains("User", cut.Markup);
-        Assert.Contains("API Client", cut.Markup);
+        Assert.Contains("Client", cut.Markup);
 
         await cut.Find("[data-testid='signing-permission-save']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
@@ -182,10 +182,10 @@ public sealed class AdminManagementUiContractTests
             .Single(row => row.TextContent.Contains("Release Manager", StringComparison.Ordinal));
         await releaseManagerRow.QuerySelector("[data-testid='users-details']")!
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("API Access", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Clients & Permissions", cut.Markup));
 
         await cut.FindAll(".mud-tab")
-            .Single(tab => tab.TextContent.Contains("API Access", StringComparison.Ordinal))
+            .Single(tab => tab.TextContent.Contains("Clients & Permissions", StringComparison.Ordinal))
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
@@ -193,7 +193,7 @@ public sealed class AdminManagementUiContractTests
         Assert.Contains("Owned clients", cut.Markup);
 
         var navigation = context.Services.GetRequiredService<NavigationManager>();
-        await cut.Find("[data-testid='user-create-api-client']")
+        await cut.Find("[data-testid='user-create-client']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Contains($"ownerId={user.Id}", navigation.Uri);
     }
@@ -251,7 +251,7 @@ public sealed class AdminManagementUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
         var clientSelect = cut.FindComponents<MudSelect<string>>()
-            .Single(select => select.Instance.Label == "API Client");
+            .Single(select => select.Instance.Label == "Client");
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
         Assert.Equal(client.Id.ToString(), clientSelect.Instance.Value);
 #pragma warning restore MUD0012

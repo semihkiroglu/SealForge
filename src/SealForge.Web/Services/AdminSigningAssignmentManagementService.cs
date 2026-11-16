@@ -33,14 +33,14 @@ public sealed class AdminSigningAssignmentManagementService(
         if (string.IsNullOrWhiteSpace(change.Name) || change.Name.Trim().Length > 255)
             return SigningAssignmentManagementResult.Failure("Permission name is required and must not exceed 255 characters.");
         if (change.UserId.HasValue == change.ApiClientId.HasValue || change.UserId == Guid.Empty || change.ApiClientId == Guid.Empty)
-            return SigningAssignmentManagementResult.Failure("Exactly one user or API client must be assigned.");
+            return SigningAssignmentManagementResult.Failure("Exactly one user or client must be assigned.");
         if (change.UserId.HasValue && !await db.Users.AsNoTracking().AnyAsync(u => u.Id == change.UserId && (!change.Enabled || u.Enabled), ct))
             return SigningAssignmentManagementResult.Failure("Assigned user was not found or is disabled.");
         if (change.ApiClientId.HasValue)
         {
             var client = await db.ApiClients.AsNoTracking().SingleOrDefaultAsync(c => c.Id == change.ApiClientId && (!change.Enabled || c.Enabled), ct);
             if (client is null || (change.Enabled && client.IsExpired()))
-                return SigningAssignmentManagementResult.Failure("Assigned API client was not found, is disabled or has expired.");
+                return SigningAssignmentManagementResult.Failure("Assigned client was not found, is disabled or has expired.");
         }
         var certificate = await db.TokenCertificates.AsNoTracking().Include(c => c.RegisteredToken)
             .SingleOrDefaultAsync(c => c.Id == change.TokenCertificateId, ct);
