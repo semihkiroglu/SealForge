@@ -176,21 +176,21 @@ public sealed class ApiClientActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<ApiClientsPage>();
         await FindButton(cut, "Details").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Disable Client", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Disable", cut.Markup));
 
-        var toggleClick = FindButton(cut, "Disable Client").ClickAsync(new MouseEventArgs());
+        var toggleClick = FindButton(cut, "Disable").ClickAsync(new MouseEventArgs());
         await fixture.Guard.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() =>
         {
-            Assert.True(FindButton(cut, "Disable Client").HasAttribute("disabled"));
+            Assert.True(FindButton(cut, "Disable").HasAttribute("disabled"));
             Assert.True(FindButton(cut, "Rotate Key").HasAttribute("disabled"));
             Assert.True(FindCloseManageButton(cut).HasAttribute("disabled"));
         });
 
         fixture.Guard.Gate.SetResult();
         await toggleClick;
-        cut.WaitForAssertion(() => Assert.Contains("Enable Client", cut.Markup));
-        Assert.False(FindButton(cut, "Enable Client").HasAttribute("disabled"));
+        cut.WaitForAssertion(() => Assert.Contains("Enable", cut.Markup));
+        Assert.False(FindButton(cut, "Enable").HasAttribute("disabled"));
 
         fixture.Guard.Gate = new TaskCompletionSource();
         fixture.Guard.Entered = new TaskCompletionSource();

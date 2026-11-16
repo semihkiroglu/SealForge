@@ -10,8 +10,11 @@
        of the screen. .mud-overlay { height: 100vh } in app.css guarantees a
        full-viewport box + flex centering. *@
     <MudOverlay Visible="true" Class="sf-mfa-overlay">
-        <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card--sm sf-mfa-modal" data-testid="mfa-reverification-modal">
-            <MudText Typo="Typo.h5">Fresh MFA verification required</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-mfa-modal" data-testid="mfa-reverification-modal">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Fresh MFA verification required</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">
                 Enter the 6-digit TOTP code to continue with @ActionDescription.
             </MudText>
@@ -34,19 +37,22 @@
                 Invalid attempts: @AttemptCount/@MfaReVerificationService.MaxAttempts
             </MudText>
 
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text"
                            Color="Color.Default"
                            Disabled="@IsVerifying"
                            OnClick="CancelAsync">
                     Cancel
                 </MudButton>
-                <MudButton Variant="Variant.Filled"
+                 <MudButton Variant="Variant.Filled"
                            Color="Color.Primary"
                            Disabled="@(IsVerifying || Code.Length != 6)"
                            OnClick="VerifyAsync">
-                    @(IsVerifying ? "Verifying..." : "Verify")
-                </MudButton>
+                     @(IsVerifying ? "Verifying..." : "Verify")
+                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>

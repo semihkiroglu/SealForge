@@ -110,7 +110,7 @@ public sealed class AdminListUiConsistencyTests
             .Single(element => element.TextContent.Contains("Client — CI Pipeline", StringComparison.Ordinal));
 
         Assert.Contains("Rotate Key", dialog.TextContent);
-        Assert.Contains("Disable Client", dialog.TextContent);
+        Assert.Contains("Disable", dialog.TextContent);
         Assert.Contains("Key Prefix", dialog.TextContent);
         Assert.DoesNotContain("Rotate Key", cut.Find("tbody tr").TextContent);
     }

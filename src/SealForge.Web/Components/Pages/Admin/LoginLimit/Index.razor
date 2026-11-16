@@ -152,13 +152,14 @@ else
 @if (showEntryDialog && _selectedEntry is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card" data-testid="blocked-entry-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="blocked-entry-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">@_selectedEntry.Title</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@CloseEntryDialog" aria-label="Close blocked entry details" />
             </div>
 
+            <div class="sf-modal__body">
             <MudGrid Spacing="3">
                 <MudItem xs="12" sm="6">
                     <MudTextField T="string" Value="@_selectedEntry.Key" Label="@_selectedEntry.KeyLabel"
@@ -177,15 +178,19 @@ else
                                   Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                 </MudItem>
             </MudGrid>
-
-            <MudDivider Class="my-4" />
-            <div class="sf-detail-actions">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__secondary-actions sf-detail-actions">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                            StartIcon="@Icons.Material.Filled.LockOpen"
                            OnClick="@UnlockSelectedEntryAsync"
                            data-testid="blocked-entry-unlock">
                     Unlock
                 </MudButton>
+                </div>
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseEntryDialog">Close</MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
