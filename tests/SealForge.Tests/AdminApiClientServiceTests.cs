@@ -44,6 +44,44 @@ public sealed class ApiClientOwnershipDomainTests
         Assert.True(result.IsAllowed);
         Assert.True(client.Enabled);
     }
+
+    [Fact]
+    public void Delete_RevokesKeyDisablesClientAndArchivesIt()
+    {
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        var previousHash = client.KeyHash;
+        var previousPrefix = client.KeyPrefix;
+
+        client.Delete();
+
+        Assert.True(client.IsDeleted);
+        Assert.NotNull(client.DeletedAt);
+        Assert.False(client.Enabled);
+        Assert.Null(client.Scopes);
+        Assert.Null(client.IpAllowlist);
+        Assert.Equal("revoked", client.KeyPrefix);
+        Assert.NotEqual(previousPrefix, client.KeyPrefix);
+        Assert.NotEqual(previousHash, client.KeyHash);
+
+        client.Enable();
+        Assert.False(client.Enabled);
+        Assert.Throws<InvalidOperationException>(() => client.SetScopes("submit"));
+        Assert.False(new ApiClientAccessPolicy().ValidateAccess(client, "submit", "10.0.0.1").IsAllowed);
+    }
+
+    [Fact]
+    public void SetScopes_TrimsAndCanClear()
+    {
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+
+        client.SetScopes(" submit;status ");
+
+        Assert.Equal("submit;status", client.Scopes);
+
+        client.SetScopes(" ");
+
+        Assert.Null(client.Scopes);
+    }
 }
 
 public sealed class AdminApiClientServiceTests
@@ -158,6 +196,100 @@ public sealed class AdminApiClientServiceTests
 
         Assert.False(changed);
         Assert.Null(client.OwnerUserId);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_UpdatesScopesExpiryAndIpAllowlistAndAudits()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        db.AddRange(admin, client);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+        var expiresAt = DateTimeOffset.UtcNow.AddDays(30);
+
+        var result = await service.UpdateSettingsAsync(
+            client.Id,
+            " submit;status;submit ",
+            expiresAt,
+            "10.0.0.1;2001:db8::1");
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Changed);
+        Assert.Equal("submit;status", client.Scopes);
+        Assert.Equal(expiresAt, client.ExpiresAt);
+        Assert.Equal("10.0.0.1;2001:db8::1", client.IpAllowlist);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.ApiClientSettingsUpdated &&
+            record.Outcome == AuditOutcomes.Success);
+    }
+
+    [Fact]
+    public async Task UpdateSettingsAsync_RejectsUnknownScopesAndMalformedIps()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        db.AddRange(admin, client);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var unknownScope = await service.UpdateSettingsAsync(client.Id, "submit;admin", null, null);
+        var badIp = await service.UpdateSettingsAsync(client.Id, "submit", null, "10.0.0.1;not-an-ip");
+
+        Assert.False(unknownScope.Succeeded);
+        Assert.Contains("admin", unknownScope.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(badIp.Succeeded);
+        Assert.Contains("not-an-ip", badIp.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("submit", client.Scopes);
+        Assert.Null(client.IpAllowlist);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_SoftDeletesRevokesKeyAndAudits()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        db.AddRange(admin, client);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var deleted = await service.DeleteAsync(client.Id);
+
+        Assert.True(deleted);
+        Assert.True(client.IsDeleted);
+        Assert.False(client.Enabled);
+        Assert.Equal("revoked", client.KeyPrefix);
+        Assert.Contains(audit.Records, record =>
+            record.EventType == AuditEventTypes.ApiClientDeleted &&
+            record.Outcome == AuditOutcomes.Success);
+        Assert.Single(db.ApiClients);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RejectsStaleMfaAndAlreadyDeletedClient()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var client = new ApiClient("CI Pipeline", "sf_prefix1", "hash", "submit");
+        db.AddRange(admin, client);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+
+        var stale = await CreateService(db, StaleAdmin(admin.Id), audit).DeleteAsync(client.Id);
+        client.Delete();
+        await db.SaveChangesAsync();
+        var alreadyDeleted = await CreateService(db, FreshAdmin(admin.Id), audit).DeleteAsync(client.Id);
+
+        Assert.False(stale);
+        Assert.False(alreadyDeleted);
         Assert.Empty(audit.Records);
     }
 

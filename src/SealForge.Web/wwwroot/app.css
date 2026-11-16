@@ -793,6 +793,19 @@ html[data-theme-mode="light"] {
     gap: 8px;
 }
 
+.sf-field-grow {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+/* Icon-only action that matches an outlined field's height. */
+.sf-field-icon-button {
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    padding: 0;
+}
+
 .sf-health-detail-grid > div,
 .sf-detail-grid > div {
     min-width: 0;

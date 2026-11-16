@@ -121,7 +121,7 @@ public sealed class ModalLayoutTests
     }
 
     [Fact]
-    public async Task ClientDetails_KeepOwnerSaveOnTheRight_AndRecordActionsOnTheLeft()
+    public async Task ClientDetails_KeepOwnerSaveNextToTheField_AndRecordActionsInTheFooter()
     {
         await using var context = CreateAdminContext();
         using (var scope = context.Services.CreateScope())
@@ -135,9 +135,12 @@ public sealed class ModalLayoutTests
         await cut.Find("[data-testid='api-client-details']").ClickAsync(new MouseEventArgs());
         AssertSections(cut.Find(".sf-modal"), "Client");
         Assert.Equal(new[] { "Add Permission", "Disable", "Rotate Key" }, SecondaryLabels(cut));
-        Assert.Equal(new[] { "Close", "Save" }, cut.FindAll(".sf-modal__primary-actions button")
+        Assert.Equal(new[] { "Close" }, cut.FindAll(".sf-modal__primary-actions button")
             .Select(button => button.TextContent.Trim()));
-        Assert.Empty(cut.FindAll(".sf-modal__body button[data-testid='api-client-owner-save']"));
+        await cut.FindAll(".mud-tab")
+            .Single(tab => tab.TextContent.Contains("Settings", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        Assert.Single(cut.FindAll(".sf-modal__body button[data-testid='api-client-owner-save']"));
     }
 
     [Theory]

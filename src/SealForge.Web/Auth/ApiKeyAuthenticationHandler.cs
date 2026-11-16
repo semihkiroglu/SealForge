@@ -76,7 +76,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
         // Find candidate API clients by prefix
         var candidates = await _db.ApiClients
-            .Where(c => c.KeyPrefix == keyPrefix)
+            .Where(c => c.KeyPrefix == keyPrefix && c.DeletedAt == null)
             .ToListAsync();
 
         // Find the matching client by validating the hash
