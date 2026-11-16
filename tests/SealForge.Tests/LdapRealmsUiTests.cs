@@ -448,7 +448,7 @@ public sealed class LdapRealmsUiTests
             await SetFieldAsync("LDAP Server", server);
             await SetFieldAsync("Port", port);
             await SetFieldAsync("Base DN", baseDn);
-            await SetFieldAsync("Bind DN", bindDn ?? string.Empty);
+            await SetFieldAsync("Bind DN or account name", bindDn ?? string.Empty);
             await SetFieldAsync("Bind Secret", bindSecret ?? string.Empty);
             await SetFieldAsync("Search Filter", filter);
         }
