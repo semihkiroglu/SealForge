@@ -17,7 +17,7 @@ from pypdf import PdfReader
 from docx import Document
 from pptx import Presentation
 
-from brand import Brand, sha256
+from brand import BODY_FONT, BRAND_FONT, Brand, sha256
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -73,6 +73,19 @@ def _zip_report(path: Path, required: list[str]):
         }
 
 
+def _ooxml_fonts(path: Path, parts: list[str]) -> list[str]:
+    """Every concrete font family named in the package, for the two-font guard."""
+    found = set()
+    with zipfile.ZipFile(path) as zf:
+        for part in parts:
+            if part not in zf.namelist():
+                continue
+            text = zf.read(part).decode("utf-8", "replace")
+            found.update(re.findall(r'w:(?:ascii|hAnsi)="([^"]+)"', text))
+            found.update(re.findall(r'<a:latin typeface="([^"]+)"', text))
+    return sorted(found)
+
+
 def validate_docx(path: Path, brand: Brand):
     report = _zip_report(path, [
         "[Content_Types].xml", "_rels/.rels", "word/document.xml",
@@ -118,6 +131,9 @@ def validate_docx(path: Path, brand: Brand):
         "margins_mm": [round(sec.top_margin.mm, 1), round(sec.right_margin.mm, 1),
                        round(sec.bottom_margin.mm, 1), round(sec.left_margin.mm, 1)],
         "tokens": tokens,
+        "fonts": _ooxml_fonts(path, ["word/styles.xml", "word/document.xml",
+                                     "word/header1.xml", "word/footer1.xml",
+                                     "word/header2.xml", "word/footer2.xml"]),
         "different_first_page": sec.different_first_page_header_footer,
         "ok": True,
     })
@@ -129,12 +145,14 @@ def validate_docx(path: Path, brand: Brand):
              + report["first_page_footer_drawings"]
              + report["body_drawings"]) >= 1
         and report["footer_field_chars"] >= 6
+        and {BRAND_FONT, BODY_FONT} <= set(report["fonts"])
     )
     return report
 
 
 def _font(size_pt: int, bold: bool, brand: Brand):
-    f = ImageFont.truetype(str(brand.path("raw/fonts/Inter.ttf")),
+    family = "Manrope" if bold else "Inter"
+    f = ImageFont.truetype(str(brand.path(f"raw/fonts/{family}.ttf")),
                            max(8, int(round(size_pt * 96 / 72))))
     f.set_variation_by_name("SemiBold" if bold else "Regular")
     return f
@@ -197,6 +215,8 @@ def validate_pptx(path: Path, brand: Brand):
         theme = zf.read("ppt/theme/theme1.xml").decode("utf-8", "replace")
     theme_fonts = re.findall(r'<a:(?:majorFont|minorFont)>.*?<a:latin typeface="([^"]+)"',
                              theme, flags=re.S)
+    slide_parts = [f"ppt/slides/slide{i}.xml" for i in range(1, len(prs.slides) + 1)]
+    run_fonts = _ooxml_fonts(path, slide_parts)
     for idx, slide in enumerate(prs.slides, 1):
         shape_reports = []
         for shape in slide.shapes:
@@ -237,6 +257,7 @@ def validate_pptx(path: Path, brand: Brand):
         "slide_count": len(prs.slides),
         "slide_size_in": [round(sw / 914400, 3), round(sh / 914400, 3)],
         "theme_fonts": theme_fonts,
+        "run_fonts": run_fonts,
         "slides": slides,
         "out_of_bounds": out_of_bounds,
         "text_overflow": overflows,
@@ -247,7 +268,8 @@ def validate_pptx(path: Path, brand: Brand):
         and not report["relationship_targets_missing"]
         and report["slide_count"] == 7
         and report["slide_size_in"] == [13.333, 7.5]
-        and theme_fonts[:2] == ["Inter", "Inter"]
+        and theme_fonts[:2] == [BRAND_FONT, BODY_FONT]
+        and {BRAND_FONT, BODY_FONT} <= set(run_fonts)
         and not out_of_bounds and not overflows
     )
     return report
@@ -385,8 +407,14 @@ def check_email(email_dir: Path, brand: Brand):
     logo = email_dir / "email-logo.png"
     with Image.open(logo) as im:
         logo_size = list(im.size)
-    logo_ok = (logo_size == [648, 176]
+    with Image.open(brand.path("assets/email-logo.png")) as canonical:
+        canonical_size = list(canonical.size)
+    logo_ok = (logo_size == canonical_size
                and sha256(logo) == sha256(brand.path("assets/email-logo.png")))
+    sized = re.search(r'width="(\d+)" height="(\d+)" alt="SealForge"', html)
+    if sized:
+        shown = [int(sized.group(1)), int(sized.group(2))]
+        logo_ok = logo_ok and abs(shown[1] - shown[0] * canonical_size[1] / canonical_size[0]) <= 1
     ok = all(t in html for t in tokens) and all(t in txt for t in tokens[:3]) and logo_ok
     fake = {
         "mailto": "mailto:" in html,
@@ -408,7 +436,7 @@ def forbidden_copy(deliverables: Path):
         # this lexical check targets distributable email and marketing metadata.
         if not p.is_file() or p.suffix.lower() not in (".html", ".txt", ".json"):
             continue
-        if p.name == "OFL.txt":
+        if p.name.startswith("OFL"):
             continue  # mandatory licence text is not marketing copy
         text = p.read_text("utf-8", "replace").lower()
         for term in terms:
@@ -428,16 +456,20 @@ def write_inventory(deliverables: Path, out: Path, checks: dict, brand: Brand):
         "print/business-card-back-guides.svg": "Editable back source with bleed, trim and safe guides",
         "print/business-card-85x55-RGB.pdf": "Print PDF, two pages, 91×61 mm, RGB, no guide marks",
         "print/print-spec.json": "Print geometry and colour-space specification",
-        "digital/social/avatar-400.png": "Social avatar, 400×400, approved head art",
+        "digital/social/avatar-400.png": "Social avatar, 400×400, approved emblem",
         "digital/social/cover-1500x500.png": "Social cover, 1500×500, approved logo and symbol",
         "digital/social/post-1200x630.png": "Social/Open Graph post image, canonical 1200×630 export",
         "digital/email/sealforge-email-signature.html": "HTML email signature template with {{name}}, {{role}}, {{contact}}, {{logo_url}}",
         "digital/email/sealforge-email-signature.txt": "Plain-text email signature template",
         "digital/email/email-logo.png": "Canonical email logo for hosting behind {{logo_url}}",
-        "fonts/Inter.ttf": "Canonical Inter variable font",
+        "fonts/Manrope-SemiBold.ttf": "Manrope 600 static face for brand, headings and live wordmark",
+        "fonts/Inter-Regular.ttf": "Inter 400 static face for body, interface and long text",
+        "fonts/Inter-SemiBold.ttf": "Inter 600 static face for labels and table heads",
         "fonts/OFL.txt": "SIL Open Font License 1.1 for Inter",
-        "README.md": "Turkish inventory, usage and limitations",
-        "source/README.template.md": "Turkish README source copied into the package root",
+        "fonts/OFL-Manrope.txt": "SIL Open Font License 1.1 for Manrope",
+        "README.md": "English inventory, usage and limitations",
+        "source/README.template.md": "README source copied into the package root",
+        "source/fonts.py": "Derives the static Manrope/Inter editing faces from the canonical sources",
         "source/generate.py": "Reproducible build entry point",
         "source/brand.py": "Approved palette and canonical asset guards",
         "source/office.py": "Word template builder",
@@ -447,11 +479,11 @@ def write_inventory(deliverables: Path, out: Path, checks: dict, brand: Brand):
         "source/requirements.txt": "Pinned Python dependencies",
     }
     limits = {
-        "office": "Native Word PowerPoint content; fonts are not embedded. Inter must be installed or Word substitutes it. TOC was deliberately omitted; running head and page numbers are fields.",
+        "office": "Native Word/PowerPoint content; fonts are not embedded. Install the supplied Manrope SemiBold/Inter faces or the office application substitutes them. TOC was deliberately omitted; running head and page numbers are fields.",
         "print": "RGB only. No CMYK conversion, ICC output intent or commercial proof is supplied. The print PDF contains {{tokens}} until the template is filled.",
         "social": "Derived from the approved exports; do not recolour or redraw. Platform crops vary.",
         "digital": "Email clients may strip web fonts; Arial/Helvetica fallback is intentional. {{logo_url}} must point to a hosted PNG.",
-        "fonts": "Redistribute with OFL.txt. Variable font; some Office versions expose only the default instance.",
+        "fonts": "Static faces derived from the canonical variable sources; redistribute with both OFL texts. Some builds expose only the documented families.",
         "source": "Requires the documented Python and system tools; reads the canonical brand root, never rewrites it.",
     }
     files = []
@@ -483,10 +515,10 @@ def write_inventory(deliverables: Path, out: Path, checks: dict, brand: Brand):
         "files": files,
         "known_limits": [
             "Microsoft Office was not available in the build environment; native Office fidelity is unverified.",
-            "LibreOffice 24.2.7.2 was used for visual render checks; Word and PowerPoint may reflow text differently.",
+            f"Visual render checks used {checks['toolchain']['libreoffice']}; Word and PowerPoint may reflow text differently.",
             "No CMYK conversion, ICC output intent or commercial print proof is supplied; the print PDF is RGB.",
             "No trademark clearance, certification, customer evidence or commercial claim is included.",
-            "The Inter font is not embedded in DOCX/PPTX; install it or accept the documented fallback.",
+            "DOCX/PPTX name Manrope SemiBold, Inter and Inter SemiBold but do not embed them; install fonts/ or accept the documented fallback.",
             "Deliverables are byte-stable in this environment; verification logs and inventory carry timestamps. Opening and saving in Office changes package metadata and hashes.",
         ],
         "verification": {

@@ -13,9 +13,7 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
-from brand import Brand
-
-FONT = "Inter"
+from brand import BODY_FONT, BRAND_FONT, Brand
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 SLIDE_W, SLIDE_H = 13.333, 7.5
 
@@ -25,9 +23,11 @@ def _rgb(hex_value: str) -> RGBColor:
 
 
 def _set_font(run, size, color, bold=False, italic=False):
-    run.font.name = FONT
+    # Bold marks a heading here, so it selects the real Manrope 600 family
+    # instead of a synthesised weight.
+    run.font.name = BRAND_FONT if bold else BODY_FONT
     run.font.size = Pt(size)
-    run.font.bold = bold
+    run.font.bold = False
     run.font.italic = italic
     run.font.color.rgb = _rgb(color)
 
@@ -94,7 +94,7 @@ def _bullets(slide, x, y, w, h, items, size, color, bullet_color,
         srgb = etree.SubElement(bu_clr, qn("a:srgbClr"))
         srgb.set("val", bullet_color.lstrip("#").upper())
         bu_font = etree.SubElement(ppr, qn("a:buFont"))
-        bu_font.set("typeface", "Arial")
+        bu_font.set("typeface", BODY_FONT)
         bu_char = etree.SubElement(ppr, qn("a:buChar"))
         bu_char.set("char", "•")
         run = p.add_run()
@@ -190,7 +190,7 @@ def _notes(slide, text: str):
 
 
 def _theme(prs, light, dark):
-    """Set theme colours and Inter as the major/minor typeface."""
+    """Set theme colours and the two approved typefaces."""
     part = prs.slide_masters[0].part.part_related_by(RT.THEME)
     root = etree.fromstring(part.blob)
     clr = root.find(f".//{{{A_NS}}}clrScheme")
@@ -209,12 +209,12 @@ def _theme(prs, light, dark):
                 child.remove(sub)
             srgb = etree.SubElement(child, qn("a:srgbClr"))
             srgb.set("val", values[name].lstrip("#").upper())
-    for font_tag in ("majorFont", "minorFont"):
+    for font_tag, family in (("majorFont", BRAND_FONT), ("minorFont", BODY_FONT)):
         node = root.find(f".//{{{A_NS}}}{font_tag}")
         for tag in ("latin", "ea", "cs"):
             el = node.find(f"{{{A_NS}}}{tag}")
             if el is not None:
-                el.set("typeface", FONT)
+                el.set("typeface", family)
     part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8",
                                 standalone=True)
 
@@ -249,8 +249,8 @@ def build_deck(brand: Brand, out: Path):
           dark["muted"], line=1.2)
     _rule(s, 0.78, 4.85, 0.9, dark["primary"], 0.02)
     _text(s, 0.78, 6.72, 6.0, 0.22,
-          "16:9 · editable native slides · Inter", 7.5, dark["muted"])
-    _notes(s, "Cover. Replace the title and subtitle with the real subject. The lockup is 2.6 in wide and the mascot 3.15 in; keep them at this scale rather than enlarging them. Put the date, client and presenter in the first content slide, not here.")
+          "16:9 · editable native slides · Manrope 600 + Inter", 7.5, dark["muted"])
+    _notes(s, "Cover. Replace the title and subtitle with the real subject. The lockup is 2.6 in wide and the emblem 3.15 in; keep them at this scale rather than enlarging them. Put the date, client and presenter in the first content slide, not here.")
 
     # 2 — statement -----------------------------------------------------
     s = new(light["background"])
@@ -263,7 +263,7 @@ def build_deck(brand: Brand, out: Path):
           "A self-hosted signing workshop keeps the key with its owner and the "
           "document with a verifiable mark. Use this page for the one idea the "
           "audience should remember.", 13, light["muted"], line=1.25)
-    _logo(s, brand, "assets/symbol-on-light.png", 10.0, 4.55, 2.55)
+    _logo(s, brand, "assets/symbol-on-light.png", 10.1, 4.15, 2.45)
     _footer(s, 2, light)
     _notes(s, "Statement. One idea only. The sentence is the approved tagline; replace the paragraph with the specific argument for this audience.")
 
@@ -392,7 +392,7 @@ def build_deck(brand: Brand, out: Path):
     cp.subject = "Editable corporate presentation template"
     cp.author = "SealForge"
     cp.last_modified_by = "SealForge"
-    cp.keywords = "SealForge, brand template, 16:9, Inter"
+    cp.keywords = "SealForge, brand template, 16:9, Manrope SemiBold, Inter"
     cp.category = "Brand template"
     cp.comments = ("Seven native layouts: cover, statement, agenda, content with side panel, "
                    "three columns, process and closing. Replace sample text.")

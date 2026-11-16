@@ -120,11 +120,17 @@ public class BrandingUiContractTests
         Assert.Contains("html[data-theme-mode=\"dark\"] .sf-brand-logo img.sf-brand-logo__dark", css);
         Assert.Contains(".sf-brand-logo__mark", css);
         Assert.Contains(".sf-brand-logo__text", css);
-        Assert.Contains("width: 2.5rem;", css);
-        Assert.Contains("height: 1.875rem;", css);
-        Assert.Contains("font-size: 1.1875rem;", css);
-        Assert.Contains("width: 2.25rem;", css);
-        Assert.Contains("height: 1.75rem;", css);
+        // Manrope is the wordmark face only; Inter stays the UI/body font.
+        Assert.Contains("url(\"brand/inter.woff2\") format(\"woff2\")", css);
+        Assert.Matches(@"@font-face \{[^}]*font-family: ""Manrope"";[^}]*font-weight: 200 800;", css);
+        Assert.Contains("url(\"brand/manrope.woff2\") format(\"woff2\")", css);
+        Assert.Contains("--sf-font: \"Inter\"", css);
+        // Square emblem: 32px desktop, 28px mobile.
+        Assert.Matches(@"\.sf-brand-logo__mark \{[^}]*width: 2rem;[^}]*height: 2rem;", css);
+        Assert.Matches(@"\.sf-brand-logo__mark \{[^}]*width: 1\.75rem;[^}]*height: 1\.75rem;", css);
+        Assert.Matches(@"\.sf-brand-logo__text \{[^}]*font-family: ""Manrope"", var\(--sf-font\);", css);
+        Assert.Matches(@"\.sf-brand-logo__text \{[^}]*font-size: 1\.1875rem;[^}]*font-weight: 600;", css);
+        Assert.Matches(@"\.sf-brand-logo__text \{[^}]*font-size: 1\.125rem;", css);
         Assert.DoesNotContain(".sf-login-logo", css);
         Assert.DoesNotContain("max-width: 260px;", css);
         Assert.Contains("color: var(--sf-on-accent);", css);
@@ -149,8 +155,8 @@ public class BrandingUiContractTests
         Assert.All(images, image =>
         {
             Assert.Equal(string.Empty, image.GetAttribute("alt"));
-            Assert.Equal("644", image.GetAttribute("width"));
-            Assert.Equal("365", image.GetAttribute("height"));
+            Assert.Equal("1024", image.GetAttribute("width"));
+            Assert.Equal("1024", image.GetAttribute("height"));
         });
         Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-light.svg", StringComparison.Ordinal));
         Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-dark.svg", StringComparison.Ordinal));

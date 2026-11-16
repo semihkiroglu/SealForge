@@ -18,10 +18,11 @@
   "cmyk_supplied": false,
   "cmyk_note": "No CMYK conversion, ICC output intent or commercial CMYK proof is supplied. The printer must convert from this RGB file with its own press/profile and provide a proof.",
   "fonts": [
+    "Manrope SemiBold (name field)",
     "Inter Regular",
     "Inter SemiBold"
   ],
-  "font_embedding": "The print PDF embeds subset Inter fonts. The editable SVGs keep text editable and fall back to Arial/Helvetica if Inter is absent.",
+  "font_embedding": "The print PDF embeds subset static fonts derived from the canonical Manrope/Inter sources. The editable SVGs keep text editable and fall back to Arial/Helvetica if those families are absent.",
   "guide_sources": [
     "business-card-front-guides.svg",
     "business-card-back-guides.svg"

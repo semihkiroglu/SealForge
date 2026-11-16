@@ -5,7 +5,11 @@ const path=require('node:path');
 const http=require('node:http');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const root=path.resolve(__dirname,'../..');
+const {parseArgs}=require('node:util');
+const {values}=parseArgs({options:{'brand-root':{type:'string',default:path.resolve(__dirname,'../../branding')}}});
+const root=path.resolve(values['brand-root']);
+const typography=JSON.parse(fs.readFileSync(path.join(root,'raw/palette.json'))).typography;
+const expectedFonts=typography?[typography.brandFamily,typography.bodyFamily]:['Inter'];
 const mime={'.html':'text/html','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain'};
 
 (async()=>{
@@ -34,7 +38,7 @@ const mime={'.html':'text/html','.css':'text/css','.svg':'image/svg+xml','.png':
    page.on('response',r=>{if(r.status()>=400)errors.push(`${r.status()} ${r.url()}`);});
    await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort('blockedbyclient'));
    await page.emulateMedia({media:'print'});
-   const response=await page.goto(`${origin}/branding/docs/${name}.html`,{waitUntil:'networkidle'});
+   const response=await page.goto(`${origin}/docs/${name}.html`,{waitUntil:'networkidle'});
    assert.equal(response.status(),200);
    await page.evaluate(()=>document.fonts.ready);
    const state=await page.evaluate(()=>{
@@ -49,9 +53,9 @@ const mime={'.html':'text/html','.css':'text/css','.svg':'image/svg+xml','.png':
    assert.equal(state.pages,expected,`${name}: explicit A4 sheet count`);
    assert.equal(state.overflow,0,`${name}: page content must not be clipped`);
    assert.ok(state.images.length>0&&state.images.every(i=>i.loaded),`${name}: all real artwork must load`);
-   assert.ok(state.fonts.some(f=>f.status==='loaded'),`${name}: the local Inter font must load`);
+   for(const family of expectedFonts)assert.ok(state.fonts.some(f=>f.family.replace(/["']/g,'')===family&&f.status==='loaded'),`${name}: local ${family} must load`);
    assert.deepEqual(errors,[],`${name}: resource/script errors`);
-   const target=path.join(root,'branding/docs',name+'.pdf');
+   const target=path.join(root,'docs',name+'.pdf');
    await page.pdf({path:target,printBackground:true,preferCSSPageSize:true,margin:{top:0,right:0,bottom:0,left:0}});
    const pdf=fs.readFileSync(target);
    assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,expected,`${name}: actual PDF page count`);

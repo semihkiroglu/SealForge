@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SealForge — Letterhead</title>
+<style>
+@font-face{font-family:Manrope;src:url("fonts/manrope.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:block}
+@font-face{font-family:Inter;src:url("fonts/inter.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:block}
+:root{
+  --bg:#f7f8f5;--surface:#ffffff;--ink:#203033;--muted:#56666a;--primary:#316b73;
+  --copper:#9f542e;--line:#d8e1de;--soft:#ebf2ef;
+  --brand:Manrope,"Helvetica Neue",Arial,sans-serif;--body:Inter,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:var(--body);color:var(--ink);background:var(--bg);
+  font-size:10pt;line-height:1.55;-webkit-print-color-adjust:exact;print-color-adjust:exact
+}
+@page{size:A4;margin:0}
+.page{
+  width:210mm;height:297mm;padding:20mm 24mm 14mm;background:var(--bg);
+  display:flex;flex-direction:column;overflow:hidden
+}
+header{display:flex;align-items:flex-start;justify-content:space-between;gap:12mm;padding-bottom:4.5mm;border-bottom:1.1px solid var(--primary)}
+header img{width:46mm;display:block}
+header .meta{font-size:7.5pt;line-height:1.6;color:var(--muted);text-align:right;padding-top:1mm}
+main{flex:1;padding-top:11mm;min-height:0}
+.date{font-size:9pt;color:var(--muted);font-variant-numeric:tabular-nums;margin-bottom:7mm}
+.recipient{font-size:9.5pt;line-height:1.5;margin-bottom:8mm}
+.subject{font-family:var(--brand);font-size:10.5pt;font-weight:600;margin-bottom:6mm}
+h2{font-family:var(--brand);font-weight:600;font-size:11pt;margin:0 0 3mm}
+p{margin:0 0 4mm;max-width:150mm}
+.placeholder{color:#56666a;border-bottom:1px dotted #7a8a8c}
+.signature{margin-top:14mm;font-size:9.5pt;line-height:1.7}
+.signature strong{font-family:var(--brand);font-weight:600}
+footer{
+  margin-top:auto;padding-top:3mm;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;align-items:baseline;gap:12mm;
+  font-size:7.5pt;line-height:1.5;color:var(--muted)
+}
+footer .mono{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:7pt;white-space:nowrap}
+.note{font-size:7.5pt;line-height:1.45;color:var(--muted);margin-top:5mm;max-width:150mm}
+</style>
+</head>
+<body>
+<section class="page">
+  <header>
+    <img src="../assets/logo-on-light.svg" alt="SealForge">
+    <div class="meta">Letterhead template<br>A4 · 210 × 297 mm</div>
+  </header>
+
+  <main>
+    <div class="date"><span class="placeholder">[Date]</span></div>
+
+    <div class="recipient">
+      <span class="placeholder">[Recipient name]</span><br>
+      <span class="placeholder">[Organisation]</span><br>
+      <span class="placeholder">[Street address]</span><br>
+      <span class="placeholder">[Postcode, city]</span>
+    </div>
+
+    <div class="subject"><span class="placeholder">[Subject line]</span></div>
+
+    <p>Dear <span class="placeholder">[Recipient name]</span>,</p>
+
+    <p>This page is the letterhead template. Replace the bracketed fields with real details before use. The kit supplies no identity or contact data. The paragraphs below only demonstrate measure, leading and the place of the mark.</p>
+
+    <p>SealForge is a signing workshop: the key stays with its owner, and the document leaves with a verifiable mark. Letters carry the same idea quietly. The lockup sits at the top left, a single petrol hairline closes the header, and everything below it is written text.</p>
+
+    <p>Body copy is Inter at 10&nbsp;pt with a 1.55 line height and a maximum measure of 150&nbsp;mm. Headings use Manrope 600; body stays in Inter. Petrol is reserved for the mark and at most one link. Copper is a separate layout accent in the artwork, not a document accent.</p>
+
+    <p>Keep the closing short and leave the signature room to breathe. If the letter runs to a second page, repeat only the footer, never the full masthead.</p>
+
+    <div class="signature">
+      <span class="placeholder">[Your name]</span><br>
+      <strong>SealForge</strong><br>
+      <span class="placeholder">[Role]</span>
+    </div>
+
+    <p class="note">Template note: replace every dotted placeholder, then remove this line. The public site for the identity is <span class="mono">https://semihkiroglu.github.io/sealforge-site/</span>.</p>
+  </main>
+
+  <footer>
+    <span>SealForge · a signing workshop</span>
+    <span class="mono">semihkiroglu.github.io/sealforge-site</span>
+  </footer>
+</section>
+</body>
+</html>

@@ -11,9 +11,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-from brand import Brand
-
-FONT = "Inter"
+from brand import BODY_FONT, BODY_STRONG, BRAND_FONT, Brand
 
 
 # ---------------------------------------------------------------------------
@@ -23,15 +21,18 @@ def _rgb(hex_value: str) -> RGBColor:
     return RGBColor.from_string(hex_value.lstrip("#").upper())
 
 
-def _force_run_font(run, size=None, color=None, bold=None, italic=None):
-    run.font.name = FONT
+def _force_run_font(run, size=None, color=None, bold=None, italic=None, font=None):
+    # The shipped static families carry the weight; asking for synthetic bold
+    # on a 600-only family would render a fake second weight.
+    font = font or (BODY_STRONG if bold else BODY_FONT)
+    run.font.name = font
     rpr = run._element.get_or_add_rPr()
     rfonts = rpr.find(qn("w:rFonts"))
     if rfonts is None:
         rfonts = OxmlElement("w:rFonts")
         rpr.insert(0, rfonts)
     for attr in ("ascii", "hAnsi", "cs", "eastAsia"):
-        rfonts.set(qn(f"w:{attr}"), FONT)
+        rfonts.set(qn(f"w:{attr}"), font)
     for attr in ("asciiTheme", "hAnsiTheme", "cstheme", "eastAsiaTheme"):
         rfonts.attrib.pop(qn(f"w:{attr}"), None)
     if size is not None:
@@ -39,20 +40,21 @@ def _force_run_font(run, size=None, color=None, bold=None, italic=None):
     if color is not None:
         run.font.color.rgb = _rgb(color)
     if bold is not None:
-        run.font.bold = bold
+        run.font.bold = False
     if italic is not None:
         run.font.italic = italic
 
 
-def _force_style_font(style, size=None, color=None, bold=None):
-    style.font.name = FONT
+def _force_style_font(style, size=None, color=None, bold=None, font=None):
+    font = font or (BODY_STRONG if bold else BODY_FONT)
+    style.font.name = font
     rpr = style.element.get_or_add_rPr()
     rfonts = rpr.find(qn("w:rFonts"))
     if rfonts is None:
         rfonts = OxmlElement("w:rFonts")
         rpr.insert(0, rfonts)
     for attr in ("ascii", "hAnsi", "cs", "eastAsia"):
-        rfonts.set(qn(f"w:{attr}"), FONT)
+        rfonts.set(qn(f"w:{attr}"), font)
     for attr in ("asciiTheme", "hAnsiTheme", "cstheme", "eastAsiaTheme"):
         rfonts.attrib.pop(qn(f"w:{attr}"), None)
     if size is not None:
@@ -64,7 +66,7 @@ def _force_style_font(style, size=None, color=None, bold=None):
             for attr in ("themeColor", "themeShade", "themeTint"):
                 colour.attrib.pop(qn(f"w:{attr}"), None)
     if bold is not None:
-        style.font.bold = bold
+        style.font.bold = False
 
 
 def _para_border(paragraph, edge="bottom", color="316b73", size=8, space=4):
@@ -121,8 +123,8 @@ def _header_table(container, brand, right_text, line_color):
     left = table.cell(0, 0).paragraphs[0]
     left.paragraph_format.space_before = Pt(0)
     left.paragraph_format.space_after = Pt(0)
-    left.add_run().add_picture(str(brand.path('assets/head-on-light.png')), width=Mm(10))
-    _force_run_font(left.add_run('  SealForge'), size=12, color='203033', bold=True)
+    left.add_run().add_picture(str(brand.path('assets/head-on-light.png')), width=Mm(7))
+    _force_run_font(left.add_run('  SealForge'), size=12, color='203033', font=BRAND_FONT)
     right = table.cell(0, 1).paragraphs[0]
     right.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     right.paragraph_format.space_before = Pt(0)
@@ -192,7 +194,7 @@ def _add_field(paragraph, instruction: str, placeholder: str, size=7.5, color="5
     end._r.append(fld)
 
 
-def _add_tokens(paragraph, text: str, size: float, color: str, bold=False):
+def _add_tokens(paragraph, text: str, size: float, color: str, bold=False, font=None):
     """Split {{tokens}} into a muted dotted run so they read as placeholders."""
     import re
 
@@ -201,15 +203,15 @@ def _add_tokens(paragraph, text: str, size: float, color: str, bold=False):
             continue
         run = paragraph.add_run(part)
         if part.startswith("{{") and part.endswith("}}"):
-            _force_run_font(run, size=size, color="56666a", bold=bold)
+            _force_run_font(run, size=size, color="56666a", bold=bold, font=font)
             run.font.underline = WD_UNDERLINE.DOTTED
         else:
-            _force_run_font(run, size=size, color=color, bold=bold)
+            _force_run_font(run, size=size, color=color, bold=bold, font=font)
 
 
 def _para(container, text="", size=10, color="203033", bold=False, italic=False,
           align=None, before=0, after=4, line=1.35, style=None, keep=False,
-          tokens=True, border=None):
+          tokens=True, border=None, font=None):
     p = container.add_paragraph(style=style) if style else container.add_paragraph()
     pf = p.paragraph_format
     pf.space_before = Pt(before)
@@ -232,10 +234,10 @@ def _para(container, text="", size=10, color="203033", bold=False, italic=False,
         return p
     if text:
         if tokens:
-            _add_tokens(p, text, size, color, bold)
+            _add_tokens(p, text, size, color, bold, font)
         else:
             run = p.add_run(text)
-            _force_run_font(run, size=size, color=color, bold=bold, italic=italic)
+            _force_run_font(run, size=size, color=color, bold=bold, italic=italic, font=font)
     return p
 
 
@@ -342,7 +344,7 @@ def _make_table(doc, widths_mm, rows, header=True, font_size=8.6):
 
 def _setup_styles(doc, ink="203033", muted="56666a", primary="316b73"):
     normal = doc.styles["Normal"]
-    _force_style_font(normal, size=10, color=ink)
+    _force_style_font(normal, size=10, color=ink, font=BODY_FONT)
     normal.paragraph_format.space_after = Pt(4)
     normal.paragraph_format.line_spacing = 1.35
     rpr = normal.element.get_or_add_rPr()
@@ -352,14 +354,14 @@ def _setup_styles(doc, ink="203033", muted="56666a", primary="316b73"):
     rpr.append(lang)
 
     h1 = doc.styles["Heading 1"]
-    _force_style_font(h1, size=18, color=primary, bold=True)
+    _force_style_font(h1, size=18, color=primary, bold=False, font=BRAND_FONT)
     h1.paragraph_format.space_before = Pt(26)
     h1.paragraph_format.space_after = Pt(9)
     h1.paragraph_format.keep_with_next = True
     h1.paragraph_format.line_spacing = 1.05
 
     h2 = doc.styles["Heading 2"]
-    _force_style_font(h2, size=11.5, color=ink, bold=True)
+    _force_style_font(h2, size=11.5, color=ink, bold=False, font=BRAND_FONT)
     h2.paragraph_format.space_before = Pt(14)
     h2.paragraph_format.space_after = Pt(4)
     h2.paragraph_format.keep_with_next = True
@@ -367,7 +369,13 @@ def _setup_styles(doc, ink="203033", muted="56666a", primary="316b73"):
 
     for name in ("List Bullet", "List Number"):
         st = doc.styles[name]
-        _force_style_font(st, size=10, color=ink)
+        _force_style_font(st, size=10, color=ink, font=BODY_FONT)
+
+    # Latent empty macro styles are the only place Word's default template
+    # still names Courier; align them so the file carries two families only.
+    for name in ("macro", "Macro Text", "Macro Text Char"):
+        if name in [s.name for s in doc.styles]:
+            _force_style_font(doc.styles[name], font=BODY_FONT)
 
 
 def _core(doc, title: str, subject: str, comments: str):
@@ -378,7 +386,7 @@ def _core(doc, title: str, subject: str, comments: str):
     cp.subject = subject
     cp.comments = comments
     cp.category = "Brand template"
-    cp.keywords = "SealForge, brand template, A4, Inter"
+    cp.keywords = "SealForge, brand template, A4, Manrope SemiBold, Inter"
     cp.created = datetime(2026, 11, 16, 9, 0, 0)
     cp.modified = datetime(2026, 11, 16, 9, 0, 0)
     cp.revision = 1
@@ -419,7 +427,7 @@ def build_letterhead(brand: Brand, out: Path):
     for line, after in (("{{recipient_name}}", 0), ("{{organisation}}", 0),
                         ("{{address}}", 0), ("{{postcode_city}}", 22)):
         _para(doc, line, size=9.5, color=light("ink"), after=after, line=1.25)
-    _para(doc, "{{subject}}", size=10.5, color=light("ink"), bold=True, after=14)
+    _para(doc, "{{subject}}", size=10.5, color=light("ink"), font=BRAND_FONT, after=14)
     _para(doc, "Dear {{recipient_name}},", size=10, after=10)
     _para(doc,
           "This letterhead template is ready for your text. Replace every dotted token "
@@ -430,14 +438,15 @@ def build_letterhead(brand: Brand, out: Path):
           "leaves with a verifiable mark. The compact head and name sit at the top left, a single petrol "
           "hairline closes the header, and the page below is written text.", size=10, after=10)
     _para(doc,
-          "Body copy is set in Inter at 10 pt. Keep the measure at 150 mm or less, leave the "
+          "Body copy is Inter at 10 pt; headings and live brand text use Manrope 600. Keep the "
+          "measure at 150 mm or less, leave the "
           "signature room to breathe, and let the footer carry the page number. If the letter "
           "runs to a second page, only the footer repeats.", size=10, after=10)
     _para(doc, "Keep the closing short. The mark does not need to appear again.", size=10, after=0)
 
     _para(doc, "", size=10, after=0)
     _para(doc, "{{sender_name}}", size=9.5, after=0, line=1.25)
-    _para(doc, "SealForge", size=9.5, bold=True, after=0, line=1.25, tokens=False)
+    _para(doc, "SealForge", size=9.5, font=BRAND_FONT, after=0, line=1.25, tokens=False)
     _para(doc, "{{sender_role}}", size=9.5, after=18, line=1.25)
 
     _para(doc,
@@ -467,14 +476,14 @@ def build_report(brand: Brand, out: Path):
     sec.different_first_page_header_footer = True
     _setup_styles(doc, light("ink"), light("muted"), light("primary"))
 
-    # Cover: no running head, but the mascot anchors the bottom-right corner.
+    # Cover: no running head, but the emblem anchors the bottom-right corner.
     _first_page_blank(sec.first_page_header)
     sec.first_page_footer.is_linked_to_previous = False
     fp = sec.first_page_footer.paragraphs[0]
     fp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     fp.paragraph_format.space_before = Pt(0)
     fp.paragraph_format.space_after = Pt(0)
-    fp.add_run().add_picture(str(brand.path("assets/symbol-on-light.png")), width=Mm(32))
+    fp.add_run().add_picture(str(brand.path("assets/symbol-on-light.png")), width=Mm(26))
     fp.add_run().add_break()
     tag = fp.add_run("Your signing workshop.")
     _force_run_font(tag, size=7.5, color=light("muted"))
@@ -495,9 +504,9 @@ def build_report(brand: Brand, out: Path):
     _para(doc, "", size=10, after=0)
     _para(doc, "", size=10, after=0)
     _para(doc, "", size=10, after=0)
-    _para(doc, "REPORT / PROPOSAL", size=8, color=light("primary"), bold=True,
+    _para(doc, "REPORT / PROPOSAL", size=8, color=light("primary"), font=BRAND_FONT,
           after=12, border=("bottom", light("primary"), 8, 6))
-    _para(doc, "Report or proposal title", size=26, color=light("ink"), bold=True,
+    _para(doc, "Report or proposal title", size=26, color=light("ink"), font=BRAND_FONT,
           after=8, line=1.05, keep=True, tokens=False)
     _para(doc, "A short subtitle that states the purpose and the decision requested.",
           size=12, color=light("muted"), after=34, line=1.3, tokens=False)

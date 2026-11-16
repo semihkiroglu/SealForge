@@ -7,6 +7,14 @@
     src: url("brand/inter.woff2") format("woff2");
 }
 
+@font-face {
+    font-family: "Manrope";
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("brand/manrope.woff2") format("woff2");
+}
+
 :root {
     --sf-bg: #f7f8f5;
     --sf-surface: #ffffff;
@@ -1313,11 +1321,12 @@ html[data-theme-mode="light"] {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 2.5rem;
-    height: 1.875rem;
+    width: 2rem;
+    height: 2rem;
     flex: 0 0 auto;
 }
 .sf-brand-logo__text {
+    font-family: "Manrope", var(--sf-font);
     font-size: 1.1875rem;
     font-weight: 600;
     letter-spacing: -.01em;
@@ -1356,7 +1365,7 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
         gap: .45rem;
     }
     .sf-brand-logo__mark {
-        width: 2.25rem;
+        width: 1.75rem;
         height: 1.75rem;
     }
     .sf-brand-logo__text {

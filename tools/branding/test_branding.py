@@ -15,7 +15,7 @@ from fontTools.ttLib import TTFont
 from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[2]
-KIT=ROOT/'branding'
+KIT=ROOT/'branding-cove'
 ASSETS=KIT/'assets'
 WEB=ROOT/'src/SealForge.Web/wwwroot'
 NS={'s':'http://www.w3.org/2000/svg'}
@@ -59,7 +59,7 @@ class BrandAssetsTests(unittest.TestCase):
             self.assertTrue(bbox[0]>0 and bbox[1]>0 and bbox[2]<light.width and bbox[3]<light.height,stem)
             self.assertEqual(alpha.getpixel((0,0)),0)
 
-    def test_ico_preserves_each_real_optical_png(self):
+    def test_ico_preserves_each_exact_rendered_png(self):
         data=self.read(ASSETS/'favicon.ico');reserved,kind,count=struct.unpack_from('<HHH',data)
         self.assertEqual((reserved,kind,count),(0,1,4))
         seen=[]
@@ -72,43 +72,36 @@ class BrandAssetsTests(unittest.TestCase):
 
     def test_tiny_icon_has_the_same_head_and_visible_ink(self):
         source=ET.fromstring(self.read(KIT/'raw/head.svg'))
-        self.assertIsNotNone(source.find('.//s:g[@id="head-contour"]',NS))
+        self.assertIsNotNone(source.find('.//s:g[@id="cove-contour"]',NS))
         icon=self.read(ASSETS/'icon-16.svg').decode()
-        self.assertIn('head-contour',icon)
+        self.assertIn('cove-contour',icon)
         for prop in ('id="paper"','id="key"','id="press"','id="imprint"'):self.assertNotIn(prop,icon)
         im=Image.open(BytesIO(self.read(ASSETS/'icon-16.png'))).convert('RGBA')
         ink=sum(1 for r,g,b,a in im.get_flattened_data() if a>200 and g>130 and r>80 and b>130)
         self.assertGreater(ink,20)
 
-    def test_master_keeps_centered_ink_and_unbroken_paper_joins(self):
-        root=ET.fromstring(self.read(KIT/'raw/master.svg'))
-        plate=root.find('.//s:g[@id="press"]/s:ellipse',NS)
-        self.assertIsNotNone(plate)
-        line=root.find('.//s:g[@id="ink-line"]/s:path',NS)
-        values=list(map(float,re.findall(r'-?\d+(?:\.\d+)?',line.attrib['d'])))
-        self.assertAlmostEqual((values[0]+values[-2])/2,float(plate.attrib['cx']))
-        self.assertEqual(line.attrib['stroke-width'],'4')
-        self.assertEqual(root.find('.//s:g[@id="press"]/s:ellipse',NS).attrib['stroke-width'],'4')
-        stem=root.find('.//s:g[@id="press"]/s:path',NS);self.assertEqual(stem.attrib['stroke-width'],'12')
-        root.set('viewBox','0 0 1469 1071');root.set('width','1469');root.set('height','1071')
-        image=Image.open(BytesIO(cairosvg.svg2png(bytestring=ET.tostring(root)))).convert('RGBA')
-        alpha=image.getchannel('A')
-        for y in (633,634,635):
-            for x in list(range(1060,1141))+list(range(1163,1241)):
-                self.assertGreaterEqual(alpha.getpixel((x,y)),240,f'Paper gap at {x},{y}')
-            self.assertEqual(alpha.getpixel((1153,y)),0,'Paper must hide behind the hollow stem')
-        self.assertEqual(alpha.getpixel((1153,645)),0)
-        for y in (720,780,860,920):self.assertGreaterEqual(alpha.getpixel((1027,y)),240)
+    def test_master_preserves_the_approved_cove_reference_without_old_props(self):
+        raw=self.read(KIT/'raw/master.svg')
+        root=ET.fromstring(raw)
+        self.assertEqual(root.attrib['viewBox'],'0 0 1024 1024')
+        self.assertIsNotNone(root.find('.//s:g[@id="cove-contour"]',NS))
+        for prop in ('paper','key','press','imprint'):
+            self.assertIsNone(root.find(f'.//s:g[@id="{prop}"]',NS))
+        original=Image.open(BytesIO(self.read(KIT/'raw/approved-reference.png'))).convert('RGBA').getchannel('A')
+        rendered=Image.open(BytesIO(cairosvg.svg2png(bytestring=raw))).convert('RGBA').getchannel('A')
+        a=[n>=128 for n in original.tobytes()]
+        b=[n>=128 for n in rendered.tobytes()]
+        self.assertEqual(original.size,rendered.size)
+        self.assertGreater(sum(x and y for x,y in zip(a,b))/sum(x or y for x,y in zip(a,b)),.99)
+        geometry=json.loads(self.read(KIT/'raw/geometry.json'))
+        self.assertEqual((geometry['identity'],geometry['approvalRound'],geometry['selection']),('Cove',11,'A / Cove'))
+        self.assertFalse(geometry['fullAnimal'])
+        self.assertEqual(geometry['referenceSha256'],hashlib.sha256(self.read(KIT/'raw/approved-reference.png')).hexdigest())
 
-    def test_head_retains_master_face_above_the_neck_closure(self):
-        images=[]
-        for name in ('master','head'):
-            root=ET.fromstring(self.read(KIT/f'raw/{name}.svg'))
-            root.set('viewBox','0 0 1469 1071');root.set('width','1469');root.set('height','1071')
-            image=Image.open(BytesIO(cairosvg.svg2png(bytestring=ET.tostring(root)))).getchannel('A').crop((520,0,1190,310))
-            images.append([v>=128 for v in image.get_flattened_data()])
-        intersection=sum(a and b for a,b in zip(*images));union=sum(a or b for a,b in zip(*images))
-        self.assertGreater(intersection/union,.96)
+    def test_head_and_standalone_symbol_are_one_geometry_not_two_characters(self):
+        self.assertEqual(self.read(KIT/'raw/master.svg'),self.read(KIT/'raw/head.svg'))
+        for treatment in ('on-light','on-dark','black','white'):
+            self.assertEqual(self.read(ASSETS/f'head-{treatment}.svg'),self.read(ASSETS/f'symbol-{treatment}.svg'))
 
     def test_token_contrast_is_computed_and_semantics_remain_separate(self):
         data=json.loads(self.read(ASSETS/'contrast.json'));self.assertEqual(len(data['pairs']),28)
@@ -125,17 +118,19 @@ class BrandAssetsTests(unittest.TestCase):
             copper=palette['palette'][mode]['copper']
             for role in ('warning','error'):self.assertNotEqual(copper,palette['semantic'][mode][role]['fill'])
 
-    def test_raw_sources_fonts_and_layers_are_editable(self):
-        for name in ('master.svg','head.svg','body.svg','copper.svg','geometry.json','palette.json','approved-reference.png','fonts/Inter.ttf','fonts/OFL.txt'):
+    def test_raw_sources_and_both_font_families_are_editable(self):
+        for name in ('master.svg','head.svg','geometry.json','palette.json','approved-reference.png','fonts/Inter.ttf','fonts/Manrope.ttf','fonts/OFL.txt','fonts/OFL-Manrope.txt'):
             self.assertGreater(len(self.read(KIT/'raw'/name)),20)
-        ttf=TTFont(BytesIO(self.read(KIT/'raw/fonts/Inter.ttf')))
-        web=TTFont(BytesIO(self.read(ASSETS/'inter.woff2')))
-        self.assertEqual(set(ttf.getBestCmap()),set(web.getBestCmap()))
-        self.assertTrue(all(ord(c) in web.getBestCmap() for c in 'İıŞşĞğÇçÖöÜü'))
-        self.assertIn(b'SIL OPEN FONT LICENSE',self.read(KIT/'raw/fonts/OFL.txt'))
+        for family,licence in (('Inter','OFL.txt'),('Manrope','OFL-Manrope.txt')):
+            ttf=TTFont(BytesIO(self.read(KIT/f'raw/fonts/{family}.ttf')))
+            web=TTFont(BytesIO(self.read(ASSETS/f'{family.lower()}.woff2')))
+            self.assertEqual(set(ttf.getBestCmap()),set(web.getBestCmap()))
+            self.assertTrue(all(ord(c) in web.getBestCmap() for c in 'İıŞşĞğÇçÖöÜü'))
+            self.assertIn(b'SIL OPEN FONT LICENSE',self.read(KIT/f'raw/fonts/{licence}'))
+        self.assertEqual(json.loads(self.read(KIT/'raw/palette.json'))['typography']['brandFamily'],'Manrope')
 
     def test_app_serves_the_canonical_bytes(self):
-        for name in ('logo-on-light.svg','logo-on-dark.svg','symbol-on-light.svg','symbol-on-dark.svg','head-on-light.svg','head-on-dark.svg','icon-192.png','icon-512.png','inter.woff2'):
+        for name in ('logo-on-light.svg','logo-on-dark.svg','symbol-on-light.svg','symbol-on-dark.svg','head-on-light.svg','head-on-dark.svg','icon-192.png','icon-512.png','inter.woff2','manrope.woff2'):
             self.assertEqual(self.read(ASSETS/name),self.read(WEB/'brand'/name))
         for destination,source in {'favicon.svg':'icon-16.svg','favicon.png':'icon-64.png','favicon.ico':'favicon.ico','apple-touch-icon.png':'icon-180.png','mark.svg':'symbol-on-light.svg'}.items():
             self.assertEqual(self.read(ASSETS/source),self.read(WEB/destination))

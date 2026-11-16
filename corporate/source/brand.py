@@ -10,6 +10,13 @@ import json
 import re
 from pathlib import Path
 
+# Typography contract: Manrope 600 carries the brand, headings and wordmark;
+# Inter carries interface, body and long text. The generated native files ask
+# for these exact static families, so no application has to synthesise a weight.
+BRAND_FONT = "Manrope SemiBold"
+BODY_FONT = "Inter"
+BODY_STRONG = "Inter SemiBold"
+
 # Final approved identity values. Any drift is a hard error: these documents
 # must not silently pick up a different palette.
 EXPECTED = {
@@ -34,6 +41,8 @@ USED = [
     "raw/geometry.json",
     "raw/fonts/Inter.ttf",
     "raw/fonts/OFL.txt",
+    "raw/fonts/Manrope.ttf",
+    "raw/fonts/OFL-Manrope.txt",
     "assets/logo-on-light.svg",
     "assets/logo-on-light.png",
     "assets/logo-on-dark.svg",
@@ -74,8 +83,14 @@ class Brand:
             got = self.palette.get("palette", {}).get(mode, {}).get(token)
             if str(got).lower() != want:
                 raise SystemExit(f"palette drift: {mode}.{token} = {got!r}, expected {want!r}")
-        if self.geometry.get("approvalRound") != 8:
-            raise SystemExit("geometry approval round is not the approved Round 8")
+        if self.geometry.get("approvalRound") != 11 or self.geometry.get("identity") != "Cove":
+            raise SystemExit(f"geometry is not the approved Cove round 11: "
+                             f"{self.geometry.get('identity')!r} round {self.geometry.get('approvalRound')!r}")
+        if self.geometry.get("headViewBox") != self.geometry.get("masterViewBox"):
+            raise SystemExit("Cove head and master artwork must share one emblem geometry")
+        typography = self.palette.get("typography", {})
+        if typography != {"brandFamily": "Manrope", "brandWeight": 600, "bodyFamily": "Inter"}:
+            raise SystemExit(f"typography contract drift: {typography!r}")
         for rel in USED:
             path = self.root / rel
             if not path.is_file():
@@ -107,6 +122,15 @@ class Brand:
         if not m:
             raise ValueError(f"no viewBox in {rel}")
         return m.group(1)
+
+    def svg_size(self, rel: str) -> tuple[float, float]:
+        _, _, w, h = (float(v) for v in self.svg_viewbox(rel).replace(",", " ").split())
+        return w, h
+
+    def sized_svg(self, rel: str, x: float, y: float, w: float) -> str:
+        """Place a canonical SVG at width w, deriving the height from its viewBox."""
+        vw, vh = self.svg_size(rel)
+        return self.nested_svg(rel, x, y, w, w * vh / vw)
 
     def svg_inner(self, rel: str) -> str:
         text = self._svg_text(rel)

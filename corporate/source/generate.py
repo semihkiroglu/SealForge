@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -39,9 +40,10 @@ PRINT_SPEC = {
     "cmyk_note": ("No CMYK conversion, ICC output intent or commercial CMYK proof is "
                   "supplied. The printer must convert from this RGB file with its own "
                   "press/profile and provide a proof."),
-    "fonts": ["Inter Regular", "Inter SemiBold"],
-    "font_embedding": ("The print PDF embeds subset Inter fonts. The editable SVGs keep "
-                       "text editable and fall back to Arial/Helvetica if Inter is absent."),
+    "fonts": ["Manrope SemiBold (name field)", "Inter Regular", "Inter SemiBold"],
+    "font_embedding": ("The print PDF embeds subset static fonts derived from the canonical "
+                       "Manrope/Inter sources. The editable SVGs keep text editable and fall back "
+                       "to Arial/Helvetica if those families are absent."),
     "guide_sources": [
         "business-card-front-guides.svg",
         "business-card-back-guides.svg",
@@ -99,11 +101,37 @@ def _stable_zip(path: Path):
     os.replace(tmp, path)
 
 
-def _copy_font(brand: Brand, out: Path):
+def _build_fonts(brand: Brand, out: Path, work: Path, font_python: str) -> dict:
+    """Derive the static editing faces and isolate their fontconfig.
+
+    The templates name exact families, so the build must render with the same
+    faces it ships. Nothing is installed system-wide: fontconfig and the
+    LibreOffice profile both live under the report directory.
+    """
+    static = work / "static-fonts"
+    result = subprocess.run([font_python, str(HERE / "fonts.py"),
+                             "--brand-root", str(brand.root), "--out", str(static)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit("static font derivation failed; pass --font-python pointing at a "
+                         f"Python with fontTools\n{result.stderr}")
     fonts = out / "fonts"
     fonts.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(brand.path("raw/fonts/Inter.ttf"), fonts / "Inter.ttf")
-    shutil.copyfile(brand.path("raw/fonts/OFL.txt"), fonts / "OFL.txt")
+    faces = json.loads(result.stdout)
+    for face in faces:
+        shutil.copyfile(static / face["file"], fonts / face["file"])
+    for name in ("OFL.txt", "OFL-Manrope.txt"):
+        shutil.copyfile(brand.path(f"raw/fonts/{name}"), fonts / name)
+    cache = work / "fc-cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    conf = work / "fonts.conf"
+    conf.write_text(
+        '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
+        "<fontconfig>\n"
+        f"  <dir>{static}</dir>\n  <cachedir>{cache}</cachedir>\n"
+        '  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>\n</fontconfig>\n', "utf-8")
+    os.environ["FONTCONFIG_FILE"] = str(conf)
+    return {"faces": faces, "fontconfig": str(conf), "license_files": ["OFL.txt", "OFL-Manrope.txt"]}
 
 
 def main() -> int:
@@ -115,6 +143,8 @@ def main() -> int:
                         help="deliverables root (default: package root)")
     parser.add_argument("--report-dir", type=Path,
                         help="inventory and verification root (default: output parent)")
+    parser.add_argument("--font-python", default=sys.executable,
+                        help="interpreter with fontTools, used once to derive the static faces")
     args = parser.parse_args()
 
     out = args.output.resolve()
@@ -128,6 +158,8 @@ def main() -> int:
 
     brand = Brand(args.brand_root)
     brand_checks = brand.verify()
+    fonts_report = _build_fonts(brand, out, report_dir / "verification" / "work",
+                                args.font_python)
 
     office = out / "office"
     print_dir = out / "print"
@@ -146,7 +178,6 @@ def main() -> int:
     built["card"] = build_business_card(brand, print_dir)
     built["social"] = build_social(brand, social)
     built["email"] = build_email(brand, email)
-    _copy_font(brand, out)
     (print_dir / "print-spec.json").write_text(
         json.dumps(PRINT_SPEC, indent=2, ensure_ascii=False) + "\n", "utf-8")
 
@@ -172,6 +203,7 @@ def main() -> int:
     checks = {
         "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "toolchain": _versions(),
+        "fonts": fonts_report,
         "brand": {
             "root": brand.root.name,
             "manifest_verified": all(c.get("manifest_match") for c in brand_checks),
@@ -188,7 +220,7 @@ def main() -> int:
             "LibreOffice render is not a Microsoft Word or PowerPoint render.",
             "The print file is RGB; no CMYK conversion, ICC output intent or commercial proof is supplied.",
             "The business-card PDF contains {{tokens}} until the template is filled.",
-            "DOCX/PPTX do not embed Inter; Office substitutes a fallback font if Inter is absent.",
+            "DOCX/PPTX do not embed fonts; without the supplied Manrope SemiBold/Inter faces an office application substitutes them.",
             "Deliverables are byte-stable in this environment; verification logs and inventory carry timestamps. Opening and saving in Office changes package metadata and hashes.",
         ],
     }
