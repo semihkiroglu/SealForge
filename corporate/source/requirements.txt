@@ -1,0 +1,6 @@
+# Pinned to the versions used for this build (Python 3.14.9, Linux).
+python-docx==1.2.0
+python-pptx==1.0.2
+Pillow==13.0.0
+pypdf==6.21.4
+lxml==6.1.3

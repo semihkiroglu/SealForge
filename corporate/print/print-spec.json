@@ -1,0 +1,38 @@
+{
+  "product": "SealForge business card",
+  "trim_mm": [
+    85,
+    55
+  ],
+  "bleed_mm": 3,
+  "artwork_page_mm": [
+    91,
+    61
+  ],
+  "safe_area_mm": [
+    79,
+    49
+  ],
+  "safe_inset_from_trim_mm": 3,
+  "colour_space": "RGB (DeviceRGB)",
+  "cmyk_supplied": false,
+  "cmyk_note": "No CMYK conversion, ICC output intent or commercial CMYK proof is supplied. The printer must convert from this RGB file with its own press/profile and provide a proof.",
+  "fonts": [
+    "Inter Regular",
+    "Inter SemiBold"
+  ],
+  "font_embedding": "The print PDF embeds subset Inter fonts. The editable SVGs keep text editable and fall back to Arial/Helvetica if Inter is absent.",
+  "guide_sources": [
+    "business-card-front-guides.svg",
+    "business-card-back-guides.svg"
+  ],
+  "print_pdf": "business-card-85x55-RGB.pdf",
+  "print_pdf_note": "Two pages: front then back. 91 x 61 mm page with 3 mm bleed. No crop marks, trim lines, safe-area lines or annotations.",
+  "tokens": [
+    "{{name}}",
+    "{{role}}",
+    "{{email}}",
+    "{{phone}}",
+    "{{website}}"
+  ]
+}

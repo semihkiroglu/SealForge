@@ -179,7 +179,7 @@ def main() -> None:
     for name in ('Inter.ttf','OFL.txt'):shutil.copyfile(SOURCE/name,KIT/'raw/fonts'/name)
     shutil.copyfile(ASSETS/'inter.woff2',KIT/'docs/fonts/inter.woff2')
     shutil.copyfile(SOURCE/'OFL.txt',KIT/'docs/fonts/OFL.txt')
-    for name in ('logo-on-light.svg','logo-on-dark.svg','symbol-on-light.svg','symbol-on-dark.svg','icon-192.png','icon-512.png','inter.woff2'):
+    for name in ('logo-on-light.svg','logo-on-dark.svg','symbol-on-light.svg','symbol-on-dark.svg','head-on-light.svg','head-on-dark.svg','icon-192.png','icon-512.png','inter.woff2'):
         shutil.copyfile(ASSETS/name,WEB/'brand'/name)
     for target,source in {'favicon.svg':'icon-16.svg','favicon.png':'icon-64.png','favicon.ico':'favicon.ico','apple-touch-icon.png':'icon-180.png','mark.svg':'symbol-on-light.svg'}.items():
         shutil.copyfile(ASSETS/source,WEB/target)

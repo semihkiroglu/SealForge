@@ -19,7 +19,7 @@ namespace SealForge.Tests;
 
 /// <summary>
 /// Coast &amp; Copper branding contract: palette, local font, app assets and
-/// the single accessible full logo used by the shell and login screens.
+/// the compact head mark plus live wordmark used by the shell and login screen.
 /// </summary>
 public class BrandingUiContractTests
 {
@@ -118,30 +118,43 @@ public class BrandingUiContractTests
         Assert.Contains(".sf-brand-logo img.sf-brand-logo__dark", css);
         Assert.Contains("html[data-theme-mode=\"dark\"] .sf-brand-logo img.sf-brand-logo__light", css);
         Assert.Contains("html[data-theme-mode=\"dark\"] .sf-brand-logo img.sf-brand-logo__dark", css);
-        Assert.Contains(".sf-appbar .sf-brand-logo", css);
-        Assert.Contains("width: 6rem;", css);
+        Assert.Contains(".sf-brand-logo__mark", css);
+        Assert.Contains(".sf-brand-logo__text", css);
+        Assert.Contains("width: 2.5rem;", css);
+        Assert.Contains("height: 1.875rem;", css);
+        Assert.Contains("font-size: 1.1875rem;", css);
+        Assert.Contains("width: 2.25rem;", css);
+        Assert.Contains("height: 1.75rem;", css);
+        Assert.DoesNotContain(".sf-login-logo", css);
+        Assert.DoesNotContain("max-width: 260px;", css);
         Assert.Contains("color: var(--sf-on-accent);", css);
     }
 
     [Fact]
-    public async Task BrandLogo_RendersIntrinsicLockupForBothThemes()
+    public async Task BrandLogo_RendersCompactHeadAndLiveWordmark()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         AddBrandAssets(context);
         var cut = context.Render<BrandLogo>();
 
         var logo = cut.Find(".sf-brand-logo");
-        Assert.Equal("img", logo.GetAttribute("role"));
-        Assert.Equal("SealForge", logo.GetAttribute("aria-label"));
+        Assert.Equal("SealForge", logo.TextContent.Trim());
 
-        var images = logo.QuerySelectorAll("img");
+        var mark = logo.QuerySelector(".sf-brand-logo__mark");
+        Assert.NotNull(mark);
+        Assert.Equal("true", mark!.GetAttribute("aria-hidden"));
+
+        var images = mark.QuerySelectorAll("img");
         Assert.Equal(2, images.Length);
         Assert.All(images, image =>
         {
             Assert.Equal(string.Empty, image.GetAttribute("alt"));
-            Assert.Equal("330", image.GetAttribute("width"));
-            Assert.Equal("88", image.GetAttribute("height"));
+            Assert.Equal("644", image.GetAttribute("width"));
+            Assert.Equal("365", image.GetAttribute("height"));
         });
+        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-light.svg", StringComparison.Ordinal));
+        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-dark.svg", StringComparison.Ordinal));
+        Assert.DoesNotContain("logo-on-", mark.InnerHtml, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -158,7 +171,7 @@ public class BrandingUiContractTests
     }
 
     [Fact]
-    public async Task MainLayout_AppBarUsesOneAccessibleFullLogo()
+    public async Task MainLayout_AppBarUsesCompactHeadAndLiveWordmark()
     {
         await using var context = CreateLayoutContext();
         var cut = context.Render<MainLayout>();
@@ -166,15 +179,16 @@ public class BrandingUiContractTests
         var brandLink = cut.Find(".sf-appbar a[aria-label='SealForge']");
         var images = brandLink.QuerySelectorAll("img");
 
+        Assert.Single(cut.FindAll(".sf-appbar .sf-brand-logo"));
+        Assert.Equal("SealForge", brandLink.TextContent.Trim());
         Assert.Equal(2, images.Length);
         Assert.All(images, image => Assert.Equal(string.Empty, image.GetAttribute("alt")));
-        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("logo-on-light.svg", StringComparison.Ordinal));
-        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("logo-on-dark.svg", StringComparison.Ordinal));
-        Assert.DoesNotContain("SealForge", brandLink.TextContent);
+        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-light.svg", StringComparison.Ordinal));
+        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-dark.svg", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task PublicLayout_AppBarUsesOneAccessibleFullLogo()
+    public async Task PublicLayout_AppBarUsesCompactHeadAndLiveWordmark()
     {
         await using var context = CreateLayoutContext();
         var cut = context.Render<PublicLayout>();
@@ -182,20 +196,29 @@ public class BrandingUiContractTests
         var brandLink = cut.Find(".sf-public-appbar a[aria-label='SealForge']");
         var images = brandLink.QuerySelectorAll("img");
 
+        Assert.Single(cut.FindAll(".sf-public-appbar .sf-brand-logo"));
+        Assert.Equal("SealForge", brandLink.TextContent.Trim());
         Assert.Equal(2, images.Length);
         Assert.All(images, image => Assert.Equal(string.Empty, image.GetAttribute("alt")));
-        Assert.DoesNotContain("SealForge", brandLink.TextContent);
+        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-light.svg", StringComparison.Ordinal));
+        Assert.Contains(images, image => image.GetAttribute("src")!.Contains("head-on-dark.svg", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task LoginHeader_UsesOneAccessibleFullLogoWithoutDuplicateWordmark()
+    public async Task Login_UsesSingleHeaderBrandWithoutDuplicateCardLogo()
     {
         await using var context = CreateLoginContext();
-        var cut = context.Render<LoginPage>();
+        var cut = context.Render<PublicLayout>(p => p.Add(x => x.Body, b =>
+        {
+            b.OpenComponent<LoginPage>(0);
+            b.CloseComponent();
+        }));
 
-        var brand = cut.Find(".sf-login-logo [role='img'][aria-label='SealForge']");
-        Assert.Equal(2, brand.QuerySelectorAll("img").Length);
-        Assert.DoesNotContain(cut.FindAll("h4"), heading => heading.TextContent.Trim() == "SealForge");
+        cut.WaitForAssertion(() => Assert.Contains("Sign in to your account", cut.Markup));
+
+        Assert.Single(cut.FindAll(".sf-brand-logo"));
+        Assert.Empty(cut.FindAll(".sf-login-card .sf-brand-logo"));
+        Assert.Equal("SealForge", cut.Find(".sf-public-appbar a[aria-label='SealForge']").TextContent.Trim());
     }
 
     private static void AssertColor(string expectedHex, MudColor actual)
@@ -241,8 +264,8 @@ public class BrandingUiContractTests
 
     private static void AddBrandAssets(BunitContext context)
     {
-        context.AddAsset("brand/logo-on-light.svg", label: "brand/logo-on-light.svg");
-        context.AddAsset("brand/logo-on-dark.svg", label: "brand/logo-on-dark.svg");
+        context.AddAsset("brand/head-on-light.svg", label: "brand/head-on-light.svg");
+        context.AddAsset("brand/head-on-dark.svg", label: "brand/head-on-dark.svg");
     }
 
     private static string ReadWebFile(string relativePath)
