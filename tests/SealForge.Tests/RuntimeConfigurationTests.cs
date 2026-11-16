@@ -36,8 +36,7 @@ public sealed class RuntimeConfigurationTests
             Assert.True(definition.DefaultValue.Length <= definition.MaximumLength);
         });
 
-        Assert.Equal("https://timestamp.digicert.com", RuntimeConfigurationDefaults.TimestampUrlDefault);
-        Assert.Equal("https://timestamp.digicert.com", RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl);
+        Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl);
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.Pkcs11Modules);
 
         // Legacy V1 preview alias keys are gone from the catalog; they are not readable or writable.
@@ -62,7 +61,7 @@ public sealed class RuntimeConfigurationTests
             SessionAbsoluteLifetime: TimeSpan.FromMinutes(1),
             MfaFreshnessWindow: TimeSpan.FromMinutes(1));
 
-        Assert.Equal("https://timestamp.digicert.com", snapshot.TimestampUrl);
+        Assert.Equal("", snapshot.TimestampUrl);
         Assert.Equal("", snapshot.Pkcs11Modules);
     }
 
@@ -172,7 +171,7 @@ public sealed class RuntimeConfigurationTests
             RuntimeConfigurationDefaults.TimestampUrlKey,
             "  https://tsa.example.test/timestamp  ");
         Assert.True(timestampChange.Changed);
-        Assert.Equal("https://timestamp.digicert.com", timestampChange.OldValue);
+        Assert.Equal("", timestampChange.OldValue);
         Assert.Equal("https://tsa.example.test/timestamp", timestampChange.NewValue);
         Assert.Equal("https://tsa.example.test/timestamp", service.Current.TimestampUrl);
 
@@ -183,7 +182,7 @@ public sealed class RuntimeConfigurationTests
         Assert.Equal("/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so", modulesChange.NewValue);
         Assert.Equal(modulesChange.NewValue, service.Current.Pkcs11Modules);
 
-        // An empty value disables timestamping (development only).
+        // An empty value is persisted but blocks signing; no TSA default exists.
         var disabledChange = await service.SetValueAsync(
             RuntimeConfigurationDefaults.TimestampUrlKey,
             "   ");

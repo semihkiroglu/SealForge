@@ -42,6 +42,7 @@ public sealed class HealthWarningServiceTokenTests
         JsignAvailable: true,
         VerificationAvailable: true,
         TimestampReachable: true,
+        TimestampUrl: "https://tsa.example.test",
         // Full structured component state is required; a snapshot without it
         // is reported as TOKEN_STATUS_UNAVAILABLE.
         Pkcs11Module: new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
@@ -604,6 +605,47 @@ public sealed class HealthWarningServiceTokenTests
         Assert.DoesNotContain(warnings, w => w.Code == "JSIGN_UNAVAILABLE");
         Assert.DoesNotContain(warnings, w => w.Code == "VERIFICATION_UNAVAILABLE");
         Assert.DoesNotContain(warnings, w => w.Code == "TIMESTAMP_UNAVAILABLE");
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_RegisteredTokenWithoutTimestampAuthority_EmitsCriticalNotConfiguredWarning()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            TimestampUrl = null,
+            TimestampReachable = false
+        };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        var warning = Assert.Single(warnings);
+        Assert.Equal("TIMESTAMP_NOT_CONFIGURED", warning.Code);
+        Assert.Equal(HealthWarningSeverity.Critical, warning.Severity);
+        Assert.Contains("not configured", warning.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_UnregisteredTokenDoesNotEmitTimestampWarning()
+    {
+        // Without a registered token the TOKEN_NOT_CONFIGURED warning already
+        // explains why signing is blocked; a TSA warning would be duplicate noise.
+        var snapshot = HealthySnapshot with
+        {
+            TokenRegistered = false,
+            TimestampUrl = null,
+            TimestampReachable = false,
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.NotConfigured,
+                null,
+                "No signing token is registered.")
+        };
+        var service = CreateService(CreateMockProvider(snapshot));
+
+        var warnings = await service.GetWarningsAsync();
+
+        Assert.Contains(warnings, w => w.Code == "TOKEN_NOT_CONFIGURED");
+        Assert.DoesNotContain(warnings, w => w.Code.StartsWith("TIMESTAMP_", StringComparison.Ordinal));
     }
 
     [Fact]

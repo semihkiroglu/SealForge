@@ -25,7 +25,7 @@ public sealed class SigningPermissionAuthorizationService(SealForgeDbContext db)
             return SigningPermissionDecision.Denied();
         if (apiClientId.HasValue)
         {
-            var client = await db.ApiClients.AsNoTracking().Where(c => c.Id == apiClientId && c.Enabled)
+            var client = await db.ApiClients.AsNoTracking().Where(c => c.Id == apiClientId && c.Enabled && c.DeletedAt == null)
                 .Select(c => new { c.ExpiresAt, c.Scopes }).SingleOrDefaultAsync(cancellationToken);
             if (client is null || client.ExpiresAt <= DateTimeOffset.UtcNow ||
                 !(client.Scopes?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

@@ -134,7 +134,8 @@ public sealed class Pkcs11UiTokenSelectionTests
 
         Assert.Null(options.Pkcs11ModulePath);
         Assert.Null(options.Pkcs11Slot);
-        Assert.Equal(RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl, options.TimestampUrl);
+        // No TSA is configured and there is no fallback URL: signing stays blocked.
+        Assert.Null(options.TimestampUrl);
     }
 
     [Fact]

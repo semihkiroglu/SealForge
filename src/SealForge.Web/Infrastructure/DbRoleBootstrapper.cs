@@ -26,7 +26,7 @@ public static class DbRoleBootstrapper
         "SELECT ON token_certificates",
         "SELECT ON signing_permissions",
         "SELECT (\"Id\", \"Enabled\") ON users",
-        "SELECT (\"Id\", \"Enabled\", \"ExpiresAt\", \"Scopes\") ON api_clients",
+        "SELECT (\"Id\", \"Enabled\", \"ExpiresAt\", \"Scopes\", \"DeletedAt\") ON api_clients",
         "INSERT ON audit_events",
         "INSERT ON access_events"
     ];

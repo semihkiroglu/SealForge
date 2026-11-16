@@ -458,8 +458,7 @@ public sealed class UserActionLockTests
         await page.Track(page.Cut.InvokeAsync(() =>
         {
             var submit = page.Cut.FindComponents<MudButton>()
-                .Single(component => component.Find(".mud-button-label").TextContent.Trim() == "Create" &&
-                    component.Find("button").Closest(".sf-modal") is not null)
+                .Single(component => component.Find("button").GetAttribute("data-testid") == "users-create-submit")
                 .Instance;
             return submit.OnClick.InvokeAsync(new MouseEventArgs());
         }));

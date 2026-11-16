@@ -21,7 +21,7 @@ public sealed class WorkerTokenConfigurationResolver(JsignOptions options, IServ
             var token = await db.RegisteredTokens.AsNoTracking().SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
             var timestamp = await db.RuntimeConfigurations.AsNoTracking()
                 .Where(c => c.Key == RuntimeConfigurationDefaults.TimestampUrlKey).Select(c => c.Value)
-                .SingleOrDefaultAsync(cancellationToken) ?? RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl;
+                .SingleOrDefaultAsync(cancellationToken) ?? string.Empty;
             options.RegisteredTokenId = token?.Id;
             options.Pkcs11ModulePath = token?.ModulePath;
             options.Pkcs11Slot = token?.SlotId.ToString(CultureInfo.InvariantCulture);
