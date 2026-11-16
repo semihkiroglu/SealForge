@@ -172,7 +172,8 @@
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createUserBusy"
-                           OnClick="@CreateUserAsync">
+                           OnClick="@CreateUserAsync"
+                           data-testid="users-create-submit">
                     @if (_createUserBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
