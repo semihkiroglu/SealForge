@@ -22,6 +22,22 @@ public sealed class LdapErrorDescriptionTests
     }
 
     [Fact]
+    public void DirectoryOperationException_KeepsTheHintWithoutTheWrapperPrefix()
+    {
+        // The search path throws this instead of LdapException; the administrator
+        // must see the same diagnosis, not the framework's wrapper sentence.
+        var exception = new DirectoryOperationException(
+            "An operation error occurred. 000004DC: LdapErr: DSID-0C090D5C, comment: In order " +
+            "to perform this operation a successful bind must be completed on the connection.");
+
+        var message = LdapError.Describe(exception);
+
+        Assert.StartsWith("LDAP result", message, StringComparison.Ordinal);
+        Assert.Contains("refuses anonymous requests", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("An operation error occurred.", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ActiveDirectoryAnonymousOperationRefused_NamesTheCause()
     {
         // Verbatim reply from an Active Directory domain controller to the

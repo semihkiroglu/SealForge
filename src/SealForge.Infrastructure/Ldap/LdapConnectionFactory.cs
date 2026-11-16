@@ -81,12 +81,16 @@ internal static class LdapError
     /// </summary>
     public static string Describe(Exception exception) => exception switch
     {
-        LdapException ldap => DescribeResult(ldap),
+        LdapException ldap => DescribeResult(ldap.ErrorCode, ldap.ServerErrorMessage),
+        // Searches surface the directory reply as a DirectoryOperationException
+        // whose message already carries the server diagnostic.
+        DirectoryOperationException operation => DescribeResult(
+            operation.Response is null ? 0 : (int)operation.Response.ResultCode,
+            OneLine(operation.Message).Replace(
+                "An operation error occurred. ", string.Empty, StringComparison.Ordinal)),
         AuthenticationException tls => $"TLS negotiation failed: {OneLine(tls.Message)}",
         SocketException socket => $"The TCP connection failed: {OneLine(socket.Message)}",
         TimeoutException => "The LDAP server did not respond in time.",
-        DirectoryOperationException operation =>
-            $"The directory operation failed: {OneLine(operation.Message)}",
         _ => OneLine(exception.Message)
     };
 
@@ -147,14 +151,14 @@ internal static class LdapError
             "The bind reached the directory but the credentials were rejected.")
     ];
 
-    private static string DescribeResult(LdapException exception)
+    private static string DescribeResult(int errorCode, string? serverMessage)
     {
-        var diagnostic = OneLine(exception.ServerErrorMessage);
-        var explanation = Explain(exception.ErrorCode);
+        var diagnostic = OneLine(serverMessage);
+        var explanation = Explain(errorCode);
 
         var message = explanation is null
-            ? $"LDAP result {exception.ErrorCode}"
-            : $"LDAP result {exception.ErrorCode}: {explanation}.";
+            ? $"LDAP result {errorCode}"
+            : $"LDAP result {errorCode}: {explanation}.";
 
         var subCodeMatched = false;
         foreach (var (code, meaning) in ActiveDirectorySubCodes)
