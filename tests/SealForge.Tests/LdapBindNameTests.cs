@@ -1,0 +1,85 @@
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Ldap;
+
+namespace SealForge.Tests;
+
+/// <summary>
+/// Administrators type the service account the way they know it; the bind name
+/// is finished here so a bare account name never reaches the directory.
+/// </summary>
+public sealed class LdapBindNameTests
+{
+    private static AuthRealm Realm(string baseDn)
+    {
+        var realm = new AuthRealm("corp", "Corp", isBuiltIn: false);
+        realm.ConfigureLdap("dc1.corp.local", 389, baseDn, "svc-sealforge", "secret", null);
+        return realm;
+    }
+
+    [Fact]
+    public void BareAccountName_BecomesUpnFromTheBaseDn()
+    {
+        var realm = Realm("OU=C2Tech,DC=c2tech,DC=local");
+
+        Assert.Equal(
+            "svc-sealforge@c2tech.local",
+            LdapConnectionFactory.ResolveBindName(realm, "svc-sealforge"));
+    }
+
+    [Fact]
+    public void DistinguishedName_IsUsedVerbatim()
+    {
+        var realm = Realm("DC=c2tech,DC=local");
+        const string dn = "CN=Seal Forge,OU=Users,DC=c2tech,DC=local";
+
+        Assert.Equal(dn, LdapConnectionFactory.ResolveBindName(realm, dn));
+    }
+
+    [Fact]
+    public void ExplicitUpn_IsNotRewritten()
+    {
+        var realm = Realm("DC=c2tech,DC=local");
+
+        Assert.Equal(
+            "svc-sealforge@other.example",
+            LdapConnectionFactory.ResolveBindName(realm, "svc-sealforge@other.example"));
+    }
+
+    [Fact]
+    public void WindowsLogonName_IsNotRewritten()
+    {
+        var realm = Realm("DC=c2tech,DC=local");
+
+        Assert.Equal(
+            @"C2TECH\svc-sealforge",
+            LdapConnectionFactory.ResolveBindName(realm, @"C2TECH\svc-sealforge"));
+    }
+
+    [Fact]
+    public void BaseDnWithoutDcComponents_LeavesTheNameAlone()
+    {
+        var realm = Realm("ou=people");
+
+        Assert.Equal("svc-sealforge", LdapConnectionFactory.ResolveBindName(realm, "svc-sealforge"));
+    }
+
+    [Fact]
+    public void ServiceCredential_CarriesTheResolvedNameAndSecret()
+    {
+        var credential = LdapConnectionFactory.CreateServiceCredential(
+            Realm("DC=c2tech,DC=local"));
+
+        Assert.NotNull(credential);
+        Assert.Equal("svc-sealforge@c2tech.local", credential!.UserName);
+        Assert.Equal("secret", credential.Password);
+    }
+
+    [Fact]
+    public void RealmWithoutBind_ProducesNoCredential()
+    {
+        var realm = new AuthRealm("corp", "Corp", isBuiltIn: false);
+        realm.ConfigureLdap("dc1.corp.local", 389, "DC=c2tech,DC=local", null, null, null);
+
+        Assert.Null(LdapConnectionFactory.CreateServiceCredential(realm));
+    }
+}

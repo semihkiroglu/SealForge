@@ -184,10 +184,10 @@ else
                                       Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createBindDn" Label="Bind DN"
+                        <MudTextField @bind-Value="_createBindDn" Label="Bind DN or account name"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      HelperText="Optional for anonymous bind."
-                                      Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
+                                      HelperText="Accepts a distinguished name, a UPN, or a bare account name, which is expanded to account@domain from the base DN. Optional for anonymous bind."
+                                      Error="@(_bindDnError is not null)" ErrorText="@(_bindDnError)" />
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createBindSecret" Label="Bind Secret"
