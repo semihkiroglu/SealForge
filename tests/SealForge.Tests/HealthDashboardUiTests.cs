@@ -615,11 +615,7 @@ public sealed class HealthDashboardUiTests
 
     private static void RegisterDashboardServices(BunitContext context)
     {
-        context.Services.AddSingleton(new WorkerTokenStatusService(new HttpClient(
-            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
-        {
-            BaseAddress = new Uri("http://localhost/")
-        }));
+        UiRenderTestHelpers.AddHealthSnapshot(context);
         context.Services.AddSingleton<ILogger<DashboardPage>>(
             NullLogger<DashboardPage>.Instance);
     }

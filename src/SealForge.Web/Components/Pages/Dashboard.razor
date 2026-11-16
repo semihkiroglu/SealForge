@@ -2,7 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
-@using SealForge.Application.Dtos
+@using Microsoft.Extensions.Diagnostics.HealthChecks
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
@@ -11,7 +11,7 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
 @inject AuthenticationStateProvider AuthStateProvider
 @inject SealForgeDbContext Db
-@inject WorkerTokenStatusService WorkerTokenStatusService
+@inject HealthSnapshotService HealthSnapshots
 @inject ILogger<Dashboard> Logger
 
 <PageTitle>Dashboard — SealForge</PageTitle>
@@ -185,25 +185,25 @@ else
             </MudItem>
         </MudGrid>
 
-        @if (_tokenStatus is not null)
+        @if (_health is not null)
         {
-            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" data-testid="dashboard-token-status">
+            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" data-testid="dashboard-health-summary">
                 <div class="d-flex justify-space-between align-center gap-3">
                     <div class="sf-dashboard-token-card__status">
-                        <span class="sf-stat-card__icon"><MudIcon Icon="@Icons.Material.Filled.Memory" Size="Size.Small" /></span>
+                        <span class="sf-stat-card__icon"><MudIcon Icon="@HealthIcon" Size="Size.Small" /></span>
                         <div>
-                            <MudText Typo="Typo.subtitle1">Hardware token</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Signing worker availability</MudText>
+                            <MudText Typo="Typo.subtitle1">System health</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@HealthDetail</MudText>
                         </div>
                     </div>
-                    <MudChip T="string" Color="@TokenStatusColor" Size="Size.Small">@TokenStatusLabel</MudChip>
+                    <MudChip T="string" Color="@HealthColor" Size="Size.Small" data-testid="dashboard-health-status">@HealthLabel</MudChip>
                 </div>
                 <div class="sf-dashboard-token-card__footer">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @(_tokenStatus.Message ?? (_tokenStatus.TokenDetected ? _tokenStatus.TokenLabel ?? "Token detected." : "No hardware token detected."))
+                        Last checked @_health.CheckedAtUtc.ToLocalTime().ToString("HH:mm:ss")
                     </MudText>
-                    <MudButton Href="/admin/tokens" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
-                        View details
+                    <MudButton Href="/admin/health" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">
+                        Open health
                     </MudButton>
                 </div>
             </MudPaper>
@@ -214,28 +214,49 @@ else
 @code {
     private string? DisplayName { get; set; }
     private DashboardStatistics? _statistics;
-    private HardwareTokenStatusResponse? _tokenStatus;
+    private HealthSnapshot? _health;
     private string? _statisticsError;
     private Guid? _userId;
     private bool IsAdmin { get; set; }
 
-    private string TokenStatusLabel => _tokenStatus?.Status switch
+    private HealthStatus HealthLevel => _health?.Report.Status ?? HealthStatus.Healthy;
+
+    private string HealthLabel => HealthLevel switch
     {
-        HardwareTokenStatus.Detected => "Detected",
-        HardwareTokenStatus.NotDetected => "Not detected",
-        HardwareTokenStatus.NotConfigured => "Not configured",
-        HardwareTokenStatus.Unavailable => "Unavailable",
-        _ => "Unknown"
+        HealthStatus.Healthy => "Healthy",
+        HealthStatus.Degraded => "Degraded",
+        _ => "Unhealthy"
     };
 
-    private Color TokenStatusColor => _tokenStatus?.Status switch
+    private Color HealthColor => HealthLevel switch
     {
-        HardwareTokenStatus.Detected => Color.Success,
-        HardwareTokenStatus.NotDetected => Color.Warning,
-        HardwareTokenStatus.NotConfigured => Color.Warning,
-        HardwareTokenStatus.Unavailable => Color.Error,
-        _ => Color.Default
+        HealthStatus.Healthy => Color.Success,
+        HealthStatus.Degraded => Color.Warning,
+        _ => Color.Error
     };
+
+    private string HealthIcon => HealthLevel switch
+    {
+        HealthStatus.Healthy => Icons.Material.Filled.CheckCircle,
+        HealthStatus.Degraded => Icons.Material.Filled.Warning,
+        _ => Icons.Material.Filled.Error
+    };
+
+    private string HealthDetail
+    {
+        get
+        {
+            if (_health is null)
+                return "No health snapshot yet.";
+
+            var attention = _health.Report.Entries.Values
+                .Count(entry => entry.Status != HealthStatus.Healthy);
+
+            return attention == 0
+                ? "All checks passing."
+                : $"{attention} {(attention == 1 ? "check needs" : "checks need")} attention.";
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -244,11 +265,13 @@ else
         IsAdmin = authState.User.HasClaim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue);
         _userId = ParseUserId(authState.User);
 
+        // Cached snapshot: no live health checks and no worker round-trip on a
+        // page render, which previously cost seconds in the worker probe path.
+        _health = HealthSnapshots.GetCurrent();
+
         try
         {
             _statistics = await LoadStatisticsAsync();
-            if (IsAdmin)
-                _tokenStatus = await WorkerTokenStatusService.GetStatusAsync();
         }
         catch (Exception ex)
         {

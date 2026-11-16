@@ -5,6 +5,7 @@
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Ui
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
@@ -55,7 +56,7 @@
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
                 @foreach (var status in Enum.GetValues<SigningJobStatus>())
                 {
-                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@status</MudSelectItem>
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
@@ -100,7 +101,7 @@ else
                     <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
                     <MudTd DataLabel="Owner">@JobOwner(job)</MudTd>
                     <MudTd DataLabel="Status">
-                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
+                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
                     <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>

@@ -292,86 +292,86 @@ else
                 <MudTabPanel Text="User Info">
                     <MudGrid Spacing="2">
                         <MudItem xs="12" md="6">
-                            <MudTextField T="string" Value="@_selectedUser.DisplayName" Label="Display Name"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Display Name</MudText>
+                            <MudText Typo="Typo.body1">@_selectedUser.DisplayName</MudText>
                         </MudItem>
                         <MudItem xs="12" md="6">
-                            <MudTextField T="string" Value="@_selectedUsername" Label="Username"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Username</MudText>
+                            <MudText Typo="Typo.body1">@_selectedUsername</MudText>
                         </MudItem>
                         <MudItem xs="12" md="6">
-                            <MudTextField T="string" Value="@_selectedRealm" Label="Authentication Realm"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Authentication Realm</MudText>
+                            <MudText Typo="Typo.body1">@_selectedRealm</MudText>
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Created</MudText>
+                            <MudText Typo="Typo.body1">@_selectedUser.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudText>
                         </MudItem>
                         @if (_selectedDistinguishedName is not null)
                         {
                             <MudItem xs="12">
-                                <MudTextField T="string" Value="@_selectedDistinguishedName" Label="Distinguished Name"
-                                              Variant="Variant.Outlined" FullWidth="true" ReadOnly="true"
-                                              HelperText="Password is verified by the directory and is never stored by SealForge." />
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Distinguished Name</MudText>
+                                <MudText Typo="Typo.body1" Class="font-monospace">@_selectedDistinguishedName</MudText>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                    Password is verified by the directory and is never stored by SealForge.
+                                </MudText>
                             </MudItem>
                         }
+                        <MudItem xs="12" sm="6">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Account</MudText>
+                            <div class="d-flex align-center flex-wrap" style="gap: 4px 12px;">
+                                <MudChip T="string" Size="Size.Small" Color="@(_selectedUser.Enabled ? Color.Success : Color.Error)">
+                                    @(_selectedUser.Enabled ? "Enabled" : "Disabled")
+                                </MudChip>
+                                <MudButton Variant="Variant.Text" Class="px-0"
+                                           Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
+                                           Disabled="@_userActionBusy"
+                                           OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
+                                    @(_selectedUser.Enabled ? "Disable User" : "Enable User")
+                                </MudButton>
+                            </div>
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Role</MudText>
+                            <div class="d-flex align-center flex-wrap" style="gap: 4px 12px;">
+                                <MudChip T="string" Size="Size.Small" Color="@(_selectedUser.IsAdmin ? Color.Warning : Color.Default)">
+                                    @(_selectedUser.IsAdmin ? "Administrator" : "User")
+                                </MudChip>
+                                <MudButton Variant="Variant.Text" Class="px-0" Color="Color.Primary"
+                                           Disabled="@_userActionBusy"
+                                           OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
+                                    @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
+                                </MudButton>
+                            </div>
+                        </MudItem>
                         <MudItem xs="12">
-                            <MudTextField T="string" Value="@_selectedUser.Id.ToString()" Label="User ID"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@GetYesNo(_selectedUser.Enabled)" Label="Enabled"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@GetYesNo(_selectedUser.IsAdmin)" Label="Admin"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@GetYesNo(_selectedMfaState?.Enrolled)" Label="MFA Enrolled"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@_selectedUser.CreatedAt.ToString("g")" Label="Created At"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudTextField T="string" Value="@TruncateSecurityStamp(_selectedUser.SecurityStamp)" Label="Security Stamp"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Password</MudText>
+                            @if (_selectedHasLocalIdentity)
+                            {
+                                <MudButton Variant="Variant.Text" Class="px-0" Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Key"
+                                           Disabled="@_userActionBusy"
+                                           OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
+                                           data-testid="user-generate-reset-code">
+                                    Generate Reset Code
+                                </MudButton>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                    Managed by the directory for this realm.
+                                </MudText>
+                            }
                         </MudItem>
                         <MudItem xs="12">
-                            <MudTextField T="string" Value="@GetLastActivityDisplay()" Label="Last activity / updated"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">User ID</MudText>
+                            <MudText Typo="Typo.body2" Class="font-monospace mud-text-secondary">@_selectedUser.Id</MudText>
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">Last activity / updated</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@GetLastActivityDisplay()</MudText>
                         </MudItem>
                     </MudGrid>
-
-                    <MudDivider Class="my-4" />
-                    <MudText Typo="Typo.h6" GutterBottom="true">User Actions</MudText>
-                    <div class="d-flex flex-wrap" style="gap: 8px;">
-                        <MudButton Variant="Variant.Outlined"
-                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
-                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
-                                   Disabled="@_userActionBusy"
-                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
-                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
-                        </MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
-                                   Disabled="@_userActionBusy"
-                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
-                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
-                        </MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Key"
-                                   Disabled="@_userActionBusy"
-                                   OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
-                                   data-testid="user-generate-reset-code"
-                                   Hidden="@(!_selectedHasLocalIdentity)">
-                            Generate Reset Code
-                        </MudButton>
-                        @if (!_selectedHasLocalIdentity)
-                        {
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary align-self-center">
-                                Password reset is managed by the directory for this realm.
-                            </MudText>
-                        }
-                    </div>
                 </MudTabPanel>
 
                 <MudTabPanel Text="MFA Management">
@@ -409,7 +409,6 @@ else
                         </MudGrid>
 
                         <MudDivider Class="my-4" />
-                        <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
                         <div class="d-flex flex-wrap" style="gap: 8px;">
                             <MudButton Variant="Variant.Outlined" Color="Color.Warning"
                                        StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
@@ -1323,16 +1322,6 @@ else
         false => "No",
         _ => "Not available"
     };
-
-    private static string TruncateSecurityStamp(string? securityStamp)
-    {
-        if (string.IsNullOrEmpty(securityStamp))
-            return "Not available";
-
-        return securityStamp.Length <= 20
-            ? securityStamp
-            : $"{securityStamp[..20]}...";
-    }
 
     private string GetLastActivityDisplay() => _selectedMfaState is null
         ? "Not available"

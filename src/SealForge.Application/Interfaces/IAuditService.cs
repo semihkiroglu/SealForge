@@ -102,6 +102,7 @@ public static class AuditEventTypes
     public const string ApiClientDisabled = "ApiClientDisabled";
     public const string ApiClientKeyRotated = "ApiClientKeyRotated";
     public const string AuthRealmCreated = "AuthRealmCreated";
+    public const string AuthRealmStateChanged = "AuthRealmStateChanged";
     public const string SessionTimeout = "SessionTimeout";
     public const string IdleExpiry = "IdleExpiry";
     public const string RuntimeConfigurationChanged = "RuntimeConfigurationChanged";
