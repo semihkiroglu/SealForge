@@ -40,6 +40,15 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             // Administrators get the directory's own diagnosis; that is the whole
             // point of the test button.
             var message = LdapError.Describe(exception);
+            if (LdapAuthenticator.HasServiceBind(realm) &&
+                LdapConnectionFactory.ResolveBindName(realm, realm.LdapBindDn!) !=
+                realm.LdapBindDn!.Trim())
+            {
+                message +=
+                    $" The bind account was sent as {LdapConnectionFactory.ResolveBindName(realm, realm.LdapBindDn)}, " +
+                    "expanded from the base DN; enter the full distinguished name if it is not a UPN.";
+            }
+
             _logger.LogWarning(
                 "LDAP connection test failed for realm {Realm}: {Message}", realm.Name, message);
             return new LdapConnectionTestResult(false, message);
