@@ -95,7 +95,8 @@ public sealed class AuditLogUiTests
         var outcome = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Outcome");
         await cut.InvokeAsync(() => outcome.Instance.ValueChanged.InvokeAsync("Failure"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
-        Assert.Contains("ApiClient", cut.Markup);
+        Assert.Contains("Client", cut.Find("tbody tr").TextContent);
+        Assert.DoesNotContain("ApiClient", cut.Find("tbody tr").TextContent);
         Assert.Contains("Filter (2)", cut.Find("[data-testid='audit-filter-toggle']").TextContent);
 
         await cut.Find("[data-testid='audit-filter-clear']").ClickAsync(new MouseEventArgs());

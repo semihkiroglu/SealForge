@@ -52,8 +52,8 @@
 @if (showCreateUserDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Create User</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_createUserBusy"
@@ -61,6 +61,7 @@
                                aria-label="Close create user dialog" />
             </div>
 
+            <div class="sf-modal__body">
             @if (!string.IsNullOrWhiteSpace(_createUserError))
             {
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
@@ -160,8 +161,10 @@
                     </MudItem>
                 </MudGrid>
             </MudForm>
+            </div>
 
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_createUserBusy"
                            OnClick="@CloseCreateUserDialog">
@@ -177,9 +180,10 @@
                     }
                     else
                     {
-                        <span>Create User</span>
+                        <span>Create</span>
                     }
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -284,14 +288,15 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card-xl sf-user-details-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_userActionBusy"
                                OnClick="CloseDetail" aria-label="Close user details" />
             </div>
 
+            <div class="sf-modal__body">
             @* Actions taken inside this modal report here, not on the page behind it. *@
             @if (!string.IsNullOrEmpty(StatusMessage))
             {
@@ -300,7 +305,7 @@ else
                 </MudAlert>
             }
 
-            <MudTabs Rounded="true" Elevation="0" Class="sf-user-details-tabs">
+            <MudTabs @bind-ActivePanelIndex="_userDetailsTabIndex" Rounded="true" Elevation="0" Class="sf-user-details-tabs">
                 <MudTabPanel Text="User Info">
                     <div class="sf-detail-grid">
                         <DetailField Label="Display Name" Value="@_selectedUser.DisplayName" />
@@ -318,33 +323,6 @@ else
                         }
                     </div>
 
-                    @* The actions belong to the whole record, so they sit below it. *@
-                    <MudDivider Class="my-4" />
-                    <div class="sf-detail-actions">
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
-                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
-                                   Disabled="@_userActionBusy"
-                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
-                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
-                        </MudButton>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
-                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
-                                   Disabled="@_userActionBusy"
-                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
-                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
-                        </MudButton>
-                        @if (_selectedHasLocalIdentity)
-                        {
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Key"
-                                       Disabled="@_userActionBusy"
-                                       OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
-                                       data-testid="user-generate-reset-code">
-                                Generate Reset Code
-                            </MudButton>
-                        }
-                    </div>
                 </MudTabPanel>
 
                 <MudTabPanel Text="MFA Management">
@@ -363,35 +341,11 @@ else
                             <DetailField Label="Last Updated" Value="@_selectedMfaState.UpdatedAt.ToString("g")" />
                         </div>
 
-                        <MudDivider Class="my-4" />
-                        <div class="sf-detail-actions">
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
-                                       StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
-                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
-                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
-                                Reset MFA
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Refresh"
-                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
-                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
-                                Reset Recovery Codes
-                            </MudButton>
-                        </div>
                     }
                 </MudTabPanel>
 
                 <MudTabPanel Text="Clients &amp; Permissions">
-                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
-                        <MudText Typo="Typo.h6">Owned clients</MudText>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
-                                   OnClick="CreateApiClientForUser"
-                                   data-testid="user-create-client">
-                            Create Client
-                        </MudButton>
-                    </div>
+                    <MudText Typo="Typo.h6" Class="mb-2">Owned clients</MudText>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
                         Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
                     </MudText>
@@ -429,16 +383,7 @@ else
                     }
 
                     <MudDivider Class="my-4" />
-                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
-                        <MudText Typo="Typo.h6">Signing permissions</MudText>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
-                                   OnClick="AddSigningPermission"
-                                   data-testid="user-add-signing-permission">
-                            Add Permission
-                        </MudButton>
-                    </div>
+                    <MudText Typo="Typo.h6" Class="mb-2">Signing permissions</MudText>
                     @if (_selectedUserPermissions.Count == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -469,6 +414,73 @@ else
                     }
                 </MudTabPanel>
             </MudTabs>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__secondary-actions sf-detail-actions">
+                    @if (_userDetailsTabIndex == 0)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
+                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
+                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
+                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
+                        </MudButton>
+                        @if (_selectedHasLocalIdentity)
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Key"
+                                       Disabled="@_userActionBusy"
+                                       OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
+                                       data-testid="user-generate-reset-code">
+                                Reset Password
+                            </MudButton>
+                        }
+                    }
+                    else if (_userDetailsTabIndex == 1 && _selectedMfaState is not null)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
+                                   Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
+                                   OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
+                            Reset MFA
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Refresh"
+                                   Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
+                                   OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
+                            Reset Codes
+                        </MudButton>
+                    }
+                    else if (_userDetailsTabIndex == 2)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="CreateApiClientForUser"
+                                   data-testid="user-create-client">
+                            Create Client
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="AddSigningPermission"
+                                   data-testid="user-add-signing-permission">
+                            Add Permission
+                        </MudButton>
+                    }
+                </div>
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               Disabled="@_userActionBusy" OnClick="CloseDetail">Close</MudButton>
+                </div>
+            </div>
         </MudPaper>
     </MudOverlay>
 }
@@ -476,8 +488,11 @@ else
 @if (showMfaConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudText Typo="Typo.body1" Class="mt-3">
                 Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
                 <strong>@_selectedUser.DisplayName</strong>?
@@ -485,7 +500,9 @@ else
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
                 This is a high-risk administrator action. Fresh MFA verification may be required before it is executed.
             </MudAlert>
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_userActionBusy"
                            OnClick="CancelMfaConfirmation">
                     Cancel
@@ -494,6 +511,7 @@ else
                            OnClick="ConfirmMfaActionAsync">
                     Confirm
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -507,8 +525,11 @@ else
 @if (showResetCodeDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This code will only be shown once.
                 Copy it now — it cannot be retrieved later.
@@ -526,8 +547,11 @@ else
                 This code expires in 30 minutes and can only be used once.
                 Share it with the user through a secure channel.
             </MudText>
-            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissResetCodeDialog">Done</MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -536,8 +560,11 @@ else
 @if (generatedInitialPassword is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5" Class="mb-3">User Created</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">User Created</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This password is shown once.
                 Give it to the user now — it cannot be retrieved later.
@@ -553,9 +580,12 @@ else
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
                 The user signs in with this password, then enrolls MFA.
             </MudText>
-            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog"
                            data-testid="generated-password-done">Done</MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -565,6 +595,7 @@ else
     private List<UserRow>? users;
     private MudForm? _createUserForm;
     private bool showCreateUserDialog;
+    private int _userDetailsTabIndex;
     private bool _createUserBusy;
     private string _createDisplayName = string.Empty;
     private string _createUsername = string.Empty;
@@ -1187,6 +1218,7 @@ else
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         showMfaConfirmationDialog = false;
+        _userDetailsTabIndex = 0;
         showDetailDialog = true;
     }
 

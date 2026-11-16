@@ -133,7 +133,7 @@ public sealed class AdminManagementUiContractTests
 
         await cut.Find("[data-testid='api-client-details']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Grant Signing Permission", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Add Permission", cut.Find("[data-testid='api-client-grant-permission']").TextContent));
         Assert.Contains("Signing permissions", cut.Markup);
         Assert.Contains("Windows signing", cut.Markup);
 

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -85,19 +86,19 @@ public sealed class UserActionLockTests
     {
         await using var page = await PageFixture.CreateAsync();
 
-        await page.Button("Generate Reset Code").ClickAsync(new MouseEventArgs());
+        await page.Button("Reset Password").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Password Reset Code Generated", page.Cut.Markup));
 
         Assert.False(page.Button("Done").HasAttribute("disabled"));
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Button("Generate Reset Code").HasAttribute("disabled"));
+            Assert.True(page.Button("Reset Password").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Equal(1, await page.CountResetCodesAsync());
 
         // A queued click while the one-time-code dialog is open must not generate another code.
-        await page.Button("Generate Reset Code").ClickAsync(new MouseEventArgs());
+        await page.Button("Reset Password").ClickAsync(new MouseEventArgs());
         Assert.Equal(1, await page.CountResetCodesAsync());
 
         await page.Button("Done").ClickAsync(new MouseEventArgs());
@@ -105,7 +106,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.DoesNotContain("Password Reset Code Generated", page.Cut.Markup);
-            Assert.False(page.Button("Generate Reset Code").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Password").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
     }
@@ -119,7 +120,7 @@ public sealed class UserActionLockTests
         // rendered at all — the panel explains who owns the password instead.
         Assert.DoesNotContain(
             page.Cut.FindAll("button"),
-            button => button.TextContent.Trim() == "Generate Reset Code");
+            button => button.TextContent.Trim() == "Reset Password");
         Assert.Contains("Managed by the directory for this realm.", page.Cut.Markup);
     }
 
@@ -144,9 +145,7 @@ public sealed class UserActionLockTests
             .SetResult(new MfaReVerificationClientResult(true, false, 0, 3, "ok"));
 
         page.Cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
-        var verify = page.Track(page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Verify")
-            .ClickAsync(new MouseEventArgs()));
+        var verify = page.Track(page.VerifyMfaAsync());
 
         await WaitForAsync(() => page.Users.SetEnabledCalls == 1, "the resumed mutation");
         Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
@@ -190,9 +189,7 @@ public sealed class UserActionLockTests
             .SetResult(new MfaReVerificationClientResult(true, false, 0, 3, "ok"));
 
         page.Cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
-        var verify = page.Track(page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Verify")
-            .ClickAsync(new MouseEventArgs()));
+        var verify = page.Track(page.VerifyMfaAsync());
 
         await WaitForAsync(() => page.Users.SetEnabledCalls == 1, "the resumed mutation");
         Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
@@ -313,7 +310,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.True(page.Button("Reset MFA").HasAttribute("disabled"));
-            Assert.True(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
+            Assert.True(page.Button("Reset Codes").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
@@ -332,7 +329,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("MFA was reset successfully", page.Cut.Markup);
-            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Single(page.Audit.AuditRecords,
@@ -364,9 +361,7 @@ public sealed class UserActionLockTests
             .SetResult(new MfaReVerificationClientResult(true, false, 0, 3, "ok"));
 
         page.Cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
-        var verify = page.Track(page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Verify")
-            .ClickAsync(new MouseEventArgs()));
+        var verify = page.Track(page.VerifyMfaAsync());
 
         await WaitForAsync(() => page.AdminAuth.CallCount == 2, "the resumed execution authorization read");
         Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
@@ -382,7 +377,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("MFA was reset successfully", page.Cut.Markup);
-            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Single(page.Audit.AuditRecords,
@@ -410,7 +405,7 @@ public sealed class UserActionLockTests
         {
             Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
             Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Empty(page.Audit.AuditRecords);
@@ -441,9 +436,7 @@ public sealed class UserActionLockTests
             .Setup<MfaReVerificationClientResult>("SealForge.mfaReverify", _ => true)
             .SetResult(new MfaReVerificationClientResult(false, true, 3, 0, "Too many attempts."));
         page.Cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
-        await page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Verify")
-            .ClickAsync(new MouseEventArgs());
+        await page.VerifyMfaAsync();
 
         Assert.Equal(0, page.Users.SetEnabledCalls);
         Assert.Equal(1, page.AdminAuth.CallCount);
@@ -459,14 +452,17 @@ public sealed class UserActionLockTests
         await createButton.ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Initial Password", page.Cut.Markup));
 
-        var fields = page.Cut.FindAll("input");
-        fields[0].Input("New User");
-        fields[1].Input("new-user@example.com");
+        page.Cut.FindAll("input")[0].Input("New User");
+        page.Cut.FindAll("input")[1].Input("new-user@example.com");
 
-        var dialog = page.Cut.Find(".sf-dialog-card");
-        var submit = dialog.QuerySelectorAll("button")
-            .Single(button => button.TextContent.Trim() == "Create User");
-        await page.Track(submit.ClickAsync(new MouseEventArgs()));
+        await page.Track(page.Cut.InvokeAsync(() =>
+        {
+            var submit = page.Cut.FindComponents<MudButton>()
+                .Single(component => component.Find(".mud-button-label").TextContent.Trim() == "Create" &&
+                    component.Find("button").Closest(".sf-modal") is not null)
+                .Instance;
+            return submit.OnClick.InvokeAsync(new MouseEventArgs());
+        }));
 
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
@@ -478,9 +474,7 @@ public sealed class UserActionLockTests
             .SetResult(new MfaReVerificationClientResult(true, false, 0, 3, "ok"));
 
         page.Cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
-        await page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Verify")
-            .ClickAsync(new MouseEventArgs());
+        await page.VerifyMfaAsync();
 
         page.Cut.WaitForAssertion(() =>
         {
@@ -597,6 +591,17 @@ public sealed class UserActionLockTests
 
         public IElement Button(string text) =>
             Cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
+
+        public Task VerifyMfaAsync() => Cut.InvokeAsync(() =>
+        {
+            // Exercise the real handler, not DOM bubbling through an overlay
+            // that successful verification deliberately removes.
+            var button = Cut.FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>()
+                .FindComponents<MudButton>()
+                .Single(component => component.Find(".mud-button-label").TextContent.Trim() == "Verify")
+                .Instance;
+            return button.OnClick.InvokeAsync(new MouseEventArgs());
+        });
 
         public Task Track(Task task)
         {

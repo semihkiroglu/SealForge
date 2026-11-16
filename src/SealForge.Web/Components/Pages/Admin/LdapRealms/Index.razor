@@ -150,8 +150,8 @@ else
 @if (showCreateDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card" data-testid="ldap-realm-create-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="ldap-realm-create-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Add LDAP Realm</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_createBusy"
@@ -159,6 +159,7 @@ else
                                aria-label="Close add realm dialog" />
             </div>
 
+            <div class="sf-modal__body">
             @if (!string.IsNullOrWhiteSpace(_createError))
             {
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4" data-testid="ldap-realm-create-error">
@@ -260,15 +261,17 @@ else
                 </MudAlert>
             }
 
-            <div class="mt-4 d-flex align-center" style="gap: 8px;">
-                @* Secondary action sits on the left; the dialog's decisions stay on the right. *@
-                <MudButton Variant="Variant.Outlined" Color="Color.Default"
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__secondary-actions">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
                            Disabled="@(_createBusy || _testBusy)"
                            OnClick="@TestConnectionAsync"
                            data-testid="ldap-realm-test">
                     @(_testBusy ? "Testing…" : "Test")
                 </MudButton>
-                <div style="flex: 1"></div>
+                </div>
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_createBusy"
                            OnClick="@CloseCreateDialog">
@@ -285,9 +288,10 @@ else
                     }
                     else
                     {
-                        <span>Create Realm</span>
+                        <span>Create</span>
                     }
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -301,13 +305,14 @@ else
 @if (showDetailsDialog && _selectedRealm is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card" data-testid="ldap-realm-dialog">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="ldap-realm-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Realm — @_selectedRealm.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@CloseDetailsDialog" aria-label="Close realm details" />
             </div>
 
+            <div class="sf-modal__body">
             <MudGrid Spacing="3">
                 <MudItem xs="12" sm="6">
                     <MudTextField T="string" Value="@_selectedRealm.Name" Label="Name"
@@ -358,6 +363,12 @@ else
                                   Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                 </MudItem>
             </MudGrid>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDetailsDialog">Close</MudButton>
+                </div>
+            </div>
         </MudPaper>
     </MudOverlay>
 }
