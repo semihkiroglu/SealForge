@@ -3,8 +3,8 @@
 ## Reporting a vulnerability
 
 Report suspected vulnerabilities privately to
-[security@getsealforge.com](mailto:security@getsealforge.com). Do not open a
-public issue for a security report.
+`security [at] getsealforge [dot] com`. Replace the bracketed words when
+sending. Do not open a public issue for a security report.
 
 Include:
 
