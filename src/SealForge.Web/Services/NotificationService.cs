@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Auth;
 
 namespace SealForge.Web.Services;
 
@@ -65,7 +66,11 @@ public sealed class NotificationService : INotificationService
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
 
         var warnings = await healthWarningService.GetWarningsAsync();
-        SynchronizeHealthNotifications(warnings);
+        // Health warnings link to the admin-only health page, so only admins see them.
+        var isAdmin = authenticationState.User.HasClaim(
+            AuthConstants.AdminRoleClaim,
+            AuthConstants.AdminRoleValue);
+        SynchronizeHealthNotifications(warnings, isAdmin);
 
         var jobs = await db.SigningJobs
             .AsNoTracking()
@@ -90,11 +95,13 @@ public sealed class NotificationService : INotificationService
             notification.MarkAsRead();
     }
 
-    private void SynchronizeHealthNotifications(IReadOnlyCollection<HealthWarning> warnings)
+    private void SynchronizeHealthNotifications(IReadOnlyCollection<HealthWarning> warnings, bool isAdmin)
     {
-        var activeWarnings = warnings
-            .Where(warning => warning.Severity == HealthWarningSeverity.Critical)
-            .ToDictionary(warning => warning.Code, StringComparer.Ordinal);
+        var activeWarnings = isAdmin
+            ? warnings
+                .Where(warning => warning.Severity == HealthWarningSeverity.Critical)
+                .ToDictionary(warning => warning.Code, StringComparer.Ordinal)
+            : [];
 
         foreach (var notification in _notifications
                      .Where(item => item.Source == NotificationSource.Health &&
@@ -177,7 +184,7 @@ public sealed class NotificationService : INotificationService
             key,
             message,
             job.CompletedAt ?? job.CreatedAt,
-            "/requests");
+            "/jobs");
         return true;
     }
 

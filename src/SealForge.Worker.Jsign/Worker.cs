@@ -9,21 +9,9 @@ using SealForge.Infrastructure.Services;
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
-/// Background worker that processes signing jobs.
-/// 
-/// Concurrency: 1 (single worker, processes at most one leased job at a time).
-/// No repeated failed-job processing on failure or key-access error.
-/// 
-/// Processing flow per job:
-///   1. Acquire next queued job via <see cref="SigningJobQueueService"/>.
-///   2. Load or create a default <see cref="KeyAccessState"/>.
-///   3. Invoke <see cref="SigningJobProcessor"/> to run the full pipeline.
-///   4. Persist changes (job status, key access state).
-///   5. Release the job's lease.
-///   6. Wait for poll interval before next iteration.
-/// 
-/// No repeated failed-job processing: if a job fails, it stays in Failed state.
-/// If key access errors occur, the key access state is soft-locked.
+/// Processes one leased job at a time through <see cref="SigningJobProcessor"/>.
+/// Reauthorizes the immutable permission target before obtaining that token's PIN failure state.
+/// A key-access failure zeroizes the PIN and requires explicit administrator recovery; failed jobs are not retried.
 /// </summary>
 public class Worker : BackgroundService
 {
@@ -139,11 +127,20 @@ public class Worker : BackgroundService
 
         try
         {
-            // 2. Load or create a default KeyAccessState
-            var keyAccessState = await GetOrCreateDefaultKeyAccessStateAsync(dbContext, stoppingToken);
-
-            // 3. Start processing (sets job status to Processing)
             job.StartProcessing();
+            var authorization = services.GetRequiredService<ISigningPermissionAuthorizationService>();
+            var decision = await authorization.AuthorizeJobAsync(job, stoppingToken);
+            if (!decision.IsAuthorized)
+            {
+                job.RecordSignFailure("The signing permission was revoked, changed or is unavailable.", errorCode: "SIGNING_PERMISSION_DENIED");
+                await services.GetRequiredService<IAuditService>().RecordAuditAsync(new AuditRecord("SigningLifecycle",
+                    AuditEventTypes.SigningFailed, AuditOutcomes.Denied, AuditActorTypes.Worker, JobId: job.Id,
+                    Metadata: new Dictionary<string, object?> { ["assignmentId"] = job.SigningAssignmentId }), stoppingToken);
+                await dbContext.SaveChangesAsync(stoppingToken);
+                return;
+            }
+            var keyAccessState = await GetOrCreateTokenKeyAccessStateAsync(dbContext, decision.Target!.RegisteredTokenId, stoppingToken);
+            await services.GetRequiredService<WorkerTokenConfigurationResolver>().RefreshAsync(stoppingToken);
             await dbContext.SaveChangesAsync(stoppingToken);
 
             // 4. Run the signing pipeline
@@ -193,22 +190,22 @@ public class Worker : BackgroundService
     }
 
     /// <summary>
-    /// Get or create a default KeyAccessState for the worker.
-    /// Uses a well-known key instance ID for single-worker operation.
+    /// Get or create the enrolled token's PIN failure state.
+    /// A PIN failure protects all certificates on that physical registration.
     /// </summary>
-    private static async Task<KeyAccessState> GetOrCreateDefaultKeyAccessStateAsync(
-        SealForgeDbContext dbContext, CancellationToken cancellationToken)
+    private static async Task<KeyAccessState> GetOrCreateTokenKeyAccessStateAsync(
+        SealForgeDbContext dbContext, Guid registeredTokenId, CancellationToken cancellationToken)
     {
-        const string defaultKeyInstanceId = "default-pkcs11-key";
-        const string defaultDisplayName = "Default PKCS#11 Key (V1)";
+        var tokenInstanceId = $"token:{registeredTokenId:N}";
+        var tokenDisplayName = "Registered PKCS#11 Token";
 
         var state = await dbContext.KeyAccessStates
-            .FirstOrDefaultAsync(s => s.KeyInstanceId == defaultKeyInstanceId, cancellationToken);
+            .FirstOrDefaultAsync(s => s.KeyInstanceId == tokenInstanceId, cancellationToken);
 
         if (state != null)
             return state;
 
-        state = new KeyAccessState(defaultKeyInstanceId, defaultDisplayName);
+        state = new KeyAccessState(tokenInstanceId, tokenDisplayName);
         dbContext.KeyAccessStates.Add(state);
         await dbContext.SaveChangesAsync(cancellationToken);
 

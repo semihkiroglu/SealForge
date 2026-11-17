@@ -1,171 +1,79 @@
-# Physical Token Smoke Test
+# Physical-token end-to-end test
 
-The owner-machine smoke test for a real USB security token with a
-**user-provided PKCS#11 module**. SealForge is PKCS#11-agnostic: the module
-(`.so`) is supplied by the operator through the `./pkcs11` mount and
-`PKCS11_MODULE`, and no vendor name is hardcoded anywhere in the test.
-
-Run this **once per machine** (Linux Docker Engine) with the production
-token attached, after the UI work wraps.
-Repository CI validates the Compose model and pcscd boundary without a
-token; this script is the physical acceptance gate.
-
-> **Assumed USB model (P0-2):** `device_cgroup_rules` + `sealforge-pcscd`
-> sidecar (merged on main as `5f3507b`). No service is privileged; the
-> signing worker runs as UID 1654 with no device mapping. If you are on an
-> older branch that still uses the privileged USB override, this test does
-> not apply.
-
-## What the script does
-
-1. Verifies host prerequisites (Docker Engine, Compose 2.24.4+, `PKCS11_MODULE`,
-   module file, PIN file, sample file).
-2. Verifies host USB visibility (`lsusb`).
-3. Starts the stack with the USB override:
-   `docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build`.
-4. Verifies the SEC-REVIEW hardening contract: the worker is non-privileged,
-   drops ALL capabilities, and runs as **UID 1654** (`docker exec id -u`).
-5. Waits (up to 120s) for the worker status API
-   (`/api/v1/token-status`, port 8081, internal) to report
-   `"tokenDetected": true` / `"status": "Detected"`.
-6. Performs a **real signing operation** with the user-provided module
-   (Jsign, `--storepass file:` — the PIN is never asked for or printed).
-7. Verifies the signature with `osslsigncode` (extract-signature → cert →
-   `verify -CAfile`).
-8. Prints a PASS/FAIL table and tears the stack down (`docker compose down`;
-   `--keep-running` keeps it up).
+A physical SafeNet or other PKCS#11 token test is not a SoftHSM test. When no
+physical token is attached to the host, report physical E2E as **not performed**;
+a successful simulation does not replace it.
 
 ## Prerequisites
 
-- Docker 24+ and Docker Compose 2.24.4+ (`!reset` merge tags are used).
-- The physical USB token, attached to the Linux host.
-- The user's PKCS#11 module — a Linux `.so` matching the **worker container
-  architecture** (see below).
-- `SMOKE_PIN` — the token PIN, supplied via the environment only. The script
-  writes it into a transient 0600 tmpfs file inside the worker for Jsign's
-  `file:` syntax and deletes it right after signing — never persisted to disk.
+- Web + Worker + PostgreSQL and USB/pcscd deployment running on a Linux host.
+- An enrolled physical token and complete certificate inventory in Admin → Tokens.
+- Completed browser-encrypted PIN provisioning. The script requests no PIN,
+  creates no PIN ENV/file path, and sends no direct Jsign command to the token.
+- An API Client explicitly authorized for the relevant certificate in Admin →
+  Signing Permissions, with `submit`, `status`, and `download` scopes.
+- Timestamp URL in Admin → Settings → Signing; the required vendor `.so` is
+  available through a read-only deployment mount and selected through the UI.
+- `python3` and `osslsigncode` on the test machine; HTTPS and signing/TSA trust roots.
 
-> **No PIN file:** the plaintext `token_pin` file flow was removed. The script
-> never creates, mounts, or reads a PIN file on the host; it runs against the
-> standard stack (`docker compose -f docker-compose.yml -f docker-compose.usb.yml
-> up -d --build`) with the PIN injected via `SMOKE_PIN`.
+For PIN-free connectivity/hardening diagnostics, first use
+`bash tests/ci/smoke-test-usb-token.sh`. These diagnostics prove neither signing
+permission nor signing success.
 
-### Module architecture
+## Actual API/Worker flow
 
-The module runs inside the worker container. Its architecture must match the
-container, not necessarily your host:
-
-```bash
-# After the stack is up, check the worker architecture:
-docker compose exec sealforge-worker-jsign uname -m
-```
-
-Place the module at `./pkcs11/<name>.so` and set:
-
-```env
-# .env
-PKCS11_MODULE=/usr/lib/pkcs11/<name>.so
-# WORKER_CERT_THUMBPRINT=<thumbprint>   # worker maps it to the token CKA_LABEL
-# WORKER_CERT_LABEL=<label>               # optional explicit certificate label
-# PKCS11_CONFIG=/usr/lib/pkcs11/pkcs11.cfg # optional SunPKCS11 config file
-# WORKER_TIMESTAMP_URL=                 # empty for the smoke test is fine
-```
-
-The worker always passes the certificate's PKCS#11 `CKA_LABEL` as Jsign's
-`--alias`. If `WORKER_CERT_THUMBPRINT` is set, the worker reads certificate
-objects and maps the matching SHA-1 thumbprint to that label. Set
-`WORKER_CERT_LABEL` when the token does not allow certificate-value reads.
-The smoke script accepts `JSIGN_ALIAS=<label>` as an explicit one-run override;
-otherwise it discovers the first certificate label with `pkcs11-tool`.
-
-## Linux (Docker Engine)
+Do not put the API credential in shell arguments or ENV. Prepare a regular file
+owned by your user, with owner-only access, no group/other permissions, and exactly
+one credential prefixed with `sf_`. This file is **not a PIN**. Keep credentials
+out of chat/logs. Obtain the permission ID from the UI or
+`GET /api/v1/signing-permissions`.
 
 ```bash
-# 1. Attach the token and confirm the host sees it:
-lsusb
-
-# 2. Configure .env and place the module + PIN (see Prerequisites).
-#    If the host's own pcscd has claimed the reader, stop it for the test:
-sudo systemctl stop pcscd.socket pcscd.service
-
-# 3. Run the smoke test from the repository/deployment root:
-bash tests/ci/smoke-test-physical-token.sh
-
-# 4. Restore the host pcscd when SealForge no longer owns the reader:
-sudo systemctl start pcscd.socket pcscd.service
+ASSIGNMENT_ID='<permission-uuid>'
+bash tests/ci/smoke-test-physical-token.sh \
+  --base-url https://sealforge.example.com \
+  --assignment-id "$ASSIGNMENT_ID" \
+  --api-key-file /secure/path/client.key \
+  --test-file /path/unsigned.exe \
+  --ca-file /path/https-ca.pem \
+  --signing-ca-file /path/signing-and-tsa-ca.pem
 ```
 
-The script does not need `--prod` for a local build. For production images
-add `--prod` (applies `docker-compose.prod.yml`). Use `--keep-running` to
-inspect the running stack afterwards, or `--no-build` to reuse existing
-images.
+Fill the placeholder with the exact canonical UUID. If trusted public
+HTTPS/signing CAs are already in the system store, the corresponding CA argument
+can be omitted; no TLS-verification bypass option exists. `--base-url` must be an
+HTTPS origin without credentials, path/query/fragment. `--assignment-id` is the
+full canonical UUID shown in Signing Permissions. `--test-file` is at most
+16 MiB, has an EXE/DLL extension, and uses a safe filename. `--timeout` sets a
+1–900 second job wait, default 180. Use `--help` for parameters.
 
-## What PASS looks like
+The script:
 
-```
-== Step 5: Waiting for worker token status ==
-PASS  worker reports a detected token (label: ..., serial: ...)
-== Step 6: Signing sample file with the user-provided module ==
-PASS  sample file copied into the worker (...)
-PASS  token slot identified from pkcs11-tool (slot 0)
-Running in worker: jsign --keystore ... --storetype PKCS11 --alias *** --storepass file:***
-PASS  Jsign signed the sample file through the user-provided PKCS#11 module
-== Step 7: Signature verification (osslsigncode) ==
-PASS  osslsigncode verified the signature (cryptographic integrity + digest match)
-...
-Pass: N   Fail: 0   Warn: 0
-Physical token smoke test: PASS.
-```
+1. Validates credential-file owner/mode and the explicit assignment UUID, then
+   accepts only a usable permission owned by this client from
+   `GET /api/v1/signing-permissions`.
+2. Uploads the artifact to the actual API with explicit `assignmentId`.
+3. Tracks queue → Worker → exact native target/key match → Jsign → mandatory
+   timestamp → verification within a bounded wait.
+4. Downloads only a `ReadyForDownload` job using the same API Client and runs
+   independent `osslsigncode verify`.
+5. Removes temporary test output. It does not start/stop the stack, reconfigure
+   the token, or retry failed signing.
 
-The stack is torn down automatically on PASS and FAIL (`--keep-running`
-disables this).
+The script accepts EXE/DLL test samples only. MSI/NUPKG coverage is separately
+exercised by automated SoftHSM regression tests. The operator must verify the
+physical token's identity and the host to which it is attached.
 
-## What to do on FAIL
+## Negative acceptance checks
 
-**"worker never reported a detected token within 120s"** — the worker could
-not load the module or no token is present:
+A different API Client must receive 404 when querying/downloading the same job.
+Missing or unauthorized assignments must reject new jobs. Revoking a permission
+for a prepared queued test job must make the Worker finish it with
+`SIGNING_PERMISSION_DENIED` before private-key access. Automated
+integration/security tests also cover these checks; do not modify production
+permissions arbitrarily for testing.
 
-- Check `docker compose -f docker-compose.yml -f docker-compose.usb.yml ps`
-  and the pcscd sidecar: `... logs --tail 100 sealforge-pcscd`. The health
-  check requires `/run/pcscd/pcscd.comm`.
-- Check the reader: `... exec sealforge-worker-jsign opensc-tool --list-readers`.
-  If no reader is listed: `libccid` missing, host pcscd is holding the
-  reader (`LIBUSB_ERROR_BUSY`), or the token is not attached (`lsusb`).
-- Check the module: `PKCS11_MODULE` path inside the container, **module
-  architecture** (must match the worker's `uname -m`), and dependencies:
-  `ldd ./pkcs11/<name>.so`. A `.dll` cannot be loaded by the Linux
-  container. Do not copy the module into a wrong-named file — the container
-  path must match `PKCS11_MODULE` exactly.
-
-**Jsign signing fails ("Couldn't sign ...")**:
-
-- PIN: the script requires `SMOKE_PIN` in the environment. The transient
-  tmpfs lease is created with `umask 077`; if Jsign reports a PIN error,
-  re-check that `SMOKE_PIN` was set for the script run.
-- Alias: if the certificate is not selected, set `JSIGN_ALIAS` to the
-  certificate label on the token
-  (`pkcs11-tool --module <module> --list-objects --type cert`), or set
-  `WORKER_CERT_LABEL` when the token hides certificate values. A configured
-  `WORKER_CERT_THUMBPRINT` is resolved to the label by the worker.
-- `slotListIndex is 0 but token only has 0 slots`: the module loaded but no
-  reader/token is visible to pcscd — see the first bullet.
-- Timestamp: the smoke test runs without a timestamp URL unless
-  `WORKER_TIMESTAMP_URL` is set. Production signing requires a reachable TSA
-  (`Worker__TimestampUrl`); the worker treats timestamping as mandatory.
-
-**Signature verification fails**: re-run the stack with `--keep-running`
-and inspect the signed artifact manually:
-`docker compose ... exec sealforge-worker-jsign osslsigncode verify -CAfile <cert.pem> input.exe`.
-
-## Security notes
-
-- The script never asks for, echoes, or prints the PIN. It reads `SMOKE_PIN`
-  once from the environment and materializes a transient 0600 lease under the
-  worker's tmpfs (`/dev/shm`) for Jsign's `--storepass file:` syntax, deleting
-  it immediately after signing. No PIN file is ever persisted to disk.
-- `privileged: true` is used by no service and is not a supported fallback.
-- The signing worker runs as UID 1654, read-only rootfs, no device mapping;
-  only the network-isolated `sealforge-pcscd` sidecar sees `/dev/bus/usb`.
-- The signature verified here uses the signing certificate itself as trust
-  anchor (integrity check). Full production chain validation is done by the
-  consuming Windows/CI policy against the official roots.
+On failure, inspect ErrorCode in Admin Jobs and audit records. PIN/key failures
+are not automatically retried: follow encrypted PIN provisioning, soft-lock
+re-enable, and fresh-MFA procedures. Existing installations must follow the
+[upgrade instructions](signing-permissions-upgrade.md).

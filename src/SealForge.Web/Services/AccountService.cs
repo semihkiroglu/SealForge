@@ -14,7 +14,6 @@ namespace SealForge.Web.Services;
 public sealed record AccountProfile(
     Guid UserId,
     string DisplayName,
-    string Email,
     string Username,
     string AuthRealm,
     bool IsAdmin,
@@ -83,7 +82,6 @@ public sealed class AccountService
         return new AccountProfile(
             user.Id,
             user.DisplayName,
-            user.Email,
             identity?.Username ?? principal.Identity?.Name ?? "—",
             identity?.AuthRealm?.DisplayName
                 ?? principal.FindFirst(AuthConstants.AuthRealmNameClaim)?.Value

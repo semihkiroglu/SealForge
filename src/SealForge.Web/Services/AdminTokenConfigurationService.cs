@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
@@ -7,217 +7,106 @@ using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Services;
 
-/// <summary>
-/// Reads and writes the selected PKCS#11 token in runtime_configuration.
-/// The worker remains the source of operational token metadata; the Web app
-/// persists only the sanitized selection fields.
-/// </summary>
-public sealed class AdminTokenConfigurationService : ITokenConfigurationService
+public sealed class AdminTokenConfigurationService(
+    SealForgeDbContext db,
+    IAdminActionAuthorizationService authorizationService,
+    ISessionAuthorizationGuard sessionGuard,
+    IAuditService auditService,
+    WorkerTokenSlotsService workerInventory) : ITokenConfigurationService
 {
-    private const string AuthorizationError =
-        "A fresh MFA-authenticated administrator session is required.";
-
-    private readonly SealForgeDbContext _db;
-    private readonly IAdminActionAuthorizationService _authorizationService;
-    private readonly ISessionAuthorizationGuard _sessionGuard;
-    private readonly IAuditService _auditService;
-
-    public AdminTokenConfigurationService(
-        SealForgeDbContext db,
-        IAdminActionAuthorizationService authorizationService,
-        ISessionAuthorizationGuard sessionGuard,
-        IAuditService auditService)
+    public async Task<TokenRegistration?> GetRegistrationAsync(CancellationToken cancellationToken = default)
     {
-        _db = db ?? throw new ArgumentNullException(nameof(db));
-        _authorizationService = authorizationService ?? throw new ArgumentNullException(nameof(authorizationService));
-        _sessionGuard = sessionGuard ?? throw new ArgumentNullException(nameof(sessionGuard));
-        _auditService = auditService ?? throw new ArgumentNullException(nameof(auditService));
+        var token = await db.RegisteredTokens.AsNoTracking().Include(t => t.Certificates)
+            .SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
+        return token is null ? null : new(token.Id, token.SlotId, token.Label, token.ModulePath, token.Serial,
+            token.Manufacturer, token.Certificates.Select(c => new TokenCertificateInfo(c.Thumbprint, c.Label, c.Der, c.KeyId)).ToArray());
     }
 
-    public async Task<TokenSelection?> GetSelectionAsync(
-        CancellationToken cancellationToken = default)
+    public async Task<TokenConfigurationResult> RegisterAsync(TokenSlotInfo requested, CancellationToken cancellationToken = default)
     {
-        var values = await _db.RuntimeConfigurations
-            .AsNoTracking()
-            .Where(configuration => TokenRuntimeConfigurationKeys.SelectionKeys.Contains(configuration.Key))
-            .ToDictionaryAsync(configuration => configuration.Key, configuration => configuration.Value,
-                StringComparer.OrdinalIgnoreCase, cancellationToken);
-
-        if (!TryParseSlot(values, out var slotId) ||
-            !values.TryGetValue(TokenRuntimeConfigurationKeys.SourceLib, out var sourceLib) ||
-            string.IsNullOrWhiteSpace(sourceLib))
+        var adminId = await AuthorizeAsync(cancellationToken);
+        if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+        if (await db.RegisteredTokens.AnyAsync(t => t.Enabled, cancellationToken))
+            return TokenConfigurationResult.Failure("V1 supports one registered physical token. Remove it before enrolling another.");
+        // Registration-time authenticated inventory: the worker re-checks the
+        // selected identity against the configured discovery and reads every
+        // certificate object (public and PIN-protected) through a fresh PIN
+        // session. The unauthenticated discovery scan is not authoritative for
+        // enrollment and may not claim a complete inventory.
+        var inventory = await workerInventory.GetEnrollmentInventoryAsync(requested, cancellationToken);
+        if (!inventory.Succeeded) return TokenConfigurationResult.Failure(inventory.Error!);
+        // The worker round trip can outlive the fresh MFA window; re-check the
+        // administrator session before anything is persisted.
+        if (await AuthorizeAsync(cancellationToken) != adminId)
+            return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+        var token = inventory.Token!;
+        if (token.Certificates is not { Count: > 0 })
+            return TokenConfigurationResult.Failure("The token has no complete readable X.509 inventory.");
+        RegisteredToken registration;
+        try
         {
-            return null;
-        }
-
-        values.TryGetValue(TokenRuntimeConfigurationKeys.SelectedLabel, out var selectedLabel);
-        values.TryGetValue(TokenRuntimeConfigurationKeys.SelectedThumbprint, out var selectedThumbprint);
-
-        return new TokenSelection(
-            slotId,
-            TokenLabel: null,
-            CertificateLabel: EmptyToNull(selectedLabel),
-            CertificateThumbprint: EmptyToNull(selectedThumbprint),
-            SourceLib: sourceLib);
-    }
-
-    public async Task<TokenConfigurationResult> SaveSelectionAsync(
-        TokenSlotInfo token,
-        CancellationToken cancellationToken = default)
-    {
-        if (token.Status != TokenSlotStatus.Operable)
-            return TokenConfigurationResult.Failure("Only an operable token can be selected.");
-
-        if (string.IsNullOrWhiteSpace(token.SourceLib))
-            return TokenConfigurationResult.Failure("The token source library is unavailable.");
-
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "TokenConfiguration",
-            requireAdmin: true,
-            requireMfaFresh: true,
-            cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return TokenConfigurationResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
-        var authorization = await _authorizationService.GetCurrentAsync();
-        if (!authorization.IsAdmin ||
-            !authorization.IsMfaAuthenticated ||
-            !authorization.IsMfaFresh ||
-            !Guid.TryParse(authorization.AdminUserId, out var adminUserId))
-        {
-            return TokenConfigurationResult.Failure(AuthorizationError);
-        }
-
-        var currentAdmin = await _db.Users
-            .AsNoTracking()
-            .AnyAsync(user => user.Id == adminUserId && user.Enabled && user.IsAdmin, cancellationToken);
-        if (!currentAdmin)
-            return TokenConfigurationResult.Failure(AuthorizationError);
-
-        await UpsertAsync(
-            TokenRuntimeConfigurationKeys.SelectedSlot,
-            token.SlotId.ToString(CultureInfo.InvariantCulture),
-            "Selected PKCS#11 token slot.",
-            cancellationToken);
-        await UpsertAsync(
-            TokenRuntimeConfigurationKeys.SelectedLabel,
-            token.CertificateLabel ?? token.Label ?? string.Empty,
-            "Selected PKCS#11 certificate label (CKA_LABEL), falling back to the token label.",
-            cancellationToken);
-        await UpsertAsync(
-            TokenRuntimeConfigurationKeys.SelectedThumbprint,
-            token.CertificateThumbprint ?? string.Empty,
-            "Selected PKCS#11 certificate SHA-1 thumbprint.",
-            cancellationToken);
-        await UpsertAsync(
-            TokenRuntimeConfigurationKeys.SourceLib,
-            token.SourceLib,
-            "Selected PKCS#11 source library path.",
-            cancellationToken);
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        // The selection fields are public token metadata; no PIN or secret is
-        // included in this audit event.
-        await _auditService.RecordAuditAsync(new AuditRecord(
-            "TokenConfiguration",
-            "TokenConfigurationSelected",
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
+            registration = new RegisteredToken(token.SlotId, token.SourceLib, token.Label ?? string.Empty, token.Serial!, token.Manufacturer!);
+            foreach (var item in token.Certificates)
             {
-                [TokenRuntimeConfigurationKeys.SelectedSlot] = token.SlotId,
-                [TokenRuntimeConfigurationKeys.SelectedLabel] = token.CertificateLabel ?? token.Label,
-                [TokenRuntimeConfigurationKeys.SelectedThumbprint] = token.CertificateThumbprint,
-                [TokenRuntimeConfigurationKeys.SourceLib] = token.SourceLib
-            }),
-            cancellationToken);
-
+                if (item.Error is not null || item.Der is not { Length: > 0 })
+                    return TokenConfigurationResult.Failure("A certificate is missing its public DER data. Enrollment was not changed.");
+                var certificate = new TokenCertificate(registration.Id, item.Label, item.Der, item.KeyId);
+                if (certificate.Thumbprint != item.Thumbprint)
+                    return TokenConfigurationResult.Failure("Certificate inventory fingerprint validation failed.");
+                var duplicate = registration.Certificates.SingleOrDefault(c => c.Fingerprint == certificate.Fingerprint);
+                if (duplicate is not null)
+                {
+                    if (duplicate.Label != certificate.Label || duplicate.KeyId != certificate.KeyId)
+                        return TokenConfigurationResult.Failure("The token exposes ambiguous duplicate certificate objects.");
+                    continue;
+                }
+                registration.Certificates.Add(certificate);
+            }
+        }
+        catch (Exception error) when (error is ArgumentException or CryptographicException)
+        {
+            return TokenConfigurationResult.Failure("The token identity or certificate inventory is invalid. Enrollment was not changed.");
+        }
+        db.RegisteredTokens.Add(registration);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException)
+        {
+            // Detach only this registration's graph so nothing is retried by a
+            // later save; unrelated tracked changes are left untouched.
+            foreach (var certificate in registration.Certificates)
+                db.Entry(certificate).State = EntityState.Detached;
+            db.Entry(registration).State = EntityState.Detached;
+            return TokenConfigurationResult.Failure("Token registration conflicted with another operation. Reload and retry.");
+        }
+        await AuditAsync("TokenConfigurationRegistered", adminId.Value, registration, cancellationToken);
         return TokenConfigurationResult.Success();
     }
 
-    public async Task<TokenConfigurationResult> ClearSelectionAsync(
-        CancellationToken cancellationToken = default)
+    public async Task<TokenConfigurationResult> RemoveAsync(CancellationToken cancellationToken = default)
     {
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "TokenConfiguration",
-            requireAdmin: true,
-            requireMfaFresh: true,
-            cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return TokenConfigurationResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
-        var authorization = await _authorizationService.GetCurrentAsync();
-        if (!authorization.IsAdmin ||
-            !authorization.IsMfaAuthenticated ||
-            !authorization.IsMfaFresh ||
-            !Guid.TryParse(authorization.AdminUserId, out var adminUserId))
+        var adminId = await AuthorizeAsync(cancellationToken);
+        if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
+        var registration = await db.RegisteredTokens.SingleOrDefaultAsync(t => t.Enabled, cancellationToken);
+        if (registration is not null)
         {
-            return TokenConfigurationResult.Failure(AuthorizationError);
+            registration.Retire();
+            await db.SaveChangesAsync(cancellationToken);
+            await AuditAsync("TokenConfigurationRemoved", adminId.Value, registration, cancellationToken);
         }
-
-        var currentAdmin = await _db.Users
-            .AsNoTracking()
-            .AnyAsync(user => user.Id == adminUserId && user.Enabled && user.IsAdmin, cancellationToken);
-        if (!currentAdmin)
-            return TokenConfigurationResult.Failure(AuthorizationError);
-
-        var selectionRows = await _db.RuntimeConfigurations
-            .Where(configuration => TokenRuntimeConfigurationKeys.SelectionKeys.Contains(configuration.Key))
-            .ToListAsync(cancellationToken);
-
-        _db.RuntimeConfigurations.RemoveRange(selectionRows);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        // The selection fields are public token metadata; no PIN or secret is
-        // included in this audit event.
-        await _auditService.RecordAuditAsync(new AuditRecord(
-            "TokenConfiguration",
-            "TokenConfigurationRemoved",
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["removedKeys"] = selectionRows.Select(row => row.Key).ToArray()
-            }),
-            cancellationToken);
-
         return TokenConfigurationResult.Success();
     }
 
-    private async Task UpsertAsync(
-        string key,
-        string value,
-        string description,
-        CancellationToken cancellationToken)
+    private async Task<Guid?> AuthorizeAsync(CancellationToken ct)
     {
-        var configuration = await _db.RuntimeConfigurations
-            .SingleOrDefaultAsync(item => item.Key == key, cancellationToken);
-
-        if (configuration is null)
-        {
-            _db.RuntimeConfigurations.Add(new RuntimeConfiguration(
-                key,
-                value,
-                description,
-                isRuntimeModifiable: true));
-            return;
-        }
-
-        configuration.SetValue(value);
+        var guard = await sessionGuard.AuthorizeAsync("TokenConfiguration", requireAdmin: true, requireMfaFresh: true, ct);
+        if (!guard.IsAuthorized) return null;
+        var auth = await authorizationService.GetCurrentAsync();
+        if (!auth.IsAdmin || !auth.IsMfaAuthenticated || !auth.IsMfaFresh || !Guid.TryParse(auth.AdminUserId, out var id)) return null;
+        return await db.Users.AsNoTracking().AnyAsync(u => u.Id == id && u.Enabled && u.IsAdmin, ct) ? id : null;
     }
 
-    private static bool TryParseSlot(
-        IReadOnlyDictionary<string, string> values,
-        out ulong slotId)
-    {
-        slotId = 0;
-        return values.TryGetValue(TokenRuntimeConfigurationKeys.SelectedSlot, out var rawSlot) &&
-            ulong.TryParse(rawSlot, NumberStyles.Integer, CultureInfo.InvariantCulture, out slotId);
-    }
-
-    private static string? EmptyToNull(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value;
+    private Task AuditAsync(string eventType, Guid adminId, RegisteredToken token, CancellationToken ct) =>
+        auditService.RecordAuditAsync(new AuditRecord("TokenConfiguration", eventType, AuditOutcomes.Success,
+            AuditActorTypes.AdminUser, ActorUserId: adminId,
+            Metadata: new Dictionary<string, object?> { ["registeredTokenId"] = token.Id, ["certificateCount"] = token.Certificates.Count }), ct);
 }

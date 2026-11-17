@@ -1,0 +1,248 @@
+using System.DirectoryServices.Protocols;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using SealForge.Domain.Entities;
+
+namespace SealForge.Infrastructure.Ldap;
+
+/// <summary>
+/// Builds unbound connections for a configured LDAP realm.
+/// </summary>
+internal static class LdapConnectionFactory
+{
+    private static readonly TimeSpan ConnectionTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Bounds a directory call. The connection timeout alone does not cover a
+    /// blackholed server: the OS keeps retrying the TCP connect for minutes.
+    /// </summary>
+    public static CancellationTokenSource CreateTimeoutSource(CancellationToken cancellationToken)
+    {
+        var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        source.CancelAfter(ConnectionTimeout);
+        return source;
+    }
+
+    /// <summary>
+    /// Creates a connection with a bounded network timeout. A credential selects
+    /// a basic bind; without one the connection is anonymous.
+    /// </summary>
+    public static LdapConnection Create(AuthRealm realm, NetworkCredential? credential = null)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+
+        if (!realm.IsLdap ||
+            string.IsNullOrWhiteSpace(realm.LdapServer) ||
+            realm.LdapPort is null ||
+            string.IsNullOrWhiteSpace(realm.LdapBaseDn))
+        {
+            throw new ArgumentException(
+                "A configured LDAP realm with server, port and base DN is required.",
+                nameof(realm));
+        }
+
+        var connection = new LdapConnection(
+            new LdapDirectoryIdentifier(realm.LdapServer, realm.LdapPort.Value))
+        {
+            AuthType = credential is null ? AuthType.Anonymous : AuthType.Basic,
+            AutoBind = false,
+            Timeout = ConnectionTimeout
+        };
+
+        connection.SessionOptions.ProtocolVersion = 3;
+        // shortcut: LDAPS is selected by port 636 only; no StartTLS negotiation,
+        // no referral chasing. Upgrade when directories require either.
+        connection.SessionOptions.SecureSocketLayer = realm.LdapPort == 636;
+
+        if (credential is not null)
+            connection.Credential = credential;
+
+        return connection;
+    }
+
+    /// <summary>
+    /// Builds the service-bind credential, or null when the realm has none.
+    /// </summary>
+    public static NetworkCredential? CreateServiceCredential(AuthRealm realm)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+
+        return LdapAuthenticator.HasServiceBind(realm)
+            ? new NetworkCredential(ResolveBindName(realm, realm.LdapBindDn!), realm.LdapBindSecret)
+            : null;
+    }
+
+    /// <summary>
+    /// Directories accept a bind name as a distinguished name, a user principal
+    /// name or a Windows logon name. A bare account name is turned into a UPN
+    /// using the DNS domain spelled by the base DN's <c>DC=</c> components, so an
+    /// administrator does not have to look up the account's DN first.
+    /// </summary>
+    public static string ResolveBindName(AuthRealm realm, string bindName)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+
+        var name = bindName.Trim();
+        if (name.Contains('=') || name.Contains('@') || name.Contains('\\'))
+            return name;
+
+        var domain = DomainFromBaseDn(realm.LdapBaseDn);
+        return domain.Length == 0 ? name : $"{name}@{domain}";
+    }
+
+    private static string DomainFromBaseDn(string? baseDn)
+    {
+        if (string.IsNullOrWhiteSpace(baseDn))
+            return string.Empty;
+
+        var parts = baseDn
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(part => part.StartsWith("DC=", StringComparison.OrdinalIgnoreCase))
+            .Select(part => part[3..].Trim())
+            .Where(part => part.Length > 0)
+            .ToArray();
+
+        return string.Join('.', parts);
+    }
+}
+
+/// <summary>
+/// Classifies directory errors without leaking credentials or server detail.
+/// </summary>
+internal static class LdapError
+{
+    public static bool IsUnavailable(Exception exception) =>
+        exception is SocketException or TimeoutException or IOException ||
+        exception is LdapException { ErrorCode: 81 or 85 or 91 };
+
+    public static bool IsInvalidCredentials(Exception exception) =>
+        exception is LdapException { ErrorCode: 49 };
+
+    /// <summary>
+    /// Administrator-facing explanation of a failed directory call: the result
+    /// code, what it means for this deployment, and the directory's own
+    /// diagnostic line. The bind secret never appears in either.
+    /// </summary>
+    public static string Describe(Exception exception) => exception switch
+    {
+        LdapException ldap => DescribeResult(ldap.ErrorCode, ldap.ServerErrorMessage),
+        // Searches surface the directory reply as a DirectoryOperationException
+        // whose message already carries the server diagnostic.
+        DirectoryOperationException operation => DescribeResult(
+            operation.Response is null ? 0 : (int)operation.Response.ResultCode,
+            OneLine(operation.Message).Replace(
+                "An operation error occurred. ", string.Empty, StringComparison.Ordinal)),
+        AuthenticationException tls => $"TLS negotiation failed: {OneLine(tls.Message)}",
+        SocketException socket => $"The TCP connection failed: {OneLine(socket.Message)}",
+        TimeoutException => "The LDAP server did not respond in time.",
+        _ => OneLine(exception.Message)
+    };
+
+    /// <summary>
+    /// Result codes an administrator can act on. Anything else falls back to the
+    /// raw code plus the server diagnostic text.
+    /// </summary>
+    private static string? Explain(int errorCode) => errorCode switch
+    {
+        1 => "the server rejected the request (operationsError)",
+        2 => "the request was malformed (protocolError)",
+        8 => "the server requires a secure connection; simple bind over port 389 is refused " +
+             "(strongAuthRequired)",
+        12 => "the server requires a critical extension that was not supplied",
+        32 => "the base DN does not exist (noSuchObject)",
+        34 => "the base DN is not valid LDAP syntax (invalidDNSyntax)",
+        48 => "this account cannot bind with the requested method, for example an expired or " +
+              "blank password (inappropriateAuthentication)",
+        49 => "the bind credentials were rejected (invalidCredentials)",
+        50 => "the bound account is not allowed to perform this search; anonymous search is " +
+              "usually disabled (insufficientAccessRights)",
+        52 => "the server is unavailable",
+        53 => "the server refused to perform the operation (unwillingToPerform)",
+        81 => "the server is busy",
+        85 => "the server timed out",
+        89 => "the server rejected a request parameter",
+        91 => "the server could not be reached (connectError)",
+        _ => null
+    };
+
+    /// <summary>
+    /// Active Directory reports the real cause in the "data XXX" token of the
+    /// server diagnostic text, not in the result code.
+    /// </summary>
+    private static readonly Dictionary<string, string> ActiveDirectorySubCodes =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["525"] = "the account does not exist",
+            ["52e"] = "the password is wrong",
+            ["530"] = "this account is not permitted to sign in at this time",
+            ["531"] = "this account is not permitted to sign in from this workstation",
+            ["532"] = "the password has expired",
+            ["533"] = "the account is disabled",
+            ["701"] = "the account has expired",
+            ["773"] = "the user must change the password before signing in",
+            ["775"] = "the account is locked out"
+        };
+
+    /// <summary>
+    /// Causes that directories state in prose rather than in the result code.
+    /// Only consulted when no Active Directory sub-code matched.
+    /// </summary>
+    private static readonly (string Phrase, string Meaning)[] DiagnosticHints =
+    [
+        ("successful bind must be completed",
+            "The directory refuses anonymous requests; set a bind DN and bind secret."),
+        ("AcceptSecurityContext error",
+            "The bind reached the directory but the credentials were rejected.")
+    ];
+
+    private static string DescribeResult(int errorCode, string? serverMessage)
+    {
+        var diagnostic = OneLine(serverMessage);
+        var explanation = Explain(errorCode);
+
+        var message = explanation is null
+            ? $"LDAP result {errorCode}"
+            : $"LDAP result {errorCode}: {explanation}.";
+
+        var subCodeMatched = false;
+        foreach (var (code, meaning) in ActiveDirectorySubCodes)
+        {
+            if (diagnostic.Contains($"data {code}", StringComparison.OrdinalIgnoreCase))
+            {
+                message += $" Active Directory reports {meaning} (data {code}).";
+                subCodeMatched = true;
+                break;
+            }
+        }
+
+        if (!subCodeMatched)
+        {
+            foreach (var (phrase, meaning) in DiagnosticHints)
+            {
+                if (diagnostic.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+                {
+                    message += $" {meaning}";
+                    break;
+                }
+            }
+        }
+
+        if (diagnostic.Length > 0)
+            message += $" Server said: {diagnostic}";
+
+        return message;
+    }
+
+    private static string OneLine(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return string.Empty;
+
+        var single = string.Join(
+            ' ',
+            text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+        return single.Length <= 300 ? single : string.Concat(single.AsSpan(0, 300), "…");
+    }
+}

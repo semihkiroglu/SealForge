@@ -20,14 +20,6 @@ internal sealed class InternalApiAuthMiddleware
 
     private static readonly PathString HealthPath = new("/health");
 
-    // All protected prefixes: every non-health worker endpoint.
-    private static readonly string[] ProtectedPrefixes =
-    {
-        "/api/v1/pin",
-        "/api/v1/token-status",
-        "/api/v1/token-slots"
-    };
-
     public InternalApiAuthMiddleware(
         RequestDelegate next,
         IConfiguration configuration,
@@ -54,19 +46,13 @@ internal sealed class InternalApiAuthMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         // /health is always allowed without authentication.
-        if (context.Request.Path.StartsWithSegments(HealthPath, StringComparison.OrdinalIgnoreCase))
+        if (context.Request.Path.Equals(HealthPath, StringComparison.OrdinalIgnoreCase))
         {
             await _next(context);
             return;
         }
 
-        // Only protect recognized API paths; pass through anything else.
-        if (!IsProtectedPath(context.Request.Path))
-        {
-            await _next(context);
-            return;
-        }
-
+        // Every non-health path is protected, including future endpoints.
         // Fail-closed: secret not configured → 401.
         if (!_secretConfigured)
         {
@@ -94,13 +80,4 @@ internal sealed class InternalApiAuthMiddleware
         await _next(context);
     }
 
-    private static bool IsProtectedPath(PathString path)
-    {
-        foreach (var prefix in ProtectedPrefixes)
-        {
-            if (path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
 }

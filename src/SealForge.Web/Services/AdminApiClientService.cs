@@ -1,9 +1,18 @@
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Auth;
 
 namespace SealForge.Web.Services;
+
+public sealed record ApiClientSettingsUpdateResult(bool Succeeded, bool Changed, string? Error)
+{
+    public static ApiClientSettingsUpdateResult Success(bool changed) => new(true, changed, null);
+
+    public static ApiClientSettingsUpdateResult Failure(string error) => new(false, false, error);
+}
 
 /// <summary>
 /// Admin service for managing API clients — create, disable/enable, rotate keys.
@@ -40,6 +49,7 @@ public sealed class AdminApiClientService
     /// </summary>
     public async Task<(ApiClient Client, string PlaintextKey)?> CreateAsync(
         string name,
+        Guid ownerUserId,
         string? scopes,
         DateTimeOffset? expiresAt,
         string? ipAllowlist,
@@ -54,13 +64,21 @@ public sealed class AdminApiClientService
         if (authFailure != null)
             return null;
 
-        var result = _credentialService.CreateKey(name, scopes);
-        var client = result.Client;
+        if (!await IsEligibleOwnerAsync(ownerUserId, cancellationToken))
+            return null;
 
-        if (expiresAt.HasValue)
-            client.SetExpiry(expiresAt.Value);
-        if (!string.IsNullOrWhiteSpace(ipAllowlist))
-            client.SetIpAllowlist(ipAllowlist);
+        if (!TryNormalizeScopes(scopes, out var normalizedScopes, out _) ||
+            !TryNormalizeIpAllowlist(ipAllowlist, out var normalizedIpAllowlist, out _))
+        {
+            return null;
+        }
+
+        var result = _credentialService.CreateKey(name, normalizedScopes);
+        var client = result.Client;
+        client.AssignOwner(ownerUserId);
+
+        client.SetExpiry(expiresAt);
+        client.SetIpAllowlist(normalizedIpAllowlist);
 
         _db.ApiClients.Add(client);
         await _db.SaveChangesAsync(cancellationToken);
@@ -76,9 +94,10 @@ public sealed class AdminApiClientService
             {
                 ["ApiClientId"] = client.Id,
                 ["ApiClientName"] = name,
-                ["HasScopes"] = !string.IsNullOrWhiteSpace(scopes),
+                ["OwnerUserId"] = ownerUserId,
+                ["HasScopes"] = !string.IsNullOrWhiteSpace(normalizedScopes),
                 ["HasExpiry"] = expiresAt.HasValue,
-                ["HasIpAllowlist"] = !string.IsNullOrWhiteSpace(ipAllowlist)
+                ["HasIpAllowlist"] = !string.IsNullOrWhiteSpace(normalizedIpAllowlist)
             }),
             cancellationToken);
 
@@ -100,7 +119,7 @@ public sealed class AdminApiClientService
             return false;
 
         var client = await _db.ApiClients
-            .SingleOrDefaultAsync(c => c.Id == clientId, cancellationToken);
+            .SingleOrDefaultAsync(c => c.Id == clientId && c.DeletedAt == null, cancellationToken);
         if (client == null || !client.Enabled)
             return false;
 
@@ -139,7 +158,7 @@ public sealed class AdminApiClientService
             return false;
 
         var client = await _db.ApiClients
-            .SingleOrDefaultAsync(c => c.Id == clientId, cancellationToken);
+            .SingleOrDefaultAsync(c => c.Id == clientId && c.DeletedAt == null, cancellationToken);
         if (client == null || client.Enabled)
             return false;
 
@@ -164,6 +183,160 @@ public sealed class AdminApiClientService
     }
 
     /// <summary>
+    /// Assigns the accountable owner for an existing client. This is metadata
+    /// only and never changes the client's enabled state or permissions.
+    /// </summary>
+    public async Task<bool> AssignOwnerAsync(
+        Guid clientId,
+        Guid ownerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return false;
+
+        var authFailure = await AuthorizeAsync(cancellationToken);
+        if (authFailure != null)
+            return false;
+
+        if (!await IsEligibleOwnerAsync(ownerUserId, cancellationToken))
+            return false;
+
+        var client = await _db.ApiClients
+            .SingleOrDefaultAsync(c => c.Id == clientId && c.DeletedAt == null, cancellationToken);
+        if (client == null || client.OwnerUserId == ownerUserId)
+            return false;
+
+        var previousOwnerUserId = client.OwnerUserId;
+        client.AssignOwner(ownerUserId);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "ApiClientManagement",
+            AuditEventTypes.ApiClientOwnerAssigned,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["ApiClientId"] = clientId,
+                ["ApiClientName"] = client.Name,
+                ["PreviousOwnerUserId"] = previousOwnerUserId,
+                ["OwnerUserId"] = ownerUserId
+            }),
+            cancellationToken);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the scopes, expiry and IP allowlist of an existing client.
+    /// Validation is fail-closed: unknown scopes and malformed IP entries are
+    /// rejected instead of being silently stored.
+    /// </summary>
+    public async Task<ApiClientSettingsUpdateResult> UpdateSettingsAsync(
+        Guid clientId,
+        string? scopes,
+        DateTimeOffset? expiresAt,
+        string? ipAllowlist,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return ApiClientSettingsUpdateResult.Failure(AuthorizationError);
+
+        var authFailure = await AuthorizeAsync(cancellationToken);
+        if (authFailure != null)
+            return ApiClientSettingsUpdateResult.Failure(authFailure);
+
+        if (!TryNormalizeScopes(scopes, out var normalizedScopes, out var scopeError))
+            return ApiClientSettingsUpdateResult.Failure(scopeError!);
+
+        if (!TryNormalizeIpAllowlist(ipAllowlist, out var normalizedIpAllowlist, out var ipError))
+            return ApiClientSettingsUpdateResult.Failure(ipError!);
+
+        var client = await _db.ApiClients
+            .SingleOrDefaultAsync(c => c.Id == clientId && c.DeletedAt == null, cancellationToken);
+        if (client == null)
+            return ApiClientSettingsUpdateResult.Failure("Client not found.");
+
+        var changed = !string.Equals(client.Scopes, normalizedScopes, StringComparison.Ordinal) ||
+            client.ExpiresAt != expiresAt ||
+            !string.Equals(client.IpAllowlist, normalizedIpAllowlist, StringComparison.Ordinal);
+        if (!changed)
+            return ApiClientSettingsUpdateResult.Success(false);
+
+        client.SetScopes(normalizedScopes);
+        client.SetExpiry(expiresAt);
+        client.SetIpAllowlist(normalizedIpAllowlist);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "ApiClientManagement",
+            AuditEventTypes.ApiClientSettingsUpdated,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["ApiClientId"] = clientId,
+                ["ApiClientName"] = client.Name,
+                ["HasScopes"] = !string.IsNullOrWhiteSpace(normalizedScopes),
+                ["HasExpiry"] = expiresAt.HasValue,
+                ["HasIpAllowlist"] = !string.IsNullOrWhiteSpace(normalizedIpAllowlist)
+            }),
+            cancellationToken);
+
+        return ApiClientSettingsUpdateResult.Success(true);
+    }
+
+    /// <summary>
+    /// Soft-deletes the client: revokes its key, disables access and archives the
+    /// row so audit and permission/job history remain resolvable.
+    /// </summary>
+    public async Task<bool> DeleteAsync(Guid clientId, CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "ApiClientManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return false;
+
+        var authFailure = await AuthorizeAsync(cancellationToken);
+        if (authFailure != null)
+            return false;
+
+        var client = await _db.ApiClients
+            .SingleOrDefaultAsync(c => c.Id == clientId && c.DeletedAt == null, cancellationToken);
+        if (client == null)
+            return false;
+
+        var wasEnabled = client.Enabled;
+        client.Delete();
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var adminUserId = await GetAdminUserIdAsync();
+        await _auditService.RecordAuditAsync(new AuditRecord(
+            "ApiClientManagement",
+            AuditEventTypes.ApiClientDeleted,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["ApiClientId"] = clientId,
+                ["ApiClientName"] = client.Name,
+                ["WasEnabled"] = wasEnabled
+            }),
+            cancellationToken);
+
+        return true;
+    }
+
+    /// <summary>
     /// Rotates the API key for an existing client.
     /// Returns the new plaintext key — this is the ONLY time it is available.
     /// </summary>
@@ -181,7 +354,7 @@ public sealed class AdminApiClientService
             return null;
 
         var client = await _db.ApiClients
-            .SingleOrDefaultAsync(c => c.Id == clientId, cancellationToken);
+            .SingleOrDefaultAsync(c => c.Id == clientId && c.DeletedAt == null, cancellationToken);
         if (client == null)
             return null;
 
@@ -204,6 +377,65 @@ public sealed class AdminApiClientService
             cancellationToken);
 
         return (client, result.PlaintextKey);
+    }
+
+    private static bool TryNormalizeScopes(string? scopes, out string? normalized, out string? error)
+    {
+        normalized = null;
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(scopes))
+            return true;
+
+        var allowed = Enum.GetValues<ApiScope>()
+            .Select(scope => scope.GetName())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var entries = scopes
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var unknown = entries.Where(entry => !allowed.Contains(entry)).ToList();
+        if (unknown.Count > 0)
+        {
+            error = $"Unknown API scope(s): {string.Join(", ", unknown)}.";
+            return false;
+        }
+
+        normalized = entries.Count == 0 ? null : string.Join(";", entries);
+        return true;
+    }
+
+    private static bool TryNormalizeIpAllowlist(string? value, out string? normalized, out string? error)
+    {
+        normalized = null;
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        var entries = value
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var entry in entries)
+        {
+            if (!IPAddress.TryParse(entry, out _))
+            {
+                error = $"Invalid IP allowlist entry: {entry}. Use individual IPv4 or IPv6 addresses.";
+                return false;
+            }
+        }
+
+        normalized = entries.Length == 0 ? null : string.Join(";", entries);
+        return true;
+    }
+
+    private Task<bool> IsEligibleOwnerAsync(Guid ownerUserId, CancellationToken cancellationToken)
+    {
+        if (ownerUserId == Guid.Empty)
+            return Task.FromResult(false);
+
+        return _db.Users.AsNoTracking().AnyAsync(
+            user => user.Id == ownerUserId && user.Enabled,
+            cancellationToken);
     }
 
     private async Task<Guid?> GetAdminUserIdAsync()

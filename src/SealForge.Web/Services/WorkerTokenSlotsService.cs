@@ -12,6 +12,7 @@ namespace SealForge.Web.Services;
 public sealed class WorkerTokenSlotsService
 {
     private const string SlotsPath = "api/v1/token-slots";
+    private const string EnrollmentInventoryPath = "api/v1/token-enrollment-inventory";
     private readonly HttpClient _httpClient;
 
     public WorkerTokenSlotsService(HttpClient httpClient)
@@ -50,6 +51,55 @@ public sealed class WorkerTokenSlotsService
             return TokenSlotsQueryResult.Failure("Signing worker returned an invalid token inventory.");
         }
     }
+
+    /// <summary>
+    /// Registration-time authenticated inventory: posts the selected token
+    /// identity to the worker, which re-checks it against the configured
+    /// discovery and returns certificate objects read through a fresh PIN
+    /// session (including PIN-protected objects the discovery scan cannot see).
+    /// The supplied status/certificates are identity metadata only.
+    /// </summary>
+    public async Task<TokenEnrollmentInventoryResult> GetEnrollmentInventoryAsync(
+        TokenSlotInfo selected,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await _httpClient.PostAsJsonAsync(
+                EnrollmentInventoryPath, selected, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                return TokenEnrollmentInventoryResult.Failure(
+                    "Signing worker token enrollment inventory returned an unexpected response.");
+            }
+
+            var token = await response.Content.ReadFromJsonAsync<TokenSlotInfo>(
+                cancellationToken: cancellationToken);
+            if (token is null)
+                return TokenEnrollmentInventoryResult.Failure(
+                    "Signing worker returned an empty token enrollment inventory.");
+
+            return token.Status == TokenSlotStatus.Operable
+                ? TokenEnrollmentInventoryResult.Success(token)
+                : TokenEnrollmentInventoryResult.Failure(
+                    token.Message ?? "The selected token could not be inventoried with PIN authentication.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return TokenEnrollmentInventoryResult.Failure(
+                "Signing worker token enrollment inventory timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return TokenEnrollmentInventoryResult.Failure(
+                "Signing worker token enrollment inventory is unavailable.");
+        }
+        catch (JsonException)
+        {
+            return TokenEnrollmentInventoryResult.Failure(
+                "Signing worker returned an invalid token enrollment inventory.");
+        }
+    }
 }
 
 public sealed record TokenSlotsQueryResult(
@@ -61,5 +111,17 @@ public sealed record TokenSlotsQueryResult(
         new(true, response, null);
 
     public static TokenSlotsQueryResult Failure(string error) =>
+        new(false, null, error);
+}
+
+public sealed record TokenEnrollmentInventoryResult(
+    bool Succeeded,
+    TokenSlotInfo? Token,
+    string? Error)
+{
+    public static TokenEnrollmentInventoryResult Success(TokenSlotInfo token) =>
+        new(true, token, null);
+
+    public static TokenEnrollmentInventoryResult Failure(string error) =>
         new(false, null, error);
 }

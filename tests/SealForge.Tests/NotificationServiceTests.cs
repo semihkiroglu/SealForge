@@ -6,6 +6,7 @@ using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Web.Auth;
 using SealForge.Web.Services;
 
 namespace SealForge.Tests;
@@ -40,7 +41,7 @@ public sealed class NotificationServiceTests
                 }
             ]
         };
-        using var fixture = CreateFixture(userId, health);
+        using var fixture = CreateFixture(userId, health, isAdmin: true);
 
         await fixture.Service.RefreshAsync();
 
@@ -66,7 +67,7 @@ public sealed class NotificationServiceTests
                 }
             ]
         };
-        using var fixture = CreateFixture(Guid.NewGuid(), health);
+        using var fixture = CreateFixture(Guid.NewGuid(), health, isAdmin: true);
 
         await fixture.Service.RefreshAsync();
         Assert.Equal(1, fixture.Service.UnreadCount);
@@ -79,6 +80,28 @@ public sealed class NotificationServiceTests
 
         Assert.Empty(fixture.Service.Notifications);
         Assert.Equal(0, fixture.Service.UnreadCount);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_HidesAdminOnlyHealthWarningsFromNonAdminUsers()
+    {
+        var health = new StubHealthWarningService
+        {
+            Warnings =
+            [
+                new HealthWarning
+                {
+                    Code = "CRITICAL_ACTIVE",
+                    Message = "Critical message",
+                    Severity = HealthWarningSeverity.Critical
+                }
+            ]
+        };
+        using var fixture = CreateFixture(Guid.NewGuid(), health);
+
+        await fixture.Service.RefreshAsync();
+
+        Assert.Empty(fixture.Service.Notifications);
     }
 
     [Fact]
@@ -110,7 +133,7 @@ public sealed class NotificationServiceTests
         Assert.Contains(notifications, notification => notification.Message == "Blocked by token state: blocked.nupkg");
         Assert.Contains(notifications, notification => notification.Message == "Signing expired: expired.exe");
         Assert.DoesNotContain(notifications, notification => notification.Message.Contains("other-user.exe", StringComparison.Ordinal));
-        Assert.All(notifications, notification => Assert.Equal("/requests", notification.TargetUrl));
+        Assert.All(notifications, notification => Assert.Equal("/jobs", notification.TargetUrl));
     }
 
     [Fact]
@@ -201,7 +224,10 @@ public sealed class NotificationServiceTests
         return job;
     }
 
-    private static NotificationFixture CreateFixture(Guid userId, StubHealthWarningService health)
+    private static NotificationFixture CreateFixture(
+        Guid userId,
+        StubHealthWarningService health,
+        bool isAdmin = false)
     {
         var databaseName = $"NotificationService-{Guid.NewGuid()}";
         var services = new ServiceCollection();
@@ -212,7 +238,7 @@ public sealed class NotificationServiceTests
             new DbContextOptionsBuilder<SealForgeDbContext>()
                 .UseInMemoryDatabase(databaseName)
                 .Options);
-        var authentication = new FixedAuthenticationStateProvider(userId);
+        var authentication = new FixedAuthenticationStateProvider(userId, isAdmin);
         var service = new NotificationService(authentication, provider.GetRequiredService<IServiceScopeFactory>());
         return new NotificationFixture(provider, database, service);
     }
@@ -244,11 +270,13 @@ public sealed class NotificationServiceTests
     {
         private readonly AuthenticationState _state;
 
-        public FixedAuthenticationStateProvider(Guid userId)
+        public FixedAuthenticationStateProvider(Guid userId, bool isAdmin)
         {
-            var identity = new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, userId.ToString())],
-                "Test");
+            List<Claim> claims = [new Claim(ClaimTypes.NameIdentifier, userId.ToString())];
+            if (isAdmin)
+                claims.Add(new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue));
+
+            var identity = new ClaimsIdentity(claims, "Test");
             _state = new AuthenticationState(new ClaimsPrincipal(identity));
         }
 

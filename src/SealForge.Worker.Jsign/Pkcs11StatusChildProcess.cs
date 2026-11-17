@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Net.Pkcs11Interop.Common;
@@ -21,8 +20,7 @@ public sealed record Pkcs11StatusChildResponse(
     string? TokenReason,
     string? Label,
     string? Serial,
-    IReadOnlyList<string> CertificateThumbprints,
-    SigningCertificateStatus? SigningCertificate);
+    IReadOnlyList<string> CertificateThumbprints);
 
 /// <summary>
 /// Runs one PKCS#11 status probe in a process that is isolated from the
@@ -150,8 +148,7 @@ public sealed class IsolatedPkcs11StatusChildProcess : IPkcs11StatusChildProcess
             TokenReason: null,
             Label: null,
             Serial: null,
-            CertificateThumbprints: Array.Empty<string>(),
-            SigningCertificate: null);
+            CertificateThumbprints: Array.Empty<string>());
 
     private static JsonSerializerOptions CreateJsonOptions()
     {
@@ -224,8 +221,7 @@ internal static class Pkcs11StatusChildRunner
                     TokenReason: "No PKCS#11 token is present in the configured module.",
                     Label: null,
                     Serial: null,
-                    CertificateThumbprints: Array.Empty<string>(),
-                    SigningCertificate: null);
+                    CertificateThumbprints: Array.Empty<string>());
             }
 
             ISlot? initializedSlot = null;
@@ -269,12 +265,10 @@ internal static class Pkcs11StatusChildRunner
                     tokenReason,
                     Label: null,
                     Serial: null,
-                    CertificateThumbprints: Array.Empty<string>(),
-                    SigningCertificate: null);
+                    CertificateThumbprints: Array.Empty<string>());
             }
 
             var certificateThumbprints = new List<string>();
-            SigningCertificateStatus? signingCertificate = null;
             try
             {
                 using var session = initializedSlot.OpenSession(SessionType.ReadOnly);
@@ -294,9 +288,6 @@ internal static class Pkcs11StatusChildRunner
                         var thumbprint = Convert.ToHexString(SHA1.HashData(value));
                         if (!certificateThumbprints.Contains(thumbprint, StringComparer.OrdinalIgnoreCase))
                             certificateThumbprints.Add(thumbprint);
-
-                        // Try to parse the X.509 certificate for expiry (first match wins).
-                        signingCertificate ??= ParseCertificateStatus(value);
                     }
                     catch (Pkcs11Exception)
                     {
@@ -321,8 +312,7 @@ internal static class Pkcs11StatusChildRunner
                 TokenReason: null,
                 Label: NullIfEmpty(initializedTokenInfo.Label),
                 Serial: NullIfEmpty(initializedTokenInfo.SerialNumber),
-                certificateThumbprints,
-                signingCertificate);
+                certificateThumbprints);
         }
         catch (Exception exception)
         {
@@ -331,28 +321,6 @@ internal static class Pkcs11StatusChildRunner
         }
     }
 
-    private static SigningCertificateStatus? ParseCertificateStatus(byte[] derBytes)
-    {
-        try
-        {
-            using var certificate = X509CertificateLoader.LoadCertificate(derBytes);
-            var now = DateTimeOffset.UtcNow;
-            var notAfter = certificate.NotAfter.ToUniversalTime();
-            var valid = now < notAfter;
-            var daysRemaining = (int)(notAfter - now).TotalDays;
-
-            // Thumbprint matching is parent-side (it owns the configured thumbprint).
-            return new SigningCertificateStatus(
-                Valid: valid,
-                NotAfter: notAfter.ToString("O"),
-                DaysRemaining: daysRemaining,
-                ThumbprintMatch: null);
-        }
-        catch
-        {
-            return null;
-        }
-    }
 
     private static List<IObjectHandle> FindCertificateObjects(
         Net.Pkcs11Interop.HighLevelAPI.ISession session,
@@ -389,8 +357,7 @@ internal static class Pkcs11StatusChildRunner
             TokenReason: null,
             Label: null,
             Serial: null,
-            CertificateThumbprints: Array.Empty<string>(),
-            SigningCertificate: null);
+            CertificateThumbprints: Array.Empty<string>());
 
     private static Pkcs11ModuleFailureCode ClassifyLoadFailure(Exception exception)
     {

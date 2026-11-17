@@ -5,15 +5,60 @@
 @using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
+@using SealForge.Web.Ui
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject IDialogService DialogService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Jobs</MudText>
-<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-    Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.
-</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Review recent signing jobs and their current processing status. Click a row to inspect its failure story, lifecycle events, and job-linked audit records.
+    </MudText>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="jobs-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+    </div>
+</div>
+
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="jobs-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
+                          Placeholder="External job ID or file name" Variant="Variant.Outlined"
+                          Clearable="true" Class="sf-filter-field"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "job-search" }' />
+            @* Users and clients are both job owners; one searchable list keeps
+               either set from growing into an unusable dropdown. *@
+            <MudAutocomplete T="JobOwnerOption" @bind-Value="_ownerFilter" @bind-Value:after="LoadJobsAsync"
+                             Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
+                             SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
+                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true"
+                             data-testid="jobs-filter-owner" />
+            <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" Label="Status"
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
+                @foreach (var status in Enum.GetValues<SigningJobStatus>())
+                {
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="jobs-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
 
 @if (jobs is null)
 {
@@ -22,30 +67,46 @@
 else
 {
     <MudPaper Class="mb-8">
-        @if (!jobs.Any())
+        @if (!FilteredJobs.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">No signing jobs found.</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
+                @(jobs.Count == 0 && !anyJobsExist ? "No signing jobs found." : "No signing jobs match the selected filters.")
+            </MudText>
         }
         else
         {
-            <MudTable T="SigningJob" Items="@jobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table" data-testid="admin-jobs-table">
+            <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table" data-testid="admin-jobs-table">
                 <HeaderContent>
                     <MudTh>External Job ID</MudTh>
                     <MudTh>File Name</MudTh>
                     <MudTh>Type</MudTh>
+                    <MudTh>Owner</MudTh>
                     <MudTh>Status</MudTh>
                     <MudTh>Created</MudTh>
                     <MudTh>Leased By</MudTh>
+                    <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="job">
                     <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
                     <MudTd DataLabel="File Name">@job.FileName</MudTd>
                     <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+                    <MudTd DataLabel="Owner">@JobOwner(job)</MudTd>
                     <MudTd DataLabel="Status">
-                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@job.Status</MudChip>
+                        <MudChip T="string" Color="@(job.Status switch { SigningJobStatus.ReadyForDownload => Color.Success, SigningJobStatus.Failed => Color.Error, SigningJobStatus.Cancelled => Color.Secondary, SigningJobStatus.Expired => Color.Warning, SigningJobStatus.BlockedByTokenState => Color.Error, SigningJobStatus.AwaitingAdminApproval => Color.Warning, _ => Color.Info })" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip>
                     </MudTd>
                     <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
+                    <MudTd DataLabel="Actions">
+                        @* Stop the row-click handler from opening a second copy of the dialog. *@
+                        <span @onclick:stopPropagation="true">
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Visibility"
+                                       OnClick="@(() => ShowJobDetailsAsync(job))"
+                                       data-testid="job-details">
+                                Details
+                            </MudButton>
+                        </span>
+                    </MudTd>
                 </RowTemplate>
             <PagerContent>
                 <MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" />
@@ -57,22 +118,126 @@ else
 
 @code {
     private List<SigningJob>? jobs;
+    private List<JobOwnerOption> _ownerOptions = new();
+    private bool _showFilters;
+    private string searchText = string.Empty;
+    private SigningJobStatus? statusFilter;
+    private JobOwnerOption? _ownerFilter;
+    private bool anyJobsExist;
+
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
+        (statusFilter.HasValue ? 1 : 0) +
+        (_ownerFilter is null ? 0 : 1);
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private IEnumerable<SigningJob> FilteredJobs
+    {
+        get
+        {
+            if (jobs is null)
+                return Enumerable.Empty<SigningJob>();
+
+            IEnumerable<SigningJob> filtered = jobs;
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var search = searchText.Trim();
+                filtered = filtered.Where(job =>
+                    job.ExternalJobId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    job.FileName.Contains(search, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (statusFilter.HasValue)
+                filtered = filtered.Where(job => job.Status == statusFilter.Value);
+
+            return filtered;
+        }
+    }
+
+    private async Task ClearFilters()
+    {
+        searchText = string.Empty;
+        statusFilter = null;
+        _ownerFilter = null;
+        await LoadJobsAsync();
+    }
+
+    private Task<IEnumerable<JobOwnerOption>> SearchOwners(string value, CancellationToken cancellationToken)
+    {
+        var term = value?.Trim() ?? string.Empty;
+        IEnumerable<JobOwnerOption> matches = _ownerOptions.Where(option =>
+            option.Label.Contains(term, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(matches.Take(50));
+    }
 
     protected override async Task OnInitializedAsync()
     {
-        jobs = await Db.SigningJobs
+        var users = await Db.Users
             .AsNoTracking()
-            .OrderByDescending(j => j.CreatedAt)
+            .OrderBy(user => user.DisplayName)
+            .Select(user => new { user.Id, user.DisplayName })
+            .ToListAsync();
+        var apiClients = await Db.ApiClients
+            .AsNoTracking()
+            .OrderBy(client => client.Name)
+            .Select(client => new { client.Id, client.Name, client.DeletedAt })
+            .ToListAsync();
+
+        _ownerOptions = users
+            .Select(user => new JobOwnerOption(user.Id, user.DisplayName, IsApiClient: false))
+            .Concat(apiClients.Select(client => new JobOwnerOption(
+                client.Id, client.Name, IsApiClient: true, IsDeleted: client.DeletedAt != null)))
+            .OrderBy(option => option.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        await LoadJobsAsync();
+    }
+
+    private async Task LoadJobsAsync()
+    {
+        jobs = null;
+
+        var query = Db.SigningJobs.AsNoTracking();
+        if (_ownerFilter is { } owner)
+            query = owner.IsApiClient
+                ? query.Where(job => job.ApiClientId == owner.Id)
+                : query.Where(job => job.UserId == owner.Id);
+
+        jobs = await query
+            .OrderByDescending(job => job.CreatedAt)
             .Take(100)
             .ToListAsync();
+        anyJobsExist = jobs.Count > 0 || await Db.SigningJobs.AnyAsync();
+    }
+
+    private string JobOwner(SigningJob job)
+    {
+        if (job.ApiClientId is { } apiClientId)
+        {
+            return _ownerOptions.FirstOrDefault(option => option.IsApiClient && option.Id == apiClientId)?.DisplayLabel
+                ?? $"{apiClientId} (client)";
+        }
+
+        if (job.UserId is { } userId)
+        {
+            return _ownerOptions.FirstOrDefault(option => !option.IsApiClient && option.Id == userId)?.DisplayLabel
+                ?? $"{userId} (user)";
+        }
+
+        return "—";
     }
 
     private async Task OpenJobDetailsAsync(TableRowClickEventArgs<SigningJob> args)
     {
-        var clickedJob = args.Item;
-        if (clickedJob is null)
+        if (args.Item is null)
             return;
 
+        await ShowJobDetailsAsync(args.Item);
+    }
+
+    private async Task ShowJobDetailsAsync(SigningJob clickedJob)
+    {
         var job = await Db.SigningJobs
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == clickedJob.Id);

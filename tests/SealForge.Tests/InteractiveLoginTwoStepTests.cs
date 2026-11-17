@@ -121,7 +121,7 @@ public sealed class InteractiveLoginTwoStepTests
         db.AuthRealms.Add(realm);
         db.SaveChanges();
 
-        var user = new User("Admin User", "admin@example.com", isAdmin: true);
+        var user = new User("Admin User", isAdmin: true);
         db.Users.Add(user);
         db.SaveChanges();
 

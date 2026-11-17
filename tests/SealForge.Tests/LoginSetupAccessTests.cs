@@ -23,7 +23,7 @@ public sealed class LoginSetupAccessTests
         var content = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Sign in to your account", content, StringComparison.Ordinal);
+        Assert.Contains("sf-login-card", content, StringComparison.Ordinal);
         Assert.DoesNotContain("Initial Setup", content, StringComparison.Ordinal);
     }
 

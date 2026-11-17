@@ -43,7 +43,7 @@
         CheckAndRedirect();
     }
 
-    private void CheckAndRedirect()
+    private bool CheckAndRedirect()
     {
         var snapshot = HealthSnapshotService.GetCurrent();
 
@@ -53,13 +53,21 @@
             entry.Status != HealthStatus.Unhealthy)
         {
             Navigation.NavigateTo("/", forceLoad: true);
+            _retrying = true;
+            return true;
         }
+
+        return false;
     }
 
     private async Task RetryAsync()
     {
+        if (_retrying)
+            return;
+
         _retrying = true;
         _retryFailed = false;
+        var navigationPending = false;
 
         try
         {
@@ -67,10 +75,8 @@
             // for the next 30-second tick.
             await HealthSnapshotService.RefreshNowAsync(CancellationToken.None);
 
-            CheckAndRedirect();
-
-            // If we're still here, the redirect didn't happen → still unhealthy
-            _retryFailed = true;
+            navigationPending = CheckAndRedirect();
+            _retryFailed = !navigationPending;
         }
         catch
         {
@@ -78,7 +84,7 @@
         }
         finally
         {
-            _retrying = false;
+            _retrying = navigationPending;
             StateHasChanged();
         }
     }

@@ -1,124 +1,65 @@
-# SealForge Architecture
+# SealForge architecture
 
-## System Overview
+## System
 
-SealForge uses a layered .NET codebase deployed as seven Docker Compose services. `nginx` is the only public entry point. Web and worker share PostgreSQL state and are designed to share artifact storage, while signing material remains worker-only.
+SealForge is a layered .NET application. The public entry point is Nginx. Web executes authentication, UI, and the API; the Worker executes PKCS#11 access, signing, timestamping, and verification. Both services share PostgreSQL and the artifact volume. The token PIN and the private signing keys are not given to Web.
 
+```text
+Browser / API Client → Nginx HTTPS → Web
+                                     ├─ PostgreSQL: inventory, permissions, jobs, audit, runtime settings
+                                     ├─ Shared artifact volume: upload / owner download
+                                     └─ Internal authenticated Worker API
+                                              ├─ Encrypted PIN store → RAM lease
+                                              └─ PKCS#11 → Jsign → TSA → signature verification
 ```
-                              Public HTTPS
-                                    │
-                          ┌─────────▼──────────┐
-                          │        nginx        │
-                          │ TLS / Web routing   │
-                          └─────────┬──────────┘
-                                    │ HTTP :8080
-                          ┌─────────▼──────────┐
-                          │   sealforge-web    │
-                          │ REST / Admin / Auth│
-                          └──────┬───────┬─────┘
-                                 │       │
-                    jobs / state │       │ uploads / downloads
-                                 │       │
-                        ┌────────▼───┐ ┌─▼───────────────────┐
-                        │  postgres  │ │ artifact filesystem │
-                        └────────▲───┘ └─▲───────────────────┘
-                                 │       │
-                    queue / lease│       │ inputs / outputs
-                                 │       │
-                          ┌──────┴───────┴───────┐
-                          │sealforge-worker-jsign│
-                          │  Jsign / PKCS#11     │
-                          └──────────────────────┘
-        sealforge-worker-ca-init (one-shot trust import, no network)
-        sealforge-secret-init   (one-shot secret provisioning, no network)
-        sealforge-pcscd        (USB/CCID sidecar, usb profile only)
-```
-
-The artifact connection above is required by the application design. The
-Compose files mount the named `artifacts` volume into **both** Web
-(`/var/lib/sealforge/artifacts`) and worker — the upload → sign → download
-path is fully wired.
 
 ## Components
 
-### nginx
+| Component | Responsibility | Access boundary |
+|---|---|---|
+| `nginx` | HTTPS and Web routing | No token/module/PIN/Jsign access |
+| `sealforge-web` | Blazor UI, REST API, auth, upload, ownership-controlled status/download, retention | PostgreSQL, Web-only protection keys and public TLS metadata; no access to token private keys |
+| `sealforge-worker-jsign` | Single leased job, PKCS#11 key proof, Jsign, timestamp, verification | Worker-only module/PIN/trust mounts; no public port |
+| `sealforge-worker-ca-init` | Root-only one-shot CA import | No network; only the trust volume |
+| `sealforge-secret-init` | Initial provisioning of the internal API secret and SecretProtector key | No network; does not silently replace an existing secret |
+| `sealforge-pcscd` | PC/SC resource manager for the physical USB token | USB profile; only USB/CCID, no PIN/module/artifact access |
+| `postgres` | Persistent application state | Does not store plaintext PIN, signing private keys, or artifact bytes |
 
-- **Role**: Public-facing HTTPS termination and request routing.
-- **Technology**: Nginx.
-- **Access**: TLS certificate/private key and HTTP routing to `sealforge-web:8080` only.
-- **Security**: Must not access token, PIN, PKCS#11 module, or Jsign.
+The worker uses the .NET 10 SDK, Java 17, and pinned Jsign 7.5. NUPKG verification is performed with the SDK's `dotnet nuget verify --all` command. For EXE/DLL/MSI, pinned osslsigncode verifies the signer and TSA chains.
 
-### sealforge-web
+## Persistence model
 
-- **Role**: Provides the asynchronous REST API, Blazor Admin UI, authentication, artifact upload/type detection, job creation/status, gated download, and retention processing.
-- **Technology**: ASP.NET Core 10 / Blazor Interactive Server.
-- **Access**: PostgreSQL, Web-only SecretProtector/DataProtection keys, public TLS metadata, shared artifact storage, and the worker's internal status/PIN API over the bridge network (shared-secret authenticated).
-- **Security**: Must not contain or access token, PIN, PKCS#11 module, Jsign, or private keys.
+- `registered_tokens`: module, slot, serial, and manufacturer identity of the physical record. A single enabled token in V1.
+- `token_certificates`: the full public X.509 inventory on the token; real DER, SHA-1 thumbprint, SHA-256 fingerprint, and CKA_ID. There is no default certificate.
+- `signing_permissions`: permission for exactly one user or API Client to use a single inventory certificate. Different principals can be authorized for the same certificate.
+- `signing_jobs`: immutable permission revision/token/certificate snapshot with owner. An API job carries `ApiClientId`; a Web job carries `UserId`.
+- `key_access_states`: PIN/key failure soft-lock state per registered physical token.
+- `runtime_configuration`: UI-managed settings; the Worker reads them from PostgreSQL.
 
-### sealforge-worker-jsign
+Certificate validity, code-signing EKU/key usage, and the native private-key match are verified before signing authorization is granted or executed. Token login alone is not proof of the private-key match; the Worker verifies a fresh challenge signature with the certificate's public key.
 
-- **Role**: Polls the PostgreSQL queue, leases one job at a time, scans the input, performs key selection, signing, timestamping, verification, and artifact retention. Exposes the internal status API (`/api/v1/token-status`, `/api/v1/token-slots`, `/api/v1/pin/*`) to Web only, on the bridge network, authenticated with `INTERNAL_API_SECRET`.
-- **Technology**: .NET 10 Worker Service + Java 17 + bundled Jsign 7.5.
-- **Access**: Jsign executable, PKCS#11 middleware (mounted), encrypted PIN store + RAM lease (or legacy PIN file with the dev override), shared `app-secrets` volume (internal API secret, read-only), trust certificates (mounted), artifact storage volume.
-- **Startup**: Runs by default in the base compose stack; only the USB sidecar (`sealforge-pcscd`) is gated behind the `usb` profile.
-- **Security**: No public ports exposed. All sensitive resources are worker-only mounts.
+## Workflow
 
-### sealforge-worker-ca-init
+1. The Web user or API Client explicitly selects the permission granted to it. The API multipart request includes `assignmentId`; scope or the Admin role alone does not grant certificate-use permission.
+2. Web validates the upload content, re-authorizes the permission, binds the snapshot and owner to the job, and enqueues it.
+3. The Worker takes a job lease. The permission, principal, token, and certificate identity are re-verified before private-key access. A revoke/disable/revision change or a DB access failure is fail-closed.
+4. The native slot/serial/manufacturer/DER hash/CKA_ID/alias/private-key proof must match the exact target. There is no global thumbprint, first-certificate, or default-slot fallback.
+5. Jsign signs with the exact target. Timestamping is mandatory. Final verification also binds the real signer's SHA-256 fingerprint to the permission target; a process exit of 0 alone is not sufficient.
+6. The job becomes `ReadyForDownload` only if sign + timestamp + verification all succeed. Failed/blocked jobs are not downloadable.
+7. Status and download preserve principal ownership. Knowing the UUID does not grant access; revoking a signing permission does not change the ownership of an artifact completed in the past.
 
-- **Role**: One-shot, root-only trust-CA import. Validates `.crt` input from `${TRUST_DIR:-./trust}`, rebuilds the shared `ca-store` volume, exits. The worker starts only after `service_completed_successfully`.
-- **Security**: `network_mode: none`, `cap_drop: ALL`, `no-new-privileges: true`, no secrets.
+V1 has concurrency 1 and a job lease duration of five minutes. The number of certificates/permissions is not part of this limit. Persistent token/certificate identities are the basis of the V2 multi-token model; V2 runtime delivery is not part of V1.
 
-### sealforge-secret-init
+## PIN and configuration
 
-- **Role**: One-shot, root-only secret provisioning. Generates `Worker__InternalApiSecret` (Web↔worker shared secret) and `sealforge_protector_key` (32 raw bytes) into the shared `app-secrets` volume on first start; idempotent (existing secrets never replaced). Web and worker start only after `service_completed_successfully`.
-- **Security**: `network_mode: none`, `cap_drop: ALL`, `no-new-privileges: true`; runs root ONLY here — the Web and worker images have no root path.
+PIN provisioning is only the path browser WebCrypto → Worker public key → encrypted envelope → short-lived RAM lease. There is no plaintext PIN ENV, legacy PIN file, or DB flow. A native access failure zeroizes the PIN and requires explicit administrator recovery with fresh MFA; polling does not perform automatic PIN attempts.
 
-### sealforge-pcscd
+Module/slot, certificate permissions, PIN persistence, timestamp, and other UI-managed runtime settings have no ENV equivalents. Mounting vendor `.so` files read-only is a deployment requirement; which module will be used is determined in the UI. DB connection, internal auth, and secret path bootstrap values are infrastructure settings outside this.
 
-- **Role**: Dedicated PC/SC resource manager for physical USB-token deployments. Receives `/dev/bus/usb` (major 189 only); the worker never gets a device mapping.
-- **Activation**: `docker-compose.usb.yml` override (activates the `usb` profile).
-- **Security**: `network_mode: none`, `cap_drop: ALL`, read-only rootfs, no PIN/module/artifacts.
+The Worker's DB role reads only the required metadata; it cannot modify job owner/target columns and cannot read API key hashes. Updating lifecycle/lease/storage columns and inserting audit records are permitted.
 
-### postgres
+## Upgrade and verification
 
-- **Role**: Persistent storage for jobs and leases, audit/access events, users, API clients, signing assignments, protected authentication data, and runtime configuration.
-- **Security**: Must not store the token PIN, signing/TLS private keys, Web key files, or artifact bytes.
+The old token/certificate selection model is not supported. Old selections and runtime aliases are never converted into authority: unbound old jobs stay unauthorized, and a database with old signing assignments rolls the whole migration back unchanged. Terminal historical jobs are preserved and are not assigned fictional permissions. The backup and explicit upgrade/reset procedure is [here](signing-permissions-upgrade.md).
 
-### artifact filesystem
-
-- **Role**: Local filesystem backing for uploaded inputs and signed outputs through `IArtifactStorage`/`LocalArtifactStorage`.
-- **Required access**: Web writes uploads and serves gated downloads; worker reads inputs and writes outputs.
-- **Deployment**: The `artifacts` named volume is mounted into both Web and worker at `/var/lib/sealforge/artifacts`.
-
-## Data Flow
-
-### Signing Job Lifecycle
-
-1. The client sends a multipart `POST /api/v1/signing-jobs` request through the reverse proxy with Bearer API-key authentication.
-2. Web stores the input in its configured artifact path, detects the artifact type from the stored bytes, creates a `SigningJob`, transitions it to `Queued`, and persists it in PostgreSQL.
-3. Web returns `201 Created` with the job ID and status resource location.
-4. The worker polls PostgreSQL, acquires a lease on the oldest available `Queued` job, and transitions it to `Processing`.
-5. The worker resolves the input reference from artifact storage, runs the scanner and key-access checks, then signs, timestamps, and verifies the artifact.
-6. On success, the worker stores an output reference and persists `ReadyForDownload`. A stage or tool failure persists a non-downloadable failure state; a key-access failure can persist `BlockedByTokenState`.
-7. The client polls `GET /api/v1/signing-jobs/{jobId}` and downloads through `GET /api/v1/signing-jobs/{jobId}/download`. Web serves bytes only when `DownloadGate` sees `ReadyForDownload`.
-
-## V1 Architecture Decisions
-
-| Decision | Choice | Rationale |
-|----------|--------|-----------|
-| Deployment | Docker Compose | Simple, reproducible, single-host |
-| Signing tool | Bundled Jsign 7.5 | Cross-platform Java-based signing with a pinned artifact |
-| Key access | PKCS#11 | Hardware token support |
-| Queue | PostgreSQL lease-based polling | No extra infrastructure; one job at a time in V1 |
-| Storage | Local filesystem through `IArtifactStorage` | Simple; no external S3 dependency; Web and worker require the same backing path |
-| Auth | Realm-based authentication + mandatory TOTP | Built-in local realm plus explicit LDAP realm records; provider integration fails closed when unavailable |
-| Audit/access | PostgreSQL audit_events + access_events | Security audit covers admin actions, worker signing/token lifecycle, admin password reset/MFA reset, and retention sweeps; API/status polling is recorded separately as access activity |
-| API | REST (async only) | No synchronous sign-and-wait |
-
-## Out of Scope (V1)
-
-- Multi-worker orchestration
-- External artifact repository / NuGet server
-- Jenkins/GitLab/TeamCity plugins
-- Cloud signing services (Azure Key Vault, AWS KMS, etc.)
-- Hardware Security Module (HSM) beyond PKCS#11 tokens
+Details: [permissions design](signing-permissions-design.md), [security model](security-model.md), [deployment](deployment-docker-compose.md), [tests](testing.md). SoftHSM simulation is not physical SafeNet E2E evidence.

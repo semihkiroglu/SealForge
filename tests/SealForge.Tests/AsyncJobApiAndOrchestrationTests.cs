@@ -152,7 +152,7 @@ public class SigningJobProcessorTests
         var keyAccessState = new KeyAccessState("key-1", "Test Key");
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-1"));
+            new TestSigningPermissionAuthorization());
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -177,10 +177,10 @@ public class SigningJobProcessorTests
 
         var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
         var keyAccess = new FakeKeyAccessProvider(success: true);
+        var permissions = new TestSigningPermissionAuthorization();
         var signingTool = new FakeSigningTool(
             success: true,
             timestampSucceeded: true,
-            certificateThumbprint: "ABC123DEF456",
             timestampUrl: "http://tsa.example.com");
         var verificationTool = new FakeVerificationTool(isSigned: true);
         var storage = new FakeArtifactStorage();
@@ -188,7 +188,7 @@ public class SigningJobProcessorTests
         var audit = new RecordingAuditService();
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-audit-success"), audit);
+            permissions, audit);
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -218,7 +218,7 @@ public class SigningJobProcessorTests
             r => r.EventType == AuditEventTypes.SigningPipelineCompleted);
         Assert.NotNull(completed.Metadata);
         Assert.Contains(completed.Metadata, kv =>
-            kv.Key == "certificateThumbprint" && kv.Value is string tp && tp == "ABC123DEF456");
+            kv.Key == "certificateThumbprint" && kv.Value is string tp && tp == permissions.Target.CertificateThumbprint);
         Assert.Contains(completed.Metadata, kv =>
             kv.Key == "timestampUrl" && kv.Value is string tu && tu == "http://tsa.example.com");
         Assert.Contains(completed.Metadata, kv =>
@@ -242,7 +242,7 @@ public class SigningJobProcessorTests
         var keyAccessState = new KeyAccessState("key-2", "Test Key 2");
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-2"));
+            new TestSigningPermissionAuthorization());
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -272,7 +272,7 @@ public class SigningJobProcessorTests
         var audit = new RecordingAuditService();
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-audit-sign-fail"), audit);
+            new TestSigningPermissionAuthorization(), audit);
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -311,7 +311,7 @@ public class SigningJobProcessorTests
                 detail: failureDetail),
             new FakeVerificationTool(isSigned: true),
             new FakeArtifactStorage(),
-            new KeySelector.ThumbprintSelector("test-thumbprint-sign-detail"));
+            new TestSigningPermissionAuthorization());
 
         var result = await processor.ProcessAsync(
             job,
@@ -345,7 +345,7 @@ public class SigningJobProcessorTests
                 errorCode: SigningErrorCode.TRUST_ANCHOR_NOT_FOUND,
                 detail: failureDetail),
             new FakeArtifactStorage(),
-            new KeySelector.ThumbprintSelector("test-thumbprint-verify-detail"));
+            new TestSigningPermissionAuthorization());
 
         var result = await processor.ProcessAsync(
             job,
@@ -377,7 +377,7 @@ public class SigningJobProcessorTests
         var audit = new RecordingAuditService();
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-audit-timestamp"), audit);
+            new TestSigningPermissionAuthorization(), audit);
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -412,7 +412,7 @@ public class SigningJobProcessorTests
         var keyAccessState = new KeyAccessState("key-3", "Test Key 3");
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-3"));
+            new TestSigningPermissionAuthorization());
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -442,7 +442,7 @@ public class SigningJobProcessorTests
         var audit = new RecordingAuditService();
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-audit-verify"), audit);
+            new TestSigningPermissionAuthorization(), audit);
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -474,7 +474,7 @@ public class SigningJobProcessorTests
         var keyAccessState = new KeyAccessState("key-4", "Test Key 4");
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-4"));
+            new TestSigningPermissionAuthorization());
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -507,7 +507,7 @@ public class SigningJobProcessorTests
         var audit = new RecordingAuditService();
 
         var processor = new SigningJobProcessor(scanner, keyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-audit-token"), audit);
+            new TestSigningPermissionAuthorization(), audit);
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -551,7 +551,7 @@ public class SigningJobProcessorTests
         var trackingKeyAccess = new TrackingKeyAccessProvider(keyAccess, () => callCount++);
 
         var processor = new SigningJobProcessor(scanner, trackingKeyAccess, signingTool, verificationTool, storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-5"));
+            new TestSigningPermissionAuthorization());
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -586,7 +586,7 @@ public class SigningJobProcessorTests
             signingTool,
             verificationTool,
             storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-existing-lock"),
+            new TestSigningPermissionAuthorization(),
             audit);
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -624,7 +624,7 @@ public class SigningJobProcessorTests
             signingTool,
             verificationTool,
             storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-post-sign-token"),
+            new TestSigningPermissionAuthorization(),
             audit);
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -665,7 +665,7 @@ public class SigningJobProcessorTests
             signingTool,
             verificationTool,
             storage,
-            new KeySelector.ThumbprintSelector("test-thumbprint-jsign-token"),
+            new TestSigningPermissionAuthorization(),
             audit);
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -706,7 +706,7 @@ public class SigningJobProcessorTests
                 errorMessage: errorMessage),
             new FakeVerificationTool(isSigned: true),
             new FakeArtifactStorage(),
-            new KeySelector.ThumbprintSelector("test-thumbprint-jsign-timestamp"));
+            new TestSigningPermissionAuthorization());
         var keyAccessState = new KeyAccessState("key-jsign-timestamp", "Jsign Timestamp Key");
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -740,7 +740,7 @@ public class SigningJobProcessorTests
                 errorMessage: errorMessage),
             new FakeVerificationTool(isSigned: true),
             new FakeArtifactStorage(),
-            new KeySelector.ThumbprintSelector("test-thumbprint-jsign-secret"));
+            new TestSigningPermissionAuthorization());
         var keyAccessState = new KeyAccessState("key-jsign-secret", "Jsign Secret Key");
 
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
@@ -751,32 +751,55 @@ public class SigningJobProcessorTests
     }
 
     [Fact]
-    public async Task ProcessJob_UsesInjectedKeySelector_NotHardcodedDefault()
+    public async Task ProcessJob_UsesAuthorizedTargetAndRejectsSigningCertificateMismatch()
     {
-        // Arrange — inject a custom thumbprint selector
+        // Arrange — the authorized permission target is the only signing identity
         var job = new SigningJob("ext-selector", "test.exe", ArtifactType.Exe);
         job.SetInputArtifactReference("input/fake-selector");
         job.Enqueue();
         job.StartProcessing();
 
-        var scanner = new FakeArtifactScanner(ScannerStatus.Skipped);
-        var keyAccess = new FakeKeyAccessProvider(success: true);
+        var permissions = new TestSigningPermissionAuthorization();
         var signingTool = new FakeSigningTool(success: true, timestampSucceeded: true);
         var verificationTool = new FakeVerificationTool(isSigned: true);
-        var storage = new FakeArtifactStorage();
-        var keyAccessState = new KeyAccessState("key-selector", "Selector Test Key");
-
-        var customSelector = new KeySelector.ThumbprintSelector("ABC123DEF456");
         var processor = new SigningJobProcessor(
-            scanner, keyAccess, signingTool, verificationTool, storage, customSelector);
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            new FakeKeyAccessProvider(success: true),
+            signingTool,
+            verificationTool,
+            new FakeArtifactStorage(),
+            permissions);
+        var keyAccessState = new KeyAccessState("key-selector", "Selector Test Key");
 
         // Act
         var result = await processor.ProcessAsync(job, keyAccessState, CancellationToken.None);
 
-        // Assert — success confirms the injected selector was accepted and used
+        // Assert — the exact authorized target is the signing target, success required
         Assert.Equal(SigningJobStatus.ReadyForDownload, result);
         Assert.Equal(SigningJobStatus.ReadyForDownload, job.Status);
         Assert.NotNull(job.OutputArtifactReference);
+        Assert.Equal(permissions.Target, signingTool.LastTarget);
+        Assert.Equal(
+            permissions.Target.CertificateFingerprint,
+            verificationTool.LastExpectedCertificateFingerprint);
+
+        // A tool result that does not echo the authorized certificate must fail the job
+        var mismatchJob = new SigningJob("ext-selector-mismatch", "test.exe", ArtifactType.Exe);
+        mismatchJob.SetInputArtifactReference("input/fake-selector-mismatch");
+        mismatchJob.Enqueue();
+        mismatchJob.StartProcessing();
+        var mismatchProcessor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            new FakeKeyAccessProvider(success: true),
+            new FakeSigningTool(success: true, timestampSucceeded: true, certificateThumbprint: "FFFFFFFFFF"),
+            new FakeVerificationTool(isSigned: true),
+            new FakeArtifactStorage(),
+            permissions);
+        var mismatchResult = await mismatchProcessor.ProcessAsync(
+            mismatchJob, new KeyAccessState("key-selector-2", "Selector Test Key 2"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, mismatchResult);
+        Assert.Equal("SIGNING_TARGET_MISMATCH", mismatchJob.ErrorCode);
     }
 }
 
@@ -1806,11 +1829,17 @@ internal class FakeKeyAccessProvider : IKeyAccessProvider
         _errorMessage = errorMessage;
     }
 
-    public Task<KeyAccessResult> SelectKeyAsync(KeySelector selector, CancellationToken cancellationToken = default)
-        => Task.FromResult(new KeyAccessResult(
+    public SigningTarget? LastTarget { get; private set; }
+
+    public Task<KeyAccessResult> SelectKeyAsync(SigningTarget target, CancellationToken cancellationToken = default)
+    {
+        LastTarget = target;
+        return Task.FromResult(new KeyAccessResult(
             _success,
-            _success ? "fake-key-id" : null,
-            _success ? null : _errorMessage ?? "Fake key access error"));
+            _success ? target.KeyId : null,
+            _success ? null : _errorMessage ?? "Fake key access error",
+            _success ? target.CertificateLabel : null));
+    }
 }
 
 internal class FakeSigningTool : ISigningTool
@@ -1843,15 +1872,22 @@ internal class FakeSigningTool : ISigningTool
         _detail = detail;
     }
 
-    public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, CancellationToken cancellationToken = default)
-        => Task.FromResult(new SigningResult(
+    public SigningTarget? LastTarget { get; private set; }
+
+    public Task<SigningResult> SignAsync(string filePath, ArtifactType artifactType, SigningTarget target, CancellationToken cancellationToken = default)
+    {
+        LastTarget = target;
+        return Task.FromResult(new SigningResult(
             filePath,
             _success,
             _success ? null : _errorMessage,
-            CertificateThumbprint: _certificateThumbprint,
+            CertificateThumbprint: _success ? _certificateThumbprint ?? target.CertificateThumbprint : _certificateThumbprint,
             TimestampUrl: _timestampUrl,
             ErrorCode: _errorCode,
-            Detail: _detail));
+            Detail: _detail,
+            CertificateFingerprint: _success ? target.CertificateFingerprint : null,
+            KeyId: _success ? target.KeyId : null));
+    }
 
     public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
         => Task.FromResult(new TimestampResult(filePath, _timestampSucceeded));
@@ -1878,16 +1914,22 @@ internal class FakeVerificationTool : IVerificationTool
         _detail = detail;
     }
 
+    public string? LastExpectedCertificateFingerprint { get; private set; }
+
     public Task<VerificationResult> VerifyAsync(
         string filePath,
         ArtifactType artifactType,
-        CancellationToken cancellationToken = default)
-        => Task.FromResult(new VerificationResult(
+        string expectedCertificateFingerprint,
+        CancellationToken cancellationToken)
+    {
+        LastExpectedCertificateFingerprint = expectedCertificateFingerprint;
+        return Task.FromResult(new VerificationResult(
             filePath,
             _isSigned,
             _isSigned ? null : _message ?? "Fake verification failure",
             ErrorCode: _errorCode,
             Detail: _detail));
+    }
 }
 
 internal class FakeArtifactStorage : IArtifactStorage
@@ -1952,10 +1994,10 @@ internal class TrackingKeyAccessProvider : IKeyAccessProvider
         _onCall = onCall;
     }
 
-    public async Task<KeyAccessResult> SelectKeyAsync(KeySelector selector, CancellationToken cancellationToken = default)
+    public async Task<KeyAccessResult> SelectKeyAsync(SigningTarget target, CancellationToken cancellationToken = default)
     {
         _onCall();
-        return await _inner.SelectKeyAsync(selector, cancellationToken);
+        return await _inner.SelectKeyAsync(target, cancellationToken);
     }
 }
 
@@ -1970,9 +2012,49 @@ internal sealed class SequencedKeyAccessProvider : IKeyAccessProvider
 
     public int CallCount { get; private set; }
 
-    public Task<KeyAccessResult> SelectKeyAsync(KeySelector selector, CancellationToken cancellationToken = default)
+    public Task<KeyAccessResult> SelectKeyAsync(SigningTarget target, CancellationToken cancellationToken = default)
     {
         CallCount++;
         return Task.FromResult(_results.Dequeue());
     }
+}
+
+/// <summary>
+/// Test-only permission decision: a real permission, certificate and token pair
+/// (real code-signing DER) whose exact target is the only authorized identity.
+/// Pipeline unit tests isolate scanner/tool behaviour with this fake; security and
+/// integration tests must use the real authorization service.
+/// </summary>
+internal sealed class TestSigningPermissionAuthorization : ISigningPermissionAuthorizationService
+{
+    private readonly SigningPermissionDecision _decision;
+
+    public TestSigningPermissionAuthorization()
+    {
+        // Rehydrate through a real context so the certificate's RegisteredToken navigation is
+        // populated exactly as the production authorization service returns it.
+        var options = new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"test-permission-{Guid.NewGuid():N}").Options;
+        using var db = new SealForgeDbContext(options);
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        var permission = SigningTestInventory.Permission(certificate, Guid.NewGuid());
+        db.AddRange(token, certificate, permission);
+        db.SaveChanges();
+        Token = token;
+        Certificate = db.TokenCertificates.Include(c => c.RegisteredToken).Single();
+        Permission = permission;
+        _decision = new(Permission, Certificate);
+    }
+
+    public RegisteredToken Token { get; }
+    public TokenCertificate Certificate { get; }
+    public SigningAssignment Permission { get; }
+    public SigningTarget Target => _decision.Target!;
+
+    public Task<SigningPermissionDecision> AuthorizeAsync(Guid assignmentId, Guid? userId, Guid? apiClientId, CancellationToken cancellationToken = default)
+        => Task.FromResult(_decision);
+
+    public Task<SigningPermissionDecision> AuthorizeJobAsync(SigningJob job, CancellationToken cancellationToken = default)
+        => Task.FromResult(_decision);
 }

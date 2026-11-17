@@ -38,10 +38,6 @@
                 <MudText Typo="Typo.body2">@DisplayValue(tokenStatus.TokenSerialNumber)</MudText>
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Configured certificate thumbprint</MudText>
-                <MudText Typo="Typo.body2"><code>@DisplayValue(tokenStatus.ConfiguredCertificateThumbprint)</code></MudText>
-            </MudItem>
-            <MudItem xs="12" sm="6">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Token certificate thumbprint</MudText>
                 @if (tokenStatus.TokenCertificateThumbprints.Count == 0)
                 {
@@ -54,17 +50,6 @@
                         <MudText Typo="Typo.body2"><code>@thumbprint</code></MudText>
                     }
                 }
-            </MudItem>
-            <MudItem xs="12" sm="6">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificate thumbprint match</MudText>
-                <MudText Typo="Typo.body2" Color="@ThumbprintMatchColor">
-                    @(tokenStatus.CertificateThumbprintMatches switch
-                    {
-                        true => "✅ Match",
-                        false => "❌ Mismatch",
-                        _ => "— Not available"
-                    })
-                </MudText>
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Token PIN configuration</MudText>
@@ -152,13 +137,6 @@
         HardwareTokenStatus.Detected => Color.Success,
         HardwareTokenStatus.NotConfigured => Color.Warning,
         HardwareTokenStatus.NotDetected => Color.Error,
-        _ => Color.Default
-    };
-
-    private Color ThumbprintMatchColor => tokenStatus?.CertificateThumbprintMatches switch
-    {
-        true => Color.Success,
-        false => Color.Error,
         _ => Color.Default
     };
 

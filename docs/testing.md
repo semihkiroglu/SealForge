@@ -1,120 +1,126 @@
-# SealForge Testing
+# SealForge test verification
 
-## Full Verification
+## Full verification
 
-Full verification validates all database, integration, API, and audit behavior against
-a real PostgreSQL database. It is the **only release-grade validation**.
+The full test suite exercises PostgreSQL persistence, migrations, API,
+authorization, and audit scenarios together. Release acceptance also requires
+container/deployment contracts and the source manifest check. Software fixtures
+do not prove physical-token operation; verify hardware separately using the
+[physical end-to-end procedure](physical-token-smoke-test.md).
 
 ```bash
-# Prerequisites: Docker (for PostgreSQL Testcontainers)
+# Prerequisite: Docker for PostgreSQL Testcontainers
 dotnet restore
 dotnet build
 dotnet test
 ```
 
-**Docker is required for full verification.** PostgreSQL Testcontainers start a
-`postgres:16-alpine` container per test collection.
+**Docker is required for full verification.** PostgreSQL Testcontainers starts
+`postgres:16-alpine` containers for the relevant test fixtures.
 
-Without Docker, the PostgreSQL-backed tests fail. This is intentional — full
-verification without Docker is NOT VALID and must not be silently treated as
-success.
+Without Docker, PostgreSQL-backed tests fail intentionally. A Docker-free
+"full verification" is INVALID and is never silently accepted as success.
 
-## Docker Availability Policy
+## Docker availability policy
 
-| Docker available | Meaning |
-|-----------------|---------|
-| Yes | Full verification can run. All ~1430 tests pass (1428 on main, 1430 with the wizard UI tests). |
-| No | Full verification is NOT VERIFIED. Developers may run unit-only subsets, but this is not release-grade. |
+| Docker | Meaning |
+|---------|---------|
+| Available | Full verification can run; the entire suite, including PostgreSQL-backed tests, must pass. |
+| Unavailable | Full verification is NOT VERIFIED. Developers can run explicit unit subsets only; this is not release-grade verification. |
 
-CI is not required for local full verification — local Docker is sufficient.
-Testcontainers reuse the local Docker daemon; no remote runner is needed during
-local development.
+Local full verification does not require CI: local Docker is sufficient.
+Testcontainers uses the local Docker daemon; local development needs no remote runner.
 
-## Unit-Only Runs
+## Unit-only runs
 
-Developers may run explicit test subsets without Docker for rapid iteration.
-These runs are convenience shortcuts only — **not release validation**.
+For quick iteration, developers can run explicit Docker-free test subsets.
+These runs are convenience shortcuts, **not release verification**.
 
 ```bash
-# Skip container-backed tests (requires trait/category — not yet implemented)
-dotnet test --filter "Category!=RequiresDocker"
+# Select a specific class that genuinely does not use containers:
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-build --filter 'FullyQualifiedName~SigningPermissionDomainTests'
 ```
 
-> Unit-only runs are supported but do not exercise PostgreSQL behavior,
-> migration compatibility, audit/access event persistence, or
-> integration-test API flows. Full verification requires Docker.
+There is no `RequiresDocker` category; excluding that category does not separate
+Docker-backed tests. Select subsets explicitly by real class name.
 
-## Database Fixtures
+> Unit-only runs do not cover PostgreSQL behavior, migration compatibility,
+> audit/access-event persistence, or integration-test API flows. Full
+> verification requires Docker.
 
-| Fixture | Backend | Requires Docker | Tests |
-|---------|---------|----------------|-------|
-| PostgreSQL Testcontainers | postgres:16-alpine | Yes | PostgreSqlPersistenceTests (6), ApiIntegrationTests (27) |
+## Database fixtures
+
+| Fixture | Backend | Docker required | Scope |
+|---------|---------|----------------|--------|
+| PostgreSQL Testcontainers | postgres:16-alpine | Yes | PostgreSQL persistence and API integration tests |
 | EF Core InMemory | In-memory | No | Domain/unit tests |
 
-**SQLite is no longer used** as a test fixture. It was removed in `bridge2/021`.
-All DB-behavior tests (audit persistence, signing job state, API key
-persistence, artifact retention, password reset codes, access events) run
-against PostgreSQL.
+Relational persistence, migrations, and database constraints are tested against
+PostgreSQL. In-memory tests are not substitutes for these behaviors or
+PostgreSQL transaction semantics.
 
-## Test Project Structure
+## Test project layout
 
-```
+```text
 tests/SealForge.Tests/
-├── ApiIntegrationTests.cs          # REST API integration (PostgreSQL req.)
-├── PostgreSqlPersistenceTests.cs   # Entity persistence (PostgreSQL req.)
+├── ApiIntegrationTests.cs          # REST API integration (PostgreSQL required)
+├── PostgreSqlPersistenceTests.cs   # Entity persistence (PostgreSQL required)
 ├── PostgreSqlFixture.cs            # Shared container fixture
 ├── SecurityAuthTests.cs            # Auth/MFA/audit tests
 ├── AsyncJobApiAndOrchestrationTests.cs  # Job queue/retention tests
-├── HealthEndpointIntegrationTests.cs    # GET /health (stubbed deps)
+├── HealthEndpointIntegrationTests.cs    # GET /health (stub dependencies)
 ├── AdminManagementTests.cs             # User/signing domain + auth
 ├── AdminRateLimitEndpointsTests.cs     # Admin rate-limit endpoints
 ├── InitialSetupRestoreEndpointTests.cs # Setup restore endpoint
-├── DeploymentAndDocsTests.cs           # Compose, CI, and doc integrity
+├── DeploymentAndDocsTests.cs           # Compose, CI, and documentation integrity
 ├── WorkerRegistrationAndJsignSafeguardsTests.cs  # Worker safeguards
 └── ...
 ```
 
-## Expected Warnings
+Test totals and duration are not hardcoded in this document. Read current results
+from each verification run's own output and delivery report.
 
-The baseline warning count is **zero** — a clean build must report `0 Warning(s)`.
+## Warning policy
 
-| Warning | Status | Resolution |
-|---------|--------|-----------|
-| NU1903 (SQLitePCLRaw 2.1.11) | Removed in bridge2/021 | SQLite package removed |
-| CS0105 (duplicate using) | Fixed | Duplicate `using` removed |
-| CS8794 (always-match pattern) | Fixed | Pattern fixed in `SoftHsmSigningToolTests` |
+The target is **zero warnings**; a clean build reports `0 Warning(s)`.
+Previous runs' warning lists are not current verification evidence. `NU1900`
+from an unreachable NuGet source means package vulnerability scanning did not
+finish. Correct the source and rerun restore/build; suppressing the warning or
+disabling the security scan is not a fix.
 
-Currently: **0 warnings, 0 errors** on clean build.
+## Generated output directories
 
-## Generated Output Directories
-
-`graphify-out/` and `src/graphify-out/` are generated code-analysis output
-directories. They are excluded from validation via `.graphifyignore` and must
-not be treated as alarming by test or CI pipelines.
+`graphify-out/` and `src/graphify-out/` contain generated code-analysis output.
+They are excluded by `.graphifyignore` and are not treated as test/CI alarms.
 
 ## Docker Hub image publication
 
 Docker Hub publication is intentionally **offline and operator-controlled**.
-`.github/workflows/docker-hub-publish.yml` is a secret-free notice workflow
-only: it has no tag trigger, no dispatch inputs, no registry login, and no image
-build/push step. The full test workflow accepts push events only on `main`, so
-tag pushes cannot select its workflow ref. This prevents a tag-controlled
-workflow ref or shell input from reaching registry credentials.
+`.github/workflows/docker-hub-publish.yml` is a secret-free notice-only workflow:
+no tag trigger, dispatch input, registry login, or image build/push step.
+The full-test workflow accepts push events only on `main`, so tag pushes cannot
+select its workflow ref. A tag-controlled workflow ref or shell input therefore
+cannot reach registry credentials.
 
-The operator builds and pushes images from a separately controlled machine after
-local verification, records the exact image index digests and platform set in
-the protected release register, and runs
-`deploy/scripts/verify-production-images.sh` before production Compose. The
-the current register supports linux/arm64 only. GitHub Actions billing or
-quota status is not treated as local verification evidence; remote run
-failures must be reported honestly until the operator restores the service.
+After local verification, the operator builds/pushes images on a separately
+controlled machine, records exact image index digests and platforms in the
+protected release register, and runs
+`deploy/scripts/verify-production-images.sh` before production Compose.
+The current register supports linux/arm64 only. GitHub Actions billing/quota
+state is not local verification evidence; remote run failures must be reported
+honestly while service remains unavailable.
 
-## CI Status
+## CI status
 
-Full test validation runs via `.github/workflows/test.yml`:
-- **Name:** `Test (full Docker-backed validation)` — use this as a required
+Full verification runs through `.github/workflows/test.yml`:
+
+- **Name:** `Test (full Docker-backed validation)` — use this as the required
   status check in branch protection rules.
-- **Triggers:** `push` on `main` only, `pull_request`, and `workflow_call`.
+- **Triggers:** `push` only on `main`, `pull_request`, and `workflow_call`.
 
-The image publication notice workflow is not a release gate and does not receive
+Read CI results only from actual runs for the exact commit SHA. A commit with
+`[skip ci]`, or outside trigger scope, has no PASS when no run exists. Report
+local verification and remote CI separately.
+
+The image publication notice workflow is not a release gate and receives no
 Docker Hub secrets.

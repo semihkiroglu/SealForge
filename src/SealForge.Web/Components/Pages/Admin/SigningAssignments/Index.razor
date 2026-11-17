@@ -1,7 +1,8 @@
-@page "/admin/signing-assignments"
-<PageTitle>Signing Assignments — SealForge</PageTitle>
+@page "/admin/signing-permissions"
+<PageTitle>Signing Permissions — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
+@using SealForge.Application.Services
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
@@ -12,10 +13,60 @@
 @inject ISigningAssignmentManagementService AssignmentManagement
 @inject IAdminActionAuthorizationService AdminAuth
 
-<MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Assignments</MudText>
-<div class="d-flex justify-space-between align-center gap-3 mb-4">
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage certificate assignments for users and API clients.</MudText>
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Signing Permissions</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Grant a user or client access to one enrolled certificate. Multiple principals can use the same certificate.</MudText>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="signing-permissions-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@OpenCreateDialog"
+                   data-testid="signing-permission-add">
+            Create
+        </MudButton>
+    </div>
 </div>
+
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="signing-permissions-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
+                          Placeholder="Name or principal" Variant="Variant.Outlined"
+                          Clearable="true" Class="sf-filter-field"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "signing-permission-search" }' />
+            <MudSelect T="string" @bind-Value="principalFilter" Label="Principal" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="string" Value="@PrincipalFilterAll">All principals</MudSelectItem>
+                <MudSelectItem T="string" Value="@PrincipalFilterUser">User</MudSelectItem>
+                <MudSelectItem T="string" Value="@PrincipalFilterApiClient">Client</MudSelectItem>
+            </MudSelect>
+            <MudSelect T="string" @bind-Value="stateFilter" Label="State" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="string" Value="@StateFilterAll">All states</MudSelectItem>
+                <MudSelectItem T="string" Value="@StateFilterEnabled">Enabled only</MudSelectItem>
+                <MudSelectItem T="string" Value="@StateFilterDisabled">Disabled only</MudSelectItem>
+            </MudSelect>
+            <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="Certificate" Variant="Variant.Outlined" Class="sf-filter-field" data-testid="signing-permissions-filter-certificate">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">All certificates</MudSelectItem>
+                @foreach (var certificate in availableCertificates)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)">@certificate.Label</MudSelectItem>
+                }
+            </MudSelect>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="signing-permissions-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
 
 @if (!string.IsNullOrEmpty(StatusMessage))
 {
@@ -25,59 +76,83 @@
 }
 
 
-@* ── Create New Assignment ── *@
-<MudCard Class="mb-4">
-    <MudCardHeader>
-        <MudText Typo="Typo.subtitle1">
-            <strong>@(editingAssignmentId.HasValue ? "Edit Assignment" : "New Assignment")</strong>
-        </MudText>
-    </MudCardHeader>
-    <MudCardContent>
-        <MudGrid Spacing="2">
-            <MudItem xs="12" md="3">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Name</MudText>
-                <MudTextField @bind-Value="formName" Variant="Variant.Outlined" FullWidth="true" />
-            </MudItem>
-            <MudItem xs="12" md="2">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">User</MudText>
-                <MudSelect T="string" @bind-Value="formUserId" Variant="Variant.Outlined" FullWidth="true">
-                    <MudSelectItem T="string" Value="@("")">— None —</MudSelectItem>
-                    @foreach (var u in availableUsers)
+@* ── Create / Edit modal (top-right Add and row-end Details both open it) ── *@
+@if (_showPermissionDialog)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-permission-dialog">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">@(editingAssignmentId.HasValue ? "Edit Permission" : "New Permission")</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="CloseDialog"
+                               aria-label="Close signing permission dialog"
+                               data-testid="signing-permission-dialog-close"
+                               Disabled="@_saving" />
+            </div>
+
+            <div class="sf-modal__body">
+            @* Actions taken inside this modal report here, not on the page behind it. *@
+            @if (!string.IsNullOrEmpty(StatusMessage))
+            {
+                <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                    @StatusMessage
+                </MudAlert>
+            }
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="formName" Label="Name" Variant="Variant.Outlined" FullWidth="true" Immediate="true" data-testid="permission-name" />
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudRadioGroup T="PermissionPrincipalKind" @bind-Value="principalKind" data-testid="permission-principal-kind">
+                        <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.User">User</MudRadio>
+                        <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.ApiClient">Client</MudRadio>
+                    </MudRadioGroup>
+                    @if (principalKind == PermissionPrincipalKind.User)
                     {
-                        <MudSelectItem T="string" Value="@u.Id.ToString()">@u.DisplayName (@u.Email)</MudSelectItem>
+                        <MudSelect T="string" @bind-Value="formUserId" Label="User" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-user">
+                            @foreach (var user in availableUsers)
+                            {
+                                <MudSelectItem T="string" Value="@user.Id.ToString()">@UserLabel(user)</MudSelectItem>
+                            }
+                        </MudSelect>
                     }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" md="2">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">API Client</MudText>
-                <MudSelect T="string" @bind-Value="formApiClientId" Variant="Variant.Outlined" FullWidth="true">
-                    <MudSelectItem T="string" Value="@("")">— None —</MudSelectItem>
-                    @foreach (var c in availableApiClients)
+                    else
                     {
-                        <MudSelectItem T="string" Value="@c.Id.ToString()">@c.Name</MudSelectItem>
+                        <MudSelect T="string" @bind-Value="formApiClientId" Label="Client" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-api-client">
+                            @foreach (var client in availableApiClients)
+                            {
+                                <MudSelectItem T="string" Value="@client.Id.ToString()">@ApiClientLabel(client)</MudSelectItem>
+                            }
+                        </MudSelect>
                     }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" md="2">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Thumbprint</MudText>
-                <MudTextField @bind-Value="formThumbprint" Variant="Variant.Outlined" FullWidth="true" Placeholder="Optional" />
-            </MudItem>
-            <MudItem xs="12" md="1">
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Enabled</MudText>
-                <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Class="mt-2" />
-            </MudItem>
-            <MudItem xs="12" md="2" Class="d-flex align-end">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" Class="me-1">
-                    @(editingAssignmentId.HasValue ? "Update" : "Create")
+                </MudItem>
+                <MudItem xs="12" md="6">
+                    <MudSelect T="Guid?" @bind-Value="formCertificateId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-certificate">
+                        @foreach (var certificate in availableCertificates)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)" Disabled="@(!IsEligible(certificate) && certificate.Id != formCertificateId)">
+                                @certificate.Label — @certificate.Thumbprint
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12">
+                    <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" data-testid="permission-enabled" />
+                </MudItem>
+            </MudGrid>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" data-testid="signing-permission-cancel" Disabled="@_saving">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" data-testid="signing-permission-save" Disabled="@_saving">
+                    @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
                 </MudButton>
-                @if (editingAssignmentId.HasValue)
-                {
-                    <MudButton Variant="Variant.Outlined" OnClick="@CancelEdit">Cancel</MudButton>
-                }
-            </MudItem>
-        </MudGrid>
-    </MudCardContent>
-</MudCard>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
 
 @* ── Assignment List ── *@
 @if (assignments is null)
@@ -87,15 +162,17 @@
 else
 {
     <MudPaper Class="mb-8">
-        @if (!assignments.Any())
+        @if (!FilteredAssignments.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">No signing assignments configured.</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
+                @(assignments.Count == 0 ? "No signing permissions configured. Click \"Create\" to grant one." : "No signing permissions match the selected filters.")
+            </MudText>
         }
         else
         {
-            <MudTable Items="@assignments" Hover="true" Striped="true">
+            <MudTable Items="@FilteredAssignments" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Name</MudTh>
+                    <MudTh>Name / assignment ID</MudTh>
                     <MudTh>Assigned To</MudTh>
                     <MudTh>Type</MudTh>
                     <MudTh>Certificate Thumbprint</MudTh>
@@ -103,29 +180,17 @@ else
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
-                    <MudTd DataLabel="Name">@assignment.Name</MudTd>
-                    <MudTd DataLabel="Assigned To">
-                        @if (assignment.ApiClient != null)
-                        {
-                            @assignment.ApiClient.Name
-                        }
-                        else if (assignment.UserId.HasValue)
-                        {
-                            var user = availableUsers.FirstOrDefault(u => u.Id == assignment.UserId.Value);
-                            @(user?.DisplayName ?? assignment.UserId.ToString())
-                        }
-                        else
-                        {
-                            @("—")
-                        }
-                    </MudTd>
-                    <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "API Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
-                    <MudTd DataLabel="Certificate Thumbprint"><code>@(assignment.CertificateThumbprint ?? "—")</code></MudTd>
+                    <MudTd DataLabel="Name">@assignment.Name<MudText Typo="Typo.caption" Class="font-monospace sf-permission-id">@assignment.Id</MudText></MudTd>
+                    <MudTd DataLabel="Assigned To">@PrincipalDisplayName(assignment)</MudTd>
+                    <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
+                    <MudTd DataLabel="Certificate Thumbprint"><code class="sf-permission-thumbprint">@assignment.TokenCertificate.Thumbprint</code></MudTd>
                     <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                   OnClick="@(() => StartEdit(assignment))">
-                            Edit
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   OnClick="@(() => OpenEditDialog(assignment))"
+                                   data-testid="signing-permission-details">
+                            Details
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
@@ -147,6 +212,7 @@ else
 @code {
     private List<SigningAssignment>? assignments;
     private List<User> availableUsers = new();
+    private Dictionary<Guid, string> userUsernames = new();
     private List<ApiClient> availableApiClients = new();
     private string? StatusMessage;
     private bool StatusMessageIsError;
@@ -155,46 +221,201 @@ else
     private string formName = "";
     private string formUserId = "";
     private string formApiClientId = "";
-    private string formThumbprint = "";
+    private Guid? formCertificateId;
+    private PermissionPrincipalKind principalKind;
+    private List<TokenCertificate> availableCertificates = new();
+    private enum PermissionPrincipalKind { User, ApiClient }
     private bool formEnabled = true;
     private Guid? editingAssignmentId;
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "this action";
     private Func<Task>? _pendingMfaAction;
+    private bool _showPermissionDialog;
+    private bool _saving;
+
+    // Filter state
+    private bool _showFilters;
+    private string searchText = string.Empty;
+    private string principalFilter = PrincipalFilterAll;
+    private string stateFilter = StateFilterAll;
+    private Guid? certificateFilter;
+
+    private const string PrincipalFilterAll = "all";
+    private const string PrincipalFilterUser = "user";
+    private const string PrincipalFilterApiClient = "api-client";
+    private const string StateFilterAll = "all";
+    private const string StateFilterEnabled = "enabled";
+    private const string StateFilterDisabled = "disabled";
+
+    [SupplyParameterFromQuery(Name = "clientId")]
+    public string? ClientIdQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "userId")]
+    public string? UserIdQuery { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
         await LoadData();
+        OpenPrefilledDialogFromQuery();
+    }
+
+    private void OpenPrefilledDialogFromQuery()
+    {
+        if (Guid.TryParse(ClientIdQuery, out var clientId) &&
+            availableApiClients.Any(client => client.Id == clientId))
+        {
+            ClearForm();
+            editingAssignmentId = null;
+            principalKind = PermissionPrincipalKind.ApiClient;
+            formApiClientId = clientId.ToString();
+            _showPermissionDialog = true;
+            return;
+        }
+
+        if (Guid.TryParse(UserIdQuery, out var userId) &&
+            availableUsers.Any(user => user.Id == userId))
+        {
+            ClearForm();
+            editingAssignmentId = null;
+            principalKind = PermissionPrincipalKind.User;
+            formUserId = userId.ToString();
+            _showPermissionDialog = true;
+        }
     }
 
     private async Task LoadData()
     {
         assignments = await Db.SigningAssignments
             .Include(a => a.ApiClient)
+            .Include(a => a.TokenCertificate).ThenInclude(c => c.RegisteredToken)
             .OrderBy(a => a.Name)
             .ToListAsync();
 
+        availableCertificates = await Db.TokenCertificates.Include(c => c.RegisteredToken).OrderBy(c => c.Label).ToListAsync();
         availableUsers = await Db.Users
+            .Where(u => u.Enabled)
             .OrderBy(u => u.DisplayName)
             .ToListAsync();
+        userUsernames = await Db.UserIdentities
+            .Where(identity => identity.AuthRealm != null &&
+                identity.AuthRealm.IsBuiltIn &&
+                identity.AuthRealm.Name.ToLower() == AuthRealm.LocalRealmName)
+            .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
 
         availableApiClients = await Db.ApiClients
+            .Include(c => c.OwnerUser)
+            .Where(c => c.Enabled && (c.ExpiresAt == null || c.ExpiresAt > DateTimeOffset.UtcNow))
             .OrderBy(c => c.Name)
             .ToListAsync();
     }
 
-    private void StartEdit(SigningAssignment assignment)
+    private static bool IsEligible(TokenCertificate certificate) => certificate.RegisteredToken.Enabled &&
+        !string.IsNullOrWhiteSpace(certificate.Label) && !string.IsNullOrWhiteSpace(certificate.KeyId) &&
+        CodeSigningCertificatePolicy.Validate(certificate.Der, DateTimeOffset.UtcNow) is null;
+
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
+        (string.Equals(principalFilter, PrincipalFilterAll, StringComparison.Ordinal) ? 0 : 1) +
+        (string.Equals(stateFilter, StateFilterAll, StringComparison.Ordinal) ? 0 : 1) +
+        (certificateFilter.HasValue ? 1 : 0);
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private IEnumerable<SigningAssignment> FilteredAssignments
     {
+        get
+        {
+            if (assignments is null)
+                return Enumerable.Empty<SigningAssignment>();
+
+            IEnumerable<SigningAssignment> filtered = assignments;
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var search = searchText.Trim();
+                filtered = filtered.Where(assignment =>
+                    assignment.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    PrincipalDisplayName(assignment).Contains(search, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (string.Equals(principalFilter, PrincipalFilterUser, StringComparison.Ordinal))
+                filtered = filtered.Where(assignment => assignment.UserId.HasValue);
+            else if (string.Equals(principalFilter, PrincipalFilterApiClient, StringComparison.Ordinal))
+                filtered = filtered.Where(assignment => assignment.ApiClientId.HasValue);
+
+            if (string.Equals(stateFilter, StateFilterEnabled, StringComparison.Ordinal))
+                filtered = filtered.Where(assignment => assignment.Enabled);
+            else if (string.Equals(stateFilter, StateFilterDisabled, StringComparison.Ordinal))
+                filtered = filtered.Where(assignment => !assignment.Enabled);
+
+            if (certificateFilter.HasValue)
+                filtered = filtered.Where(assignment => assignment.TokenCertificateId == certificateFilter.Value);
+
+            return filtered;
+        }
+    }
+
+    private void ClearFilters()
+    {
+        searchText = string.Empty;
+        principalFilter = PrincipalFilterAll;
+        stateFilter = StateFilterAll;
+        certificateFilter = null;
+    }
+
+    private string UserLabel(User user) =>
+        $"{user.DisplayName} ({userUsernames.GetValueOrDefault(user.Id) ?? "—"})";
+
+    private static string ApiClientLabel(ApiClient client) =>
+        client.OwnerUser is null
+            ? client.Name
+            : $"{client.Name} (owner: {client.OwnerUser.DisplayName})";
+
+    private string PrincipalDisplayName(SigningAssignment assignment)
+    {
+        if (assignment.ApiClient is not null)
+            return assignment.ApiClient.Name;
+
+        if (assignment.UserId.HasValue)
+            return availableUsers.FirstOrDefault(user => user.Id == assignment.UserId.Value)?.DisplayName
+                ?? assignment.UserId.Value.ToString();
+
+        return "—";
+    }
+
+    private void OpenCreateDialog()
+    {
+        if (_saving)
+            return;
+
+        StatusMessage = null;
+        editingAssignmentId = null;
+        ClearForm();
+        _showPermissionDialog = true;
+    }
+
+    private void OpenEditDialog(SigningAssignment assignment)
+    {
+        if (_saving)
+            return;
+
+        StatusMessage = null;
         editingAssignmentId = assignment.Id;
         formName = assignment.Name;
         formUserId = assignment.UserId?.ToString() ?? "";
         formApiClientId = assignment.ApiClientId?.ToString() ?? "";
-        formThumbprint = assignment.CertificateThumbprint ?? "";
+        formCertificateId = assignment.TokenCertificateId;
+        principalKind = assignment.ApiClientId.HasValue ? PermissionPrincipalKind.ApiClient : PermissionPrincipalKind.User;
         formEnabled = assignment.Enabled;
+        _showPermissionDialog = true;
     }
 
-    private void CancelEdit()
+    private void CloseDialog()
     {
+        // Closing must not hide the source view while the save is still in flight.
+        if (_saving)
+            return;
+
+        _showPermissionDialog = false;
         editingAssignmentId = null;
         ClearForm();
     }
@@ -204,75 +425,101 @@ else
         formName = "";
         formUserId = "";
         formApiClientId = "";
-        formThumbprint = "";
+        formCertificateId = null;
+        principalKind = PermissionPrincipalKind.User;
         formEnabled = true;
     }
 
     private async Task SaveAssignment()
     {
-        if (!await EnsureFreshMfaAsync(
-                SaveAssignmentCore,
-                editingAssignmentId.HasValue ? "updating this signing assignment" : "creating this signing assignment"))
-        {
+        if (_saving || !_showPermissionDialog)
             return;
-        }
 
-        await SaveAssignmentCore();
+        _saving = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(
+                    SaveAssignmentCore,
+                    editingAssignmentId.HasValue ? "updating this signing permission" : "creating this signing permission"))
+            {
+                // The MFA modal now owns the lock; its cancel handler releases it.
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await SaveAssignmentCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                _saving = false;
+        }
     }
 
     private async Task SaveAssignmentCore()
     {
         StatusMessage = null;
+        _saving = true;
 
-        if (string.IsNullOrWhiteSpace(formName))
+        try
         {
-            StatusMessage = "Assignment name is required.";
-            StatusMessageIsError = true;
-            return;
-        }
-
-        Guid? userId = Guid.TryParse(formUserId, out var uid) && uid != Guid.Empty ? uid : null;
-        Guid? apiClientId = Guid.TryParse(formApiClientId, out var cid) && cid != Guid.Empty ? cid : null;
-
-        var change = new SigningAssignmentChange(
-            formName.Trim(),
-            userId,
-            apiClientId,
-            string.IsNullOrWhiteSpace(formThumbprint) ? null : formThumbprint.Trim(),
-            formEnabled);
-
-        if (editingAssignmentId.HasValue)
-        {
-            var result = await AssignmentManagement.UpdateAsync(editingAssignmentId.Value, change);
-            if (result.Succeeded)
+            if (string.IsNullOrWhiteSpace(formName))
             {
-                StatusMessage = result.Changed ? "Assignment updated successfully." : "No changes detected.";
-                StatusMessageIsError = false;
-                editingAssignmentId = null;
-                ClearForm();
-                await LoadData();
+                StatusMessage = "Permission name is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            Guid? userId = principalKind == PermissionPrincipalKind.User && Guid.TryParse(formUserId, out var uid) && uid != Guid.Empty ? uid : null;
+            Guid? apiClientId = principalKind == PermissionPrincipalKind.ApiClient && Guid.TryParse(formApiClientId, out var cid) && cid != Guid.Empty ? cid : null;
+
+            var change = new SigningAssignmentChange(
+                formName.Trim(),
+                userId,
+                apiClientId,
+                formCertificateId ?? Guid.Empty,
+                formEnabled);
+
+            if (editingAssignmentId.HasValue)
+            {
+                var result = await AssignmentManagement.UpdateAsync(editingAssignmentId.Value, change);
+                if (result.Succeeded)
+                {
+                    StatusMessage = result.Changed ? "Permission updated successfully." : "No changes detected.";
+                    StatusMessageIsError = false;
+                    editingAssignmentId = null;
+                    ClearForm();
+                    _showPermissionDialog = false;
+                    await LoadData();
+                }
+                else
+                {
+                    StatusMessage = result.Error ?? "Update failed.";
+                    StatusMessageIsError = true;
+                }
             }
             else
             {
-                StatusMessage = result.Error ?? "Update failed.";
-                StatusMessageIsError = true;
+                var result = await AssignmentManagement.CreateAsync(change);
+                if (result.Succeeded)
+                {
+                    StatusMessage = "Permission granted successfully.";
+                    StatusMessageIsError = false;
+                    ClearForm();
+                    _showPermissionDialog = false;
+                    await LoadData();
+                }
+                else
+                {
+                    StatusMessage = result.Error ?? "Creation failed.";
+                    StatusMessageIsError = true;
+                }
             }
         }
-        else
+        finally
         {
-            var result = await AssignmentManagement.CreateAsync(change);
-            if (result.Succeeded)
-            {
-                StatusMessage = "Assignment created successfully.";
-                StatusMessageIsError = false;
-                ClearForm();
-                await LoadData();
-            }
-            else
-            {
-                StatusMessage = result.Error ?? "Creation failed.";
-                StatusMessageIsError = true;
-            }
+            _saving = false;
         }
     }
 
@@ -317,8 +564,13 @@ else
 
     private Task HandleMfaCancelled()
     {
+        if (_pendingMfaAction is null)
+            return Task.CompletedTask;
+
         _pendingMfaAction = null;
         _mfaActionDescription = "this action";
+        // The source action kept its lock while the modal was open; cancelling is a failure path.
+        _saving = false;
         return Task.CompletedTask;
     }
 }

@@ -1,0 +1,725 @@
+@page "/jobs"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Http
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.DependencyInjection
+@using SealForge.Application.Dtos
+@using SealForge.Application.Interfaces
+@using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
+@using SealForge.Infrastructure.Persistence
+@using SealForge.Web.Auth
+@using SealForge.Web.Services
+@using SealForge.Web.Ui
+@using System.Security.Claims
+@attribute [Authorize(Policy = AuthConstants.InteractiveUserPolicy)]
+@implements IAsyncDisposable
+@inject IArtifactStorage ArtifactStorage
+@inject IArtifactTypeDetector ArtifactTypeDetector
+@inject ITlsCertificateMetadataService TlsMetadata
+@inject IAuditService AuditService
+@inject ISigningPermissionAuthorizationService SigningPermissions
+@inject ISessionAuthorizationGuard SessionGuard
+@inject SealForgeDbContext Db
+@inject AuthenticationStateProvider AuthState
+@inject IServiceScopeFactory ScopeFactory
+@inject IConfiguration Configuration
+@inject ILogger<Jobs> Logger
+@inject IPagePollingTimerFactory PagePollingTimerFactory
+
+<PageTitle>Jobs — SealForge</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Jobs</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        Upload an artifact and track your signing jobs here. Only jobs submitted by your account are shown.
+    </MudText>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(_showFilters ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="user-jobs-filter-toggle">Filter</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="OpenRequestDialog"
+                   data-testid="signing-request-new">
+            New Job
+        </MudButton>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message))
+{
+    <MudAlert Severity="@_messageSeverity" Class="mb-4" data-testid="signing-request-message">
+        @_message
+    </MudAlert>
+}
+
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="user-jobs-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField T="string" @bind-Value="_searchText" Immediate="true" Label="Search"
+                          Placeholder="Job ID or file name" Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field" />
+            <MudSelect T="SigningJobStatus?" @bind-Value="_statusFilter" Label="Status" Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
+                @foreach (var status in Enum.GetValues<SigningJobStatus>())
+                {
+                    <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters"
+                       data-testid="user-jobs-filter-clear">Clear</MudButton>
+        </div>
+    </MudPaper>
+}
+
+@if (_jobs is null)
+{
+    <MudProgressLinear Indeterminate="true" Class="my-4" />
+}
+else
+{
+    <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6" data-testid="user-jobs-table">
+        <HeaderContent>
+            <MudTh>Job ID</MudTh><MudTh>File Name</MudTh><MudTh>Type</MudTh>
+            <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh>Actions</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="job">
+            <MudTd DataLabel="Job ID"><span class="font-monospace sf-job-id">@job.Id</span></MudTd>
+            <MudTd DataLabel="File Name"><span class="sf-job-file">@job.FileName</span></MudTd>
+            <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
+            <MudTd DataLabel="Created">@job.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
+            <MudTd DataLabel="Actions">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
+                           OnClick="@(() => OpenJobDetailsAsync(job.Id))" data-testid="user-job-details">Details</MudButton>
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? "You have no signing jobs yet. Use New Job to submit an artifact." : "No jobs match the selected filters.")</MudText></NoRecordsContent>
+        <PagerContent><MudTablePager PageSizeOptions="new int[] { 10, 25, 50, 100 }" /></PagerContent>
+    </MudTable>
+}
+
+@* ── New Job modal: creation stays out of the page body. ── *@
+@if (_showRequestDialog)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-request-dialog">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">New Job</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@IsBusy"
+                               OnClick="CloseRequestDialog"
+                               aria-label="Close new job dialog"
+                               data-testid="signing-request-close" />
+            </div>
+
+            <div class="sf-modal__body" data-testid="signing-request-form">
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                    Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.
+                </MudText>
+
+                <MudForm @ref="_form">
+                    @if (_permissions.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">No usable signing permission is granted to your account. Contact an administrator.</MudAlert>
+                    }
+                    else
+                    {
+                        <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
+                                   Disabled="@IsBusy" Class="mb-4" data-testid="signing-permission-selector">
+                            @foreach (var permission in _permissions)
+                            {
+                                <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">@permission.Name — @permission.TokenCertificate.Label (@permission.TokenCertificate.Thumbprint)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
+                    <MudFileUpload T="IBrowserFile"
+                                   FilesChanged="OnFileSelected"
+                                   Accept=".exe,.dll,.msi,.nupkg"
+                                   Disabled="@(IsBusy || _permissions.Count == 0)"
+                                   Class="sf-full-width">
+                        <CustomContent Context="fileUpload">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       Disabled="@(IsBusy || _permissions.Count == 0)"
+                                       StartIcon="@Icons.Material.Filled.UploadFile"
+                                       OnClick="@fileUpload.OpenFilePickerAsync"
+                                       FullWidth="true">
+                                Choose artifact
+                            </MudButton>
+                        </CustomContent>
+                    </MudFileUpload>
+
+                    @if (_selectedFile is not null)
+                    {
+                        <MudPaper Class="pa-4 mt-4" Outlined="true">
+                            <MudText Typo="Typo.subtitle1">@_selectedFile.Name</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                @FormatBytes(_selectedFile.Size)
+                            </MudText>
+                        </MudPaper>
+                    }
+
+                    @if (_selectedFile is not null && _selectedFile.Size > _maxUploadSizeBytes)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                            The selected file exceeds the configured upload limit of @FormatBytes(_maxUploadSizeBytes).
+                        </MudAlert>
+                    }
+                </MudForm>
+
+                @* Upload and polling progress stay inside the modal while it is busy. *@
+                @if (!string.IsNullOrWhiteSpace(_message))
+                {
+                    <MudAlert Severity="@_messageSeverity" Dense="true" Class="mt-4">
+                        @_message
+                    </MudAlert>
+                }
+            </div>
+
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Text" Color="Color.Default"
+                           Disabled="@IsBusy"
+                           OnClick="CloseRequestDialog"
+                           data-testid="signing-request-cancel">
+                    Cancel
+                </MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           OnClick="SubmitAsync"
+                           Disabled="@(!CanSubmit)"
+                           data-testid="signing-request-submit">
+                    @if (IsBusy)
+                    {
+                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                        <span>Submitting…</span>
+                    }
+                    else
+                    {
+                        <span>Sign</span>
+                    }
+                </MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@* ── Signing result details modal, reached from the owning job row. ── *@
+@if (_showResultDialog && _jobStatus is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-result-dialog">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Job Details</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="CloseResultDialog"
+                               aria-label="Close signing result dialog"
+                               data-testid="signing-result-close" />
+            </div>
+
+            <div class="sf-modal__body">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Job ID</MudText>
+                    <MudText Class="font-monospace">@_jobStatus.JobId</MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">File</MudText>
+                    <MudText>@_jobStatus.FileName</MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Artifact type</MudText>
+                    <MudText>@(_jobStatus.ArtifactType ?? "—")</MudText>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
+                    <MudChip T="string" Color="@GetStatusColor(_jobStatus.Status)" Size="Size.Small">
+                        @SigningJobStatusText.Of(_jobStatus.Status)
+                    </MudChip>
+                </MudItem>
+                @if (_jobStatus.CompletedAt is not null)
+                {
+                    <MudItem xs="12">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Completed</MudText>
+                        <MudText>@_jobStatus.CompletedAt.Value.ToLocalTime().ToString("g")</MudText>
+                    </MudItem>
+                }
+            </MudGrid>
+
+            @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                    @_jobStatus.FailureReason
+                </MudAlert>
+            }
+            else if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
+                    The artifact was signed successfully and passed final verification.
+                </MudAlert>
+            }
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+<MudAlert Severity="Severity.Info" Class="mb-6" Dense="true">
+    Interactive signing requests use your authenticated session. Signing automation is documented in the
+    <MudLink Href="/api-docs" Underline="Underline.None">API Docs</MudLink>.
+</MudAlert>
+
+@code {
+    private const long StorageOverheadBytes = 64L * 1024 * 1024;
+    private static readonly TimeSpan StatusPollInterval = TimeSpan.FromSeconds(2);
+
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private MudForm? _form;
+    private IBrowserFile? _selectedFile;
+    private SigningJobStatusResponse? _jobStatus;
+    private string? _message;
+    private Severity _messageSeverity = Severity.Info;
+    private long _maxUploadSizeBytes;
+    private bool IsBusy { get; set; }
+    private Guid? _assignmentId;
+    private List<SigningAssignment> _permissions = [];
+    private bool _showRequestDialog;
+    private bool _showResultDialog;
+    private List<SigningJob>? _jobs;
+    private string _searchText = string.Empty;
+    private SigningJobStatus? _statusFilter;
+    private bool _showFilters;
+    private Task? _refreshTask;
+
+    private IEnumerable<SigningJob> FilteredJobs => (_jobs ?? [])
+        .Where(job => string.IsNullOrWhiteSpace(_searchText) ||
+            job.FileName.Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            job.Id.ToString().Contains(_searchText.Trim(), StringComparison.OrdinalIgnoreCase))
+        .Where(job => !_statusFilter.HasValue || job.Status == _statusFilter.Value);
+
+    private void ClearFilters()
+    {
+        _searchText = string.Empty;
+        _statusFilter = null;
+    }
+    private bool CanSubmit => !IsBusy && _assignmentId.HasValue && _selectedFile is not null && _selectedFile.Size <= _maxUploadSizeBytes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var configuredUploadSize = Configuration["SEALFORGE_MAX_UPLOAD_SIZE"] ?? "1024m";
+        _maxUploadSizeBytes = UploadSizeParser.ParseToBytes(configuredUploadSize);
+        var userId = await GetCurrentUserIdAsync();
+        if (userId.HasValue)
+        {
+            var candidates = await Db.SigningAssignments.AsNoTracking().Where(p => p.UserId == userId && p.Enabled)
+                .Include(p => p.TokenCertificate).ThenInclude(c => c.RegisteredToken).OrderBy(p => p.Name).ToListAsync();
+            foreach (var permission in candidates)
+                if ((await SigningPermissions.AuthorizeAsync(permission.Id, userId, null)).IsAuthorized) _permissions.Add(permission);
+        }
+        await LoadJobsAsync(_lifetimeCts.Token);
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            _refreshTask = RefreshJobsAsync(_lifetimeCts.Token);
+        return Task.CompletedTask;
+    }
+
+    private void OpenRequestDialog()
+    {
+        _assignmentId = null;
+        _selectedFile = null;
+        _message = null;
+        _messageSeverity = Severity.Info;
+        _showRequestDialog = true;
+    }
+
+    private void CloseRequestDialog()
+    {
+        // While an upload or status poll is in flight the modal stays open so the
+        // running request is never silently discarded.
+        if (IsBusy)
+            return;
+
+        _showRequestDialog = false;
+    }
+
+    private async Task OpenJobDetailsAsync(Guid jobId)
+    {
+        _jobStatus = await LoadStatusAsync(jobId, _lifetimeCts.Token);
+        _showResultDialog = _jobStatus is not null;
+        if (_jobStatus is null)
+        {
+            SetError("This job is no longer available to your account.");
+            await LoadJobsAsync(_lifetimeCts.Token);
+        }
+    }
+
+    private void CloseResultDialog() => _showResultDialog = false;
+
+    private void OnFileSelected(IBrowserFile file)
+    {
+        _selectedFile = file;
+        _jobStatus = null;
+        _message = null;
+        _messageSeverity = Severity.Info;
+
+        if (_selectedFile.Size > _maxUploadSizeBytes)
+        {
+            SetError($"The selected file exceeds the configured upload limit of {FormatBytes(_maxUploadSizeBytes)}.");
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (!CanSubmit)
+            return;
+
+        var file = _selectedFile!;
+        var fileName = NormalizeFileName(file.Name);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            SetError("The selected file name is not valid.");
+            return;
+        }
+
+        IsBusy = true;
+        _jobStatus = null;
+        _message = "Uploading the artifact and preparing the signing job…";
+        _messageSeverity = Severity.Info;
+        await RefreshAsync();
+
+        string? inputArtifactReference = null;
+        Guid? userId = null;
+
+        try
+        {
+            userId = await GetCurrentUserIdAsync();
+            if (!userId.HasValue)
+            {
+                SetError("The authenticated user identity could not be resolved.");
+                return;
+            }
+
+            var guard = await SessionGuard.AuthorizeAsync("SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, _lifetimeCts.Token);
+            var permission = await SigningPermissions.AuthorizeAsync(_assignmentId!.Value, userId, null, _lifetimeCts.Token);
+            if (!guard.IsAuthorized || !permission.IsAuthorized)
+            {
+                SetError("The signing permission is unavailable or unauthorized.");
+                await RecordAccessSafeAsync(AuditOutcomes.Denied, StatusCodes.Status403Forbidden, userId, reason: "Signing permission denied");
+                return;
+            }
+            var tlsStatus = TlsMetadata.GetStatus();
+            if (tlsStatus.FingerprintChanged)
+            {
+                SetError(tlsStatus.BlockerMessage ?? "Signing is temporarily blocked until the Web service is restarted.");
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Denied,
+                    StatusCodes.Status503ServiceUnavailable,
+                    userId,
+                    reason: "TLS fingerprint blocker active");
+                return;
+            }
+
+            var requiredCapacity = checked((file.Size * 2) + StorageOverheadBytes);
+            var availableSpace = await ArtifactStorage.GetAvailableFreeSpaceAsync(_lifetimeCts.Token);
+            if (availableSpace < requiredCapacity)
+            {
+                SetError("There is not enough storage capacity to process this artifact.");
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Failure,
+                    StatusCodes.Status507InsufficientStorage,
+                    userId,
+                    reason: "Insufficient storage capacity");
+                return;
+            }
+
+            await using (var uploadStream = file.OpenReadStream(_maxUploadSizeBytes, _lifetimeCts.Token))
+            {
+                inputArtifactReference = await ArtifactStorage.StoreInputAsync(
+                    uploadStream,
+                    fileName,
+                    _lifetimeCts.Token);
+            }
+
+            var storedPath = await ArtifactStorage.PrepareForProcessingAsync(
+                inputArtifactReference,
+                _lifetimeCts.Token);
+            await using var storedStream = new FileStream(
+                storedPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read);
+            var detection = await ArtifactTypeDetector.DetectAsync(
+                fileName,
+                storedStream,
+                _lifetimeCts.Token);
+
+            if (!detection.IsSuccess)
+            {
+                await DeleteInputSafeAsync(inputArtifactReference);
+                inputArtifactReference = null;
+                SetError(detection.ErrorDetail ?? "The uploaded artifact could not be validated.");
+                await RecordAccessSafeAsync(
+                    AuditOutcomes.Failure,
+                    detection.ErrorKind == DetectionErrorKind.UnsupportedType
+                        ? StatusCodes.Status415UnsupportedMediaType
+                        : StatusCodes.Status400BadRequest,
+                    userId,
+                    reason: detection.ErrorKind.ToString(),
+                    fileName: fileName);
+                return;
+            }
+
+            var currentPermission = await SigningPermissions.AuthorizeAsync(_assignmentId.Value, userId, null, _lifetimeCts.Token);
+            var currentGuard = await SessionGuard.AuthorizeAsync("SigningJobSubmit", requireAdmin: false, requireMfaFresh: false, _lifetimeCts.Token);
+            if (!currentGuard.IsAuthorized || !currentPermission.IsAuthorized || currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
+            {
+                await DeleteInputSafeAsync(inputArtifactReference);
+                inputArtifactReference = null;
+                SetError("The signing permission changed during upload. Submit again with a current permission.");
+                return;
+            }
+            var job = new SigningJob(
+                Guid.NewGuid().ToString("N"),
+                fileName,
+                detection.DetectedType!.Value);
+            job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
+            job.SetInputArtifactReference(inputArtifactReference);
+            job.Enqueue();
+
+            Db.SigningJobs.Add(job);
+            await Db.SaveChangesAsync(_lifetimeCts.Token);
+            inputArtifactReference = null;
+
+            _jobStatus = ToStatusResponse(job);
+            _message = "The signing job was queued. Its progress will update in the list.";
+            await RecordAccessSafeAsync(
+                AuditOutcomes.Success,
+                StatusCodes.Status201Created,
+                userId,
+                jobId: job.Id,
+                fileName: job.FileName);
+            await RefreshAsync();
+
+            await LoadJobsAsync(_lifetimeCts.Token);
+            _selectedFile = null;
+            _assignmentId = null;
+        }
+        catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
+        {
+            // Component disposal cancels the in-flight browser upload or status poll.
+        }
+        catch (Exception ex)
+        {
+            await DeleteInputSafeAsync(inputArtifactReference);
+            Logger.LogError(ex, "Interactive signing upload failed.");
+            SetError("The artifact could not be submitted for signing.");
+            await RecordAccessSafeAsync(
+                AuditOutcomes.Failure,
+                StatusCodes.Status500InternalServerError,
+                userId,
+                reason: "Unexpected artifact processing error");
+        }
+        finally
+        {
+            IsBusy = false;
+            // A persisted job is tracked in the list, not a blocking upload dialog.
+            if (_jobStatus is not null)
+                _showRequestDialog = false;
+        }
+    }
+
+    private async Task LoadJobsAsync(CancellationToken cancellationToken)
+    {
+        var userId = await GetCurrentUserIdAsync();
+        if (!userId.HasValue)
+        {
+            _jobs = [];
+            _jobStatus = null;
+            _showResultDialog = false;
+            return;
+        }
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        _jobs = await db.SigningJobs.AsNoTracking()
+            .Where(job => job.UserId == userId.Value && job.ApiClientId == null)
+            .OrderByDescending(job => job.CreatedAt)
+            .ThenByDescending(job => job.Id)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+        if (_showResultDialog && _jobStatus is not null)
+        {
+            _jobStatus = await LoadStatusAsync(_jobStatus.JobId, cancellationToken);
+            _showResultDialog = _jobStatus is not null;
+        }
+    }
+
+    private async Task RefreshJobsAsync(CancellationToken cancellationToken)
+    {
+        await using var timer = PagePollingTimerFactory.Create(StatusPollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                try
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        await LoadJobsAsync(cancellationToken);
+                        StateHasChanged();
+                    });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    Logger.LogWarning(ex, "Could not refresh the current user's signing jobs.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Navigation cancels page-scoped refreshes.
+        }
+    }
+
+    private async Task<SigningJobStatusResponse?> LoadStatusAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var currentUserId = await GetCurrentUserIdAsync();
+        if (!currentUserId.HasValue)
+            return null;
+        var job = await db.SigningJobs
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == jobId && item.UserId == currentUserId && item.ApiClientId == null, cancellationToken);
+        return job is null ? null : ToStatusResponse(job);
+    }
+
+    private async Task RecordAccessSafeAsync(
+        string outcome,
+        int statusCode,
+        Guid? userId,
+        Guid? jobId = null,
+        string? reason = null,
+        string? fileName = null)
+    {
+        try
+        {
+            var metadata = new Dictionary<string, object?>();
+            if (reason is not null)
+                metadata["reason"] = reason;
+            if (fileName is not null)
+                metadata["fileName"] = fileName;
+
+            await AuditService.RecordAccessAsync(new AccessRecord(
+                AuditEventTypes.JobSubmit,
+                outcome,
+                AuditActorTypes.User,
+                ActorUserId: userId,
+                Endpoint: "/jobs",
+                HttpMethod: "UPLOAD",
+                HttpStatus: statusCode,
+                JobId: jobId,
+                Metadata: metadata.Count == 0 ? null : metadata), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not record interactive signing upload access audit.");
+        }
+    }
+
+    private async Task<Guid?> GetCurrentUserIdAsync()
+    {
+        var state = await AuthState.GetAuthenticationStateAsync();
+        var value = state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(value, out var userId) ? userId : null;
+    }
+
+    private async Task DeleteInputSafeAsync(string? inputArtifactReference)
+    {
+        if (string.IsNullOrWhiteSpace(inputArtifactReference))
+            return;
+
+        try
+        {
+            await ArtifactStorage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not clean up failed interactive signing upload.");
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The user navigated away while the worker status was being polled.
+        }
+    }
+
+    private void SetError(string message)
+    {
+        _message = message;
+        _messageSeverity = Severity.Error;
+    }
+
+    private static SigningJobStatusResponse ToStatusResponse(SigningJob job) => new(
+        job.Id,
+        job.Status.ToString(),
+        job.FileName,
+        job.ArtifactType.ToString(),
+        job.ClientCorrelationId,
+        job.CreatedAt,
+        job.CompletedAt,
+        job.FailureReason,
+        job.ErrorCode);
+
+    private static Color GetStatusColor(string status) => status switch
+    {
+        nameof(SigningJobStatus.ReadyForDownload) => Color.Success,
+        nameof(SigningJobStatus.Failed) => Color.Error,
+        nameof(SigningJobStatus.BlockedByTokenState) => Color.Error,
+        nameof(SigningJobStatus.Cancelled) => Color.Secondary,
+        nameof(SigningJobStatus.Expired) => Color.Warning,
+        _ => Color.Info
+    };
+
+    private static string NormalizeFileName(string fileName)
+    {
+        var normalized = fileName.Replace('\\', '/');
+        return Path.GetFileName(normalized);
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes >= 1024L * 1024 * 1024)
+            return $"{bytes / (1024d * 1024 * 1024):0.##} GiB";
+        if (bytes >= 1024L * 1024)
+            return $"{bytes / (1024d * 1024):0.##} MiB";
+        if (bytes >= 1024)
+            return $"{bytes / 1024d:0.##} KiB";
+        return $"{bytes} bytes";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _lifetimeCts.CancelAsync();
+        if (_refreshTask is not null)
+            await _refreshTask;
+        _lifetimeCts.Dispose();
+    }
+}

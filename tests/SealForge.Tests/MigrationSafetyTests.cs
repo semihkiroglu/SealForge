@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -6,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
+using Testcontainers.PostgreSql;
 
 namespace SealForge.Tests;
 
@@ -14,6 +17,9 @@ namespace SealForge.Tests;
 /// Asserts that the migration exists, contains all required V1 tables,
 /// does not contain prohibited fields (PIN, token secrets, private keys),
 /// and that the signed artifact's status values match the V1 set.
+/// The model-snapshot assertions track the CURRENT schema, which the
+/// 20261013225127_CertificateSigningPermissions migration moved from
+/// signing_assignments to signing_permissions/registered_tokens/token_certificates.
 /// </summary>
 public sealed class MigrationSafetyTests
 {
@@ -38,6 +44,24 @@ public sealed class MigrationSafetyTests
     [
         "password_reset_codes",
         "access_events",
+    ];
+
+    // Tables the CURRENT schema (model snapshot) must expose. The obsolete
+    // signing_assignments table was renamed by 20261013225127_CertificateSigningPermissions
+    // and must not come back in the snapshot.
+    private static readonly string[] CurrentSchemaTables =
+    [
+        "users",
+        "auth_realms",
+        "user_identities",
+        "mfa_states",
+        "api_clients",
+        "signing_permissions",
+        "signing_jobs",
+        "audit_events",
+        "key_access_states",
+        "registered_tokens",
+        "token_certificates",
     ];
 
     // Prohibited column/field name patterns that must NOT appear in the migration schema.
@@ -75,8 +99,10 @@ public sealed class MigrationSafetyTests
         "SealForge.Domain.Entities.AuthRealm",
         "SealForge.Domain.Entities.KeyAccessState",
         "SealForge.Domain.Entities.MfaState",
+        "SealForge.Domain.Entities.RegisteredToken",
         "SealForge.Domain.Entities.SigningAssignment",
         "SealForge.Domain.Entities.SigningJob",
+        "SealForge.Domain.Entities.TokenCertificate",
         "SealForge.Domain.Entities.User",
         "SealForge.Domain.Entities.UserIdentity",
         "SealForge.Domain.ValueObjects.JobEvent",
@@ -209,11 +235,15 @@ public sealed class MigrationSafetyTests
         Assert.Contains("SealForgeDbContextModelSnapshot", snapshotContent);
         Assert.Contains("BuildModel", snapshotContent);
 
-        // Spot check: snapshot should reference all required tables
-        foreach (var table in RequiredV1Tables)
+        // Spot check: snapshot should reference all current tables
+        foreach (var table in CurrentSchemaTables)
         {
             Assert.Contains($"ToTable(\"{table}\"", snapshotContent);
         }
+
+        // The pre-permissions schema is historic only; the snapshot must not
+        // still map the obsolete signing_assignments table.
+        Assert.DoesNotContain("ToTable(\"signing_assignments\"", snapshotContent);
     }
 
     /// <summary>
@@ -444,5 +474,216 @@ public sealed class MigrationSafetyTests
                 return lines[i].Trim();
         }
         return string.Empty;
+    }
+}
+
+/// <summary>
+/// Migration regression tests against real PostgreSQL containers: a clean
+/// deployment must migrate to the certificate-permission schema, and the new
+/// relational constraints must hold. Requires Docker (Testcontainers).
+/// </summary>
+public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
+{
+    private const string LatestMigrationId = "20261013225127_CertificateSigningPermissions";
+
+    // The migration the certificate-permission schema supersedes; migrating to it
+    // rebuilds the schema shape the certificate-permission migration upgrades from.
+    private const string PreviousMigrationId = "20260805130050_INFOFLOW003_AddSigningJobErrorCode";
+
+    private readonly PostgreSqlContainer _container = PostgreSqlFixture.CreateContainer();
+    private string _connectionString = null!;
+
+    public async Task InitializeAsync()
+    {
+        await _container.StartAsync();
+        _connectionString = _container.GetConnectionString();
+    }
+
+    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+
+    // ───────────────────────────────────────────────────────────────────
+    // Clean upgrade succeeds and lands on the certificate-permission schema
+    // ───────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task LatestMigration_OnCleanSigningState_SucceedsAndAddsCertificatePermissionSchema()
+    {
+        var finishedJobId = Guid.NewGuid();
+
+        await MigrateToAsync(PreviousMigrationId);
+        await ExecuteSqlAsync($"""
+            INSERT INTO signing_jobs ("Id", "ExternalJobId", "FileName", "ArtifactType", "Status", "CreatedAt", "AttemptCount")
+            VALUES ({finishedJobId}, 'CLEAN-JOB-1', 'finished-input.bin', 'Pdf', 'ReadyForDownload', now(), 0)
+            """);
+
+        await MigrateToAsync(null);
+
+        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.signing_permissions') IS NOT NULL)::int AS \"Value\""));
+        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.registered_tokens') IS NOT NULL)::int AS \"Value\""));
+        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.token_certificates') IS NOT NULL)::int AS \"Value\""));
+        Assert.Equal(1, await ScalarAsync($"SELECT (to_regclass('public.signing_assignments') IS NULL)::int AS \"Value\""));
+
+        // New signing_jobs ownership/certificate columns were added.
+        Assert.Equal(4, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_name = 'signing_jobs'
+              AND column_name IN ('RegisteredTokenId', 'TokenCertificateId', 'PermissionRevision', 'CertificateFingerprint')
+            """));
+
+        // The additional PKCS#11 module setting exists; the timestamp authority
+        // seed is removed by the later TIMESTAMP001 migration so that no TSA
+        // default is applied without an explicit operator decision.
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Key\" = 'pkcs11.modules'"));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM runtime_configuration WHERE \"Key\" = 'signing.timestamp_url'"));
+
+        // The finished job's history row is retained with its status.
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*)::int AS \"Value\" FROM signing_jobs WHERE \"Id\" = {finishedJobId} AND \"Status\" = 'ReadyForDownload'"));
+    }
+
+    [Fact]
+    public async Task TimestampDefaultMigration_RemovesOnlyTheUntouchedSeedValue()
+    {
+        // Land on the schema that seeds the DigiCert URL, then let an operator
+        // replace it: only the untouched seed may be deleted afterwards.
+        await MigrateToAsync(LatestMigrationId);
+        await ExecuteSqlAsync($"""
+            UPDATE runtime_configuration
+            SET "Value" = 'https://tsa.example.com/'
+            WHERE "Key" = 'signing.timestamp_url'
+            """);
+
+        await MigrateToAsync(null);
+
+        Assert.Equal(
+            "https://tsa.example.com/",
+            await ScalarStringAsync($"""SELECT "Value"::text FROM runtime_configuration WHERE "Key" = 'signing.timestamp_url'"""));
+    }
+
+    // ───────────────────────────────────────────────────────────────────
+    // Relational constraints on the new schema
+    // ───────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task NewSchema_AllowsTwoCertificatesPerTokenAndTwoPrincipalsPerCertificate()
+    {
+        await MigrateToAsync(null);
+        await using var db = CreateDbContext();
+
+        var token = new RegisteredToken(1UL, "/usr/lib/softhsm/libsofthsm2.so", "Migration Token", "SERIAL-0001", "SoftHSM");
+        db.RegisteredTokens.Add(token);
+        await db.SaveChangesAsync();
+
+        var certificateA = new TokenCertificate(token.Id, "Certificate A", CreateCertificateDer("CN=MigrationSafety A"), keyId: null);
+        var certificateB = new TokenCertificate(token.Id, "Certificate B", CreateCertificateDer("CN=MigrationSafety B"), keyId: null);
+        db.TokenCertificates.AddRange(certificateA, certificateB);
+
+        var user = new User("Permission User");
+        var apiClient = new ApiClient("Permission Client", "sfk_test_prefix", "key-hash-value");
+        db.Users.Add(user);
+        db.ApiClients.Add(apiClient);
+        await db.SaveChangesAsync();
+
+        var userPermission = new SigningAssignment("user permission");
+        userPermission.Configure("user permission", user.Id, null, certificateA.Id, enabled: true);
+        var clientPermission = new SigningAssignment("client permission");
+        clientPermission.Configure("client permission", null, apiClient.Id, certificateA.Id, enabled: true);
+        db.SigningAssignments.AddRange(userPermission, clientPermission);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(2, await db.TokenCertificates.CountAsync(certificate => certificate.RegisteredTokenId == token.Id));
+        Assert.Equal(2, await db.SigningAssignments.CountAsync(permission => permission.TokenCertificateId == certificateA.Id));
+    }
+
+    [Fact]
+    public async Task NewSchema_RejectsDuplicatePrincipalCertificatePermission()
+    {
+        await MigrateToAsync(null);
+        await using var db = CreateDbContext();
+
+        var (token, certificate) = await SeedTokenWithCertificateAsync(db);
+        var user = new User("Duplicate User");
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var first = new SigningAssignment("first permission");
+        first.Configure("first permission", user.Id, null, certificate.Id, enabled: true);
+        db.SigningAssignments.Add(first);
+        await db.SaveChangesAsync();
+
+        // Same principal + same certificate must violate the unique filtered index.
+        var duplicate = new SigningAssignment("duplicate permission");
+        duplicate.Configure("duplicate permission", user.Id, null, certificate.Id, enabled: true);
+        db.SigningAssignments.Add(duplicate);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task NewSchema_RejectsSecondActiveRegisteredToken()
+    {
+        await MigrateToAsync(null);
+        await using var db = CreateDbContext();
+
+        await SeedTokenWithCertificateAsync(db);
+
+        var second = new RegisteredToken(2UL, "/usr/lib/softhsm/libsofthsm2.so", "Migration Token 2", "SERIAL-0002", "SoftHSM");
+        db.RegisteredTokens.Add(second);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    // ───────────────────────────────────────────────────────────────────
+    // Helpers
+    // ───────────────────────────────────────────────────────────────────
+
+    private SealForgeDbContext CreateDbContext()
+        => new(PostgreSqlFixture.CreateOptions(_connectionString));
+
+    private async Task MigrateToAsync(string? targetMigrationId)
+    {
+        await using var db = CreateDbContext();
+        if (targetMigrationId is null)
+            await db.Database.MigrateAsync();
+        else
+            await db.GetService<IMigrator>().MigrateAsync(targetMigrationId);
+    }
+
+    private async Task ExecuteSqlAsync(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        await db.Database.ExecuteSqlAsync(sql);
+    }
+
+    private async Task<int> ScalarAsync(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQuery<int>(sql).SingleAsync();
+    }
+
+    private async Task<string> ScalarStringAsync(FormattableString sql)
+    {
+        await using var db = CreateDbContext();
+        return await db.Database.SqlQuery<string>(sql).SingleAsync();
+    }
+
+    private static async Task<(RegisteredToken Token, TokenCertificate Certificate)> SeedTokenWithCertificateAsync(SealForgeDbContext db)
+    {
+        var token = new RegisteredToken(1UL, "/usr/lib/softhsm/libsofthsm2.so", "Migration Token", "SERIAL-0001", "SoftHSM");
+        db.RegisteredTokens.Add(token);
+        await db.SaveChangesAsync();
+
+        var certificate = new TokenCertificate(token.Id, "Certificate A", CreateCertificateDer("CN=MigrationSafety A"), keyId: null);
+        db.TokenCertificates.Add(certificate);
+        await db.SaveChangesAsync();
+
+        return (token, certificate);
+    }
+
+    private static byte[] CreateCertificateDer(string subject)
+    {
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return certificate.Export(X509ContentType.Cert);
     }
 }

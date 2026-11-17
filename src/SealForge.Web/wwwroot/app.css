@@ -1,17 +1,36 @@
-/* ── Design Tokens ──────────────────────────────────────── */
+/* ── Design Tokens: Coast & Copper ──────────────────────── */
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("brand/inter.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Manrope";
+    font-style: normal;
+    font-weight: 200 800;
+    font-display: swap;
+    src: url("brand/manrope.woff2") format("woff2");
+}
+
 :root {
-    --sf-bg: #f8f9fb;
+    --sf-bg: #f7f8f5;
     --sf-surface: #ffffff;
-    --sf-border: #e2e4e9;
-    --sf-text: #1a1d23;
-    --sf-muted: #6b7280;
-    --sf-accent: #4f46e5;
-    --sf-accent-hover: #4338ca;
+    --sf-border: #d8e1de;
+    --sf-text: #203033;
+    --sf-muted: #56666a;
+    --sf-accent: #316b73;
+    --sf-accent-hover: #28626a;
+    --sf-soft: #ebf2ef;
+    --sf-on-accent: #ffffff;
+    --sf-input-border: #7a8a8c;
     --sf-radius: 10px;
     --sf-radius-sm: 6px;
     --sf-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
     --sf-shadow-md: 0 4px 6px rgba(0,0,0,0.05), 0 2px 4px rgba(0,0,0,0.04);
-    --sf-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    --sf-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
 }
 
 .sf-setting-hint {
@@ -39,7 +58,7 @@ a:hover, .btn-link:hover {
 }
 
 .btn-primary {
-    color: #fff;
+    color: var(--sf-on-accent);
     background-color: var(--sf-accent);
     border-color: var(--sf-accent);
     border-radius: var(--sf-radius-sm);
@@ -52,11 +71,11 @@ a:hover, .btn-link:hover {
     border-color: var(--sf-accent-hover);
 }
 .btn-primary:focus {
-    box-shadow: 0 0 0 0.2rem rgba(79,70,229,0.3);
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--sf-accent) 30%, transparent);
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem rgba(79,70,229,0.25);
+  box-shadow: 0 0 0 0.1rem var(--sf-surface), 0 0 0 0.25rem color-mix(in srgb, var(--sf-accent) 25%, transparent);
 }
 
 .content {
@@ -91,7 +110,7 @@ h1:focus {
     }
 
 .darker-border-checkbox.form-check-input {
-    border-color: #929292;
+    border-color: var(--sf-input-border);
 }
 
 /* ── #blazor-error-ui (global, kept from previous fix) ──── */
@@ -249,7 +268,7 @@ h1:focus {
 .navbar-modern .navbar-nav .nav-link:hover,
 .navbar-modern .navbar-nav .nav-link.active {
     color: var(--sf-accent);
-    background-color: rgba(79,70,229,0.06);
+    background-color: color-mix(in srgb, var(--sf-accent) 6%, transparent);
 }
 
 /* ── Sidebar (sidebar-modern) ────────────────────────────── */
@@ -287,18 +306,21 @@ h1:focus {
 }
 
 .table-modern tbody tr:hover {
-    background-color: rgba(79,70,229,0.03);
+    background-color: color-mix(in srgb, var(--sf-accent) 3%, transparent);
 }
 
 /* ── Theme persistence bootstrap ────────────────────────── */
 html[data-theme-mode="dark"] {
-    --sf-bg: #0f1117;
-    --sf-surface: #1a1d23;
-    --sf-border: #2a2d35;
-    --sf-text: #f3f4f6;
-    --sf-muted: #9ca3af;
-    --sf-accent: #818cf8;
-    --sf-accent-hover: #a5b4fc;
+    --sf-bg: #151b1d;
+    --sf-surface: #1c2426;
+    --sf-border: #33454a;
+    --sf-text: #eef5f3;
+    --sf-muted: #a7bcbb;
+    --sf-accent: #87c2c6;
+    --sf-accent-hover: #a6d5d6;
+    --sf-soft: #243033;
+    --sf-on-accent: #151b1d;
+    --sf-input-border: #7e8f94;
     color-scheme: dark;
 }
 
@@ -448,23 +470,23 @@ html[data-theme-mode="light"] {
 }
 
 .sf-stat-card--success {
-    --sf-stat-accent: #16a34a;
+    --sf-stat-accent: var(--mud-palette-success);
 }
 
 .sf-stat-card--info {
-    --sf-stat-accent: #0284c7;
+    --sf-stat-accent: var(--mud-palette-info);
 }
 
 .sf-stat-card--error {
-    --sf-stat-accent: #dc2626;
+    --sf-stat-accent: var(--mud-palette-error);
 }
 
 .sf-stat-card--warning {
-    --sf-stat-accent: #d97706;
+    --sf-stat-accent: var(--mud-palette-warning);
 }
 
 .sf-stat-card--secondary {
-    --sf-stat-accent: #0891b2;
+    --sf-stat-accent: var(--sf-muted);
 }
 
 .sf-stat-card--primary {
@@ -562,6 +584,23 @@ html[data-theme-mode="light"] {
     }
 }
 
+/* ── Admin list pages: collapsible filter bar ───────────── */
+/* Filter controls keep a readable minimum width on one desktop row and wrap
+   at tablet/mobile widths instead of shrinking into clipped inputs. */
+.sf-filter-field {
+    flex: 0 1 14rem;
+    min-width: 12rem;
+}
+
+.sf-filter-field--sm {
+    flex: 0 1 10rem;
+    min-width: 9rem;
+}
+
+.sf-filter-bar__clear {
+    margin-left: auto;
+}
+
 /* ── Admin health dashboard ─────────────────────────────── */
 .sf-health-page {
     color: var(--sf-text);
@@ -583,10 +622,10 @@ html[data-theme-mode="light"] {
     margin-bottom: 2.5rem;
 }
 
-/* Two 4-card grids share one section (no subgroup headings) — keep breathing
-   room between the grids. */
+/* The two 5-card grids read as one 2x5 grid: the gap between the rows matches
+   the 12px intra-grid row spacing instead of adding extra section margin. */
 .sf-health-grid + .sf-health-grid {
-    margin-top: 2.5rem;
+    margin-top: 0;
 }
 
 .sf-health-actions {
@@ -597,8 +636,33 @@ html[data-theme-mode="light"] {
     gap: 0.5rem;
 }
 
+/* 5 equal columns per row at desktop (2 rows of 5): MudGrid is a 12-col grid,
+   so override the item basis — xs 1 col, sm 2 cols, md 4 cols, lg+ 5 cols. */
 .sf-health-grid > .mud-grid-item {
     display: flex;
+    flex: 0 0 100%;
+    max-width: 100%;
+}
+
+@media (min-width: 600px) {
+    .sf-health-grid > .mud-grid-item {
+        flex: 0 0 50%;
+        max-width: 50%;
+    }
+}
+
+@media (min-width: 960px) {
+    .sf-health-grid > .mud-grid-item {
+        flex: 0 0 25%;
+        max-width: 25%;
+    }
+}
+
+@media (min-width: 1280px) {
+    .sf-health-grid > .mud-grid-item {
+        flex: 0 0 20%;
+        max-width: 20%;
+    }
 }
 
 .sf-health-card {
@@ -631,17 +695,17 @@ html[data-theme-mode="light"] {
 
 .sf-health-card--healthy,
 .sf-health-volume--healthy {
-    --sf-health-accent: #16a34a;
+    --sf-health-accent: var(--mud-palette-success);
 }
 
 .sf-health-card--degraded,
 .sf-health-volume--warning {
-    --sf-health-accent: #d97706;
+    --sf-health-accent: var(--mud-palette-warning);
 }
 
 .sf-health-card--unhealthy,
 .sf-health-volume--unavailable {
-    --sf-health-accent: #dc2626;
+    --sf-health-accent: var(--mud-palette-error);
 }
 
 .sf-health-card__body {
@@ -654,9 +718,17 @@ html[data-theme-mode="light"] {
 
 .sf-health-card__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.5rem 0.75rem;
+}
+
+/* Narrow 5-up columns: keep the status chip on its own right-aligned row
+   instead of letting a long label run underneath it. (MudBlazor 9 wraps the
+   chip in a display:contents container, so the chip itself is the flex item.) */
+.sf-health-card__header .mud-chip {
+    margin-left: auto;
 }
 
 .sf-health-card__title-group {
@@ -672,6 +744,7 @@ html[data-theme-mode="light"] {
     font-weight: 700;
     letter-spacing: 0.045em;
     line-height: 1.25;
+    overflow-wrap: anywhere;
     text-transform: uppercase;
 }
 
@@ -704,18 +777,42 @@ html[data-theme-mode="light"] {
     line-height: 1.4;
 }
 
-.sf-health-detail-grid {
+.sf-health-detail-grid,
+.sf-detail-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.65rem;
     margin-top: 1rem;
 }
 
-.sf-health-detail-grid > div {
+/* Shared action row for detail dialogs: small outlined buttons, no heading. */
+.sf-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.sf-field-grow {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+/* Icon-only action that matches an outlined field's height. */
+.sf-field-icon-button {
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    padding: 0;
+}
+
+.sf-health-detail-grid > div,
+.sf-detail-grid > div {
     min-width: 0;
 }
 
 .sf-health-detail-grid span,
+.sf-detail-grid span,
 .sf-health-volume__header span {
     display: block;
     color: var(--sf-muted);
@@ -723,7 +820,8 @@ html[data-theme-mode="light"] {
     line-height: 1.3;
 }
 
-.sf-health-detail-grid strong {
+.sf-health-detail-grid strong,
+.sf-detail-grid strong {
     display: block;
     margin-top: 0.15rem;
     overflow: hidden;
@@ -735,7 +833,8 @@ html[data-theme-mode="light"] {
     white-space: nowrap;
 }
 
-.sf-health-detail-code {
+.sf-health-detail-code,
+.sf-detail-code {
     display: block;
     margin-top: 0.15rem;
     overflow: hidden;
@@ -818,7 +917,8 @@ html[data-theme-mode="light"] {
     color: var(--mud-palette-error) !important;
 }
 
-.sf-health-detail-grid--full {
+.sf-health-detail-grid--full,
+.sf-detail-grid--full {
     grid-column: 1 / -1;
 }
 
@@ -1003,9 +1103,77 @@ html[data-theme-mode="light"] {
 
 .sf-dialog-card {
     max-width: 500px;
-    margin: 10vh auto;
-    max-height: calc(100vh - 160px);
+}
+
+/* Shared modal contract: fixed header/footer, content-height scrollable body.
+   MudDialog uses its native slots; MudOverlay papers use explicit regions. */
+.sf-modal {
+    display: flex;
+    flex-direction: column;
+    width: calc(100vw - 32px);
+    min-width: 0;
+    max-height: calc(100dvh - 64px);
+    margin: 0;
+    overflow: hidden;
+}
+.sf-modal__header,
+.sf-modal > .mud-dialog-title {
+    flex-shrink: 0;
+    padding: 1.25rem 1.5rem;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    background: var(--sf-soft);
+}
+.sf-modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.sf-modal__header > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.sf-modal__body,
+.sf-modal .mud-dialog-content {
+    min-height: 0;
+    padding: 1.5rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.sf-modal__footer,
+.sf-modal .mud-dialog-actions {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+.sf-modal__secondary-actions,
+.sf-modal__primary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.sf-modal__primary-actions {
+    margin-inline-start: auto;
+    justify-content: flex-end;
+}
+.sf-modal__secondary-actions {
+    justify-content: flex-start;
+}
+@media (max-width: 600px) {
+    .sf-modal__header,
+    .sf-modal__body,
+    .sf-modal__footer,
+    .sf-modal > .mud-dialog-title,
+    .sf-modal .mud-dialog-content,
+    .sf-modal .mud-dialog-actions {
+        padding: 1rem;
+    }
 }
 
 /* MudBlazor 9 z-index defaults (--mud-zindex-* CSS variables):
@@ -1024,6 +1192,13 @@ html[data-theme-mode="light"] {
     padding-top: 1.25rem;
 }
 
+/* User details modal: fixed width so the paper never follows its content;
+   height stays content-driven. */
+.sf-user-details-dialog {
+    min-width: 0;
+    width: min(96vw, 700px);
+}
+
 /* Admin Tokens details modal — keep the key-access table readable without
    exposing the former page-level recovery surface. */
 .sf-token-details-overlay {
@@ -1033,7 +1208,7 @@ html[data-theme-mode="light"] {
     width: min(96vw, 980px);
     max-height: calc(100vh - 64px);
     margin: 0;
-    overflow-y: auto;
+    overflow: hidden;
 }
 .sf-token-details-tabs .mud-tabs-panels {
     padding-top: 1.25rem;
@@ -1044,6 +1219,29 @@ html[data-theme-mode="light"] {
 }
 .sf-token-details-dialog .mud-table-container {
     overflow-x: auto;
+}
+/* Certificate inventories (details + wizard) keep their own scroll region so a
+   long enrollment list stays readable inside the dialog. */
+.sf-token-inventory .mud-table-container {
+    max-height: 18rem;
+    overflow-y: auto;
+}
+/* Admin Runtime Settings: keep the tab panels clear of the tab header. */
+.sf-settings-tabs .mud-tabs-panels {
+    padding-top: 1.25rem;
+}
+/* Admin Signing Permissions rows: long assignment IDs and certificate
+   thumbprints wrap inside narrow layouts instead of clipping at the edge. */
+.sf-permission-id,
+.sf-permission-thumbprint {
+    overflow-wrap: anywhere;
+    word-break: break-all;
+}
+/* Key access table: wrap the token:<id> instance at hyphens instead of
+   collapsing the column to one character per line. */
+.sf-key-instance {
+    overflow-wrap: break-word;
+    word-break: normal;
 }
 @media (max-width: 600px) {
     .sf-token-details-dialog {
@@ -1059,7 +1257,10 @@ html[data-theme-mode="light"] {
     width: min(96vw, 1100px);
     max-height: calc(100vh - 64px);
     margin: 0;
-    overflow-y: auto;
+    overflow: hidden;
+}
+.sf-token-wizard-dialog .mud-stepper-content {
+    padding-bottom: 0;
 }
 .sf-token-wizard-dialog .mud-table-container {
     overflow-x: auto;
@@ -1074,9 +1275,6 @@ html[data-theme-mode="light"] {
 /* Admin signing job details dialog — keep L1/L2 and long audit payloads readable. */
 .sf-job-details-dialog {
     width: min(96vw, 1100px);
-}
-.sf-job-details-dialog .mud-dialog-content {
-    padding-bottom: 1.5rem;
 }
 .sf-job-details__preformatted,
 .sf-job-details__audit-data {
@@ -1122,17 +1320,6 @@ html[data-theme-mode="light"] {
     }
 }
 
-/* Health card details dialog — no DialogActions anymore, so give the
-   content extra bottom breathing room instead of hugging the dialog edge. */
-.sf-health-details-dialog .mud-dialog-content {
-    padding-bottom: 28px;
-}
-
-/* Health card details dialog — subtle 1px divider between header and content
-   (lines-default is a light gray, not a heavy line). */
-.sf-health-details-dialog .mud-dialog-title {
-    border-bottom: 1px solid var(--mud-palette-lines-default);
-}
 .sf-dialog-card--sm {
     max-width: 420px;
 }
@@ -1145,34 +1332,30 @@ html[data-theme-mode="light"] {
 }
 .sf-mfa-modal {
     margin: 0;
-    max-height: calc(100vh - 160px);
-    overflow-y: auto;
+    overflow: hidden;
 }
 
 /* Health card details dialog — content is naturally narrow (short labels),
    so give the Medium-sized dialog a floor width to stay readable. */
 .sf-health-details-dialog {
-    min-width: 560px;
+    width: min(96vw, 640px);
+    min-width: 0;
 }
 .sf-dialog-card--wide {
     max-width: 550px;
 }
 .sf-dialog-card-lg {
     max-width: 650px;
-    width: calc(100% - 32px);
-    margin: 8vh auto;
 }
 .sf-dialog-card-xl {
-    min-width: 600px;
     max-width: 700px;
-    margin: 8vh auto;
 }
 
 .sf-empty-state {
     text-align: center;
 }
 .sf-info-box {
-    background: var(--mud-palette-background-gray);
+    background: var(--sf-soft);
 }
 .sf-warning-text {
     color: var(--mud-palette-warning);
@@ -1189,22 +1372,68 @@ html[data-theme-mode="light"] {
     border-radius: 16px;
     backdrop-filter: blur(8px);
 }
-/* The same outlined lockup is served by the app, site and downloadable kit. */
 .sf-brand-logo {
     display: inline-flex;
-    width: 164px;
-    max-width: 100%;
-    flex: none;
-    vertical-align: middle;
+    align-items: center;
+    gap: .55rem;
+    min-width: 0;
+    flex: 0 0 auto;
+    line-height: 1;
 }
-.sf-brand-logo img { display: block; width: 100%; height: auto; }
-.sf-brand-logo .sf-brand-logo__dark { display: none; }
-html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__light { display: none; }
-html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: block; }
-.sf-brand-logo--login { width: 224px; }
-.sf-login-heading { margin: 0; font-size: 1rem; font-weight: 500; color: var(--sf-muted); text-align: center; }
-@media (max-width: 599px) {
-    .sf-brand-logo--appbar { width: 120px; }
+.sf-brand-logo__mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 auto;
+}
+.sf-brand-logo__text {
+    font-family: "Manrope", var(--sf-font);
+    font-size: 1.1875rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+}
+.sf-brand-logo img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+.sf-brand-logo__dark {
+    display: none;
+}
+.sf-brand-logo img.sf-brand-logo__dark {
+    display: none;
+}
+html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__light {
+    display: none;
+}
+html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
+    display: block;
+}
+@media (max-width: 600px) {
+    .sf-appbar .mud-toolbar {
+        padding-inline: .25rem;
+    }
+    .sf-appbar .mud-icon-button {
+        width: 2.75rem;
+        height: 2.75rem;
+        padding: .625rem;
+    }
+    .sf-brand-logo {
+        gap: .45rem;
+    }
+    .sf-brand-logo__mark {
+        width: 1.75rem;
+        height: 1.75rem;
+    }
+    .sf-brand-logo__text {
+        font-size: 1.125rem;
+    }
 }
 .sf-login-btn {
     height: 44px;
@@ -1458,17 +1687,12 @@ html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: bloc
     color: var(--mud-palette-error) !important;
 }
 
-/* ── Session warning dialogs (Part 2/3) ── SweetAlert-style ────────── */
-.sf-dialog-session .mud-dialog-content {
-    padding: 0 !important;
-}
-
+/* ── Session warning dialogs ────────────────────────────── */
 .sf-dialog-session__body {
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    padding: 1.5rem 1.25rem 0.75rem;
     gap: .625rem;
 }
 
@@ -1508,17 +1732,10 @@ html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: bloc
 }
 
 .sf-dialog-session__btn {
-    min-width: 160px;
+    min-width: 0;
     font-weight: 600;
     text-transform: none;
     letter-spacing: .02em;
-}
-
-/* Center the single action button instead of MudBlazor's default right-aligned actions row. */
-.sf-dialog-session-actions {
-    display: flex;
-    justify-content: center;
-    width: 100%;
 }
 
 @keyframes sf-pulse {
@@ -1727,7 +1944,7 @@ html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: bloc
     }
 
     .sf-api-section-label-secure {
-        background: rgba(16, 185, 129, .12);
+        background: color-mix(in srgb, var(--mud-palette-success) 12%, transparent);
         color: var(--mud-palette-success);
     }
 
@@ -1850,12 +2067,12 @@ html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: bloc
     }
 
     .sf-method-post {
-        background: rgba(16, 185, 129, .14);
+        background: color-mix(in srgb, var(--mud-palette-success) 14%, transparent);
         color: var(--mud-palette-success);
     }
 
     .sf-method-get {
-        background: rgba(59, 130, 246, .14);
+        background: color-mix(in srgb, var(--mud-palette-info) 14%, transparent);
         color: var(--mud-palette-info);
     }
 
@@ -1974,28 +2191,23 @@ html[data-theme-mode="dark"] .sf-brand-logo .sf-brand-logo__dark { display: bloc
     }
 
     .sf-status-success {
-        background: rgba(16, 185, 129, .13);
+        background: color-mix(in srgb, var(--mud-palette-success) 13%, transparent);
         color: var(--mud-palette-success);
     }
 
     .sf-status-error {
-        background: rgba(239, 68, 68, .12);
+        background: color-mix(in srgb, var(--mud-palette-error) 12%, transparent);
         color: var(--mud-palette-error);
     }
 
     .sf-status-warning {
-        background: rgba(245, 158, 11, .15);
+        background: color-mix(in srgb, var(--mud-palette-warning) 15%, transparent);
         color: var(--mud-palette-warning);
     }
 
     .sf-status-public {
         background: var(--mud-palette-primary-hover);
         color: var(--mud-palette-primary);
-    }
-
-    .sf-status-admin {
-        background: rgba(168, 85, 247, .15);
-        color: rgb(168, 85, 247);
     }
 
     .sf-response-footer {

@@ -21,10 +21,10 @@ using SealForge.Web.Components.Layout;
 using SealForge.Web.Components.Pages;
 using SealForge.Web.Components.Shared;
 using SealForge.Web.Services;
-using SignPage = SealForge.Web.Components.Pages.Sign;
+using SignPage = SealForge.Web.Components.Pages.Jobs;
 using ApiDocsPage = SealForge.Web.Components.Pages.ApiDocs;
 using DashboardPage = SealForge.Web.Components.Pages.Dashboard;
-using RequestsPage = SealForge.Web.Components.Pages.Requests;
+using RequestsPage = SealForge.Web.Components.Pages.Jobs;
 using LoginPage = SealForge.Web.Components.Pages.Login;
 using MfaReenrollPage = SealForge.Web.Components.Pages.MfaReenroll;
 using SetupPage = SealForge.Web.Components.Pages.Setup;
@@ -96,8 +96,8 @@ public class UiLayoutSeparationTests
         var cut = context.Render<NavMenu>();
 
         Assert.Contains("Dashboard", cut.Markup);
-        Assert.Contains("Sign", cut.Markup);
-        Assert.Contains("Requests", cut.Markup);
+        Assert.Contains("/jobs", cut.Markup);
+        Assert.DoesNotContain("/requests", cut.Markup);
         Assert.Contains("API Docs", cut.Markup);
     }
 
@@ -108,8 +108,8 @@ public class UiLayoutSeparationTests
         UiRenderTestHelpers.SetUser(context);
         var cut = context.Render<NavMenu>();
 
-        Assert.Contains("Sign", cut.Markup);
-        Assert.Contains("Requests", cut.Markup);
+        Assert.Contains("/jobs", cut.Markup);
+        Assert.DoesNotContain("/requests", cut.Markup);
         Assert.Contains("API Docs", cut.Markup);
         Assert.DoesNotContain("/admin/", cut.Markup, StringComparison.OrdinalIgnoreCase);
     }
@@ -124,13 +124,13 @@ public class UiLayoutSeparationTests
         UiRenderTestHelpers.SetUser(unauthenticated, authenticated: false);
         var publicCut = unauthenticated.Render<NavMenu>();
         Assert.DoesNotContain("/admin/", publicCut.Markup, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Sign", publicCut.Markup);
+        Assert.DoesNotContain("/jobs", publicCut.Markup);
 
         await using var userContext = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(userContext);
         var userCut = userContext.Render<NavMenu>();
-        Assert.Contains("Sign", userCut.Markup);
-        Assert.Contains("Requests", userCut.Markup);
+        Assert.Contains("/jobs", userCut.Markup);
+        Assert.DoesNotContain("/requests", userCut.Markup);
         Assert.Contains("API Docs", userCut.Markup);
         Assert.DoesNotContain("/admin/", userCut.Markup, StringComparison.OrdinalIgnoreCase);
 
@@ -138,7 +138,7 @@ public class UiLayoutSeparationTests
         UiRenderTestHelpers.SetUser(adminContext, isAdmin: true);
         var adminCut = adminContext.Render<NavMenu>();
         Assert.Contains("/admin/users", adminCut.Markup);
-        Assert.Contains("/admin/api-clients", adminCut.Markup);
+        Assert.Contains("/admin/clients", adminCut.Markup);
         Assert.Contains("/admin/jobs", adminCut.Markup);
     }
 
@@ -156,11 +156,11 @@ public class UiLayoutSeparationTests
         {
             "/admin/health",
             "/admin/users",
-            "/admin/api-clients",
-            "/admin/signing-assignments",
+            "/admin/clients",
+            "/admin/signing-permissions",
             "/admin/jobs",
             "/admin/audit",
-            "/admin/ldap-realms",
+            "/admin/realms",
             "/admin/tokens",
             "/admin/backup",
             "/admin/login-limits"
@@ -196,12 +196,17 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
         context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
-        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Jobs>>(NullLogger<Jobs>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
+            new UiSigningPermissionAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard()));
 
         var cut = context.Render<SignPage>();
         cut.WaitForAssertion(() => Assert.Contains("Upload", cut.Markup));
-        Assert.NotEmpty(cut.FindAll("input[type='file']"));
+        Assert.Empty(cut.FindAll("input[type='file']"));
         Assert.Contains("/api-docs", cut.Markup);
+        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input[type='file']")));
     }
 
     // ── Public pages use PublicLayout ───────────────────────
@@ -289,11 +294,7 @@ public class UiLayoutSeparationTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context);
         UiRenderTestHelpers.AddDatabase(context);
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(new HttpClient(
-            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
-        {
-            BaseAddress = new Uri("http://localhost/")
-        })));
+        UiRenderTestHelpers.AddHealthSnapshot(context);
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
 
         var cut = context.Render<DashboardPage>();
@@ -307,11 +308,7 @@ public class UiLayoutSeparationTests
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context);
         var options = UiRenderTestHelpers.AddDatabase(context);
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(new HttpClient(
-            UiHttpMessageHandler.ForStatus(HardwareTokenStatusResponse.Unavailable("Worker unavailable.")))
-        {
-            BaseAddress = new Uri("http://localhost/")
-        })));
+        UiRenderTestHelpers.AddHealthSnapshot(context);
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<DashboardPage>>(NullLogger<DashboardPage>.Instance));
 
         var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -445,43 +442,39 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public async Task SignPage_AdminApiClientLinkGuarded()
+    public async Task SignPage_PointsAutomationToTheApiDocsInsteadOfClientAdministration()
     {
+        // API guidance lives in the API Docs page; the signing page keeps one line
+        // pointing there for every role, and no client-management shortcut.
         await using var userContext = CreateSignRenderContext(isAdmin: false);
         var userCut = userContext.Render<SignPage>();
-        Assert.DoesNotContain("/admin/api-clients", userCut.Markup);
+        Assert.Contains("/api-docs", userCut.Markup);
+        Assert.DoesNotContain("/admin/clients", userCut.Markup);
 
         await using var adminContext = CreateSignRenderContext(isAdmin: true);
         var adminCut = adminContext.Render<SignPage>();
-        Assert.Contains("/admin/api-clients", adminCut.Markup);
-    }
-
-    [Fact]
-    public async Task SignPage_UsesJobIdNotExternalJobId()
-    {
-        await using var context = CreateSignRenderContext(isAdmin: false);
-        var cut = context.Render<SignPage>();
-        Assert.Contains("jobId", cut.Markup);
-        Assert.DoesNotContain("externalJobId", cut.Markup);
+        Assert.Contains("/api-docs", adminCut.Markup);
+        Assert.DoesNotContain("/admin/clients", adminCut.Markup);
     }
 
     // ── Requests page ───────────────────────────────────────
 
     [Fact]
-    public async Task RequestsPage_UsesInteractiveUserPolicy()
+    public async Task JobsPage_UsesInteractiveUserPolicyForTracking()
     {
         await using var context = CreateRequestsRenderContext(isAdmin: false);
         UiRenderTestHelpers.AddDatabase(context);
         var cut = context.Render<RequestsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Requests", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Jobs", cut.Markup));
     }
 
     [Fact]
-    public async Task RequestsPage_AdminSeesJobs()
+    public async Task JobsPage_AdminSeesOwnJobs()
     {
         await using var context = CreateRequestsRenderContext(isAdmin: true);
         var options = UiRenderTestHelpers.AddDatabase(context);
         var job = new SigningJob("admin-job-001", "admin.exe", ArtifactType.Exe);
+        job.AssignToUser(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
         job.Enqueue();
         using (var db = new SealForgeDbContext(options))
         {
@@ -495,17 +488,17 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public async Task RequestsPage_NonAdminSeesLimitation()
+    public async Task JobsPage_NonAdminSeesOwnEmptyJobList()
     {
         await using var context = CreateRequestsRenderContext(isAdmin: false);
         UiRenderTestHelpers.AddDatabase(context);
         var cut = context.Render<RequestsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("tracking is available to administrators", cut.Markup,
+        cut.WaitForAssertion(() => Assert.Contains("You have no signing jobs yet.", cut.Markup,
             StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
-    public async Task RequestsPage_ChecksAdminClaimBeforeQuerying()
+    public async Task JobsPage_DoesNotExposeUnownedJobsToAnInteractiveUser()
     {
         await using var context = CreateRequestsRenderContext(isAdmin: false);
         var options = UiRenderTestHelpers.AddDatabase(context);
@@ -518,7 +511,7 @@ public class UiLayoutSeparationTests
         }
 
         var cut = context.Render<RequestsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("tracking is available to administrators", cut.Markup,
+        cut.WaitForAssertion(() => Assert.Contains("You have no signing jobs yet.", cut.Markup,
             StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain("admin-only-job", cut.Markup);
     }
@@ -770,7 +763,10 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
         context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
-        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Jobs>>(NullLogger<Jobs>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
+            new UiSigningPermissionAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard()));
         return context;
     }
 
@@ -844,10 +840,6 @@ public class UiLayoutSeparationTests
     }
 
     private static BunitContext CreateRequestsRenderContext(bool isAdmin)
-    {
-        var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.SetUser(context, isAdmin: isAdmin);
-        return context;
-    }
+        => CreateSignRenderContext(isAdmin);
 
 }

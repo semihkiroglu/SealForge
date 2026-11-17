@@ -1,17 +1,17 @@
-# SealForge Deployment — Docker Compose
+# SealForge deployment — Docker Compose
 
 ## Overview
 
-SealForge ships with a reference Docker Compose configuration for single-host deployment.
-Hardware-token signing is the primary production path. For a physical USB
-token, the USB override is required for physical-token deployments; the base
-stack without it is intended for development and CI with a software token.
+SealForge ships with a reference Docker Compose configuration for single-host
+deployment. Hardware-token signing is the primary production path. For a
+physical USB token the USB override is required; without it, the base stack is
+intended for development and CI with a software token.
 
-| Path | Use case |
-|------|----------|
+| File | Usage |
+|------|-------|
 | `docker-compose.yml` (base) | Development, testing, custom builds |
 | `docker-compose.prod.yml` (override) | Production — immutable pre-built Docker Hub image digests |
-| `docker-compose.usb.yml` (physical-token override) | Required least-privilege USB token passthrough via a dedicated pcscd sidecar |
+| `docker-compose.usb.yml` (physical-token override) | Required least-privilege USB token access through a separate pcscd sidecar |
 
 **Usage:**
 
@@ -22,7 +22,7 @@ docker compose up -d
 # Local validation with a physical USB token
 docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
-# Production with a physical USB token after image-register preflight
+# Production with a physical USB token after the image-register preflight
 bash deploy/scripts/verify-production-images.sh
 # The script requires the three digest variables from the protected register.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
@@ -35,7 +35,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compos
 | `nginx` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS termination, routing to web |
 | `sealforge-web` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
 | `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
-| `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager; activated by the physical-token override |
+| `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager, activated by the physical-token override |
 | `sealforge-worker-jsign` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<register-digest>` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
@@ -47,21 +47,21 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The signed local-build installer path supports x86_64 and arm64. The currently registered pre-built production images support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
+1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The installer builds locally from the verified signed source bundle on x86_64 and arm64; locally built images are not signed-release artifacts. The pre-built production images currently recorded in the protected register support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and added to the register. Physical USB-token hotplug requires a Linux host with systemd and udev.
 2. **Physical USB security token** — required for production signing.
-3. **PKCS#11 middleware** (user-provided `.so` file) — not bundled.
+3. **PKCS#11 middleware** (operator-provided `.so` file) — not packaged.
 4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
    are auto-provisioned by `sealforge-secret-init` on first start (see
    [SecretProtector Key](#secretprotector-key)).
 5. **SecretProtector key** — auto-provisioned (see below).
-6. **Trust certificates** — CA certificates for certificate chain building.
+6. **Trust certificates** — CA certificates for certificate chain setup.
 7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
 
-> **PIN handling:** production does **not** require a PIN file. The PIN is
-> entered once in the Admin → Tokens UI and stored as a browser-encrypted
-> blob on the worker's `pin-store` volume. The plaintext
-> `token_pin` file flow was **removed** — there is no PIN file, no `secrets/`
-> mount, and no development fallback (see [PIN File Guide](pin-file-guide.md)).
+> **PIN management:** production does **not** require a PIN file. The PIN is
+> entered once in the Admin → Tokens UI and stored in the worker's `pin-store`
+> volume as a browser-encrypted envelope. The plaintext
+> `token_pin` file flow is **removed** — no PIN file, no `secrets/`
+> mount, and no development fallback (see [PIN guide](pin-file-guide.md)).
 
 ## Directory Layout
 
@@ -106,13 +106,12 @@ Create a `.env` file in the deployment directory:
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 
-# Worker: optional vendor middleware discovery (module is mounted via PKCS11_DIR)
-PKCS11_EXTRA_LIBS=/usr/lib/pkcs11/your-module.so
-# Token, slot, certificate and PIN are selected through Admin -> Tokens.
-# PKCS11_MODULE is an optional explicit override for unattended deployments.
-WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
-
 # Worker: directory mount overrides (paths on Docker host)
+# Place vendor PKCS#11 modules under ./pkcs11/ and write their in-container
+# paths in the Admin → Settings → Signing (pkcs11.modules) setting. The module,
+# slot, certificate, PIN and timestamp URL are NOT environment variables; they
+# are runtime configuration records in PostgreSQL, managed from the Admin UI
+# (PKCS11_DIR only selects the read-only mount path).
 # PKCS11_DIR=./pkcs11
 # TRUST_DIR=./trust
 
@@ -124,11 +123,11 @@ WORKER_TIMESTAMP_URL=http://timestamp.digicert.com
 # SEALFORGE_NGINX_IMAGE_DIGEST=<64 lowercase hex characters>
 ```
 
-> **PIN in production:** the production path stores only a
-> browser-encrypted PIN envelope. The operator enters the PIN once in the
-> Admin → Tokens page (WebCrypto → worker's RSA public key → encrypted
-> blob on the `pin-store` volume). The plaintext `token_pin` file flow was
-> **removed** — no PIN file, no `secrets/` mount, no development fallback.
+> **PIN in production:** the production path stores only a browser-encrypted
+> PIN envelope. The operator enters the PIN once in the Admin → Tokens page
+> (WebCrypto → worker's RSA public key → encrypted envelope on the
+> `pin-store` volume). The plaintext `token_pin` file flow is **removed** — no
+> PIN file, no `secrets/` mount, no development fallback.
 
 ## Production Deployment Checklist
 
@@ -148,7 +147,7 @@ Checklist before every production deploy:
    command argument:
    ```bash
    docker login docker.io
-   export SEALFORGE_IMAGE_VERSION=<current-release-tag>
+   export SEALFORGE_IMAGE_VERSION='<current-release-tag>'
    export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest from the protected register>'
    export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest from the protected register>'
    export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
@@ -167,8 +166,8 @@ Checklist before every production deploy:
    ```bash
    openssl rand -base64 24   # use for POSTGRES_PASSWORD and WORKER_DB_PASSWORD
    ```
-   Both web and worker must agree on `WORKER_DB_PASSWORD` (the web creates
-   the least-privilege `sealforge_worker` role on startup).
+   Both web and worker must agree on `WORKER_DB_PASSWORD` (the web service
+   creates the least-privilege `sealforge_worker` role on startup).
 4. **Verify the merged production model** (aborts if any image digest or
    secret is missing):
    ```bash
@@ -238,7 +237,7 @@ nano .env   # configure passwords and settings (INTERNAL_API_SECRET + protector 
 # 3. No secret files to create — the one-shot sealforge-secret-init service
 #    provisions INTERNAL_API_SECRET and sealforge_protector_key into the
 #    app-secrets volume on first start. (The PIN is never a file: enter it in
-#    Admin → Tokens; the worker stores the browser-encrypted blob.)
+#    Admin → Tokens; the worker stores the browser-encrypted envelope.)
 
 # 4. Place PKCS#11 middleware
 cp /path/to/your-module.so pkcs11/   # your PKCS#11 module
@@ -285,7 +284,7 @@ cd sealforge
 docker login docker.io
 
 # 4. Load the exact values from the protected release register.
-export SEALFORGE_IMAGE_VERSION=<current-release-tag>
+export SEALFORGE_IMAGE_VERSION='<current-release-tag>'
 export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest>'
 export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
 export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest>'
@@ -322,9 +321,9 @@ The default installer path is intentionally unchanged: it uses the signed
 base Compose source and performs a local build. The production override is a
 separate, explicit operator path.
 
-Available immutable image components:
+Current immutable image components:
 
-| Image | Immutable reference shape |
+| Image | Immutable reference format |
 |-------|----------------------------|
 | `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>` |
 | `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>` |
@@ -339,12 +338,12 @@ missing.
 ## Sensitive Mount Boundaries
 
 Security-sensitive resources are deliberately split across the one-shot CA
-importer, the long-running non-root worker, and the dedicated pcscd sidecar:
+importer, the long-lived non-root worker, and the dedicated pcscd sidecar:
 
 | Resource | Service | Container path | Mode |
 |----------|---------|----------------|------|
 | `app-secrets` (provisioned by `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
-| `pin-store` (encrypted PIN blob) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
+| `pin-store` (encrypted PIN envelope) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
 | `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
 | `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
 | `ca-store` | CA init / worker | `/etc/ssl/certs` | init `rw`; worker `ro` |
@@ -353,20 +352,20 @@ importer, the long-running non-root worker, and the dedicated pcscd sidecar:
 
 The root-only `sealforge-worker-ca-init` service has no network, drops every
 Linux capability, runs `/usr/local/bin/sealforge-import-trust.sh` as its actual
-entrypoint, rebuilds the shared CA store, and exits. Approved certificates are
+entrypoint, rebuilds the shared CA store, and exits. Accepted certificates are
 stored in the shared volume with mode `0644`. The worker then mounts that store
-read-only and starts directly as UID/GID `1654:1654`; it never imports trust and
-never runs as root.
+read-only and starts directly as UID/GID `1654:1654`; it does not import trust
+and never runs as root.
 
 Docker does not expose a portable per-container `noexec` flag for named-volume
 mounts (`ro,noexec` is rejected by Docker). SealForge therefore combines a
 read-only worker mount, root-owned `0644` certificate files, a read-only root
 filesystem, `cap_drop: ALL`, and `no-new-privileges:true`. On Linux hosts whose
 policy requires the kernel `MS_NOEXEC` flag, back `ca-store` with an
-operator-managed filesystem mounted `noexec,nodev,nosuid`; this host-specific
-mount is host-specific and must be configured by the operator on each host.
+operator-managed filesystem mounted `noexec,nodev,nosuid`; this mount is
+host-specific and must be configured by the operator on each host.
 
-See [Trust Store Guide](trust-store-guide.md) for import, refresh, and
+See [Trust Store Guide](trust-store-guide.md) for import, renewal, and
 verification procedures.
 
 ## Physical USB Token Passthrough
@@ -411,7 +410,7 @@ The signing worker must never receive `/dev/bus/usb` directly.
 > **Physical acceptance gate:** repository CI validates the merged Compose model,
 > pcscd socket boundary, and non-root client without a token. It does not prove
 > compatibility with the operator's physical token or PKCS#11 module. Before
-> production, the operator must run the PIN-free smoke test below once on a
+> production, the operator must run the PIN-less smoke test below once on a
 > Linux Docker Engine host with the production token attached.
 
 ### Linux host procedure
@@ -431,10 +430,11 @@ The signing worker must never receive `/dev/bus/usb` directly.
    find /dev/bus/usb -type c -print
    ```
 
-3. Place the user's PKCS#11 module that matches the worker architecture at
-   `./pkcs11/your-module.so`, then set
-   `PKCS11_MODULE=/usr/lib/pkcs11/your-module.so`. It is not bundled with
-   SealForge.
+3. Place the PKCS#11 module that matches the worker architecture at
+   `./pkcs11/your-module.so` (it is not bundled with SealForge) and add its
+   in-container path to the Admin → Settings → Signing (`pkcs11.modules`)
+   setting — `/usr/lib/pkcs11/your-module.so`. There is no environment
+   override.
 
 4. If the host's own `pcscd` has already claimed the reader, stop it for the
    duration of the container deployment (do not disable it on shared hosts):
@@ -443,7 +443,7 @@ The signing worker must never receive `/dev/bus/usb` directly.
    sudo systemctl stop pcscd.socket pcscd.service
    ```
 
-5. Start the USB stack and run the PIN-free physical-token smoke test:
+5. Start the USB stack and run the PIN-less physical-token smoke test:
 
    ```bash
    docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
@@ -480,9 +480,9 @@ merged security contract and confirm that production services contain no local
 ### Hot-plug behavior
 
 The directory-level device mapping and major-189 cgroup rule survive changing
-USB minor numbers. Reattach the token at the host layer first.
+USB minor numbers. Replug the token at the host layer first.
 
-**Bounded direct pcscd restart (primary):** USB reader reattachment is recovered by
+**Bounded direct pcscd restart (primary):** USB reader replug is recovered by
 restarting only the running `sealforge-pcscd` container. The host udev/systemd
 helper selects exactly one running target by its pinned Compose project/service
 labels and executes a direct, bounded Docker restart:
@@ -530,7 +530,7 @@ run a bounded direct restart of exactly one running pcscd sidecar. This
 eliminates the need for manual intervention after physical token reattachment
 without restarting the signing worker.
 
-**What is installed:**
+**Installed files:**
 
 | Artifact | Target path | Owner / Mode |
 |----------|-------------|-------------|
@@ -546,6 +546,7 @@ sudo deploy/scripts/sealforge-hotplug-install.sh install
 ```
 
 The installer:
+
 - requires root privileges
 - rejects symlinked target paths
 - rejects a parent chain that is world-writable or not root-owned
@@ -569,7 +570,7 @@ sudo deploy/scripts/sealforge-hotplug-install.sh uninstall
 
 This removes all four artifacts and reloads udev and systemd.
 
-**Minimum pcsc-lite version:** SealForge keeps pcsc-lite 2.4.1 or later pinned
+**Minimum pcsc-lite version:** SealForge keeps pcsc-lite 2.4.1 or newer pinned
 in the worker image. The source build provides the supported PC/SC runtime for
 the sidecar; the direct restart re-enumerates USB readers when pcscd starts,
 independently of signal-based reader handling. The Dockerfile pins both the
@@ -597,15 +598,15 @@ Compose command for physical-token deployments.
   One USB interface cannot be claimed by two resource managers.
 - **Socket exists but no reader is listed:** confirm `libccid` exists with
   `docker compose -f docker-compose.yml -f docker-compose.usb.yml exec sealforge-pcscd dpkg-query -W libccid`,
-  then reattach the token and restart the sidecar.
-- **Reader is visible but PKCS#11 slot enumeration fails:** verify
-  `PKCS11_MODULE`, use a module build matching the container architecture, and
+  then replug the token and restart the sidecar.
+- **Reader is visible but PKCS#11 slot enumeration fails:** verify the module's
+  in-container path (Admin → Settings → `pkcs11.modules`) and its architecture;
   inspect dependencies with `ldd ./pkcs11/your-module.so` from a compatible
   Linux environment. Do not copy a Windows DLL into the Linux container.
 - **Compose reports an unknown `!reset` tag:** upgrade Docker Compose to 2.24.4
   or newer. Do not replace the tag with `privileged: true`.
-- **Smoke test reports no present token:** reseat/reattach the token and rerun
-  the test. The script deliberately does not use the PIN and never logs in.
+- **Smoke test reports "no present token":** replug the token and rerun the
+  test. The script deliberately does not use the PIN and never logs in.
 
 ### Upstream References
 
@@ -621,8 +622,8 @@ SealForge uses Nginx for TLS termination. The reverse proxy validates, copies, a
 
 | Mode | Env value | Default | Use case |
 |------|-----------|---------|----------|
-| External (production) | `external` | **Yes** | Production certificates from a CA (public, private, or internal AD CS). |
-| Local self-signed | `local-self-signed` | No | Local dev, demo, or lab environments. Generates a self-signed cert automatically. |
+| External (production) | `external` | **Yes** | Production certificates from a CA (public, private, or enterprise AD CS). |
+| Local self-signed | `local-self-signed` | No | Local dev, demo, or lab environments. Generates a self-signed certificate automatically. |
 
 Set via `SEALFORGE_TLS_MODE`:
 
@@ -691,8 +692,8 @@ Nginx injects the following headers to pass **public-only** TLS metadata to the 
 | `X-SealForge-Tls-Mode` | `external` or `local-self-signed` | No |
 | `X-SealForge-Tls-Subject` | Certificate subject DN | No |
 | `X-SealForge-Tls-Issuer` | Certificate issuer DN | No |
-| `X-SealForge-Tls-Not-Before` | Validity start timestamp | No |
-| `X-SealForge-Tls-Not-After` | Validity end timestamp | No |
+| `X-SealForge-Tls-Not-Before` | Validity start | No |
+| `X-SealForge-Tls-Not-After` | Validity end | No |
 | `X-SealForge-Tls-Fingerprint-Sha256` | SHA-256 fingerprint of the DER certificate | No |
 | `X-SealForge-Tls-San-Matches-Public-Url` | `true`/`false` | No |
 | `X-SealForge-Tls-Self-Signed` | `true`/`false` | No |
@@ -712,15 +713,15 @@ The Web container caches TLS certificate metadata from the first trusted proxied
   ```bash
   docker compose restart nginx sealforge-web
   ```
-- Certificate expiry within 30 days also produces a health dashboard warning (non-blocking).
+- Certificate expiry within 30 days also produces a warning in the health panel (non-blocking).
 
 ## Important Notes
 
 - The web container **must not** mount the PIN file, PKCS#11 module, or Jsign.
-- The worker exposes **no public ports**.
+- The worker publishes **no public port**.
 - The reverse proxy is the only public-facing service.
-- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, hard cap `4096m`). Invalid or over-cap values cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB overhead for multipart headers).
-- No vendor PKCS#11 middleware is bundled — deployers mount theirs.
-- Jsign is bundled in the worker image with version pinning.
+- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, upper bound `4096m`). Invalid values or values above the upper bound cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB margin for multipart headers).
+- No vendor PKCS#11 middleware is packaged — the deployment mounts it itself.
+- Jsign is packaged in the worker image with version pinning.
 - Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [Release Signing and Bootstrap Trust](release-signing.md) for the buildx publication boundary.
 - Production consumers must supply the three image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; anonymous registry access and mutable tag-only references are not supported.

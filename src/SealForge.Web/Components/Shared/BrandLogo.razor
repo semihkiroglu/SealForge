@@ -1,9 +1,8 @@
-<span class="@($"sf-brand-logo {Class}".Trim())" role="img" aria-label="SealForge">
-    <img class="sf-brand-logo__light" src="@Assets["brand/logo-on-light.svg"]" width="300" height="64" alt="" />
-    <img class="sf-brand-logo__dark" src="@Assets["brand/logo-on-dark.svg"]" width="300" height="64" alt="" />
+@* Compact seal-head mark plus live wordmark; the root theme attribute selects the artwork. *@
+<span class="sf-brand-logo">
+    <span class="sf-brand-logo__mark" aria-hidden="true">
+        <img class="sf-brand-logo__light" src="@Assets["brand/head-on-light.svg"]" alt="" width="1024" height="1024" />
+        <img class="sf-brand-logo__dark" src="@Assets["brand/head-on-dark.svg"]" alt="" width="1024" height="1024" />
+    </span>
+    <span class="sf-brand-logo__text">SealForge</span>
 </span>
-
-@code {
-    /// <summary>Optional placement class for the committed, font-independent logo.</summary>
-    [Parameter] public string? Class { get; set; }
-}

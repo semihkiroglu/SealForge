@@ -21,6 +21,10 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.OutputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
         builder.Property(e => e.UserId);
+        builder.Property(e => e.CertificateThumbprint).HasMaxLength(40);
+        builder.Property(e => e.CertificateFingerprint).HasMaxLength(64);
+        builder.HasIndex(e => e.ApiClientId);
+        builder.HasIndex(e => e.SigningAssignmentId);
         builder.Property(e => e.LeasedBy).HasMaxLength(255);
         builder.Property(e => e.AttemptCount).HasDefaultValue(0);
         builder.Property(e => e.DownloadedAt);
@@ -100,13 +104,11 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.ToTable("users");
         builder.HasKey(e => e.Id);
         builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
-        builder.Property(e => e.Email).HasMaxLength(255).IsRequired();
         builder.Property(e => e.IsAdmin).HasDefaultValue(false);
         builder.Property(e => e.SecurityStamp)
             .HasColumnName("security_stamp")
             .HasMaxLength(128)
             .IsRequired();
-        builder.HasIndex(e => e.Email).IsUnique();
 
         builder.HasMany(e => e.Identities)
             .WithOne()
@@ -143,6 +145,12 @@ public class ApiClientConfiguration : IEntityTypeConfiguration<ApiClient>
         builder.Property(e => e.KeyHash).HasMaxLength(500).IsRequired();
         builder.Property(e => e.IpAllowlist).HasMaxLength(2000);
         builder.Property(e => e.Scopes).HasMaxLength(500);
+        builder.HasOne(e => e.OwnerUser)
+            .WithMany()
+            .HasForeignKey(e => e.OwnerUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => e.OwnerUserId);
+        builder.HasIndex(e => e.DeletedAt);
     }
 }
 
@@ -150,15 +158,16 @@ public class SigningAssignmentConfiguration : IEntityTypeConfiguration<SigningAs
 {
     public void Configure(EntityTypeBuilder<SigningAssignment> builder)
     {
-        builder.ToTable("signing_assignments");
+        builder.ToTable("signing_permissions", table => table.HasCheckConstraint(
+            "CK_signing_permissions_principal", "(\"UserId\" IS NOT NULL) <> (\"ApiClientId\" IS NOT NULL)"));
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
-        builder.Property(e => e.CertificateThumbprint).HasMaxLength(100);
-
-        builder.HasOne(e => e.ApiClient)
-            .WithMany()
-            .HasForeignKey(e => e.ApiClientId)
-            .OnDelete(DeleteBehavior.SetNull);
+        builder.HasOne(e => e.TokenCertificate).WithMany().HasForeignKey(e => e.TokenCertificateId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(e => e.ApiClient).WithMany().HasForeignKey(e => e.ApiClientId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => new { e.UserId, e.TokenCertificateId }).IsUnique().HasFilter("\"UserId\" IS NOT NULL");
+        builder.HasIndex(e => new { e.ApiClientId, e.TokenCertificateId }).IsUnique().HasFilter("\"ApiClientId\" IS NOT NULL");
     }
 }
 

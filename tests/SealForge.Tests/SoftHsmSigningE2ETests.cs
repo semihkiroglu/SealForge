@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using SealForge.Application.Dtos;
 using SealForge.Domain.Enums;
 using SealForge.Worker.Jsign;
 
@@ -15,6 +17,25 @@ namespace SealForge.Tests;
 /// </summary>
 [CollectionDefinition(nameof(SoftHsmColl), DisableParallelization = true)]
 public class SoftHsmColl { }
+
+/// <summary>
+/// A fact that runs only when the SoftHSM E2E prerequisites (jsign jar, setup.sh,
+/// SoftHSM2/OpenSC/osslsigncode/Java tooling) are actually available. Missing
+/// prerequisites produce an explicit SKIP with the real reason instead of a silent
+/// pass, so the suite never reports green without exercising the signing pipeline.
+/// </summary>
+public sealed class SoftHsmE2EFactAttribute : FactAttribute
+{
+    private static readonly Lazy<string?> PrerequisiteFailure =
+        new(SoftHsmSigningE2ETests.ProbePrerequisiteFailure, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public SoftHsmE2EFactAttribute()
+    {
+        var failure = PrerequisiteFailure.Value;
+        if (failure is not null)
+            Skip = failure;
+    }
+}
 
 /// <summary>
 /// End-to-end SoftHSM signing pipeline tests for ALL artifact types.
@@ -115,6 +136,56 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     // ── Prerequisites check ────────────────────────────────────
 
+    /// <summary>
+    /// Discovery-time probe used by <see cref="SoftHsmE2EFactAttribute"/>: proves the
+    /// real tools exist and that the SoftHSM setup script can enroll a token before any
+    /// E2E test is allowed to report success. A null result means "run the test for real".
+    /// </summary>
+    internal static string? ProbePrerequisiteFailure()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return "Test requires a Unix-like operating system (Linux or macOS).";
+
+        if (string.IsNullOrEmpty(DetectJsignJar()))
+            return "The Jsign jar is not installed (expected /tmp/jsign.jar or /opt/jsign.jar).";
+
+        var setupScript = TryFindSetupScript();
+        if (setupScript is null)
+            return "The SoftHSM setup script (tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh) was not found.";
+
+        foreach (var tool in new[] { "bash", "osslsigncode", "pkcs11-tool", "softhsm2-util", "java", "openssl" })
+        {
+            var (_, _, exitCode) = RunAsync("which", tool).GetAwaiter().GetResult();
+            if (exitCode != 0)
+                return $"The SoftHSM E2E prerequisite '{tool}' is not available on PATH.";
+        }
+
+        var tokenDir = Path.Combine(Path.GetTempPath(), $"softhsm-e2e-probe-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(tokenDir);
+            var (_, stderr, exitCode) = RunAsync("bash", $"\"{setupScript}\" \"{tokenDir}\"").GetAwaiter().GetResult();
+            if (exitCode != 0)
+                return $"The SoftHSM setup script failed with exit code {exitCode}: {stderr.Trim()}";
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"The SoftHSM prerequisite probe failed: {ex.Message}";
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(tokenDir, recursive: true);
+            }
+            catch
+            {
+                // best-effort cleanup of the probe token directory
+            }
+        }
+    }
+
     private bool IsPrerequisitesAvailable()
     {
         return _prerequisitesChecked && _prerequisitesAvailable;
@@ -136,10 +207,16 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     // ── EXE Signing ──────────────────────────────────────────
 
-    [UnixFact]
+    [SoftHsmE2EFact]
     public async Task Sign_Exe_With_SoftHSM_Success()
     {
-        if (!IsPrerequisitesAvailable()) return;
+        if (!IsPrerequisitesAvailable())
+        {
+            Assert.Fail(
+                "SoftHSM prerequisites were reported available during test discovery, but this test instance could not " +
+                "initialize its SoftHSM token. Refusing to report a false PASS: fix the SoftHSM environment " +
+                "(tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh) and rerun.");
+        }
         var exePath = await CreateTestExeAsync("TestExe");
         var (_, stderr, exitCode) = await RunJsignAsync(exePath);
         Assert.True(exitCode == 0, $"Jsign signing failed: {stderr}");
@@ -151,10 +228,16 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     // ── DLL Signing ──────────────────────────────────────────
 
-    [UnixFact]
+    [SoftHsmE2EFact]
     public async Task Sign_Dll_With_SoftHSM_Success()
     {
-        if (!IsPrerequisitesAvailable()) return;
+        if (!IsPrerequisitesAvailable())
+        {
+            Assert.Fail(
+                "SoftHSM prerequisites were reported available during test discovery, but this test instance could not " +
+                "initialize its SoftHSM token. Refusing to report a false PASS: fix the SoftHSM environment " +
+                "(tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh) and rerun.");
+        }
         var exePath = await CreateTestExeAsync("TestDll");
         var dllPath = Path.ChangeExtension(exePath, ".dll");
         if (!File.Exists(dllPath)) dllPath = exePath; // fallback
@@ -168,10 +251,16 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     // ── NUPKG Signing ────────────────────────────────────────
 
-    [UnixFact]
+    [SoftHsmE2EFact]
     public async Task Sign_Nupkg_With_SoftHSM_Success()
     {
-        if (!IsPrerequisitesAvailable()) return;
+        if (!IsPrerequisitesAvailable())
+        {
+            Assert.Fail(
+                "SoftHSM prerequisites were reported available during test discovery, but this test instance could not " +
+                "initialize its SoftHSM token. Refusing to report a false PASS: fix the SoftHSM environment " +
+                "(tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh) and rerun.");
+        }
         var nupkgPath = await CreateTestNupkgAsync();
         var (_, stderr, exitCode) = await RunJsignAsync(nupkgPath);
         Assert.True(exitCode == 0, $"Jsign NUPKG signing failed: {stderr}");
@@ -185,10 +274,16 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     // ── MSI Signing ──────────────────────────────────────────
 
-    [UnixFact]
+    [SoftHsmE2EFact]
     public async Task Sign_Msi_With_SoftHSM_Success()
     {
-        if (!IsPrerequisitesAvailable()) return;
+        if (!IsPrerequisitesAvailable())
+        {
+            Assert.Fail(
+                "SoftHSM prerequisites were reported available during test discovery, but this test instance could not " +
+                "initialize its SoftHSM token. Refusing to report a false PASS: fix the SoftHSM environment " +
+                "(tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh) and rerun.");
+        }
         var msiPath = await CreateTestMsiAsync();
         var (_, stderr, exitCode) = await RunJsignAsync(msiPath);
         Assert.True(exitCode == 0, $"Jsign MSI signing failed: {stderr}");
@@ -199,10 +294,16 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
 
     // ── Pipeline Integration: Sign + Verify ─────────────────
 
-    [UnixFact]
+    [SoftHsmE2EFact]
     public async Task SignAndVerify_Exe_FullPipeline_Success()
     {
-        if (!IsPrerequisitesAvailable()) return;
+        if (!IsPrerequisitesAvailable())
+        {
+            Assert.Fail(
+                "SoftHSM prerequisites were reported available during test discovery, but this test instance could not " +
+                "initialize its SoftHSM token. Refusing to report a false PASS: fix the SoftHSM environment " +
+                "(tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh) and rerun.");
+        }
         var exePath = await CreateTestExeAsync("FullPipeline");
         var (_, signStderr, signExit) = await RunJsignAsync(exePath);
         Assert.True(signExit == 0, $"Sign failed: {signStderr}");
@@ -216,28 +317,139 @@ public class SoftHsmSigningE2ETests : IAsyncLifetime
     private async Task<(string stdout, string stderr, int exitCode)> RunJsignAsync(string filePath)
     {
         // Use the worker's command builder so this E2E path exercises the same
-        // SunPKCS11 configuration-file and certificate-label alias handling
-        // as production signing.
+        // SunPKCS11 configuration-file and certificate-label alias handling as
+        // production signing: the configuration is generated from the
+        // authorized target the provider validated on the token.
+        var target = await ReadSigningTargetAsync();
         var options = new JsignOptions
         {
             ExecutablePath = "java",
             Pkcs11ModulePath = "/usr/lib/softhsm/libsofthsm2.so",
             Pkcs11Slot = _pkcs11Slot,
-            Pkcs11ConfigPath = _pkcs11Config,
-            CertificateLabel = "sealforge-test-cert",
-            CertificateThumbprint = "soft-hsm-test-thumbprint",
             PinSecretFilePath = _pinFile
         };
-        var process = new JsignCommandBuilder()
-            .BuildSignProcess(filePath, ArtifactType.Exe, options);
-        var args = $"-jar \"{_jsignJarPath}\" {process.Arguments}";
+        var configPath = Pkcs11JsignConfigurationResolver.CreateTemporaryConfigurationFile(target);
+        try
+        {
+            options.Pkcs11ConfigPath = configPath;
+            var process = new JsignCommandBuilder()
+                .BuildSignProcess(filePath, ArtifactType.Exe, target, target.CertificateLabel, options);
+            var args = $"-jar \"{_jsignJarPath}\" {string.Join(' ', process.ArgumentList.Select(QuoteArgument))}";
 
-        // Pass SOFTHSM2_CONF explicitly so Jsign/PKCS#11 picks up the
-        // correct token configuration even when other fixtures run in parallel.
-        var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _softhsmConf };
-        return await RunAsync("java", args, env: env);
+            // Pass SOFTHSM2_CONF explicitly so Jsign/PKCS#11 picks up the
+            // correct token configuration even when other fixtures run in parallel.
+            var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _softhsmConf };
+            return await RunAsync("java", args, env: env);
+        }
+        finally
+        {
+            try { File.Delete(configPath); } catch { /* best effort */ }
+        }
     }
 
+    private static string QuoteArgument(string argument) => $"\"{argument}\"";
+
+    /// <summary>
+    /// Reads the enrolled certificate from the SoftHSM test token so the target
+    /// carries the certificate's real DER hashes, CKA_ID and token identity.
+    /// </summary>
+    private async Task<SigningTarget> ReadSigningTargetAsync()
+    {
+        // setup.sh always imports the certificate under this CKA_ID and PIN.
+        const string certificateId = "A1B2";
+        var tokenPin = (await File.ReadAllTextAsync(_pinFile)).Trim();
+        var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _softhsmConf };
+
+        var certificatePath = Path.Combine(_tempDir, "e2e-certificate.der");
+        var (readOut, readErr, readExit) = await RunAsync(
+            "pkcs11-tool",
+            $"--module /usr/lib/softhsm/libsofthsm2.so --login --pin {tokenPin} "
+                + $"--read-object --type cert --id {certificateId} --output-file \"{certificatePath}\"",
+            env: env);
+        Assert.True(readExit == 0, $"Reading the SoftHSM certificate failed: {readOut}{readErr}");
+
+        var (slotsOut, slotsErr, slotsExit) = await RunAsync(
+            "pkcs11-tool",
+            "--module /usr/lib/softhsm/libsofthsm2.so --list-slots",
+            env: env);
+        Assert.True(slotsExit == 0, $"Listing SoftHSM slots failed: {slotsOut}{slotsErr}");
+
+        var der = await File.ReadAllBytesAsync(certificatePath);
+        var (slotId, serial, manufacturer) = ParseTokenIdentity(slotsOut);
+        return new SigningTarget(
+            RegisteredTokenId: Guid.NewGuid(),
+            TokenCertificateId: Guid.NewGuid(),
+            ModulePath: "/usr/lib/softhsm/libsofthsm2.so",
+            SlotId: slotId,
+            TokenSerial: serial,
+            TokenManufacturer: manufacturer,
+            CertificateThumbprint: Convert.ToHexString(SHA1.HashData(der)),
+            CertificateFingerprint: Convert.ToHexString(SHA256.HashData(der)),
+            CertificateLabel: "sealforge-test-cert",
+            KeyId: certificateId);
+    }
+
+    private static (ulong SlotId, string Serial, string Manufacturer) ParseTokenIdentity(string listSlotsOutput)
+    {
+        ulong slotId = 0;
+        string? serial = null;
+        string? manufacturer = null;
+        string? label = null;
+
+        foreach (var rawLine in listSlotsOutput.Split('\n'))
+        {
+            var line = rawLine.TrimEnd();
+            if (line.StartsWith("Slot ", StringComparison.Ordinal))
+            {
+                if (string.Equals(label, "SealForgeTest", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(serial))
+                    return (slotId, serial!, manufacturer ?? "SoftHSM project");
+
+                var hexStart = line.IndexOf("(0x", StringComparison.Ordinal);
+                var hexEnd = line.IndexOf(')', hexStart + 1);
+                Assert.True(
+                    hexStart > 0 && hexEnd > hexStart,
+                    $"Unparseable pkcs11-tool slot line: {line}");
+                slotId = ulong.Parse(
+                    line[(hexStart + 3)..hexEnd],
+                    System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture);
+                serial = null;
+                manufacturer = null;
+                label = null;
+                continue;
+            }
+
+            var separator = line.IndexOf(':');
+            if (separator < 0)
+                continue;
+
+            var key = line[..separator].Trim();
+            var value = line[(separator + 1)..].Trim();
+            switch (key)
+            {
+                case "token label":
+                    label = value;
+                    break;
+                case "token manufacturer":
+                    manufacturer = value;
+                    break;
+                case "serial num":
+                    serial = value;
+                    break;
+            }
+        }
+
+        if (string.Equals(label, "SealForgeTest", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(serial))
+            return (slotId, serial!, manufacturer ?? "SoftHSM project");
+
+        throw new InvalidOperationException("The SoftHSM test token was not found in the pkcs11-tool slot list.");
+    }
+
+
+    /// <summary>
+    /// Reads the enrolled certificate from the SoftHSM test token so the target
+    /// carries the certificate's real DER hashes and CKA_ID.
+    /// </summary>
     private async Task<(bool hasSignature, string output)> VerifyWithOsslsigncodeAsync(string filePath)
     {
         var (stdout, _, _) = await RunAsync("osslsigncode", $"verify \"{filePath}\"");

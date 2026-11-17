@@ -1,0 +1,35 @@
+namespace SealForge.Domain.Entities;
+
+/// <summary>An enrolled physical token. Retirement never transfers its permissions.</summary>
+public sealed class RegisteredToken
+{
+    public Guid Id { get; private set; }
+    public ulong SlotId { get; private set; }
+    public string ModulePath { get; private set; } = null!;
+    public string Label { get; private set; } = null!;
+    public string Serial { get; private set; } = null!;
+    public string Manufacturer { get; private set; } = null!;
+    public bool Enabled { get; private set; } = true;
+    public DateTimeOffset CreatedAt { get; private set; }
+    public List<TokenCertificate> Certificates { get; private set; } = [];
+
+    private RegisteredToken() { }
+
+    public RegisteredToken(ulong slotId, string modulePath, string label, string serial, string manufacturer)
+    {
+        if (string.IsNullOrWhiteSpace(modulePath) || !Path.IsPathFullyQualified(modulePath) ||
+            !modulePath.EndsWith(".so", StringComparison.Ordinal) || modulePath.Any(c => char.IsControl(c) || c is '"' or '\''))
+            throw new ArgumentException("An absolute Linux PKCS#11 module path is required.", nameof(modulePath));
+        if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(manufacturer))
+            throw new ArgumentException("A token serial and manufacturer are required for stable identity.");
+        Id = Guid.NewGuid();
+        SlotId = slotId;
+        ModulePath = modulePath;
+        Label = label.Trim();
+        Serial = serial.Trim();
+        Manufacturer = manufacturer.Trim();
+        CreatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void Retire() => Enabled = false;
+}

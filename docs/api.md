@@ -2,7 +2,8 @@
 
 ## Overview
 
-SealForge exposes a REST API for submitting signing jobs, checking job status, downloading signed artifacts, and administering the system.
+SealForge exposes a REST API for submitting signing jobs, checking job status,
+downloading signed artifacts, and administering the system.
 
 **Base URL**: `https://your-sealforge-host/api/v1`
 **Swagger UI**: Available at `/swagger` when running in development mode.
@@ -11,26 +12,34 @@ SealForge exposes a REST API for submitting signing jobs, checking job status, d
 
 ### API Key (Bearer Token)
 
-All `/api/v1/*` requests require an API key sent via the `Authorization` header using the Bearer scheme:
+All `/api/v1/*` requests require an API key sent in the `Authorization` header
+using the Bearer scheme:
 
 ```http
 Authorization: Bearer ***
 ```
 
-API keys are managed through the Admin UI and authenticated via their hashed value. There is no `X-Api-Key` header support, fallback, or legacy compatibility path. Requests without a valid Bearer token receive a `401 Unauthorized` response.
+API keys are managed through the Admin UI and validated by their hashed value.
+There is **no** `X-Api-Key` header support, fallback, or legacy compatibility
+path. Requests without a valid Bearer token receive `401 Unauthorized`.
 
-**Important**: The API key is not the same as a user password. API keys are long-lived credentials intended for automated CI/CD clients. User passwords are used only for interactive Admin UI login, which also requires TOTP MFA.
+**Important**: The API key is not a user password. API keys are long-lived
+credentials intended for automated CI/CD clients. User passwords are used only
+for interactive Admin UI login, which also requires TOTP MFA.
 
 ### Interactive Session (Cookie)
 
-Admin endpoints use cookie-based authentication established through the Blazor Admin UI login flow. These endpoints require an active interactive session with MFA and the `Admin` role.
+Admin endpoints use cookie-based authentication established through the Blazor
+Admin UI login flow. These endpoints require an active interactive session with
+MFA and the `Admin` role.
 
 ## API Flow
 
 ```
-POST /api/v1/signing-jobs          → Submit artifact for signing
-GET  /api/v1/signing-jobs/{jobId}  → Check job status
-GET  /api/v1/signing-jobs/{jobId}/download → Download signed artifact
+GET  /api/v1/signing-permissions    → List your own available permissions
+POST /api/v1/signing-jobs           → Submit the artifact for signing
+GET  /api/v1/signing-jobs/{jobId}   → Check the job status
+GET  /api/v1/signing-jobs/{jobId}/download → Download the signed artifact
 ```
 
 There is **no synchronous endpoint**. Clients must poll status after submission.
@@ -40,7 +49,8 @@ There is **no synchronous endpoint**. Clients must poll status after submission.
 | Status | Description |
 |--------|-------------|
 | `Created` | Job received, not yet queued |
-| `Queued` | Job added to processing queue |
+| `Queued` | Job added to the processing queue |
+| `AwaitingAdminApproval` | Worker is holding the job: the PIN is not available (re-entry/setup required), or token access failed and the PIN was reset. Admin intervention is required |
 | `Processing` | Worker has claimed the job |
 | `ReadyForDownload` | Signing, timestamping, and verification succeeded |
 | `Failed` | Signing, timestamping, or verification failed |
@@ -48,11 +58,61 @@ There is **no synchronous endpoint**. Clients must poll status after submission.
 | `Expired` | Output TTL expired before download |
 | `BlockedByTokenState` | Token soft-locked; admin review required |
 
+## List Signing Permissions
+
+`GET /api/v1/signing-permissions` lists the API client's **own** available
+permissions. Only active permissions that pass authorization are returned;
+another principal's permissions are never returned. This endpoint requires the
+`submit` scope.
+
+```http
+GET /api/v1/signing-permissions
+Authorization: Bearer ***
+```
+
+**curl**:
+
+```bash
+curl -s https://sealforge.example.com/api/v1/signing-permissions \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq .
+```
+
+**Response** `200 OK`:
+
+```json
+[
+  {
+    "assignmentId": "b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e",
+    "name": "release-signing",
+    "certificateLabel": "Example EV Code Signing Token",
+    "certificateThumbprint": "0123456789ABCDEF0123456789ABCDEF01234567"
+  }
+]
+```
+
+`assignmentId` is the permission ID that must be explicitly selected alongside
+`artifact` when submitting a signing job. If no suitable permission exists, an
+empty array (`[]`) is returned.
+
 ## Submit Signing Job
 
 Submit an artifact for signing via multipart form.
 
-**Important**: `artifactType` is not a client-supplied field. The server detects and validates the artifact type from the file extension and content structure. Supported types are `.exe`, `.dll`, `.msi`, and `.nupkg`. Unsupported extensions return `415 Unsupported Artifact Type`. Extension/content mismatches (e.g., `.msi` containing PE executable content) return `400 Invalid Artifact`.
+**Important**: `artifactType` is **not** a client-supplied field. The server
+detects and validates the artifact type from the file extension and content
+structure. Supported types are `.exe`, `.dll`, `.msi`, and `.nupkg`.
+Unsupported extensions return `415 Unsupported Artifact Type`. Extension/content
+mismatches (e.g. a `.msi` containing PE content) return `400 Invalid Artifact`.
+
+**Important**: `assignmentId` is mandatory; it must be sent exactly once and
+must be a canonical UUID. This value is the permission ID shown on the Signing
+Permissions screen or in the `GET /api/v1/signing-permissions` response. A
+missing, empty, multiple, or unparseable value returns `400 Bad Request` with
+`{"error":"An explicit assignmentId is required."}`. If the permission is not
+authorized (inactive, expired, revoked, unsuitable certificate, etc.), the
+request is rejected with `403 Forbidden`. The permission is re-validated when
+the upload completes; if it has changed in the meantime (revision difference),
+the request also returns `403 Forbidden`.
 
 ```http
 POST /api/v1/signing-jobs
@@ -64,6 +124,11 @@ Content-Type: application/octet-stream
 
 [binary data]
 --boundary
+Content-Disposition: form-data; name="assignmentId"
+Content-Type: text/plain
+
+b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e
+--boundary
 Content-Disposition: form-data; name="clientCorrelationId"
 Content-Type: text/plain
 
@@ -72,20 +137,24 @@ build-123
 ```
 
 **curl**:
+
 ```bash
 curl -X POST https://sealforge.example.com/api/v1/signing-jobs \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
   -F "artifact=@my-app.exe" \
+  -F "assignmentId=b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e" \
   -F "clientCorrelationId=build-123"
 ```
 
 **PowerShell**:
+
 ```powershell
 $headers = @{
     Authorization = "Bearer $env:SEALFORGE_API_KEY"
 }
 $form = @{
     artifact = Get-Item -Path ".\my-app.exe"
+    assignmentId = "b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e"
     clientCorrelationId = "build-123"
 }
 Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
@@ -95,16 +164,18 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 ```
 
 **Response** `201 Created`:
+
 ```json
 {
-  "jobId": "a1b2c3d4e5f6...",
+  "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "status": "Created",
   "fileName": "my-app.exe",
   "artifactType": "Exe",
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": null,
-  "failureReason": null
+  "failureReason": null,
+  "errorCode": null
 }
 ```
 
@@ -114,15 +185,24 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 GET /api/v1/signing-jobs/{jobId}
 ```
 
-The `jobId` is a GUID (e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`).
+`jobId` is a GUID (e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`). This endpoint
+requires the `status` scope.
+
+**Ownership:** Only the API client that submitted the job can query its status.
+For another API client's job (and for a job ID that does not exist at all), the
+response is `404 Not Found`; the job's existence is not leaked. For API client
+jobs, ownership matches on `ApiClientId`, and interactive user jobs (those with
+`UserId` set) cannot be queried through the API.
 
 **curl**:
+
 ```bash
 curl -s https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
   -H "Authorization: Bearer ${SEALFORGE_API_KEY}" | jq .
 ```
 
 **PowerShell**:
+
 ```powershell
 $headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
 Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890" `
@@ -130,6 +210,7 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 ```
 
 **Response** `200 OK`:
+
 ```json
 {
   "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
@@ -139,11 +220,13 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": null,
-  "failureReason": null
+  "failureReason": null,
+  "errorCode": null
 }
 ```
 
-**Response** when `ReadyForDownload`:
+**`ReadyForDownload` response**:
+
 ```json
 {
   "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
@@ -153,11 +236,13 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": "2026-06-15T10:30:45Z",
-  "failureReason": null
+  "failureReason": null,
+  "errorCode": null
 }
 ```
 
-**Response** when `Failed`:
+**`Failed` response**:
+
 ```json
 {
   "jobId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
@@ -167,11 +252,18 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
   "clientCorrelationId": "build-123",
   "createdAt": "2026-06-15T10:30:00Z",
   "completedAt": "2026-06-15T10:30:10Z",
-  "failureReason": "Verification failed: signature does not match"
+  "failureReason": "Verification failed: signature does not match",
+  "errorCode": "VERIFY_FAILED"
 }
 ```
 
+`failureReason` is a short message; `errorCode` is a stable, machine-readable
+classification (e.g. `SIGNING_PERMISSION_DENIED`, `SIGNING_TARGET_MISMATCH`,
+`SIGNING_CONFIGURATION_INVALID`). Detailed error text (`FailureDetail`) is
+visible only on the admin side and is not included in the public response.
+
 **Response** `404 Not Found`:
+
 ```json
 {
   "error": "Signing job not found."
@@ -180,13 +272,20 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
 
 ## Download Signed Artifact
 
-Only available when status is `ReadyForDownload`. Other statuses return `403 Forbidden` (empty body).
+Available only while the status is `ReadyForDownload`. Other statuses return
+`403 Forbidden` (empty body). This endpoint requires the `download` scope.
 
 ```http
 GET /api/v1/signing-jobs/{jobId}/download
 ```
 
+**Ownership:** Same as for status queries; another API client's job or a
+non-existent job returns `404 Not Found`. Statuses other than
+`ReadyForDownload` return `403 Forbidden` (even when it is the submitting API
+client's own job).
+
 **curl**:
+
 ```bash
 curl -o my-app-signed.exe \
   https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
@@ -194,6 +293,7 @@ curl -o my-app-signed.exe \
 ```
 
 **PowerShell**:
+
 ```powershell
 $headers = @{ Authorization = "Bearer $env:SEALFORGE_API_KEY" }
 Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download" `
@@ -201,22 +301,30 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs/a1b2c3
   -OutFile "my-app-signed.exe"
 ```
 
-**Response** `200 OK` with `application/octet-stream` binary content.
+**Response** `200 OK`, `application/octet-stream` binary content.
 
-**Response** `403 Forbidden` when status is not `ReadyForDownload` — returns an empty body (ASP.NET Core default Forbid result).
+**Response** `403 Forbidden` — when the status is not `ReadyForDownload`;
+returns an empty body (ASP.NET Core default Forbid result).
 
-**Response** `404 Not Found` when the job does not exist or the output artifact is not available.
+**Response** `404 Not Found` — when the job does not exist or the output
+artifact is not ready (`{"error":"Artifact not available."}`).
 
 ## Health Endpoint
 
-The health check endpoint returns the latest snapshot from a **background health collection service** that runs every 30 seconds. It does **not** run a live health check per request; snapshot staleness is at most ~30 seconds.
+The health check endpoint returns the latest snapshot from a **background health
+collection service that runs every 30 seconds**. It does **not** run a live
+health check per request; snapshot staleness is at most ~30 seconds.
 
-The endpoint operates in two modes depending on authentication. It does **not** return `401 Unauthorized` or `403 Forbidden` — unauthenticated callers always receive a valid response.
+The endpoint operates in two modes depending on authentication. It does **not**
+return `401 Unauthorized` or `403 Forbidden` — unauthenticated callers always
+receive a valid response.
 
 ### Purpose
 
-- **Docker / orchestrator liveness probes** — call without authentication for a minimal status check that includes `checkedAt`.
-- **Operational dashboards** — call with an API key that has the `health:read` scope to get a full component-level breakdown with `checkedAt`.
+- **Docker / orchestrator liveness probes** — call without authentication; you
+  receive a minimal status check that includes `checkedAt`.
+- **Operational dashboards** — call with an API key that has the `health:read`
+  scope; you receive a full component-level breakdown with `checkedAt`.
 
 ### Request
 
@@ -226,30 +334,41 @@ GET /health
 
 ### Mode 1 — Anonymous / Unauthenticated (Minimal)
 
-No authentication required. Returns `status` and `checkedAt` (ISO 8601 UTC timestamp of when the background service collected this data). Cookie-based interactive sessions (logged-in admin browser) also receive the minimal response — the endpoint only inspects the `Authorization: *** header.
+No authentication required. Returns `status` and `checkedAt` (the ISO 8601 UTC
+timestamp of when the background service collected this data). Cookie-based
+interactive sessions (a logged-in admin browser) also receive the minimal
+response — the endpoint only inspects the `Authorization` header.
 
 **curl**:
+
 ```bash
 curl https://sealforge.example.com/health
 ```
 
 **Response** `200 OK`:
+
 ```json
 {"status":"Healthy","checkedAt":"2026-06-15T10:30:00.0000000+00:00"}
 ```
 
-Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`. The `checkedAt` value is the UTC timestamp of the most recent background health collection (at most ~30 seconds old).
+Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`. The
+`checkedAt` value is the UTC timestamp of the most recent background health
+collection (at most ~30 seconds old).
 
 ### Mode 2 — Authenticated (Detailed)
 
-When the request includes a valid `Authorization: Bearer *** header and the key holds the `health:read` scope, the endpoint returns a full component breakdown with `checkedAt`.
+If the request contains a valid `Authorization: Bearer ***` header and the key
+has the `health:read` scope, the endpoint returns a full component breakdown
+with `checkedAt`.
 
 **curl**:
+
 ```bash
-curl -H "Authorization: Bearer ${SEAL...KEY}" https://sealforge.example.com/health
+curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
 ```
 
 **Response** `200 OK`:
+
 ```json
 {
   "status": "Healthy",
@@ -317,12 +436,12 @@ curl -H "Authorization: Bearer ${SEAL...KEY}" https://sealforge.example.com/heal
         "pinConfigured": true,
         "toolsReady": true,
         "timestampReachable": true,
-        "timestampUrl": "http://timestamp.digicert.com",
+        "timestampUrl": "https://tsa.example.com",
+        "pkcs11Module": { "state": "Loaded", "failureCode": "", "reason": "" },
+        "token": { "state": "TokenPresent", "label": "Example EV Code Signing Token", "serialNumber": "0123456789ABCDEF", "reason": "" },
+        "signingReadiness": { "state": "Ready", "reasonCode": "", "reason": "" },
+        "checkedAtUtc": "2026-06-15T10:29:59.0000000+00:00",
         "lockedInstanceCount": 0,
-        "signingCertificateValid": "true",
-        "signingCertificateNotAfter": "2027-03-15T12:00:00Z",
-        "signingCertificateDaysRemaining": "225",
-        "signingCertificateThumbprintMatch": "true",
         "jsignAvailable": true,
         "verificationAvailable": true
       }
@@ -345,89 +464,110 @@ curl -H "Authorization: Bearer ${SEAL...KEY}" https://sealforge.example.com/heal
 
 #### Fields (detailed response — Mode 2 only)
 
-All fields in the table below are returned **only** in authenticated (Mode 2) responses. The anonymous (Mode 1) response contains only `status` and `checkedAt`.
+All fields in the table below are returned **only** in authenticated (Mode 2)
+responses. The anonymous (Mode 1) response contains only `status` and
+`checkedAt`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `status` | string | Aggregate health: `Healthy`, `Degraded`, or `Unhealthy` |
+| `status` | string | Aggregate status: `Healthy`, `Degraded`, or `Unhealthy` |
 | `duration` | number | Total check duration in milliseconds |
 | `components` | array | Per-component health entries |
 | `components[].name` | string | Component key (`disk-space`, `postgres`, `tls_certificate`, `token-health`, `worker`) |
-| `components[].status` | string | Component health: `Healthy`, `Degraded`, or `Unhealthy` |
+| `components[].status` | string | Component status: `Healthy`, `Degraded`, or `Unhealthy` |
 | `components[].duration` | number | Component check duration in milliseconds |
 | `components[].description` | string | Human-readable component health description |
-| `components[].data` | object | Per-component data dictionary — content varies by component and configuration |
-| `components[].data.volumes` | object | **disk-space** only — map of volume name to volume info (path, totalBytes, availableBytes, usedPercentage) |
-| `components[].data.thresholdPercentage` | number | **disk-space** only — usage percentage that triggers Degraded status |
-| `components[].data.provider` | string | **postgres** only — connection provider (`"Npgsql"`) |
-| `components[].data.pgdataVolume` | object | **postgres** only — present only when `HealthChecks__PgDataPath` is configured. Fields: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. When not configured, the postgres `data` object contains only `provider`. |
-| `components[].data.observed` | bool | **tls_certificate** only — whether TLS certificate metadata has been observed via a trusted proxy request |
-| `components[].data.fingerprintChanged` | bool | **tls_certificate** only — true if the TLS certificate fingerprint has changed |
-| `components[].data.expiryWarning` | bool | **tls_certificate** only — true if the certificate will expire within 30 days |
-| `components[].data.notAfter` | string | **tls_certificate** only — certificate expiry date (ISO 8601) |
-| `components[].data.mode` | string | **tls_certificate** only — TLS operation mode |
-| `components[].data.tokenStatus` | string | **token-health** only — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
-| `components[].data.moduleConfigured` | bool | **token-health** only — whether the PKCS#11 module path is configured |
-| `components[].data.moduleAvailable` | bool | **token-health** only — whether the PKCS#11 module is accessible on disk |
-| `components[].data.configurationComplete` | bool | **token-health** only — whether all required token configuration is present |
-| `components[].data.tokenDetected` | bool | **token-health** only — whether a hardware token was detected |
-| `components[].data.tokenLabel` | string | **token-health** only — human-readable token label |
-| `components[].data.tokenSerialNumber` | string | **token-health** only — token serial number |
-| `components[].data.pinConfigured` | bool | **token-health** only — whether the token PIN has been configured |
-| `components[].data.toolsReady` | bool | **token-health** only — whether signing and verification tools are available |
-| `components[].data.timestampReachable` | bool | **token-health** only — whether the timestamp authority is reachable |
-| `components[].data.timestampUrl` | string | **token-health** only — configured timestamp authority URL |
-| `components[].data.lockedInstanceCount` | number | **token-health** only — number of locked key access instances |
-| `components[].data.signingCertificateValid` | string | **token-health** only — whether the signing certificate is valid (`"true"` or `"false"`) |
-| `components[].data.signingCertificateNotAfter` | string | **token-health** only — signing certificate expiry date |
-| `components[].data.signingCertificateDaysRemaining` | string | **token-health** only — days until certificate expires |
-| `components[].data.signingCertificateThumbprintMatch` | string | **token-health** only — whether the certificate thumbprint matches the configured value |
-| `components[].data.jsignAvailable` | bool | **token-health** only — whether the Jsign tool is available |
-| `components[].data.verificationAvailable` | bool | **token-health** only — whether the verification tool is available |
-| `components[].data.activeLeases` | number | **worker** only — number of actively leased signing jobs |
-| `components[].data.staleLeases` | number | **worker** only — number of expired leases (indicates unresponsive worker) |
-| `components[].data.lastHeartbeat` | string | **worker** only — timestamp of most recent worker lease (ISO 8601, empty string when no lease exists) |
+| `components[].data` | object | Data dictionary that varies by component and configuration |
+| `components[].data.volumes` | object | **disk-space** — map of volume name → volume info (path, totalBytes, availableBytes, usedPercentage) |
+| `components[].data.thresholdPercentage` | number | **disk-space** — usage percentage that triggers Degraded status |
+| `components[].data.provider` | string | **postgres** — connection provider (`"Npgsql"`) |
+| `components[].data.pgdataVolume` | object | **postgres** — present only when `HealthChecks__PgDataPath` is configured. Fields: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. When not configured, the postgres `data` object contains only `provider` |
+| `components[].data.observed` | bool | **tls_certificate** — whether TLS metadata has been observed via a trusted proxy request |
+| `components[].data.fingerprintChanged` | bool | **tls_certificate** — true if the TLS certificate fingerprint has changed |
+| `components[].data.expiryWarning` | bool | **tls_certificate** — true if the certificate will expire within 30 days |
+| `components[].data.notAfter` | string | **tls_certificate** — certificate expiry date (ISO 8601) |
+| `components[].data.mode` | string | **tls_certificate** — TLS operation mode |
+| `components[].data.tokenStatus` | string | **token-health** — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
+| `components[].data.moduleConfigured` | bool | **token-health** — whether the PKCS#11 module path is configured |
+| `components[].data.moduleAvailable` | bool | **token-health** — whether the PKCS#11 module is accessible on disk |
+| `components[].data.configurationComplete` | bool | **token-health** — whether all required token configuration is present |
+| `components[].data.tokenDetected` | bool | **token-health** — whether the hardware token has been detected |
+| `components[].data.tokenLabel` | string | **token-health** — human-readable token label |
+| `components[].data.tokenSerialNumber` | string | **token-health** — token serial number |
+| `components[].data.pinConfigured` | bool | **token-health** — whether the token PIN has been configured |
+| `components[].data.toolsReady` | bool | **token-health** — whether the signing and verification tools are ready |
+| `components[].data.timestampReachable` | bool | **token-health** — whether the timestamp authority is reachable |
+| `components[].data.timestampUrl` | string | **token-health** — configured timestamp authority URL |
+| `components[].data.pkcs11ModulePath` | string | **token-health** — PKCS#11 module path of the enrolled token (may be empty) |
+| `components[].data.checkedAtUtc` | string | **token-health** — ISO 8601 UTC timestamp of when the Worker collected the token status; the top-level `checkedAt` is the Web health snapshot time |
+| `components[].data.lockedInstanceCount` | number | **token-health** — number of locked key access instances |
+| `components[].data.jsignAvailable` | bool | **token-health** — whether the Jsign tool is available |
+| `components[].data.verificationAvailable` | bool | **token-health** — whether the verification tool is available |
+| `components[].data.activeLeases` | number | **worker** — number of signing jobs with an active lease |
+| `components[].data.staleLeases` | number | **worker** — number of expired leases (indicates an unresponsive worker) |
+| `components[].data.lastHeartbeat` | string | **worker** — most recent worker lease time (ISO 8601; empty string when there is no lease) |
 | `checkedAt` | string | ISO 8601 UTC timestamp of when the background service collected this snapshot (at most ~30 seconds old) |
+
+Some components provide additional data, and this dictionary varies by
+component/configuration (e.g. `pkcs11Module`, `loadedLibraries`,
+`pcscDiagnostic`, `token`, `signingReadiness`, `lockedInstances`).
 
 ### HTTP Status Semantics
 
-The HTTP status code is set by ASP.NET Core's default health-check middleware **before** the custom ResponseWriter runs:
+The HTTP status code is set by ASP.NET Core's default health-check middleware
+**before** the custom ResponseWriter runs:
 
-- `200 OK` — aggregate status is `Healthy` or `Degraded`
-- `503 Service Unavailable` — aggregate status is `Unhealthy`
+- `200 OK` — aggregate status `Healthy` or `Degraded`
+- `503 Service Unavailable` — aggregate status `Unhealthy`
 
-A `Degraded` component does not change the HTTP status — the endpoint still returns `200`.
+A `Degraded` component does not change the HTTP status — the endpoint still
+returns `200`.
 
 ### Background Collection
 
-Health data is collected every **30 seconds** by a background service (`HealthSnapshotService`) and cached in memory. All requests to `/health` and the Admin Health page read from this cache. A manual **Refresh** on the Admin Health page forces an immediate re-check and cache update.
+Health data is collected every **30 seconds** by a background service
+(`HealthSnapshotService`) and cached in memory. All requests to `/health` and
+the Admin Health page read from this cache. A manual **Refresh** on the Admin
+Health page forces an immediate re-check and cache update.
 
 ### Error Responses
 
-Rate-limited API keys receive `429 Too Many Requests` with `{"error":"Rate limit exceeded"}`. No other error responses are returned — the endpoint never produces `401` or `403`.
+Rate-limited API keys receive `429 Too Many Requests` with
+`{"error":"Rate limit exceeded"}`. No other error responses are returned — the
+endpoint never produces `401` or `403`.
 
 The response also includes `Cache-Control: no-store`.
 
-### DB-Down Behavior
+### Behavior When the Database Is Down
 
-When the PostgreSQL database is unreachable, the aggregate health status is `Unhealthy` and the endpoint returns HTTP `503 Service Unavailable`. The `/health` endpoint itself remains available — it is exempt from the `DatabaseUnavailableMiddleware` redirect that applies to interactive UI paths.
+If PostgreSQL is unreachable, the aggregate health status becomes `Unhealthy`
+and the endpoint returns HTTP `503 Service Unavailable`. The `/health` endpoint
+itself remains available — it is exempt from the `DatabaseUnavailableMiddleware`
+redirect applied to interactive UI paths.
 
-API clients calling `/api/*` endpoints are **not** redirected to `/database-unavailable`. When the database is down, API endpoints return their own structured error responses (e.g., the restore endpoint returns `503 Service Unavailable` with `{"error":"..."}`).
+API clients calling `/api/*` endpoints are **not** redirected to
+`/database-unavailable`. When the database is down, API endpoints return their
+own configured error responses (e.g. the restore endpoint
+returns `503 Service Unavailable` with `{"error":"..."}`).
 
-The health endpoint's background snapshot service may briefly return stale data until the next collection cycle (up to 30 seconds) when the database becomes unreachable or recovers. After recovery, the snapshot updates automatically.
+When the database becomes unreachable or recovers, the health endpoint's
+background snapshot service may return stale data until the next collection
+cycle (at most 30 seconds). After recovery, the snapshot updates automatically.
 
 ## Admin Endpoints
 
-Admin endpoints require an interactive session with MFA and the `Admin` role. They are not part of the `/api/v1` group and do not use API key authentication.
+Admin endpoints require an interactive session with MFA and the `Admin` role.
+They are not part of the `/api/v1` group and do not use API key authentication.
 
 The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 
 | Page | Route | Purpose |
 |------|-------|---------|
-| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save (tokens appear automatically while the wizard is open; no manual Detect step); encrypted PIN entry, runtime_config token selection, `token.pin_persist` toggle, and key re-enable after soft-lock |
-| Admin Settings | `/admin/settings` | Runtime configuration: Retention & Session Security thresholds with recommended defaults |
+| Admin Tokens | `/admin/tokens` | Token inventory + Add Token wizard: Scan & Select → PIN → Verify & Save (tokens appear automatically while the wizard is open; no manual Detect step); browser-encrypted PIN entry, `token.pin_persist` setting, MFA-protected key re-enable after soft-lock, and a complete certificate inventory (no default certificate is selected) |
+| Admin Settings | `/admin/settings` | PostgreSQL-backed runtime configuration: retention/session thresholds with recommended defaults, RFC 3161 timestamp URL (`signing.timestamp_url`), and additional PKCS#11 modules (`pkcs11.modules`) |
+| Signing Permissions | `/admin/signing-permissions` | Grant an enrolled certificate to a user or API client (selected from a dropdown; fresh-MFA admin) |
 | Health | `/admin/health` | Health snapshot + security warnings (25s background refresh) |
-| Users / API Clients / Jobs / Audit / LDAP Realms / Signing Assignments / Backup / Rate Limits | `/admin/*` | Standard administration pages |
+| Users / Clients / Jobs / Audit / LDAP Realms / Backup / Rate Limits | `/admin/*` | Standard administration pages. Clients (`/admin/clients`) shows each machine credential's accountable owner, scopes, expiry, IP allowlist, signing permissions and soft-delete lifecycle; User Details has a Clients & Permissions tab for owned clients and direct permissions. |
 
 ### Audit Log Export
 
@@ -444,7 +584,7 @@ Query parameters:
 | `format` | No | Output format: `json` (default) or `csv` |
 | `eventType` | No | Filter by event type |
 | `outcome` | No | Filter by outcome |
-| `limit` | No | Max records to return (capped by server) |
+| `limit` | No | Maximum records to return (capped by the server) |
 | `offset` | No | Record offset for pagination |
 
 ### PostgreSQL Backup Download
@@ -453,9 +593,11 @@ Query parameters:
 GET /admin/backup/download
 ```
 
-Creates a temporary PostgreSQL custom-format dump and streams it directly to the admin browser. Returns `200 OK` with `application/octet-stream` content.
+Creates a temporary PostgreSQL custom-format dump and streams it directly to
+the admin browser. Returns `200 OK` with `application/octet-stream` content.
 
-Possible error responses: `504 Gateway Timeout` (backup timed out), `503 Service Unavailable` (backup failed).
+Possible error responses: `504 Gateway Timeout` (backup timed out),
+`503 Service Unavailable` (backup failed).
 
 ### PostgreSQL Restore
 
@@ -464,19 +606,24 @@ POST /admin/restore
 Content-Type: multipart/form-data
 ```
 
-Upload a PostgreSQL custom-format `.dump` file to restore. Puts the application into maintenance mode during the restore.
+Upload a PostgreSQL custom-format `.dump` file to restore. The application
+enters maintenance mode during the restore.
 
-Possible responses: `200 OK` (success), `400 Bad Request` (invalid file), `409 Conflict` (maintenance op already in progress), `413 Payload Too Large` (file exceeds max restore size), `422 Unprocessable Entity` (restore failed), `504 Gateway Timeout` (restore timed out).
+Possible responses: `200 OK` (success), `400 Bad Request` (invalid file),
+`409 Conflict` (a maintenance operation is already in progress),
+`413 Payload Too Large` (file exceeds the maximum restore size),
+`422 Unprocessable Entity` (restore failed), `504 Gateway Timeout` (restore
+timed out).
 
-### List Rate Limits
+### Rate Limit List
 
 ```http
 GET /admin/rate-limits
 ```
 
-Returns a list of all blocked IPs and usernames with their lock expiry and failure counts.
+Lists all locked IPs and usernames with their lock expiry and failure counts.
 
-### Unlock Rate Limit
+### Rate Limit Unlock
 
 ```http
 POST /admin/rate-limits/unlock
@@ -488,43 +635,58 @@ Content-Type: application/json
 }
 ```
 
-Manually unlocks a blocked IP or username.
+Manually unlocks a locked IP or username. This action is recorded as a
+`LoginRateLimitUnlocked` audit event.
 
 ## Initial Setup Restore
 
-During initial setup (before the first admin is configured), a public endpoint is available to restore a PostgreSQL backup. No authentication required.
+During initial setup (before the first admin is configured), a public endpoint
+is available to restore a PostgreSQL backup. API key authentication is not
+required; however, a **one-time setup code** is mandatory for this destructive
+operation: if the `X-Setup-Code` header is missing or invalid, `401
+Unauthorized` (`SetupCodeMissing`/`SetupCodeInvalid`) is returned. The setup
+code is consumed on the first successful validation; `SetupCodeExpired` returns
+`409 Conflict`, and `SetupCodeRateLimited` returns `429 Too Many Requests`.
 
 ```http
 POST /api/setup/restore
 Content-Type: multipart/form-data
+X-Setup-Code: <one-time setup code>
 ```
 
 Form field: `file` or `backup` (the `.dump` restore file).
 
-Returns `200 OK` on success, `400 Bad Request` for invalid files, `409 Conflict` if setup is already complete or a restore is in progress, `503 Service Unavailable` if the database is unreachable, or `504 Gateway Timeout` if the restore exceeds the timeout.
+Returns `200 OK` on success; `400 Bad Request` for an invalid file;
+`409 Conflict` if setup is already complete or a restore is in progress;
+`503 Service Unavailable` if the database is unreachable; `504 Gateway Timeout`
+if the restore exceeds the timeout.
 
 ## Error Responses
 
 | HTTP Status | Meaning |
 |-------------|---------|
-| `400 Bad Request` | Missing or invalid fields, or extension/content mismatch |
-| `403 Forbidden` | Artifact not yet ready for download, or access denied |
-| `404 Not Found` | Job ID does not exist |
-| `409 Conflict` | Job state conflict (e.g., already completed) |
+| `400 Bad Request` | Missing/invalid fields, missing `assignmentId`, or extension/content mismatch |
+| `401 Unauthorized` | API key missing/invalid; missing/invalid `X-Setup-Code` for the setup code |
+| `403 Forbidden` | Signing permission denied, artifact not ready for download, or access denied |
+| `404 Not Found` | Job ID does not exist, the job belongs to another API client, or the output artifact is not ready |
+| `409 Conflict` | Job state conflict (e.g. already completed) or setup code expired |
 | `413 Payload Too Large` | Artifact exceeds the configured maximum upload size (`SEALFORGE_MAX_UPLOAD_SIZE`, default 1024 MiB) |
 | `415 Unsupported Artifact Type` | File extension is not supported (.exe, .dll, .msi, .nupkg only) |
+| `429 Too Many Requests` | Rate limit exceeded |
 | `500 Internal Server Error` | Unexpected server error |
-| `503 Service Unavailable` | TLS fingerprint blocker active, or temporary service issue |
+| `503 Service Unavailable` | TLS fingerprint blocker active, or a temporary service issue |
 | `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
-All error responses (except `403 Forbidden` on the download endpoint) follow a consistent JSON format:
+All error responses except the `403 Forbidden` on the download endpoint follow a
+consistent JSON format:
+
 ```json
 {
   "error": "Human-readable error message"
 }
 ```
 
-## Generic CI Integration Snippet
+## Generic CI Integration Example
 
 ```yaml
 # Generic CI pipeline step — adapt to your CI system
@@ -534,6 +696,7 @@ steps:
       RESPONSE=$(curl -X POST "${SEALFORGE_URL}/api/v1/signing-jobs" \
         -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
         -F "artifact=@${ARTIFACT_PATH}" \
+        -F "assignmentId=${SEALFORGE_ASSIGNMENT_ID}" \
         -F "clientCorrelationId=${CI_PIPELINE_ID}")
       JOB_ID=$(echo "$RESPONSE" | jq -r '.jobId')
 
@@ -546,6 +709,8 @@ steps:
         case "$STATUS" in
           ReadyForDownload) break ;;
           Failed) exit 1 ;;
+          AwaitingAdminApproval) echo "Admin intervention required (PIN)"; exit 1 ;;
+          BlockedByTokenState) echo "Token soft-locked; admin review required"; exit 1 ;;
           *) sleep 5 ;;
         esac
       done
@@ -557,23 +722,30 @@ steps:
         -H "Authorization: Bearer ${SEALFORGE_API_KEY}"
 ```
 
-> **Note**: The above snippet is generic. Jenkins, GitLab CI, TeamCity, and other systems each have their own syntax for variables, secrets, and conditionals. Consult your CI system's documentation to adapt it.
+> **Note**: The above example is generic. Jenkins, GitLab CI, TeamCity, and
+> other systems each have their own syntax for variables, secrets, and
+> conditionals; adapt it according to your CI system's documentation. The
+> `SEALFORGE_ASSIGNMENT_ID` value is the permission ID granted to the API client
+> (`GET /api/v1/signing-permissions`).
 
 ## Polling and Backoff Guidance
 
-Because SealForge does **not** provide a synchronous submit-and-poll endpoint, clients **must** poll for job completion. Follow these guidelines to reduce server load and handle transient errors.
+Because SealForge does **not** provide a synchronous submit-and-poll endpoint,
+clients **must** poll for job completion. Follow these guidelines to reduce
+server load and handle transient errors.
 
-### Recommended Delay Between Polls
+### Recommended Polling Interval
 
 | Job Age | Poll Interval | Rationale |
 |---------|--------------|-----------|
 | 0–30 seconds | Every 5 seconds | Typical signing jobs complete quickly |
 | 30–120 seconds | Every 10 seconds | Extended processing (large artifacts, slow tokens) |
-| > 120 seconds | Every 20 seconds | Unlikely for V1; avoids unnecessary load |
+| > 120 seconds | Every 20 seconds | Unlikely for V1; avoid unnecessary load |
 
 ### Exponential Backoff on HTTP Errors
 
-If a poll returns a non-2xx status (network error, 429 Too Many Requests, 503 Service Unavailable), apply exponential backoff:
+If a poll returns a non-2xx status (network error, 429 Too Many Requests,
+503 Service Unavailable), apply exponential backoff:
 
 ```
 Wait 2s → 4s → 8s → 16s → max 30s
@@ -583,17 +755,23 @@ After 5 consecutive errors, fail the job and alert operations.
 
 ### Idempotency
 
-All status queries are idempotent and safe to repeat. Use the `jobId` returned at submission for all subsequent polls.
+All status queries are idempotent and safe to repeat. Use the `jobId` returned
+at submission for all subsequent polls.
 
 ### Timeout
 
-If a job has not reached a terminal status (`ReadyForDownload`, `Failed`, `Cancelled`, `Expired`, `BlockedByTokenState`) within **30 minutes**, consider it stalled and contact operations.
+If a job has not reached a terminal status (`ReadyForDownload`, `Failed`,
+`Cancelled`, `Expired`, `BlockedByTokenState`) within **30 minutes**, consider
+it stalled and contact operations.
 
 ### Terminal Statuses to Stop Polling
 
 Stop polling when the status is any of:
+
 - `ReadyForDownload` — proceed to download
-- `Failed` — inspect `failureReason` and retry by submitting a new job
+- `Failed` — inspect `failureReason` and `errorCode`; retry by submitting a new
+  job
 - `Cancelled` — job was cancelled by an admin
 - `Expired` — output TTL expired before download
-- `BlockedByTokenState` — token soft-locked; contact admin
+- `BlockedByTokenState` — token soft-locked; contact an admin
+- `AwaitingAdminApproval` — PIN setup/re-entry is required; contact an admin

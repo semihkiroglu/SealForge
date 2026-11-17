@@ -349,7 +349,9 @@ public class ArtifactRetentionService : BackgroundService, IArtifactRetentionSer
                 ParseMinutes(Read(RuntimeConfigurationDefaults.MfaFreshnessWindowKey),
                     RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
                     RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes,
-                    defaults.MfaFreshnessWindow));
+                    defaults.MfaFreshnessWindow),
+                Read(RuntimeConfigurationDefaults.TimestampUrlKey) ?? defaults.TimestampUrl,
+                Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules);
         }
         catch (OperationCanceledException)
         {

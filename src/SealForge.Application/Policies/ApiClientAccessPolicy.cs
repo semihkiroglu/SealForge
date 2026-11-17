@@ -13,7 +13,10 @@ public class ApiClientAccessPolicy : IApiClientAccessPolicy
     {
         // API clients can NEVER access admin endpoints — this is a hard rule regardless of scopes.
         if (isAdminEndpoint)
-            return AccessValidationResult.Denied("API clients cannot access admin endpoints");
+            return AccessValidationResult.Denied("Clients cannot access admin endpoints");
+
+        if (client.IsDeleted)
+            return AccessValidationResult.Denied("Client has been deleted");
 
         if (!client.Enabled)
             return AccessValidationResult.Denied("Client is disabled");

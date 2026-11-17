@@ -17,7 +17,7 @@ public sealed class AccountServiceTests
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm("local", "Local", isBuiltIn: true);
-        var user = new User("Alice Example", "alice@example.com");
+        var user = new User("Alice Example");
         var identity = new UserIdentity(
             "alice",
             realm,
@@ -54,7 +54,7 @@ public sealed class AccountServiceTests
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm("local", "Local", isBuiltIn: true);
-        var user = new User("Alice Example", "alice@example.com");
+        var user = new User("Alice Example");
         var identity = new UserIdentity(
             "alice",
             realm,
@@ -81,11 +81,11 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task GetCurrentProfileAsync_ExposesIdentityEmailWithoutPasswordHash()
+    public async Task GetCurrentProfileAsync_ExposesIdentityUsernameWithoutPasswordHash()
     {
         await using var db = CreateDbContext();
         var realm = new AuthRealm("local", "Local", isBuiltIn: true);
-        var user = new User("Alice Example", "alice@example.com", isAdmin: true);
+        var user = new User("Alice Example", isAdmin: true);
         var identity = new UserIdentity(
             "alice",
             realm,
@@ -101,7 +101,6 @@ public sealed class AccountServiceTests
 
         Assert.NotNull(profile);
         Assert.Equal("alice", profile.Username);
-        Assert.Equal("alice@example.com", profile.Email);
         Assert.Equal("Local", profile.AuthRealm);
         Assert.True(profile.IsAdmin);
         Assert.True(profile.CanChangePassword);

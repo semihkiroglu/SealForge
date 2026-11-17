@@ -78,14 +78,6 @@ public sealed class Pkcs11TokenSlotScanner
         => !string.IsNullOrWhiteSpace(configuredPath) ||
            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCSCLITE_CSOCK_NAME"));
 
-    private static readonly string[] RuntimeConfigurationKeys =
-    [
-        "PKCS11_EXTRA_LIBS",
-        "pkcs11.extra_libs",
-        "worker.pkcs11_extra_libs",
-        "Worker:Pkcs11ExtraLibs"
-    ];
-
     private readonly JsignOptions _options;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IPkcs11TokenSlotChildProcess _childProcess;
@@ -179,101 +171,18 @@ public sealed class Pkcs11TokenSlotScanner
         return await _pcscReachabilityProbe.ProbeAsync(cancellationToken);
     }
 
-    private async Task<IReadOnlyList<string>> ResolveModulePathsAsync(
-        CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> ResolveModulePathsAsync(CancellationToken cancellationToken)
     {
-        // Explicit options and environment variables override runtime_config.
-        var rawExtraLibraries = _options.Pkcs11ExtraLibs;
-        if (string.IsNullOrWhiteSpace(rawExtraLibraries))
-        {
-            rawExtraLibraries = Environment.GetEnvironmentVariable("PKCS11_EXTRA_LIBS");
-            if (string.IsNullOrWhiteSpace(rawExtraLibraries))
-            {
-                rawExtraLibraries = Environment.GetEnvironmentVariable("Worker__Pkcs11ExtraLibs");
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(rawExtraLibraries))
-            rawExtraLibraries = await ReadRuntimeExtraLibrariesAsync(cancellationToken);
-
-        var paths = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var configuredModules = ParseModuleList(rawExtraLibraries).ToList();
-        if (!string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath))
-            configuredModules.Add(_options.Pkcs11ModulePath);
-        configuredModules.Add(_defaultModulePath);
-
-        foreach (var path in configuredModules)
-        {
-            var normalizedPath = NormalizeModulePath(path);
-            if (seen.Add(normalizedPath))
-                paths.Add(normalizedPath);
-        }
-
-        return paths;
-    }
-
-    private async Task<string?> ReadRuntimeExtraLibrariesAsync(
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetService<SealForgeDbContext>();
-            if (db is null)
-                return null;
-
-            var configurations = await db.RuntimeConfigurations
-                .AsNoTracking()
-                .Select(configuration => new { configuration.Key, configuration.Value })
-                .ToListAsync(cancellationToken);
-
-            return configurations
-                .FirstOrDefault(configuration => RuntimeConfigurationKeys.Contains(
-                    configuration.Key,
-                    StringComparer.OrdinalIgnoreCase))
-                ?.Value;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            // The endpoint must still expose the default module when the optional
-            // runtime configuration database is unavailable.
-            return null;
-        }
-    }
-
-    private static IEnumerable<string> ParseModuleList(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return Array.Empty<string>();
-
-        var trimmed = value.Trim();
-        if (trimmed.StartsWith("[", StringComparison.Ordinal))
-        {
-            try
-            {
-                var jsonPaths = JsonSerializer.Deserialize<string[]>(trimmed);
-                if (jsonPaths is not null)
-                    return jsonPaths.Where(path => !string.IsNullOrWhiteSpace(path));
-            }
-            catch (JsonException)
-            {
-                // Fall back to the delimiter-based format below.
-            }
-        }
-
-        var separators = new[] { ',', ';', '|', '\r', '\n' };
-        var paths = trimmed.Split(separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (paths.Length == 1 && OperatingSystem.IsLinux() && paths[0].Contains(':'))
-        {
-            paths = paths[0].Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-
-        return paths.Select(path => path.Trim().Trim('"', '\''));
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var additional = await db.RuntimeConfigurations.AsNoTracking()
+            .Where(c => c.Key == SealForge.Application.RuntimeConfigurationDefaults.Pkcs11ModulesKey)
+            .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken) ?? string.Empty;
+        var registered = await db.RegisteredTokens.AsNoTracking().Where(t => t.Enabled)
+            .Select(t => t.ModulePath).ToListAsync(cancellationToken);
+        return additional.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat(registered).Append(_defaultModulePath)
+            .Select(NormalizeModulePath).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     private static string NormalizeModulePath(string path)

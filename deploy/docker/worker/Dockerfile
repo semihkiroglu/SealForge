@@ -37,11 +37,12 @@ ENV APP_UID=${SEALFORGE_APP_UID}
 # PKCS#11 token diagnostics. pcscd only recommends libccid; because this image
 # uses --no-install-recommends, install libccid explicitly for compatible CCID
 # reader support in the dedicated pcscd sidecar.
+ARG OSSLSIGNCODE_VERSION=2.8-2
 RUN apt-get update && apt-get install -y --no-install-recommends \
     openjdk-17-jre-headless \
     curl \
     ca-certificates \
-    osslsigncode \
+    osslsigncode="${OSSLSIGNCODE_VERSION}" \
     opensc \
     opensc-pkcs11 \
     libccid \
@@ -97,7 +98,7 @@ RUN printf '%s\n' /usr/local/lib > /etc/ld.so.conf.d/00-sealforge-pcsc.conf \
 # Build against the worker image's own OpenSSL and PC/SC libraries instead of
 # installing a .deb built for a different Ubuntu release. Some older SafeNet
 # eToken 5110 SC/JC variants remain unrecognized by OpenSC 0.27.1; deployers
-# can provide the vendor PKCS#11 module via PKCS11_MODULE instead.
+# can mount the vendor PKCS#11 module read-only and select it in the Admin UI.
 # Install into the multiarch libdir so the default OpenSC module path stays valid.
 ARG OPENSC_VERSION=0.27.1
 ARG OPENSC_SHA256=976f4a23eaf3397a1a2c3a7aac80bf971a8c3d829c9a79f06145bfaeeae5eca7

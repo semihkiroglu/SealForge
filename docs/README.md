@@ -1,22 +1,28 @@
-# SealForge Documentation
+# SealForge documentation
 
-Welcome to the SealForge documentation. This is the internal code signing gateway for automated, auditable, hardware-backed signing of software artifacts.
+SealForge is an auditable PKCS#11 code signing infrastructure that operates
+with explicit certificate-use permissions.
 
 ## Contents
 
-- **[Architecture](architecture.md)** — System design, components, and data flow
-- **[Security Model](security-model.md)** — Security boundaries, threat model, and hardening
-- **[Docker Compose Deployment](deployment-docker-compose.md)** — Deployment guide with Compose
-- **[API Reference](api.md)** — REST API specification with examples
-- **[Operations Guide](operations.md)** — Day-2 operations, health checks, and troubleshooting
-- **[PIN File Guide](pin-file-guide.md)** — Token PIN creation, permissions, and mounting
-- **[Trust Store Guide](trust-store-guide.md)** — CA trust certificate provisioning and import
-- **[Testing](testing.md)** — Test policy, full verification, and Docker requirements
-- **[Local Development & Debugging](development.md)** — Local dev setup, debugging, SoftHSM signing, and troubleshooting
+- [Brand identity (private repository)](https://github.com/semihkiroglu/sealforge-branding/blob/main/branding-cove/docs/identity-story.md) — SealForge meaning, Cove design transition, and source/runtime boundaries
+- [Architecture](architecture.md) — Components and data flow
+- [Signing Permissions design](signing-permissions-design.md) — Token inventory, certificate permissions, and fail-closed signing
+- [Upgrading incompatible installations](signing-permissions-upgrade.md) — Backup, migration prerequisites, and explicit reset procedure
+- [Security model](security-model.md) — Authorization boundaries, ownership, MFA, PIN, and hardening
+- [Docker Compose deployment](deployment-docker-compose.md) — Infrastructure and bootstrap setup; runtime settings live in UI + PostgreSQL
+- [API reference](api.md) — Explicit assignmentId, job states, and owner-only download
+- [Operations](operations.md) — Health checks and troubleshooting
+- [PIN protection and lifecycle](pin-file-guide.md) — Browser-side encryption, encrypted storage, and short-lived RAM lease
+- [CA trust store](trust-store-guide.md) — Providing and importing CA certificates
+- [Release signing and bootstrap trust](release-signing.md) — Independent hash register, signed bundle, and pinned image identity
+- [Tests](testing.md) — Unit, PostgreSQL integration, security, regression, and SoftHSM coverage
+- [Physical token E2E](physical-token-smoke-test.md) — Real API/Worker flow; not counted as passing without physical hardware
+- [Local development](development.md) — Build, debug, and SoftHSM fixtures
 
-## Quick Links
+## Quick links
 
-- [Root README](../README.md) — Project overview and quick start
-- [Changelog](../CHANGELOG.md) — Release history and version notes
-- [Docker Compose File](../docker-compose.yml) — Canonical deployment definition
-- [Reverse Proxy Config](../deploy/nginx/default.conf) — Example nginx configuration
+- [Main README](../README.md)
+- [Changelog](../CHANGELOG.md)
+- [Main Compose file](../docker-compose.yml)
+- [Nginx configuration](../deploy/nginx/default.conf)

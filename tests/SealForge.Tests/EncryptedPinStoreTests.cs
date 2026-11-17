@@ -148,13 +148,28 @@ public sealed class EncryptedPinStoreTests
             {
                 ExecutablePath = "/bin/true",
                 Pkcs11ModulePath = "/bin/true",
-                CertificateThumbprint = "AABBCC",
                 TimestampUrl = "https://tsa.invalid/"
             };
-            var tool = new JsignSigningTool(options, new JsignCommandBuilder(), store);
+            var target = new SealForge.Application.Dtos.SigningTarget(
+                RegisteredTokenId: Guid.NewGuid(),
+                TokenCertificateId: Guid.NewGuid(),
+                ModulePath: "/bin/true",
+                SlotId: 7,
+                TokenSerial: "TOKEN-SERIAL-1",
+                TokenManufacturer: "Vendor",
+                CertificateThumbprint: new string('A', 40),
+                CertificateFingerprint: new string('B', 64),
+                CertificateLabel: "token-label",
+                KeyId: "A1B2");
+            var tool = new JsignSigningTool(
+                options,
+                new JsignCommandBuilder(),
+                keyAccessProvider: new ZeroizedLeaseTestKeyAccessProvider(),
+                secretFileLeaseProvider: store);
             var result = await tool.SignAsync(
                 Path.Combine(root.FullName, "artifact.exe"),
-                SealForge.Domain.Enums.ArtifactType.Exe);
+                SealForge.Domain.Enums.ArtifactType.Exe,
+                target);
 
             Assert.False(result.Success);
             Assert.Contains("PIN secret provider", result.Message, StringComparison.OrdinalIgnoreCase);
@@ -164,6 +179,15 @@ public sealed class EncryptedPinStoreTests
             TryDeleteDirectory(root.FullName);
         }
     }
+    private sealed class ZeroizedLeaseTestKeyAccessProvider : SealForge.Application.Interfaces.IKeyAccessProvider
+    {
+        public Task<SealForge.Application.Interfaces.KeyAccessResult> SelectKeyAsync(
+            SealForge.Application.Dtos.SigningTarget target,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new SealForge.Application.Interfaces.KeyAccessResult(
+                true, target.KeyId, "validated for test", target.CertificateLabel));
+    }
+
     [Fact]
     public async Task PersistEnabled_RestartRetainsPrivateKeyAndEncryptedBlob()
     {

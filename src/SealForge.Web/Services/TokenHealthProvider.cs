@@ -65,25 +65,23 @@ public sealed class TokenHealthProvider : ITokenHealthProvider
             PinSecretFileReadable: tokenResponse.PinSecretFileReadable,
             PinSecretFileOwnerOnly: tokenResponse.PinSecretFileOwnerOnly,
             PinSecretFileHasContent: tokenResponse.PinSecretFileHasContent,
-            CertificateThumbprintMatches: tokenResponse.CertificateThumbprintMatches,
             SoftLockedKeyCount: softLockedCount,
             EndpointReachable: endpointReachable,
             UnreachableMessage: unreachableMessage,
             JsignAvailable: tokenResponse.Tools?.JsignAvailable ?? false,
             VerificationAvailable: tokenResponse.Tools?.VerificationAvailable ?? false,
             TimestampReachable: tokenResponse.TimestampReachable,
+            TimestampUrl: tokenResponse.TimestampUrl,
             Pkcs11Module: tokenResponse.Pkcs11Module,
             Token: tokenResponse.Token,
-            CertificateThumbprintConfigured: tokenResponse.Pkcs11Module is null
-                ? null
-                : tokenResponse.CertificateThumbprintConfigured,
             SigningReadiness: tokenResponse.SigningReadiness,
             PinStorageMode: tokenResponse.PinStorageMode,
             EncryptedPinBlobPresent: tokenResponse.EncryptedPinBlobPresent,
             PinZeroized: tokenResponse.PinZeroized,
             SwapActive: tokenResponse.SwapActive,
             PinPersistenceEnabled: tokenResponse.PinPersistenceEnabled,
-            PinLifecycleReason: tokenResponse.PinLifecycleReason);
+            PinLifecycleReason: tokenResponse.PinLifecycleReason,
+            TokenRegistered: tokenResponse.RegisteredTokenId.HasValue);
 
         return new[] { snapshot };
     }

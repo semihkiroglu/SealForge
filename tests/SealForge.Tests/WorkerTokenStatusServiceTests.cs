@@ -8,8 +8,9 @@ namespace SealForge.Tests;
 public sealed class WorkerTokenStatusServiceTests
 {
     [Fact]
-    public async Task GetStatusAsync_DeserializesWorkerResponse()
+    public async Task GetStatusAsync_DeserializesCurrentWorkerResponse()
     {
+        var registeredTokenId = Guid.NewGuid();
         var expected = new HardwareTokenStatusResponse(
             HardwareTokenStatus.Detected,
             ModuleConfigured: true,
@@ -18,17 +19,20 @@ public sealed class WorkerTokenStatusServiceTests
             TokenDetected: true,
             TokenLabel: "Test token",
             TokenSerialNumber: "1234",
-            TokenCertificateThumbprints: new[] { "AABB" },
-            TokenCertificateThumbprint: "AABB",
-            ConfiguredCertificateThumbprint: "AABB",
-            CertificateThumbprintMatches: true,
+            TokenCertificateThumbprints: new[] { "AABB", "CCDD" },
             PinSecretFileConfigured: true,
             PinSecretFileExists: true,
             PinSecretFileReadable: true,
             PinSecretFileOwnerOnly: true,
             PinSecretFileHasContent: true,
             Message: "ok",
-            CheckedAtUtc: DateTimeOffset.UtcNow);
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            Pkcs11Module: new Pkcs11ModuleStatus(Pkcs11ModuleState.Loaded, null, null),
+            Token: new HardwareTokenDetails(
+                HardwareTokenState.TokenPresent, "Test token", "1234", null),
+            SigningReadiness: new SigningReadinessStatus(
+                SigningReadinessState.Ready, null, null),
+            RegisteredTokenId: registeredTokenId);
         using var client = CreateClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = JsonContent.Create(expected)
@@ -39,7 +43,13 @@ public sealed class WorkerTokenStatusServiceTests
 
         Assert.Equal(HardwareTokenStatus.Detected, result.Status);
         Assert.Equal("Test token", result.TokenLabel);
-        Assert.True(result.CertificateThumbprintMatches);
+        // The full certificate inventory round-trips; no single certificate is
+        // selected or matched.
+        Assert.Equal(new[] { "AABB", "CCDD" }, result.TokenCertificateThumbprints);
+        Assert.Equal(Pkcs11ModuleState.Loaded, result.Pkcs11Module?.State);
+        Assert.Equal(HardwareTokenState.TokenPresent, result.Token?.State);
+        Assert.Equal(SigningReadinessState.Ready, result.SigningReadiness?.State);
+        Assert.Equal(registeredTokenId, result.RegisteredTokenId);
     }
 
     [Fact]

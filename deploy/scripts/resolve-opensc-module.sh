@@ -3,7 +3,7 @@
 # Source this file and call resolve_opensc_module, or execute it directly.
 
 resolve_opensc_module() {
-    local explicit="${SEALFORGE_OPENSC_MODULE_PATH:-${PKCS11_MODULE:-}}"
+    local explicit="${SEALFORGE_OPENSC_MODULE_PATH:-}"
     local arch="${SEALFORGE_TEST_ARCH:-$(uname -m)}"
     local candidates=()
 

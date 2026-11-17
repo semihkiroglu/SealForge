@@ -24,7 +24,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
     // ---- Token Accessibility -----------------------------------------------
 
-    [Fact]
+    [SoftHsmFact]
     public void TokenIsInitialized()
     {
         Assert.True(File.Exists(_hsm.Softhsm2Conf), "softhsm2.conf must exist");
@@ -33,7 +33,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         Assert.False(string.IsNullOrEmpty(_hsm.CertId));
     }
 
-    [Fact]
+    [SoftHsmFact]
     public void TokenHasPrivateKey()
     {
         var result = RunPkcs11Tool(
@@ -44,7 +44,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         Assert.Contains("sealforge-test-key", result);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public void TokenHasCertificate()
     {
         var result = RunPkcs11Tool(
@@ -57,7 +57,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
     // ---- Signing -----------------------------------------------------------
 
-    [Fact]
+    [SoftHsmFact]
     public void CanSignWithPkcs11()
     {
         // Create test data
@@ -93,18 +93,19 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
     // ---- Jsign Integration (if available) ----------------------------------
 
-    [Fact]
-    public void CanSignWithJsign_IfAvailable()
+    [JsignFact]
+    public void CanSignAssemblyWithJsign()
     {
-        if (!IsJsignAvailable())
-            return; // skip — Jsign is optional in local dev
-
-        var testFile = Path.GetTempFileName();
+        // Jsign only signs formats it understands (PE, MSI, CAB, APK, JAR). A
+        // plain text file is rejected, so sign a copy of a real .NET assembly.
+        var unsignedAssembly = typeof(SoftHsmTokenSigningTests).Assembly.Location;
+        var testFile = Path.Combine(Path.GetTempPath(), $"sealforge-jsign-test-{Guid.NewGuid():N}.dll");
         var configFile = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-test-{Guid.NewGuid():N}.cfg");
         var pinFile = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-pin-{Guid.NewGuid():N}.txt");
         try
         {
-            File.WriteAllText(testFile, "sealforge-jsign-test-data");
+            File.Copy(unsignedAssembly, testFile, overwrite: true);
+            var originalLength = new FileInfo(testFile).Length;
             File.WriteAllText(
                 configFile,
                 $"name = SealForge\nlibrary = {_hsm.Pkcs11ModulePath}\nslotListIndex = 0\n");
@@ -118,14 +119,17 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
             // Jsign command using a SunPKCS11 configuration file and file-backed PIN.
             // Pass SOFTHSM2_CONF explicitly so jsign finds the correct token.
             var env = new Dictionary<string, string> { ["SOFTHSM2_CONF"] = _hsm.Softhsm2Conf };
-            var exitCode = RunProcess("jsign", env,
+            var (exitCode, stderr) = RunProcess("jsign", env,
                 "--storetype", "PKCS11",
                 "--keystore", configFile,
                 "--alias", "sealforge-test-cert",
                 "--storepass", $"file:{pinFile}",
                 testFile);
 
-            Assert.Equal(0, exitCode);
+            Assert.True(exitCode == 0, $"jsign failed (exit {exitCode}):\n{stderr}");
+            Assert.True(
+                new FileInfo(testFile).Length > originalLength,
+                "jsign reported success but the Authenticode signature was not added");
         }
         finally
         {
@@ -182,7 +186,10 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         return stdout;
     }
 
-    private static int RunProcess(string fileName, Dictionary<string, string>? env, params string[] args)
+    private static (int ExitCode, string StandardError) RunProcess(
+        string fileName,
+        Dictionary<string, string>? env,
+        params string[] args)
     {
         var psi = new ProcessStartInfo
         {
@@ -201,24 +208,42 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
         using var proc = Process.Start(psi);
         proc!.WaitForExit(30_000);
-        return proc.ExitCode;
+        return (proc.ExitCode, proc.StandardError.ReadToEnd());
+    }
+}
+
+/// <summary>
+/// Skips the test instead of silently passing when Jsign is not installed, so
+/// a missing signer is visible in the run summary.
+/// </summary>
+public sealed class JsignFactAttribute : FactAttribute
+{
+    public JsignFactAttribute()
+    {
+        if (!IsJsignAvailable())
+            Skip = "jsign is not installed; skipping the PKCS#11 signing integration test.";
     }
 
     private static bool IsJsignAvailable()
     {
         try
         {
-            using var proc = Process.Start(new ProcessStartInfo
+            var psi = new ProcessStartInfo
             {
                 FileName = "jsign",
-                Arguments = "--help",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-            });
-            proc?.WaitForExit(5_000);
-            return proc?.ExitCode == 0;
+            };
+            psi.ArgumentList.Add("--help");
+
+            using var proc = Process.Start(psi);
+            if (proc is null)
+                return false;
+
+            proc.WaitForExit(5_000);
+            return proc.HasExited && proc.ExitCode == 0;
         }
         catch
         {

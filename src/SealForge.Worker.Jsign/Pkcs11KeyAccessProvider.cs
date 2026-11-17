@@ -1,145 +1,333 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Net.Pkcs11Interop.Common;
 using Net.Pkcs11Interop.HighLevelAPI;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
+using SealForge.Application.Services;
 
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
-/// Opens an authenticated PKCS#11 session before allowing a configured key to
-/// be selected. The PIN is obtained only through the shared secret-file lease
-/// provider and remains in memory for the minimum session scope.
+/// Validates one DB-authorized signing target against the live token before any
+/// private key may be used. Every check is fail-closed and exact: slot id, token
+/// serial, token manufacturer, certificate SHA-256 over the actual DER, SHA-1
+/// thumbprint, CKA_ID, a unique Jsign alias, a matching private key object and a
+/// fresh challenge signature proving the key belongs to the certificate.
+///
+/// There is no selector, subject, environment or "first certificate" path: the
+/// target is the only input, and the PIN comes only from the short-lived
+/// EncryptedPinStore lease.
 /// </summary>
 public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
 {
-    private readonly JsignOptions _options;
-    private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
-    private readonly WorkerTokenConfigurationResolver? _configurationResolver;
+    private const string PinSecretName = "token_pin";
 
-    public Pkcs11KeyAccessProvider(
-        JsignOptions options,
-        ISecretFileLeaseProvider secretFileLeaseProvider,
-        WorkerTokenConfigurationResolver? configurationResolver = null)
+    private readonly ISecretFileLeaseProvider _secretFileLeaseProvider;
+    private readonly SemaphoreSlim _sessionGate = new(1, 1);
+
+    public Pkcs11KeyAccessProvider(ISecretFileLeaseProvider secretFileLeaseProvider)
     {
-        _options = options ?? throw new ArgumentNullException(nameof(options));
         _secretFileLeaseProvider = secretFileLeaseProvider
             ?? throw new ArgumentNullException(nameof(secretFileLeaseProvider));
-        _configurationResolver = configurationResolver;
     }
 
-    internal static string? ResolveEffectiveThumbprint(
-        KeySelector selector,
-        string? configuredThumbprint)
+    public async Task<KeyAccessResult> SelectKeyAsync(SigningTarget target, CancellationToken cancellationToken = default)
     {
-        if (selector is not KeySelector.ThumbprintSelector thumbprintSelector)
-            return null;
-
-        var value = string.IsNullOrWhiteSpace(configuredThumbprint)
-            ? thumbprintSelector.Thumbprint
-            : configuredThumbprint;
-        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        await _sessionGate.WaitAsync(cancellationToken);
+        try { return await ValidateAsync(target, cancellationToken); }
+        finally { _sessionGate.Release(); }
     }
 
-    public async Task<KeyAccessResult> SelectKeyAsync(
-        KeySelector selector,
+    /// <summary>
+    /// Registration-time inventory for one exactly-selected token: acquires the
+    /// encrypted PIN lease, authenticates once and reads every certificate
+    /// object on the token, including PIN-protected (CKA_PRIVATE) objects that
+    /// the unauthenticated discovery scan cannot see. Objects whose value cannot
+    /// be read or parsed stay in the result as Error entries — registration
+    /// refuses them instead of silently dropping them. The slot, serial,
+    /// manufacturer and module come from the supplied identity; there is no
+    /// fallback to another slot, module or first certificate.
+    /// </summary>
+    public async Task<TokenSlotInfo> ReadEnrollmentInventoryAsync(
+        TokenSlotInfo selected,
         CancellationToken cancellationToken = default)
     {
+        await _sessionGate.WaitAsync(cancellationToken);
+        try { return await ReadEnrollmentInventoryCoreAsync(selected, cancellationToken); }
+        finally { _sessionGate.Release(); }
+    }
+
+    private async Task<TokenSlotInfo> ReadEnrollmentInventoryCoreAsync(
+        TokenSlotInfo selected,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
+        if (selected is null)
+            return EnrollmentFailure(selected, "The selected token identity is required.");
+        if (string.IsNullOrWhiteSpace(selected.Serial) || string.IsNullOrWhiteSpace(selected.Manufacturer))
+            return EnrollmentFailure(selected, "The selected token is missing its serial or manufacturer.");
 
-        if (_configurationResolver is not null)
-            await _configurationResolver.RefreshAsync(cancellationToken);
-
-        // SigningJobProcessor receives its KeySelector at worker startup, before
-        // Admin -> Tokens can save a selection. RefreshAsync above loads that
-        // selection into _options; use its thumbprint instead of a stale startup
-        // selector. Keep the selector fallback for callers without runtime config.
-        var effectiveThumbprint = ResolveEffectiveThumbprint(
-            selector, _options.CertificateThumbprint);
-        if (effectiveThumbprint is null)
-        {
-            return new KeyAccessResult(
-                false,
-                null,
-                "Subject-based key selection is not allowed. Use an explicit thumbprint selector.");
-        }
-
-        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath))
-        {
-            _options.Pkcs11ModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null);
-        }
-
-        if (string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath) ||
-            !File.Exists(_options.Pkcs11ModulePath))
-        {
-            return new KeyAccessResult(
-                false,
-                null,
-                "PKCS#11 module is unavailable (no OpenSC library found in the worker image).");
-        }
+        var modulePath = selected.SourceLib?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
+            return EnrollmentFailure(selected, "The selected PKCS#11 module is unavailable.");
 
         await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
-            "token_pin",
+            PinSecretName,
             cancellationToken);
         if (pinLease is null)
         {
-            return new KeyAccessResult(
-                false,
-                null,
-                "PKCS#11 PIN secret provider is unavailable.");
+            return EnrollmentFailure(
+                selected,
+                "Provision the encrypted token PIN before enrolling the token.",
+                TokenSlotStatus.PinRequired);
         }
 
         string? pin = null;
+        var succeeded = false;
         try
         {
             pin = (await File.ReadAllTextAsync(pinLease.FilePath, cancellationToken))
                 .TrimEnd('\r', '\n');
             if (string.IsNullOrWhiteSpace(pin))
             {
-                return new KeyAccessResult(
-                    false,
-                    null,
-                    "PKCS#11 PIN secret provider returned an empty lease.");
+                return EnrollmentFailure(
+                    selected,
+                    "PKCS#11 PIN secret provider returned an empty lease.",
+                    TokenSlotStatus.PinRequired);
             }
 
-            Pkcs11NativeLibraryResolver.EnsureRegistered();
-            var factories = new Pkcs11InteropFactories();
-            using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
-                factories,
-                _options.Pkcs11ModulePath,
-                // The worker has concurrency one; single-threaded initialization
-                // is also compatible with PKCS#11 modules that reject OS-locking.
-                AppType.SingleThreaded);
+            cancellationToken.ThrowIfCancellationRequested();
 
-            var slot = library.GetSlotList(SlotsType.WithTokenPresent).FirstOrDefault();
-            if (slot is null)
-            {
-                return new KeyAccessResult(
-                    false,
-                    null,
-                    "PKCS#11 token is unavailable.");
-            }
+            var inventory = ReadAuthenticatedInventory(modulePath, selected, pin, cancellationToken);
+            if (inventory.Status != TokenSlotStatus.Operable)
+                return inventory;
 
-            using var session = slot.OpenSession(SessionType.ReadOnly);
-            session.Login(CKU.CKU_USER, pin);
+            succeeded = true;
+            return inventory;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Pkcs11Exception exception)
+        {
+            var pinRejected = exception.RV is CKR.CKR_PIN_INCORRECT or CKR.CKR_PIN_LOCKED;
+            return EnrollmentFailure(
+                selected,
+                pinRejected
+                    ? "PKCS#11 PIN authentication failed; re-provision the encrypted token PIN."
+                    : "PKCS#11 token access or authentication failed.",
+                pinRejected ? TokenSlotStatus.PinRequired : TokenSlotStatus.Error);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return EnrollmentFailure(selected, "PKCS#11 PIN secret lease could not be read.");
+        }
+        catch (IOException)
+        {
+            return EnrollmentFailure(selected, "PKCS#11 PIN secret lease could not be read.");
+        }
+        catch (CryptographicException)
+        {
+            return EnrollmentFailure(selected, "PKCS#11 token certificate inventory is invalid.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return EnrollmentFailure(selected, "PKCS#11 token session could not be established.");
+        }
+        finally
+        {
+            // The lease provider owns file cleanup; drop the reference here and
+            // clear a failed PIN before releasing the native-session gate so a
+            // queued enrollment or validation can never retry it.
+            pin = null;
+            if (!succeeded)
+                await _secretFileLeaseProvider.ZeroizeAsync(PinSecretName, CancellationToken.None);
+        }
+    }
+
+    private static TokenSlotInfo ReadAuthenticatedInventory(
+        string modulePath,
+        TokenSlotInfo selected,
+        string pin,
+        CancellationToken cancellationToken)
+    {
+        Pkcs11NativeLibraryResolver.EnsureRegistered();
+        var factories = new Pkcs11InteropFactories();
+        using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
+            factories,
+            modulePath,
+            AppType.SingleThreaded);
+
+        var slot = library.GetSlotList(SlotsType.WithTokenPresent)
+            .FirstOrDefault(candidate => candidate.SlotId == selected.SlotId);
+        if (slot is null)
+            return EnrollmentFailure(selected, "The selected PKCS#11 slot is not present.");
+
+        var tokenInfo = slot.GetTokenInfo();
+        var serial = NullIfEmpty(tokenInfo.SerialNumber);
+        var manufacturer = NullIfEmpty(tokenInfo.ManufacturerId);
+        if (!string.Equals(serial, selected.Serial!.Trim(), StringComparison.Ordinal))
+            return EnrollmentFailure(selected, "The PKCS#11 token serial does not match the selected token.");
+        if (!string.Equals(manufacturer, selected.Manufacturer!.Trim(), StringComparison.OrdinalIgnoreCase))
+            return EnrollmentFailure(selected, "The PKCS#11 token manufacturer does not match the selected token.");
+
+        using var session = slot.OpenSession(SessionType.ReadOnly);
+        session.Login(CKU.CKU_USER, pin);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new TokenSlotInfo(
+                slot.SlotId,
+                NullIfEmpty(tokenInfo.Label),
+                serial,
+                manufacturer,
+                selected.SourceLib,
+                TokenSlotStatus.Operable,
+                Certificates: ReadEnrollmentCertificateObjects(session, factories));
+        }
+        finally
+        {
             try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                return new KeyAccessResult(
-                    true,
-                    effectiveThumbprint,
-                    "PKCS#11 token session authenticated for explicit key selection.");
+                session.Logout();
             }
-            finally
+            catch (Pkcs11Exception)
             {
-                try
-                {
-                    session.Logout();
-                }
-                catch (Pkcs11Exception)
-                {
-                    // Session disposal still closes the token session; never
-                    // surface raw token details.
-                }
+                // Session disposal still closes the token session; never
+                // surface raw token details.
             }
+        }
+    }
+
+    /// <summary>
+    /// Reads every certificate object visible to the authenticated session. An
+    /// object is never silently skipped: unreadable values and unparsable DER
+    /// remain as Error entries so registration refuses an incomplete inventory.
+    /// </summary>
+    private static IReadOnlyList<TokenCertificateInfo> ReadEnrollmentCertificateObjects(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        Pkcs11InteropFactories factories)
+    {
+        var handles = FindCertificateObjects(session, factories);
+        var certificates = new List<TokenCertificateInfo>(handles.Count);
+
+        foreach (var handle in handles)
+        {
+            var label = TryReadString(session, handle, CKA.CKA_LABEL);
+            var keyId = ToHex(TryReadBytes(session, handle, CKA.CKA_ID));
+            var der = TryReadBytes(session, handle, CKA.CKA_VALUE);
+            if (der is not { Length: > 0 })
+            {
+                certificates.Add(new TokenCertificateInfo(
+                    Thumbprint: null,
+                    label,
+                    Der: null,
+                    keyId,
+                    Error: "CERTIFICATE_VALUE_UNAVAILABLE"));
+                continue;
+            }
+
+            certificates.Add(new TokenCertificateInfo(
+                Convert.ToHexString(SHA1.HashData(der)),
+                label,
+                der,
+                keyId,
+                Error: IsReadableCertificate(der) ? null : "CERTIFICATE_MALFORMED"));
+        }
+
+        return certificates;
+    }
+
+    private static bool IsReadableCertificate(byte[] der)
+    {
+        try
+        {
+            using var certificate = X509CertificateLoader.LoadCertificate(der);
+            return certificate is not null;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static TokenSlotInfo EnrollmentFailure(
+        TokenSlotInfo? selected,
+        string message,
+        TokenSlotStatus status = TokenSlotStatus.Error)
+        => new(
+            selected?.SlotId ?? 0,
+            selected?.Label,
+            selected?.Serial,
+            selected?.Manufacturer,
+            selected?.SourceLib ?? string.Empty,
+            status,
+            ErrorCode: status == TokenSlotStatus.PinRequired
+                ? "PIN_REQUIRED"
+                : "ENROLLMENT_INVENTORY_UNAVAILABLE",
+            Message: message);
+
+    private async Task<KeyAccessResult> ValidateAsync(SigningTarget target, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (target is null)
+            return Fail("The signing target is required.");
+
+        var modulePath = target.ModulePath?.Trim() ?? string.Empty;
+        var expectedThumbprint = NormalizeHex(target.CertificateThumbprint);
+        var expectedFingerprint = NormalizeHex(target.CertificateFingerprint);
+        var expectedKeyId = NormalizeHex(target.KeyId);
+
+        if (string.IsNullOrWhiteSpace(modulePath) || !File.Exists(modulePath))
+            return Fail("The PKCS#11 module from the signing permission is unavailable.");
+        if (expectedThumbprint.Length != 40)
+            return Fail("The signing permission certificate thumbprint (SHA-1) is invalid.");
+        if (expectedFingerprint.Length != 64)
+            return Fail("The signing permission certificate fingerprint (SHA-256) is invalid.");
+        if (expectedKeyId.Length == 0 || expectedKeyId.Length % 2 != 0)
+            return Fail("The signing permission key identifier is invalid.");
+        if (string.IsNullOrWhiteSpace(target.TokenSerial))
+            return Fail("The signing permission token serial is missing.");
+        if (string.IsNullOrWhiteSpace(target.TokenManufacturer))
+            return Fail("The signing permission token manufacturer is missing.");
+
+        await using var pinLease = await _secretFileLeaseProvider.AcquireLeaseAsync(
+            PinSecretName,
+            cancellationToken);
+        if (pinLease is null)
+            return Fail("PKCS#11 PIN secret provider is unavailable.");
+
+        string? pin = null;
+        var validated = false;
+        try
+        {
+            pin = (await File.ReadAllTextAsync(pinLease.FilePath, cancellationToken))
+                .TrimEnd('\r', '\n');
+            if (string.IsNullOrWhiteSpace(pin))
+                return Fail("PKCS#11 PIN secret provider returned an empty lease.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var validation = ValidateOnToken(
+                modulePath,
+                target,
+                expectedThumbprint,
+                expectedFingerprint,
+                expectedKeyId,
+                pin,
+                cancellationToken);
+            if (!validation.Success)
+                return Fail(validation.Message ?? "PKCS#11 token validation failed.");
+
+            validated = true;
+            return new KeyAccessResult(
+                true,
+                expectedKeyId,
+                "PKCS#11 key validated against the authorized signing certificate.",
+                validation.Alias);
         }
         catch (OperationCanceledException)
         {
@@ -147,37 +335,338 @@ public sealed class Pkcs11KeyAccessProvider : IKeyAccessProvider
         }
         catch (Pkcs11Exception)
         {
-            return new KeyAccessResult(
-                false,
-                null,
-                "PKCS#11 token access or authentication failed.");
+            return Fail("PKCS#11 token access or authentication failed.");
         }
         catch (UnauthorizedAccessException)
         {
-            return new KeyAccessResult(
-                false,
-                null,
-                "PKCS#11 PIN secret lease could not be read.");
+            return Fail("PKCS#11 PIN secret lease could not be read.");
         }
         catch (IOException)
         {
-            return new KeyAccessResult(
-                false,
-                null,
-                "PKCS#11 PIN secret lease could not be read.");
+            return Fail("PKCS#11 PIN secret lease could not be read.");
         }
-        catch (Exception)
+        catch (CryptographicException)
         {
-            return new KeyAccessResult(
-                false,
-                null,
-                "PKCS#11 token session could not be established.");
+            return Fail("PKCS#11 token certificate could not be validated.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Fail("PKCS#11 token session could not be established.");
         }
         finally
         {
-            // The provider owns the lease file cleanup. This reference is
-            // dropped immediately after the PKCS#11 session closes.
+            // The lease provider owns file cleanup; drop the reference here so
+            // the PIN does not outlive the session scope.
             pin = null;
+            // Clear before releasing the native-session gate; queued validation must not retry a failed PIN.
+            if (!validated)
+                await _secretFileLeaseProvider.ZeroizeAsync(PinSecretName, CancellationToken.None);
         }
+    }
+
+    private static TokenValidationResult ValidateOnToken(
+        string modulePath,
+        SigningTarget target,
+        string expectedThumbprint,
+        string expectedFingerprint,
+        string expectedKeyId,
+        string pin,
+        CancellationToken cancellationToken)
+    {
+        Pkcs11NativeLibraryResolver.EnsureRegistered();
+        var factories = new Pkcs11InteropFactories();
+        using var library = factories.Pkcs11LibraryFactory.LoadPkcs11Library(
+            factories,
+            modulePath,
+            AppType.SingleThreaded);
+
+        var slot = library.GetSlotList(SlotsType.WithTokenPresent)
+            .FirstOrDefault(candidate => candidate.SlotId == target.SlotId);
+        if (slot is null)
+            return TokenValidationResult.Failed("The PKCS#11 slot from the signing permission is not present.");
+
+        var tokenInfo = slot.GetTokenInfo();
+        if (!string.Equals(
+                NullIfEmpty(tokenInfo.SerialNumber),
+                target.TokenSerial.Trim(),
+                StringComparison.Ordinal))
+        {
+            return TokenValidationResult.Failed(
+                "The PKCS#11 token serial does not match the signing permission.");
+        }
+
+        if (!string.Equals(
+                NullIfEmpty(tokenInfo.ManufacturerId),
+                target.TokenManufacturer.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return TokenValidationResult.Failed(
+                "The PKCS#11 token manufacturer does not match the signing permission.");
+        }
+
+        using var session = slot.OpenSession(SessionType.ReadOnly);
+        session.Login(CKU.CKU_USER, pin);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var certificates = ReadCertificateObjects(session, factories);
+            var privateKeyIds = ReadPrivateKeyIds(session, factories);
+
+            var fingerprintMatches = certificates
+                .Where(certificate => certificate.Der is { Length: > 0 } &&
+                    string.Equals(Fingerprint(certificate.Der!), expectedFingerprint, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (fingerprintMatches.Count == 0)
+                return TokenValidationResult.Failed(
+                    "The authorized certificate is not present on the PKCS#11 token.");
+            if (fingerprintMatches.Count > 1)
+                return TokenValidationResult.Failed(
+                    "The authorized certificate is present more than once on the PKCS#11 token.");
+
+            var match = fingerprintMatches[0];
+            if (!string.Equals(Thumbprint(match.Der!), expectedThumbprint, StringComparison.OrdinalIgnoreCase))
+            {
+                return TokenValidationResult.Failed(
+                    "The certificate SHA-1 thumbprint does not match the signing permission.");
+            }
+
+            if (!string.Equals(
+                    NormalizeHex(match.KeyId),
+                    expectedKeyId,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return TokenValidationResult.Failed(
+                    "The certificate CKA_ID does not match the signing permission key identifier.");
+            }
+
+            var eligibility = CodeSigningCertificatePolicy.Validate(match.Der!, DateTimeOffset.UtcNow);
+            if (eligibility is not null)
+                return TokenValidationResult.Failed(
+                    $"The certificate is not code-signing eligible: {eligibility}");
+
+            var alias = NullIfEmpty(match.Label);
+            if (alias is null)
+            {
+                return TokenValidationResult.Failed(
+                    "The token certificate has no PKCS#11 label; Jsign alias selection is impossible.");
+            }
+
+            if (!string.Equals(alias, target.CertificateLabel, StringComparison.Ordinal))
+                return TokenValidationResult.Failed("The token certificate label does not match the enrolled certificate.");
+
+            // Jsign addresses keys by CKA_LABEL, so two signing keys sharing the
+            // label would make the certificate choice ambiguous.
+            var signingKeyIds = privateKeyIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var aliasSigningCertificates = certificates.Count(certificate =>
+                string.Equals(NullIfEmpty(certificate.Label), alias, StringComparison.Ordinal) &&
+                certificate.KeyId is not null &&
+                signingKeyIds.Contains(NormalizeHex(certificate.KeyId)));
+            if (aliasSigningCertificates != 1)
+            {
+                return TokenValidationResult.Failed(
+                    "The certificate label is not unique among signing keys on the PKCS#11 token.");
+            }
+
+            var matchingKeys = privateKeyIds.Count(keyId =>
+                string.Equals(keyId, expectedKeyId, StringComparison.OrdinalIgnoreCase));
+            if (matchingKeys == 0)
+                return TokenValidationResult.Failed(
+                    "The private key for the authorized certificate is not present on the PKCS#11 token.");
+            if (matchingKeys > 1)
+                return TokenValidationResult.Failed(
+                    "Multiple private keys match the signing permission key identifier.");
+
+            var keyHandles = session.FindAllObjects(new List<IObjectAttribute>
+            {
+                factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY),
+                factories.ObjectAttributeFactory.Create(CKA.CKA_ID, Convert.FromHexString(expectedKeyId)),
+            });
+            if (keyHandles.Count != 1)
+                return TokenValidationResult.Failed(
+                    "The private key for the authorized certificate could not be addressed exactly.");
+
+            var proof = ProveKeyMatchesCertificate(session, factories, keyHandles[0], match.Der!);
+            return proof is null
+                ? TokenValidationResult.Succeeded(alias)
+                : TokenValidationResult.Failed(proof);
+        }
+        finally
+        {
+            try
+            {
+                session.Logout();
+            }
+            catch (Pkcs11Exception)
+            {
+                // Session disposal still closes the token session; never
+                // surface raw token details.
+            }
+        }
+    }
+
+    /// <summary>
+    /// Signs a fresh random challenge with the token private key and verifies it
+    /// with the certificate's public key. Merely finding a key/label/CKA_ID is
+    /// not proof that it belongs to the authorized certificate.
+    /// </summary>
+    private static string? ProveKeyMatchesCertificate(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        Pkcs11InteropFactories factories,
+        IObjectHandle keyHandle,
+        byte[] certificateDer)
+    {
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        using var certificate = X509CertificateLoader.LoadCertificate(certificateDer);
+
+        if (certificate.GetRSAPublicKey() is { } rsa)
+        {
+            var signature = session.Sign(
+                factories.MechanismFactory.Create(CKM.CKM_SHA256_RSA_PKCS),
+                keyHandle,
+                challenge);
+            return rsa.VerifyData(
+                challenge,
+                signature,
+                HashAlgorithmName.SHA256,
+                RSASignaturePadding.Pkcs1)
+                ? null
+                : "The token private key does not match the authorized certificate.";
+        }
+
+        if (certificate.GetECDsaPublicKey() is { } ecdsa)
+        {
+            var digest = SHA256.HashData(challenge);
+            var signature = session.Sign(
+                factories.MechanismFactory.Create(CKM.CKM_ECDSA),
+                keyHandle,
+                digest);
+            return ecdsa.VerifyHash(
+                digest,
+                signature,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
+                ? null
+                : "The token private key does not match the authorized certificate.";
+        }
+
+        return "The authorized certificate public key type is not supported for validation.";
+    }
+
+    private static IReadOnlyList<CertificateObject> ReadCertificateObjects(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        Pkcs11InteropFactories factories)
+    {
+        var handles = FindCertificateObjects(session, factories);
+        var certificates = new List<CertificateObject>(handles.Count);
+
+        foreach (var handle in handles)
+        {
+            var der = TryReadBytes(session, handle, CKA.CKA_VALUE);
+            if (der is not { Length: > 0 })
+                continue;
+
+            certificates.Add(new CertificateObject(
+                der,
+                TryReadString(session, handle, CKA.CKA_LABEL),
+                ToHex(TryReadBytes(session, handle, CKA.CKA_ID))));
+        }
+
+        return certificates;
+    }
+
+    private static IReadOnlyList<string> ReadPrivateKeyIds(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        Pkcs11InteropFactories factories)
+    {
+        var handles = session.FindAllObjects(new List<IObjectAttribute>
+        {
+            factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_PRIVATE_KEY),
+        });
+
+        var keyIds = new List<string>(handles.Count);
+        foreach (var handle in handles)
+        {
+            var keyId = ToHex(TryReadBytes(session, handle, CKA.CKA_ID));
+            if (keyId is not null)
+                keyIds.Add(keyId);
+        }
+
+        return keyIds;
+    }
+
+    private static List<IObjectHandle> FindCertificateObjects(
+        Net.Pkcs11Interop.HighLevelAPI.ISession session,
+        Pkcs11InteropFactories factories)
+    {
+        var certificateClass = new List<IObjectAttribute>
+        {
+            factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE)
+        };
+
+        try
+        {
+            return session.FindAllObjects(new List<IObjectAttribute>
+            {
+                factories.ObjectAttributeFactory.Create(CKA.CKA_CLASS, CKO.CKO_CERTIFICATE),
+                factories.ObjectAttributeFactory.Create(CKA.CKA_CERTIFICATE_TYPE, CKC.CKC_X_509)
+            });
+        }
+        catch (Pkcs11Exception)
+        {
+            // Some older modules reject CKA_CERTIFICATE_TYPE in a search template.
+            return session.FindAllObjects(certificateClass);
+        }
+    }
+
+    private static byte[]? TryReadBytes(Net.Pkcs11Interop.HighLevelAPI.ISession session, IObjectHandle handle, CKA attribute)
+    {
+        try
+        {
+            var value = session.GetAttributeValue(handle, new List<CKA> { attribute })[0];
+            return value.GetValueAsByteArray();
+        }
+        catch (Pkcs11Exception)
+        {
+            // Attribute absent on this object; treated as unknown, never guessed.
+            return null;
+        }
+    }
+
+    private static string? TryReadString(Net.Pkcs11Interop.HighLevelAPI.ISession session, IObjectHandle handle, CKA attribute)
+    {
+        var bytes = TryReadBytes(session, handle, attribute);
+        return bytes is { Length: > 0 }
+            ? NullIfEmpty(Encoding.UTF8.GetString(bytes).TrimEnd('\0', ' '))
+            : null;
+    }
+
+    private static KeyAccessResult Fail(string message)
+        => new(false, null, message);
+
+    private static string Fingerprint(byte[] der)
+        => Convert.ToHexString(SHA256.HashData(der));
+
+    private static string Thumbprint(byte[] der)
+        => Convert.ToHexString(SHA1.HashData(der));
+
+    private static string? ToHex(byte[]? value)
+        => value is { Length: > 0 } ? Convert.ToHexString(value) : null;
+
+    private static string NormalizeHex(string? value)
+        => value is not null && value.All(char.IsAsciiHexDigit) ? value.ToUpperInvariant() : string.Empty;
+
+    private static string? NullIfEmpty(string? value)
+    {
+        var trimmed = value?.Trim();
+        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
+    }
+
+    private sealed record CertificateObject(byte[] Der, string? Label, string? KeyId);
+
+    private sealed record TokenValidationResult(bool Success, string? Alias, string? Message)
+    {
+        public static TokenValidationResult Succeeded(string alias) => new(true, alias, null);
+
+        public static TokenValidationResult Failed(string message) => new(false, null, message);
     }
 }

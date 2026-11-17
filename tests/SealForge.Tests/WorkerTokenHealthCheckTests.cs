@@ -26,7 +26,7 @@ public sealed class WorkerTokenHealthCheckTests
                 null,
                 null,
                 "PKCS#11 module initialization failed."),
-            CertificateThumbprintConfigured = true,
+            RegisteredTokenId = Guid.NewGuid(),
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "PKCS11_MODULE_MISSING_UNLOADABLE",
@@ -53,14 +53,17 @@ public sealed class WorkerTokenHealthCheckTests
         Assert.Equal("NotQueried", token["state"]);
         Assert.Equal("PKCS#11 module initialization failed.", token["reason"]);
 
-        Assert.True((bool)result.Data["certificateThumbprintConfigured"]);
+        Assert.True((bool)result.Data["configurationComplete"]);
+        // No global certificate-selection data is synthesized from token state.
+        Assert.DoesNotContain("certificateThumbprintConfigured", result.Data.Keys);
+        Assert.DoesNotContain("certificateThumbprintMatches", result.Data.Keys);
         var readiness = Assert.IsType<Dictionary<string, object>>(result.Data["signingReadiness"]);
         Assert.Equal("Blocked", readiness["state"]);
         Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", readiness["reasonCode"]);
     }
 
     [Fact]
-    public async Task CheckHealthAsync_OldWorkerPayload_DoesNotSynthesizeStructuredData()
+    public async Task CheckHealthAsync_OldWorkerPayload_IsRejectedAsDegraded()
     {
         const string oldWorkerPayload = """
             {
@@ -105,11 +108,51 @@ public sealed class WorkerTokenHealthCheckTests
 
         var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthStatus.Healthy, result.Status);
+        // A worker payload without the current structured component state is
+        // rejected as Degraded — it is never accepted as healthy.
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("component metadata is unavailable", result.Description, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("pkcs11Module", result.Data.Keys);
         Assert.DoesNotContain("token", result.Data.Keys);
         Assert.DoesNotContain("certificateThumbprintConfigured", result.Data.Keys);
         Assert.DoesNotContain("signingReadiness", result.Data.Keys);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_NoRegisteredToken_DoesNotAddTimestampIssue()
+    {
+        var status = HardwareTokenStatusResponse.Unavailable("No signing token is registered.") with
+        {
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.NotConfigured,
+                null,
+                "No signing token is registered."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "No signing token is registered."),
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_CONFIGURED",
+                "No signing token is registered."),
+            TimestampReachable = false,
+            TimestampUrl = null
+        };
+        using var client = new HttpClient(new StubHandler(status));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("Signing token is not available", result.Description);
+        Assert.DoesNotContain("Timestamp authority", result.Description);
     }
 
     [Fact]

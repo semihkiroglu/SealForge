@@ -1,0 +1,86 @@
+/* Stable card measure. Breakpoints mirror the global .sf-health-grid:
+   one column, two from 600px, four from 960px, five only from 1280px.
+   Five-up is deliberately kept at >=1280 so the 960-1279 band keeps
+   readable descriptions instead of squeezing five cards per row. */
+.sf-health-page ::deep .sf-health-grid > .mud-grid-item {
+    display: flex;
+    flex: 0 0 100%;
+    max-width: 100%;
+}
+
+.sf-health-page ::deep .sf-health-card--equal {
+    height: 100%;
+}
+
+/* No certificate/TSA health source exists in the report: neutral accent. */
+.sf-health-page ::deep .sf-health-card--neutral {
+    --sf-health-accent: var(--sf-border);
+}
+
+/* The title may wrap; the badge stays on the right and never breaks mid-word. */
+.sf-health-page ::deep .sf-health-card__header .mud-chip {
+    flex: 0 0 auto;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+@media (min-width: 600px) {
+    .sf-health-page ::deep .sf-health-grid > .mud-grid-item {
+        flex: 0 0 50%;
+        max-width: 50%;
+    }
+
+    .sf-health-page ::deep .sf-health-card--equal {
+        min-height: 17rem;
+    }
+}
+
+@media (min-width: 960px) {
+    .sf-health-page ::deep .sf-health-grid > .mud-grid-item {
+        flex: 0 0 25%;
+        max-width: 25%;
+    }
+
+    .sf-health-page ::deep .sf-health-card__title-group {
+        flex: 1 1 auto;
+    }
+}
+
+@media (min-width: 1280px) {
+    .sf-health-page ::deep .sf-health-grid > .mud-grid-item {
+        flex: 0 0 20%;
+        max-width: 20%;
+    }
+}
+
+/* Five-up cards below 1366 are still narrow; scale type and padding so values
+   and titles fit without clipping. Descriptions keep their natural size and
+   wrap in full. */
+@media (min-width: 960px) and (max-width: 1365px) {
+    .sf-health-page ::deep .sf-health-card__body {
+        padding: 0.9rem 0.6rem;
+    }
+
+    .sf-health-page ::deep .sf-health-card__title-group {
+        gap: 0.3rem;
+    }
+
+    .sf-health-page ::deep .sf-health-card__icon {
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+
+    .sf-health-page ::deep .sf-health-card__label {
+        letter-spacing: 0.01em;
+        font-size: 0.62rem;
+    }
+
+    .sf-health-page ::deep .sf-health-card__value {
+        margin-top: 0.8rem;
+        font-size: 1rem;
+    }
+
+    .sf-health-page ::deep .sf-health-card__updated {
+        font-size: 0.625rem;
+    }
+}

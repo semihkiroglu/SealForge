@@ -110,19 +110,9 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
             .GroupBy(row => row.Key, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().Value, StringComparer.Ordinal);
 
+        // Canonical keys only: legacy alias rows are ignored rather than read.
         string? Read(string canonicalKey)
-        {
-            var definition = RuntimeConfigurationDefaults.GetDefinition(canonicalKey);
-            foreach (var key in definition.AllKeys)
-            {
-                if (values.TryGetValue(key, out var value))
-                {
-                    return value;
-                }
-            }
-
-            return null;
-        }
+            => values.TryGetValue(canonicalKey, out var value) ? value : null;
 
         var defaults = RuntimeConfigurationDefaults.DefaultSnapshot;
         return new RuntimeConfigurationSnapshot(
@@ -167,7 +157,9 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 Read(RuntimeConfigurationDefaults.MfaFreshnessWindowKey),
                 defaults.MfaFreshnessWindow,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
-                RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes));
+                RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes),
+            TimestampUrl: Read(RuntimeConfigurationDefaults.TimestampUrlKey) ?? defaults.TimestampUrl,
+            Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules);
     }
 
     private static string NormalizeValue(RuntimeConfigurationDefinition definition, string value)
@@ -180,6 +172,11 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
             }
 
             return booleanValue ? "true" : "false";
+        }
+
+        if (definition.IsText)
+        {
+            return NormalizeTextValue(definition, value);
         }
 
         if (!int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes) ||
@@ -195,6 +192,54 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
         }
 
         return minutes.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string NormalizeTextValue(RuntimeConfigurationDefinition definition, string value)
+    {
+        var text = definition.Key == RuntimeConfigurationDefaults.Pkcs11ModulesKey
+            ? value.Replace("\r\n", "\n", StringComparison.Ordinal).Trim()
+            : value.Trim();
+
+        if (definition.MaximumLength is not null && text.Length > definition.MaximumLength)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(value),
+                value,
+                $"'{definition.Key}' must be at most {definition.MaximumLength} characters.");
+        }
+
+        return definition.Key switch
+        {
+            RuntimeConfigurationDefaults.TimestampUrlKey => TimestampAuthorityUrl.Normalize(text),
+            RuntimeConfigurationDefaults.Pkcs11ModulesKey => NormalizePkcs11Modules(text),
+            _ => text
+        };
+    }
+
+    private static string NormalizePkcs11Modules(string text)
+    {
+        var modules = new List<string>();
+        foreach (var line in text.Split('\n'))
+        {
+            var module = line.Trim();
+            if (module.Length == 0)
+            {
+                continue;
+            }
+
+            if (!module.StartsWith('/') ||
+                !module.EndsWith(".so", StringComparison.Ordinal) ||
+                module.Any(character => character is '\'' or '"' || char.IsControl(character)))
+            {
+                throw new ArgumentException(
+                    $"'{RuntimeConfigurationDefaults.Pkcs11ModulesKey}' entries must be absolute Linux .so paths without quotes or control characters.",
+                    nameof(text));
+            }
+
+            modules.Add(module);
+        }
+
+        return string.Join('\n', modules);
     }
 
     private static bool ParseBoolean(string? value, bool fallback)
