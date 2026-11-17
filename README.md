@@ -124,10 +124,10 @@ group-non-writable path: by default
 `/opt/sealforge/releases/<tarball-sha256>`. In release mode, no file in the
 current working directory is trusted.
 
-### Public image flow (planned)
+### Public image flow
 
-The first public release will publish versioned web, worker and proxy images
-with a signed release manifest. The intended install flow is:
+The release publishes versioned web, worker and proxy images with a signed
+release manifest. The install flow is:
 
 1. Download the install script and compare its SHA-256 with the value published
    in the release register.
@@ -135,10 +135,6 @@ with a signed release manifest. The intended install flow is:
 3. It pulls the exact image digests and starts the proxy, web application,
    worker and PostgreSQL together.
 4. Complete first-run setup, enroll the token and grant a Signing Permission.
-
-The current installer still builds from the verified release bundle, and the
-production Compose override uses private arm64 image digests. Public Docker Hub
-images and the digest-pinned installer path are not published yet.
 
 ### Verifying the install script
 
