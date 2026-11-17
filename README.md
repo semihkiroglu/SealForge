@@ -5,7 +5,8 @@
 
 # Sign code, keep your keys.
 
-[Website](https://getsealforge.com) · [Documentation](docs/README.md)
+[Website](https://getsealforge.com) · [Documentation](docs/README.md) ·
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 SealForge is an open-source, self-hosted code signing platform built around
 PKCS#11. It provides a centralized, controlled, and auditable workflow for
@@ -418,22 +419,18 @@ See the [Security model](docs/security-model.md) for details.
 
 Report suspected vulnerabilities privately to
 [security@getsealforge.com](mailto:security@getsealforge.com). Do not open a
-public issue for a security report. Include the affected commit or version,
-reproduction steps, and impact; never include live PINs, private keys, API
-keys, or production data. See the [Security model](docs/security-model.md) for
-trust boundaries and assumptions.
+public issue for a security report. See [SECURITY.md](SECURITY.md) for the
+reporting checklist and the [Security model](docs/security-model.md) for trust
+boundaries and assumptions.
 
 ---
 
 ## Contributing
 
 Open an issue or contact the maintainers before non-trivial or structural
-changes so scope and approach can be agreed. Keep changes focused, follow the
-existing layer boundaries, and update affected callers, tests, and
-documentation. Run the relevant build and test scope before handing off — see
-[test verification](docs/testing.md). Never include PINs, private keys, API
-keys, recovery codes, or production data in issues, commits, logs, or
-screenshots.
+changes so scope and approach can be agreed. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process, test
+expectations, and sensitive-data rules.
 
 ---
 

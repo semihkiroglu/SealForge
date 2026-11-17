@@ -1,0 +1,20 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Report suspected vulnerabilities privately to
+[security@getsealforge.com](mailto:security@getsealforge.com). Do not open a
+public issue for a security report.
+
+Include:
+
+* the affected commit or version
+* reproduction steps
+* expected and actual behavior
+* impact assessment
+
+Never include live PINs, private keys, API keys, recovery codes, production
+data, or customer identifiers. Use redacted samples where necessary.
+
+See [docs/security-model.md](docs/security-model.md) for the security model,
+trust boundaries, and assumptions.
