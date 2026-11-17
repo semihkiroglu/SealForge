@@ -418,10 +418,10 @@ See the [Security model](docs/security-model.md) for details.
 ## Reporting security issues
 
 Report suspected vulnerabilities privately to
-[security@getsealforge.com](mailto:security@getsealforge.com). Do not open a
-public issue for a security report. See [SECURITY.md](SECURITY.md) for the
-reporting checklist and the [Security model](docs/security-model.md) for trust
-boundaries and assumptions.
+`security [at] getsealforge [dot] com` (replace the bracketed words when
+sending). Do not open a public issue for a security report. See
+[SECURITY.md](SECURITY.md) for the reporting checklist and the
+[Security model](docs/security-model.md) for trust boundaries and assumptions.
 
 ---
 
