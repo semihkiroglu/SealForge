@@ -10,7 +10,7 @@
     <Authors>Semih Kıroğlu and SealForge contributors</Authors>
     <Copyright>Copyright © 2026 Semih Kıroğlu and contributors</Copyright>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/semihkiroglu/SealForge</RepositoryUrl>
+    <RepositoryUrl>https://github.com/SealForgeProject/sealforge</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
 </Project>
