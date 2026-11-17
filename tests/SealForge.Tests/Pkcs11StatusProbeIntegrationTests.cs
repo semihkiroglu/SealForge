@@ -16,7 +16,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    [UnixFact]
+    [SoftHsmFact]
     public async Task StatusProbe_WithValidConfigAndEmptyTokenStore_ReportsLoadedUninitializedAndBlocked()
     {
         await using var workspace = await ProbeWorkspace.CreateAsync();
@@ -33,7 +33,7 @@ public sealed class Pkcs11StatusProbeIntegrationTests
         Assert.False(status.TokenDetected);
     }
 
-    [UnixFact]
+    [SoftHsmFact]
     public async Task StatusProbe_WithInitializedSoftHsmToken_ReportsLoadedPresentAndCertificateMetadata()
     {
         await using var workspace = await ProbeWorkspace.CreateAsync();

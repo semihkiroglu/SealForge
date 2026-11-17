@@ -714,7 +714,11 @@ for each test run.
 
 SoftHSM-based integration tests require `softhsm2` installed on the host. The
 `tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh` fixture and the
-`SoftHsmPkcs11TestToken` helper set up an isolated token per test class.
+`SoftHsmPkcs11TestToken` helper set up an isolated token per test class. When
+`softhsm2-util` or `libsofthsm2.so` is missing, `[SoftHsmFact]` tests report an
+explicit SKIP with that reason instead of failing; CI installs SoftHSM, so the
+native path stays covered there. A skipped run is not evidence the PKCS#11 path
+was exercised — report prerequisite skips.
 
 ---
 

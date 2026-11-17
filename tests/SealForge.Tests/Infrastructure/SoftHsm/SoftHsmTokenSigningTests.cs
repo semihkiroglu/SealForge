@@ -24,7 +24,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
     // ---- Token Accessibility -----------------------------------------------
 
-    [Fact]
+    [SoftHsmFact]
     public void TokenIsInitialized()
     {
         Assert.True(File.Exists(_hsm.Softhsm2Conf), "softhsm2.conf must exist");
@@ -33,7 +33,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         Assert.False(string.IsNullOrEmpty(_hsm.CertId));
     }
 
-    [Fact]
+    [SoftHsmFact]
     public void TokenHasPrivateKey()
     {
         var result = RunPkcs11Tool(
@@ -44,7 +44,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
         Assert.Contains("sealforge-test-key", result);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public void TokenHasCertificate()
     {
         var result = RunPkcs11Tool(
@@ -57,7 +57,7 @@ public sealed class SoftHsmTokenSigningTests : IAsyncLifetime
 
     // ---- Signing -----------------------------------------------------------
 
-    [Fact]
+    [SoftHsmFact]
     public void CanSignWithPkcs11()
     {
         // Create test data

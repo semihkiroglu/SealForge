@@ -44,7 +44,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         TryDelete(_pinLeaseRoot);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithExactTarget_ValidatesAndResolvesTokenAlias()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -57,7 +57,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Equal(_codeSigning.Label, result.CertificateLabel);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithUnchangedIneligibleCertificate_FailsClosedAndExplainsEku()
     {
         // The server-auth certificate is readable and enrolled, but not eligible.
@@ -70,7 +70,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("code-signing eligible", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithUnknownFingerprint_DoesNotFallBackToAnotherCertificate()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -86,7 +86,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("not present", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithMismatchedThumbprintForTheAuthorizedCertificate_FailsClosed()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -104,7 +104,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("SHA-1", result.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithWrongKeyId_FailsClosed()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -117,7 +117,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("CKA_ID", result.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithWrongSlot_DoesNotSelectAnotherTokenSlot()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -129,7 +129,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.False(result.Success);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithWrongSerial_FailsClosed()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -142,7 +142,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("serial", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithWrongManufacturer_FailsClosed()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -155,7 +155,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("manufacturer", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithMissingModulePath_FailsClosed()
     {
         using var store = CreatePinStore(_pinLeaseRoot, _token.TokenPin);
@@ -169,7 +169,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("module", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WithEmptyPinStore_FailsClosedWithoutTokenAccess()
     {
         using var store = CreatePinStore(_pinLeaseRoot, pin: null);
@@ -180,7 +180,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Contains("PIN", result.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public void Provider_DoesNotAcceptAnyGlobalSelectionInput()
     {
         // No JsignOptions, selector, subject or environment input may exist on
@@ -194,7 +194,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         Assert.Equal(new[] { typeof(ISecretFileLeaseProvider) }, parameters);
     }
 
-    [UnixFact]
+    [SoftHsmFact]
     public async Task TokenSlotChildProcess_InventoriesEveryReadableCertificateWithActualDerAndKeyId()
     {
         var startInfo = new ProcessStartInfo
@@ -251,7 +251,7 @@ public sealed class Pkcs11ExactTargetValidationTests : IAsyncLifetime
         }
     }
 
-    [UnixFact]
+    [SoftHsmFact]
     public async Task ProbeChildProcess_WithExactTarget_ValidatesAuthorizedCertificate()
     {
         var targetFile = Path.Combine(_pinLeaseRoot, "target.json");
@@ -396,7 +396,7 @@ public sealed class Pkcs11AliasAmbiguityTests : IAsyncLifetime
         Pkcs11ExactTargetValidationTests.TryDelete(_root);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task SelectKeyAsync_WhenAliasIsSharedByTwoSigningKeys_FailsClosed()
     {
         using var store = Pkcs11ExactTargetValidationTests.CreatePinStore(_root, _token.TokenPin);
