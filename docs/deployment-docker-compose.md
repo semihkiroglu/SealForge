@@ -28,6 +28,19 @@ bash deploy/scripts/verify-production-images.sh
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
+### Public release path (planned)
+
+The first public release will publish versioned web, worker and proxy images
+with a signed release manifest. The intended flow is: verify the install script
+against the release register, verify the manifest and pinned image digests, pull
+the exact digests, start the stack, complete first-run setup, then enroll the
+token and grant a Signing Permission.
+
+The current installer still builds from the verified release bundle, and the
+production override consumes private arm64 digests from the release register.
+Public Docker Hub images and the digest-pinned installer path are not published
+yet; do not advertise anonymous pulls before both exist.
+
 ## Services
 
 | Service | Image | Public port | Purpose |
