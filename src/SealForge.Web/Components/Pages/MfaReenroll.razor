@@ -29,6 +29,7 @@
         @if (!string.IsNullOrEmpty(recoveryCodesDisplay))
         {
             <MfaEnrollmentPanel ShowRecovery="true"
+                                 IsVerifying="@_navigationPending"
                                  RecoveryCodesDisplay="@recoveryCodesDisplay"
                                  OnCopyRecoveryCodes="CopyRecoveryCodes"
                                  OnProceed="ProceedToApp"
@@ -41,7 +42,7 @@
                 Your MFA is already configured and active. No re-enrollment is required for your account.
                 If you believe this is an error, please log out and try again.
             </MudText>
-            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" FullWidth="true">
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true">
                 Log Out and Return to Login
             </MudButton>
         }
@@ -65,7 +66,7 @@
         <MudText Class="mb-4">
             You are not in a state that requires MFA re-enrollment. If you believe this is an error, please log out and try again.
         </MudText>
-        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" FullWidth="true">
+        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="Logout" Disabled="@_navigationPending" FullWidth="true">
             Log Out and Return to Login
         </MudButton>
     }
@@ -78,6 +79,7 @@
     private bool MessageIsError;
     private string? verificationCode;
     private bool isVerifying;
+    private bool _navigationPending;
     private string? qrCodeBase64;
     private string? plaintextSecret;
     private string recoveryCodesDisplay = "";
@@ -152,6 +154,9 @@
 
     private async Task VerifyCode()
     {
+        if (isVerifying || _navigationPending || state != ReenrollState.Ready)
+            return;
+
         if (string.IsNullOrWhiteSpace(verificationCode))
         {
             SetMessage("Please enter the 6-digit code from your authenticator app.", true);
@@ -296,6 +301,9 @@
 
     private async Task RestartSetup()
     {
+        if (isVerifying || _navigationPending || state != ReenrollState.Ready)
+            return;
+
         generatedSecret = null;
         plaintextSecret = null;
         qrCodeBase64 = null;
@@ -307,13 +315,33 @@
 
     private void ProceedToApp()
     {
-        Navigation.NavigateTo("/auth/mfa-reenroll-complete", forceLoad: true);
+        if (state != ReenrollState.SetupComplete || string.IsNullOrEmpty(recoveryCodesDisplay))
+            return;
+
+        NavigateAway("/auth/mfa-reenroll-complete");
     }
 
     private async Task Logout()
     {
-        Navigation.NavigateTo("/auth/signout", forceLoad: true);
+        NavigateAway("/auth/signout");
         await Task.CompletedTask;
+    }
+
+    private void NavigateAway(string destination)
+    {
+        if (isVerifying || _navigationPending)
+            return;
+
+        _navigationPending = true;
+        try
+        {
+            Navigation.NavigateTo(destination, forceLoad: true);
+        }
+        catch
+        {
+            _navigationPending = false;
+            SetMessage("Unable to start navigation. Please try again.", true);
+        }
     }
 
     private void SetMessage(string message, bool isError)

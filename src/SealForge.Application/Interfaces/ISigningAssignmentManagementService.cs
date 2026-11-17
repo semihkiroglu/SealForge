@@ -4,7 +4,7 @@ public sealed record SigningAssignmentChange(
     string Name,
     Guid? UserId,
     Guid? ApiClientId,
-    string? CertificateThumbprint,
+    Guid TokenCertificateId,
     bool Enabled);
 
 public sealed record SigningAssignmentManagementResult(

@@ -280,6 +280,24 @@ window.sealForge.focusById = function (id) {
     }
 };
 
+// Login realm memory. Storage access can throw (private mode, blocked cookies),
+// so every call degrades to "no stored value" instead of breaking the page.
+window.sealForge.getStoredRealm = function () {
+    try {
+        return window.localStorage.getItem('sealforge.login.realm');
+    } catch (error) {
+        return null;
+    }
+};
+
+window.sealForge.setStoredRealm = function (realmId) {
+    try {
+        window.localStorage.setItem('sealforge.login.realm', String(realmId ?? ''));
+    } catch (error) {
+        // Ignored: remembering the realm is a convenience, not a requirement.
+    }
+};
+
 // ── Session Activity Observer ────────────────────────────────
 // Signals user activity to the server for idle-timeout tracking.
 // Listens for pointerdown, keydown, touchstart (NOT mousemove/hover/scroll).

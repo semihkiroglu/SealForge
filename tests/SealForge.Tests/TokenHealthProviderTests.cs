@@ -27,7 +27,7 @@ public sealed class TokenHealthProviderTests
                 null,
                 null,
                 "PKCS#11 module initialization failed."),
-            CertificateThumbprintConfigured = true,
+            RegisteredTokenId = Guid.NewGuid(),
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "PKCS11_MODULE_MISSING_UNLOADABLE",
@@ -50,10 +50,12 @@ public sealed class TokenHealthProviderTests
         Assert.Equal(Pkcs11ModuleState.PresentButNotLoadable, snapshot.Pkcs11Module?.State);
         Assert.Equal(Pkcs11ModuleFailureCode.InitializationFailed, snapshot.Pkcs11Module?.FailureCode);
         Assert.Equal(HardwareTokenState.NotQueried, snapshot.Token?.State);
+        // Token registration is the real DB identity — PIN warnings key off it.
+        Assert.True(snapshot.TokenRegistered);
     }
 
     [Fact]
-    public async Task GetTokenHealthAsync_OldWorkerPayload_KeepsStructuredFieldsUnknown()
+    public async Task GetTokenHealthAsync_OldWorkerPayload_KeepsStructuredFieldsUnknownAndUnregistered()
     {
         const string oldWorkerPayload = """
             {
@@ -102,8 +104,10 @@ public sealed class TokenHealthProviderTests
         Assert.True(snapshot.EndpointReachable);
         Assert.Null(snapshot.Pkcs11Module);
         Assert.Null(snapshot.Token);
-        Assert.Null(snapshot.CertificateThumbprintConfigured);
         Assert.Null(snapshot.SigningReadiness);
+        // A payload without registered token identity is unregistered, never
+        // treated as a configured (previously certificate-matched) token.
+        Assert.False(snapshot.TokenRegistered);
     }
 
     private static SealForgeDbContext CreateDbContext()

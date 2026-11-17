@@ -369,7 +369,7 @@ public class InteractiveLoginService
         CancellationToken cancellationToken)
     {
         // Lookup is intentionally constrained to the selected realm and an
-        // existing identity. There is no LDAP auto-provision or username/email merge.
+        // existing identity. There is no LDAP auto-provision or username merge.
         var identity = await _db.UserIdentities
             .Include(ui => ui.AuthRealm)
             .FirstOrDefaultAsync(ui =>

@@ -9,7 +9,7 @@ SealForge release verification has two layers:
 
 The embedded key protects the bundle after the bootstrap has started. It cannot
 prove that the bootstrap script itself was not replaced together with a
-modified embedded key. The out-of-band record closes that bootstrap provenance
+modified embedded key; the out-of-band record closes that bootstrap provenance
 gap.
 
 ## Required out-of-band trust record
@@ -22,7 +22,8 @@ record):
 - SHA-256 of `install.sh`.
 - SHA-256 of `uninstall.sh`.
 - Minisign public-key fingerprint and the complete public key.
-- Release tag and the commit SHA verified as an ancestor of `origin/main`.
+- Release tag and the commit SHA it points at exactly (in a signed build the
+  tag must point exactly at HEAD).
 
 The GitHub Release page must not be the only copy of these values. The record
 is published before the release assets are announced, and the operator keeps a
@@ -30,8 +31,10 @@ copy of the previous record for rollback and incident investigation.
 
 ## Bootstrap verification
 
-After downloading the scripts from the authenticated release flow, compare the
-local bytes with the externally published record before running them:
+Download the installer first; compare its local bytes with the values in the
+protected release register, and run it only after the comparison passes.
+Running the script straight from a pipe (`curl ... | bash`) skips this check.
+For scripts downloaded from the authenticated release flow, the comparison is:
 
 ```bash
 EXPECTED_INSTALL_SHA256='<value from the protected release register>'
@@ -47,29 +50,34 @@ session. If either comparison fails, do not execute the script; preserve the
 files and report the mismatch to the release operator.
 
 The installer then independently verifies `install-manifest.sha256` with the
-embedded minisign key and validates the canonical release content digest. The
-canonical digest covers the sorted release path/SHA-256 content set, so gzip
-and tar container bytes may differ between builders without weakening the
-file-integrity check.
+embedded minisign key and checks the canonical release content digest. In
+canonical manifest v2, the archive digest is computed from the sorted
+`path\0type\0mode\0sha256\n` sequence of the file (`f`) and directory (`d`)
+records in the archive. The `a` line of the manifest holds this digest; the
+minisign signature protects the entire manifest. Path, entry type, normalized
+mode, and content SHA-256 are therefore bound together. This is why gzip and
+tar container bytes may differ between builders (`build-release.sh` generates
+deterministically with gzip `mtime=0`) but the file-integrity check is not
+weakened.
 
 ## Key rotation and revocation
 
-1. Generate a replacement minisign key in an offline operator-controlled
-   environment.
-2. Record the new public-key fingerprint and complete public key in the
-   out-of-band release register. Keep the old fingerprint marked as retiring;
-   never silently replace it.
-3. Update the embedded public key in `install.sh`, build a release from an
-   annotated tag that is an ancestor of `origin/main`, and verify the signed
-   manifest with the new key.
-4. Publish the new bootstrap checksums and tag/commit binding through the
-   separate channel before announcing the release assets.
-5. During the overlap window, accept only the explicitly listed old release
+1. Generate the replacement minisign key in an offline environment controlled
+   by the operator.
+2. Record the new public-key fingerprint and the complete public key in the
+   out-of-band release register. Mark the old fingerprint as retiring; never
+   replace it silently.
+3. Update the embedded public key in `install.sh`; build the release from an
+   annotated tag that points exactly at HEAD and is GPG-signed with the pinned
+   operator fingerprint, and verify the signed manifest with the new key.
+4. Publish the new bootstrap checksums and the tag/commit binding through the
+   separate channel before the release assets are announced.
+5. During the transition window, accept only the explicitly listed old release
    records needed for rollback. Do not accept an unlisted key or a key whose
    fingerprint has been revoked.
-6. After migration, mark the old key revoked in the out-of-band register,
-   rotate any release automation secret, and record the incident/reason and
-   effective time. Never reuse a revoked key.
+6. After the transition, mark the old key revoked in the out-of-band register,
+   rotate the associated release-automation secret, and record the incident
+   reason and effective time. Never reuse a revoked key.
 
 A suspected bootstrap or signing-key compromise is fail-closed: stop release
 publication, revoke the affected fingerprint in the external register, publish
@@ -77,30 +85,42 @@ an incident record, and issue a new release with a newly generated key.
 
 ## Offline Docker image publication and release register
 
-Docker Hub image publication follows the same separately controlled boundary as
-signed release publication. No GitHub workflow builds, logs in, or pushes an
-image. The operator uses a controlled machine, after the local verification
-suite passes, and keeps the registry credential outside the repository and
-GitHub Actions.
+Docker Hub image publication follows the same separately controlled boundary
+as signed release publication. The image publish workflow only notifies; it
+does not log in to a registry or publish images. The test workflow builds local
+images for validation; it does not push those images to a registry. After the
+local verification package passes, the operator works on a controlled machine
+and keeps the registry credential separate from the repository and GitHub
+Actions.
 
-The current image contract supports **linux/arm64 only**. Do
-not publish or document `linux/amd64` support until an amd64 manifest has been
-built, pushed, and independently verified.
+The current image contract supports **linux/arm64 only**. Do not publish or
+document `linux/amd64` support until an amd64 manifest is built, pushed, and
+independently verified.
 
-The checked-in installer manifest and the next source release validation flow
-target the current release tag (see the top of this document); older beta.5
-references describe the previously published production image contract only.
+The release tag and the image digests are read from the protected release
+register, not from this document; `docker-compose.prod.yml` requires
+`SEALFORGE_IMAGE_VERSION` together with the `sha256:` digest for every image
+and does not accept a tag-only reference. Values such as `v1.0.0-beta.5` in the
+repository (for example, the default inside
+`deploy/scripts/verify-production-images.sh`) are in-source defaults; they do
+not replace the current record in the protected register. Read the version and
+digests to publish from the protected release register; the
+`<current-release-tag>` placeholder in this document is the current release
+tag in the register.
 
 `SEALFORGE_IMAGE_VERSION` must satisfy both official SemVer and Docker tag
-grammar because it is interpolated into every image reference above. SemVer
-prerelease identifiers may be a lone hyphen (for example, `v1.2.3--`), but
-`+build` metadata is rejected because Docker tag grammar does not allow `+`.
+grammar, because it is interpolated into every image reference in this section.
+A SemVer prerelease identifier may be a single hyphen (for example, `v1.2.3--`),
+but `+build` metadata is rejected because Docker tag grammar does not accept
+`+`. The rule is shared by two scripts: `tests/ci/version-grammar.sh`.
+
+Export `VERSION` with the verified release tag from the protected release
+register; the commands below only read that exported value:
 
 ```bash
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
 
-VERSION=<current-release-tag>
 REPOSITORY=docker.io/semihkiroglu/sealforge
 
 # Build and publish the three components from the clean, verified release tree.
@@ -114,32 +134,35 @@ docker buildx build --platform linux/arm64 \
   --file deploy/nginx/Dockerfile \
   --tag "${REPOSITORY}:nginx-${VERSION}" --push .
 
-# Inspect each published image while authenticated. Record the exact index
+# While authenticated, inspect every published image. Record the exact index
 # digest and the listed linux/arm64 platform in the protected release register.
 for component in web worker-jsign nginx; do
   docker buildx imagetools inspect "${REPOSITORY}:${component}-${VERSION}"
 done
 ```
 
-The protected release register must bind the release tag and commit to these
-three image index digests, their observed platform set, and the private
-registry authentication requirement. Deployment exports those register values
-as `SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST`, and
+The protected release register binds the release tag and commit to these three
+image index digests, the observed platform set, and the private registry
+authentication requirement. Deployment exports those register values as
+`SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST`, and
 `SEALFORGE_NGINX_IMAGE_DIGEST`; `deploy/scripts/verify-production-images.sh`
-then verifies the exact digest and linux/arm64 manifest before Compose runs.
-The repository deliberately does not contain live registry credentials or
-invented digest values.
+verifies the exact digest and the linux/arm64 manifest on an arm64 host before
+Compose runs (attestation `unknown/unknown` entries are not counted as a
+platform). The repository deliberately contains no live registry credential or
+invented digest value.
 
 ## Local/offline release publication
 
 Release signing and publication are deliberately outside GitHub Actions. No
 repository workflow receives a signing-key secret, checks out a tag-controlled
-release workflow, or publishes signed assets. The operator keeps the minisign
+release workflow, or publishes signed assets; `release.yml` and
+`docker-hub-publish.yml` are secret-free notification workflows that run only
+with `workflow_dispatch` + `contents: read`. The operator keeps the minisign
 private key and the tag-signing key in an offline or separately controlled
 environment.
 
-Before building, import the tag signer's public key into a temporary GPG
-home from the protected release register and record its pinned fingerprint:
+Before building, import the tag signer's public key from the protected release
+register into a temporary GPG home and record the pinned fingerprint:
 
 ```bash
 export GNUPGHOME="$(mktemp -d)"
@@ -149,24 +172,48 @@ TAG_SIGNER_FINGERPRINT='<full fingerprint from the protected release register>'
 git fetch --tags origin
 ```
 
-The release tag must point exactly at HEAD (the checked-out commit);
-stale tags that point at an ancestor are rejected. `build-release.sh`
-hard-fails if the tag is missing, lightweight, unsigned, or signed by
-any fingerprint other than the pinned fingerprint. Build and sign locally; the private key path is never committed
-or placed in a GitHub secret:
+The release tag must point exactly at HEAD (the checked-out commit); stale tags
+that point at an ancestor are rejected. `tests/ci/build-release.sh` hard-fails
+if the tag is missing, lightweight, unsigned, or signed by any fingerprint
+other than the pinned fingerprint. A signed build also requires a clean
+worktree; index entries carrying the `assume-unchanged`/`skip-worktree` flags
+are rejected. Building and signing happen locally; `--signing-key` takes only
+the **path** to the private key file:
 
 ```bash
 bash tests/ci/build-release.sh \
-  --version <current-release-tag> \
+  --version "$VERSION" \
   --signing-key /path/to/offline/sealforge-minisign.key \
   --tag-signer-fingerprint "$TAG_SIGNER_FINGERPRINT" \
   --output-dir ./dist/release
 ```
 
-The command also hard-fails unless the generated minisign public key matches
-the public key pinned in `install.sh`. Review the output asset list and
-checksums, then publish the five generated assets from the controlled release
-machine:
+The private key itself (the material) is never copied into the repository, CI
+variables, shell history, or release assets; on the command line only the file
+path appears. In signed mode the command also compares the generated minisign
+public key with the public key pinned inside `install.sh` and fails on a
+mismatch.
+
+Take the tag in the `--version <current-release-tag>` template from the
+protected release register and assign it to the `VERSION` variable; do not run
+the placeholder as-is. The source-drift check is a separate mode from the
+signed release flow:
+
+```bash
+bash tests/ci/build-release.sh --version "$VERSION" --check --output-dir ./dist/check
+```
+
+This command builds an unsigned source tarball and canonical manifest, compares
+the generated manifest byte for byte with the tracked `install-manifest.sha256`
+at the repository root, and fails if they differ. `--check` skips tag verification,
+minisign signing, and the
+embedded-key pin comparison; it is therefore not signed-release evidence, only
+a source/manifest drift check. `--allow-dirty` is for local inspection only; it
+is forbidden in a signed build. `--version` must be given explicitly in every
+mode; the version is never guessed.
+
+Review the output asset list and checksums; then publish the five assets from
+the controlled release machine:
 
 - `install.sh`
 - `uninstall.sh`
@@ -175,13 +222,14 @@ machine:
 - `sealforge-<current-release-tag>.tar.gz`
 
 Use the GitHub Release UI or `gh release create` only from that controlled
-machine, after the local build and full test suite pass. Verify the published
-assets with the same public key and retain the release register entry for
-rollback. Never copy the private key into the repository, CI variables, shell
-history, command arguments, or release assets.
+machine, after the local build and the full test suite pass. Verify the
+published assets with the same public key and retain the release register
+record for rollback. Never copy private key material into the repository, CI
+variables, command-line arguments (other than the file path), shell history, or
+release assets.
 
-The installer accepts only the canonical manifest v2 format. Its digest binds
-path, file type, normalized mode, and content SHA-256; extraction is followed
-by explicit mode normalization and a signed path/mode allowlist check. This
-prevents a tarball with altered mode metadata from changing Compose or script
-semantics.
+The installer accepts only the canonical manifest v2 format (`digest  mode  type  path`
+lines; separated by two spaces). The digest binds path + entry type + normalized
+mode + content SHA-256; after extraction, explicit mode normalization and a
+signed path/mode allowlist check are performed. This prevents a tarball
+carrying altered mode metadata from changing Compose or script semantics.

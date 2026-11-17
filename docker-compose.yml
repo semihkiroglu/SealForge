@@ -88,25 +88,16 @@ services:
       - ConnectionStrings__SealForgeDb=Host=postgres;Database=sealforge;Username=sealforge_worker;Password=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
       # Explicit non-root contract (SEC-REVIEW P0-1) — overridable but never implicit.
       - APP_UID=${APP_UID:-1654}
-      # User-provided PKCS#11 module. Empty means the worker uses the OpenSC
-      # module bundled in the image; a vendor path is optional and can be
-      # supplied through PKCS11_MODULE.
-      - Worker__Pkcs11ModulePath=${PKCS11_MODULE:-}
-      - PKCS11_EXTRA_LIBS=${PKCS11_EXTRA_LIBS:-}
-      # Optional explicit slot/label overrides. Without them the worker detects
-      # the first token-present slot and maps the configured thumbprint to the
-      # token certificate's CKA_LABEL for Jsign --alias.
-      - Worker__Pkcs11Slot=${PKCS11_SLOT:-}
+      # PKCS#11 module list, token slot/certificate selection and the RFC 3161
+      # timestamp URL are Admin UI runtime settings ("pkcs11.modules" and
+      # "signing.timestamp_url") stored in PostgreSQL. Compose deliberately
+      # injects no token or timestamp environment overrides: the worker scans
+      # the OpenSC module bundled in the image plus the configured module
+      # paths, and PKCS11_DIR only controls the read-only middleware mount.
       # Shared secret for internal Web<->worker API calls is provisioned by
       # the one-shot sealforge-secret-init service into the app-secrets volume
       # (file Worker__InternalApiSecret) and read via AddKeyPerFile; the
       # middleware fails closed (401) when missing or mismatched.
-      # Optional deployer-provided SunPKCS11 config. When unset, the worker
-      # creates a short-lived config file from the module and slot settings.
-      - Worker__Pkcs11ConfigPath=${PKCS11_CONFIG:-}
-      - Worker__CertificateLabel=${WORKER_CERT_LABEL:-}
-      - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
-      - Worker__TimestampUrl=${WORKER_TIMESTAMP_URL:-http://timestamp.digicert.com}
       - Worker__VerificationTrustStorePath=/etc/ssl/certs/ca-certificates.crt
       - Worker__ArtifactStoragePath=/var/lib/sealforge/artifacts
       - Worker__SecretsDirectory=/run/sealforge-secrets
@@ -214,8 +205,12 @@ services:
     profiles:
       - usb
     user: "0:0"
-    entrypoint: ["/usr/sbin/pcscd"]
-    command: ["--foreground", "--disable-polkit"]
+    # pcscd refuses to start when the shared volume still holds the socket and
+    # pid files of an earlier container, and its pidfile must sit beside the
+    # socket. Clearing both first makes every restart self-healing.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "rm -f /run/pcscd/pcscd.comm /run/pcscd/pcscd.pid && exec /usr/sbin/pcscd --foreground --disable-polkit"
     restart: unless-stopped
     volumes:
       - pcscd-socket:/run/pcscd

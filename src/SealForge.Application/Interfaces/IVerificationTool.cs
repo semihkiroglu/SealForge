@@ -9,6 +9,7 @@ public interface IVerificationTool
     Task<VerificationResult> VerifyAsync(
         string filePath,
         ArtifactType artifactType,
+        string expectedCertificateFingerprint,
         CancellationToken cancellationToken = default);
 }
 

@@ -12,6 +12,9 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
         Path.GetTempPath(),
         $"sealforge-authenticode-verifier-{Guid.NewGuid():N}");
 
+    private const string ExpectedLeafFingerprint =
+        "AABBCCDDEEFF00112233445566778899AABBCCDDEEFF00112233445566778899";
+
     public AuthenticodeVerificationToolTests()
     {
         Directory.CreateDirectory(_tempDirectory);
@@ -42,7 +45,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
 
         Assert.True(result.IsSigned);
     }
@@ -66,7 +69,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Dll, CancellationToken.None);
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Dll, ExpectedLeafFingerprint, CancellationToken.None);
 
         Assert.False(result.IsSigned);
         Assert.Equal("TIMESTAMP_UNTRUSTED", ReadContractValue(result, "ErrorCode"));
@@ -108,7 +111,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Msi, CancellationToken.None);
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Msi, ExpectedLeafFingerprint, CancellationToken.None);
 
         Assert.False(result.IsSigned);
         Assert.Equal("TRUST_ANCHOR_NOT_FOUND", ReadContractValue(result, "ErrorCode"));
@@ -143,7 +146,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         });
 
-        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
 
         Assert.False(result.IsSigned);
         Assert.Equal("CHAIN_BROKEN", ReadContractValue(result, "ErrorCode"));
@@ -162,7 +165,7 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         });
 
-        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
 
         Assert.False(result.IsSigned);
         Assert.Equal("TOOL_UNAVAILABLE", ReadContractValue(result, "ErrorCode"));
@@ -190,13 +193,18 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, CancellationToken.None);
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
         var arguments = await File.ReadAllLinesAsync(argumentsPath);
 
         Assert.True(result.IsSigned);
-        Assert.Equal(
-            ["verify", "-in", artifactPath, "-CAfile", trustStorePath, "-TSA-CAfile", trustStorePath],
-            arguments);
+        Assert.Equal("verify", arguments[0]);
+        Assert.Contains("-in", arguments);
+        Assert.Equal(artifactPath, arguments[Array.IndexOf(arguments, "-in") + 1]);
+        Assert.Contains("-CAfile", arguments);
+        Assert.Contains("-TSA-CAfile", arguments);
+        var leafFlag = Array.IndexOf(arguments, "-require-leaf-hash");
+        Assert.True(leafFlag >= 0, "osslsigncode must be invoked with -require-leaf-hash.");
+        Assert.Equal($"sha256:{ExpectedLeafFingerprint}", arguments[leafFlag + 1]);
         Assert.DoesNotContain(arguments, argument =>
             argument.Contains("ignore-timestamp", StringComparison.OrdinalIgnoreCase));
     }
@@ -220,11 +228,81 @@ public sealed class AuthenticodeVerificationToolTests : IDisposable
             TrustedCertificateBundlePath = trustStorePath
         }, NullLogger<AuthenticodeVerificationTool>.Instance);
 
-        var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, CancellationToken.None);
+        var result = await tool.VerifyAsync(packagePath, ArtifactType.Nupkg, ExpectedLeafFingerprint, CancellationToken.None);
         var arguments = await File.ReadAllLinesAsync(argumentsPath);
 
         Assert.True(result.IsSigned);
-        Assert.Equal(["nuget", "verify", packagePath, "--all"], arguments);
+        Assert.Equal("nuget", arguments[0]);
+        Assert.Equal("verify", arguments[1]);
+        Assert.Equal(packagePath, arguments[2]);
+        Assert.Contains("--all", arguments);
+        var fingerprintFlag = Array.IndexOf(arguments, "--certificate-fingerprint");
+        Assert.True(fingerprintFlag >= 0, "dotnet nuget verify must be invoked with --certificate-fingerprint.");
+        Assert.Equal(ExpectedLeafFingerprint, arguments[fingerprintFlag + 1]);
+    }
+
+
+    [Theory]
+    [InlineData("")]                     // empty fingerprint
+    [InlineData("ABC123")]               // truncated / non-strict hex
+    [InlineData("AABBCCDDEEFF00112233445566778899AABBCCDDEEFF001122334455667788")] // only 62 hex chars
+    [InlineData("GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG")] // non-hex characters
+    public async Task VerifyAsync_NonStrictFingerprint_IsRejectedWithoutRunningTheVerifier(string fingerprint)
+    {
+        var artifactPath = await WriteFileAsync("signed.exe", "fixture");
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        var argumentsPath = Path.Combine(_tempDirectory, "must-not-run.txt");
+        var verifierPath = await WriteExecutableAsync(
+            "osslsigncode-must-not-run.sh",
+            $"""
+            #!/bin/sh
+            printf '%s\n' "$@" > "{argumentsPath}"
+            printf '%s\n' 'Signature verification: ok'
+            printf '%s\n' 'Timestamp Server Signature verification: ok'
+            """);
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = verifierPath,
+            DotnetExecutablePath = "/unused/dotnet",
+            TrustedCertificateBundlePath = trustStorePath
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
+
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, fingerprint, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.NotNull(result.ErrorCode);
+        Assert.False(File.Exists(argumentsPath),
+            "A non-strict expected certificate fingerprint must be rejected before the verifier runs.");
+    }
+
+    [UnixFact]
+    public async Task VerifyAsync_Authenticode_WrongCertificateIsRejectedEvenWithTrustedChain()
+    {
+        var artifactPath = await WriteFileAsync("signed.exe", "fixture");
+        var trustStorePath = await WriteFileAsync("trusted-ca.pem", "fixture-ca");
+        // Simulates osslsigncode refusing the artifact because the actual signing leaf
+        // hash does not match the required -require-leaf-hash value, while the signer
+        // chain itself is otherwise trusted.
+        var verifierPath = await WriteExecutableAsync(
+            "osslsigncode-wrong-leaf.sh",
+            $"""
+            #!/bin/sh
+            printf '%s\n' 'Signature verification: failed'
+            printf '%s\n' 'leaf certificate hash mismatch: required sha256:{ExpectedLeafFingerprint}'
+            exit 1
+            """);
+        var tool = new AuthenticodeVerificationTool(new AuthenticodeVerificationOptions
+        {
+            OsslsigncodeExecutablePath = verifierPath,
+            DotnetExecutablePath = "/unused/dotnet",
+            TrustedCertificateBundlePath = trustStorePath
+        }, NullLogger<AuthenticodeVerificationTool>.Instance);
+
+        var result = await tool.VerifyAsync(artifactPath, ArtifactType.Exe, ExpectedLeafFingerprint, CancellationToken.None);
+
+        Assert.False(result.IsSigned);
+        Assert.NotNull(result.ErrorCode);
+        Assert.Contains("certificate", ReadRequiredContractValue(result, "Detail"), StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<string> WriteFileAsync(string fileName, string content)

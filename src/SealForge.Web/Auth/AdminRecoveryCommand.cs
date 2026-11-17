@@ -9,7 +9,9 @@ namespace SealForge.Web.Auth;
 /// <summary>
 /// Command-mode handler for the "recover-admin" CLI argument.
 /// Invoked as:
-///   dotnet SealForge.Web.dll recover-admin --user admin@example.com
+///   dotnet SealForge.Web.dll recover-admin --user admin
+///
+/// The identifier is the local realm username of an admin account.
 ///
 /// Without --user, auto-selects a single local admin if exactly one exists;
 /// if zero or multiple, prints an error with the list and exits.
@@ -48,36 +50,25 @@ public static class AdminRecoveryCommand
 
             if (targetIdentifier != null)
             {
-                // Try lookup by email first
-                targetAdmin = await db.Users
-                    .FirstOrDefaultAsync(u =>
-                        u.Email == targetIdentifier &&
-                        u.IsAdmin &&
-                        u.Enabled);
+                var localRealm = await db.AuthRealms
+                    .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
 
-                // Fall back to username lookup via identity
-                if (targetAdmin == null)
+                if (localRealm != null)
                 {
-                    var localRealm = await db.AuthRealms
-                        .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
-
-                    if (localRealm != null)
-                    {
-                        targetAdmin = await db.Users
-                            .FirstOrDefaultAsync(u =>
-                                u.IsAdmin &&
-                                u.Enabled &&
-                                db.UserIdentities.Any(ui =>
-                                    ui.UserId == u.Id &&
-                                    ui.AuthRealmId == localRealm.Id &&
-                                    ui.Username == targetIdentifier));
-                    }
+                    targetAdmin = await db.Users
+                        .FirstOrDefaultAsync(u =>
+                            u.IsAdmin &&
+                            u.Enabled &&
+                            db.UserIdentities.Any(ui =>
+                                ui.UserId == u.Id &&
+                                ui.AuthRealmId == localRealm.Id &&
+                                ui.Username == targetIdentifier));
                 }
 
                 if (targetAdmin == null)
                 {
                     logger.LogError(
-                        "No enabled admin found matching identifier '{Identifier}'.",
+                        "No enabled admin found matching username '{Username}'.",
                         targetIdentifier);
                     Console.Error.WriteLine(
                         $"ERROR: No enabled admin found matching '{targetIdentifier}'.");
@@ -103,6 +94,15 @@ public static class AdminRecoveryCommand
                         db.UserIdentities.Any(ui =>
                             ui.UserId == u.Id &&
                             ui.AuthRealmId == localRealm.Id))
+                    .Select(u => new
+                    {
+                        u.Id,
+                        u.DisplayName,
+                        Username = db.UserIdentities
+                            .Where(ui => ui.UserId == u.Id && ui.AuthRealmId == localRealm.Id)
+                            .Select(ui => ui.Username)
+                            .FirstOrDefault() ?? "—"
+                    })
                     .ToListAsync();
 
                 if (admins.Count == 0)
@@ -110,7 +110,7 @@ public static class AdminRecoveryCommand
                     logger.LogError(
                         "No enabled local admin users found. Use --user to specify a target.");
                     Console.Error.WriteLine(
-                        "ERROR: No enabled local admin users found. Use --user <email> to specify a target.");
+                        "ERROR: No enabled local admin users found. Use --user <username> to specify a target.");
                     return ExitFailure;
                 }
 
@@ -118,22 +118,23 @@ public static class AdminRecoveryCommand
                 {
                     var adminList = string.Join(
                         ", ",
-                        admins.Select(a => $"'{a.Email}' (id: {a.Id})"));
+                        admins.Select(a => $"'{a.Username}' (id: {a.Id})"));
                     logger.LogError(
-                        "Multiple enabled local admins found ({Count}). Use --user <email> to specify one. Found: {List}",
+                        "Multiple enabled local admins found ({Count}). Use --user <username> to specify one. Found: {List}",
                         admins.Count,
                         adminList);
                     Console.Error.WriteLine(
-                        $"ERROR: Multiple enabled local admins found ({admins.Count}). Specify one with --user <email>.");
+                        $"ERROR: Multiple enabled local admins found ({admins.Count}). Specify one with --user <username>.");
                     foreach (var a in admins)
                     {
                         Console.Error.WriteLine(
-                            $"  - {a.Email} (display name: {a.DisplayName})");
+                            $"  - {a.Username} (display name: {a.DisplayName})");
                     }
                     return ExitFailure;
                 }
 
-                targetAdmin = admins[0];
+                targetAdmin = await db.Users
+                    .FirstAsync(u => u.Id == admins[0].Id);
             }
 
             // ── Verify local identity exists ───────────────────────
@@ -156,10 +157,10 @@ public static class AdminRecoveryCommand
             if (localIdentity == null)
             {
                 logger.LogError(
-                    "Admin '{Email}' has no local identity — cannot generate password reset code.",
-                    targetAdmin.Email);
+                    "Admin '{Admin}' has no local identity — cannot generate password reset code.",
+                    targetAdmin.DisplayName);
                 Console.Error.WriteLine(
-                    $"ERROR: Admin '{targetAdmin.Email}' has no local identity and cannot use password reset.");
+                    $"ERROR: Admin '{targetAdmin.DisplayName}' has no local identity and cannot use password reset.");
                 return ExitFailure;
             }
 
@@ -184,15 +185,15 @@ public static class AdminRecoveryCommand
                 db.RecoveryCodes.RemoveRange(recoveryCodes);
 
                 logger.LogInformation(
-                    "MFA reset required and {Count} unused recovery code(s) cleared for admin '{Email}'.",
+                    "MFA reset required and {Count} unused recovery code(s) cleared for admin '{Username}'.",
                     recoveryCodes.Count,
-                    targetAdmin.Email);
+                    localIdentity.Username);
             }
             else
             {
                 logger.LogInformation(
-                    "No MFA state found for admin '{Email}' — MFA reset skipped.",
-                    targetAdmin.Email);
+                    "No MFA state found for admin '{Username}' — MFA reset skipped.",
+                    localIdentity.Username);
             }
 
             // ── Rotate security stamp to invalidate existing sessions ──
@@ -201,7 +202,7 @@ public static class AdminRecoveryCommand
             // ── Audit event (no plaintext code) ──────────────────────
             var auditEvent = new AuditEvent(
                 "AdminRecovery",
-                $"Admin recovery initiated for user {targetAdmin.Id} ({targetAdmin.Email})");
+                $"Admin recovery initiated for user {targetAdmin.Id} ({localIdentity.Username})");
             db.AuditEvents.Add(auditEvent);
 
             await db.SaveChangesAsync();
@@ -210,15 +211,15 @@ public static class AdminRecoveryCommand
             const int codeValidityMinutes = 30;
 
             logger.LogWarning(
-                "Admin recovery code generated and printed to operator stdout only for '{Email}'.",
-                targetAdmin.Email);
+                "Admin recovery code generated and printed to operator stdout only for '{Username}'.",
+                localIdentity.Username);
 
             Console.WriteLine();
             Console.WriteLine(new string('=', 60));
             Console.WriteLine("  ADMIN RECOVERY CODE");
             Console.WriteLine(new string('=', 60));
             Console.WriteLine($"  Code:   {codeResult.PlaintextCode}");
-            Console.WriteLine($"  User:   {targetAdmin.Email}");
+            Console.WriteLine($"  User:   {localIdentity.Username}");
             Console.WriteLine($"  Valid:  {codeValidityMinutes} minutes");
             Console.WriteLine();
             Console.WriteLine(
@@ -230,8 +231,8 @@ public static class AdminRecoveryCommand
             Console.WriteLine();
 
             logger.LogInformation(
-                "Admin recovery completed successfully for '{Email}' (user id: {UserId}).",
-                targetAdmin.Email,
+                "Admin recovery completed successfully for '{Username}' (user id: {UserId}).",
+                localIdentity.Username,
                 targetAdmin.Id);
 
             return ExitSuccess;
@@ -245,7 +246,7 @@ public static class AdminRecoveryCommand
     }
 
     /// <summary>
-    /// Parses the target user identifier from --user, --username, or --email arguments.
+    /// Parses the target username from --user or --username.
     /// Returns null if not provided.
     /// </summary>
     private static string? ParseTargetIdentifier(string[] args)
@@ -253,7 +254,7 @@ public static class AdminRecoveryCommand
         for (int i = 0; i < args.Length - 1; i++)
         {
             var arg = args[i].Trim().ToLowerInvariant();
-            if (arg is "--user" or "--username" or "--email")
+            if (arg is "--user" or "--username")
             {
                 var value = args[i + 1].Trim();
                 if (!string.IsNullOrWhiteSpace(value) && !value.StartsWith("--"))

@@ -76,9 +76,6 @@ public sealed record HardwareTokenStatusResponse(
     string? TokenLabel,
     string? TokenSerialNumber,
     IReadOnlyList<string> TokenCertificateThumbprints,
-    string? TokenCertificateThumbprint,
-    string? ConfiguredCertificateThumbprint,
-    bool? CertificateThumbprintMatches,
     bool PinSecretFileConfigured,
     bool PinSecretFileExists,
     bool PinSecretFileReadable,
@@ -99,11 +96,9 @@ public sealed record HardwareTokenStatusResponse(
     ToolsStatus? Tools = null,
     bool TimestampReachable = false,
     string? TimestampUrl = null,
-    SigningCertificateStatus? SigningCertificate = null,
     IReadOnlyList<LockedInstanceEntry>? LockedInstances = null,
     Pkcs11ModuleStatus? Pkcs11Module = null,
     HardwareTokenDetails? Token = null,
-    bool CertificateThumbprintConfigured = false,
     SigningReadinessStatus? SigningReadiness = null,
     string? Pkcs11ModulePath = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -112,7 +107,8 @@ public sealed record HardwareTokenStatusResponse(
     bool PinPersistenceEnabled = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? PinLifecycleReason = null,
-    [property: JsonIgnore] bool IsTransportFailure = false)
+    [property: JsonIgnore] bool IsTransportFailure = false,
+    Guid? RegisteredTokenId = null)
 {
     public static HardwareTokenStatusResponse Unavailable(string message)
         => CreateUnavailable(message, isTransportFailure: false);
@@ -132,9 +128,6 @@ public sealed record HardwareTokenStatusResponse(
             TokenLabel: null,
             TokenSerialNumber: null,
             TokenCertificateThumbprints: Array.Empty<string>(),
-            TokenCertificateThumbprint: null,
-            ConfiguredCertificateThumbprint: null,
-            CertificateThumbprintMatches: null,
             PinSecretFileConfigured: false,
             PinSecretFileExists: false,
             PinSecretFileReadable: false,
@@ -180,16 +173,6 @@ public sealed record SigningReadinessStatus(
 public sealed record ToolsStatus(
     bool JsignAvailable,
     bool VerificationAvailable);
-
-/// <summary>
-/// Sanitized signing certificate metadata read from the hardware token.
-/// Never contains raw certificate bytes or private key material.
-/// </summary>
-public sealed record SigningCertificateStatus(
-    bool Valid,
-    string? NotAfter,
-    int? DaysRemaining,
-    bool? ThumbprintMatch);
 
 /// <summary>
 /// Minimal locked key-access instance entry for the health status endpoint.

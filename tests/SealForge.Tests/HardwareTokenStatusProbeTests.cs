@@ -1,4 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SealForge.Domain.Entities;
+using SealForge.Infrastructure.Persistence;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,12 +18,29 @@ public sealed class HardwareTokenStatusProbeTests
     private static HardwareTokenStatusProbe CreateProbe(
         JsignOptions options,
         ISecretFileLeaseProvider? leaseProvider = null,
-        IPkcs11StatusChildProcess? statusChildProcess = null)
+        IPkcs11StatusChildProcess? statusChildProcess = null,
+        RegisteredToken? registeredToken = null)
     {
         var verificationOptions = new AuthenticodeVerificationOptions();
+        var databaseName = $"token-status-{Guid.NewGuid():N}";
         var services = new ServiceCollection();
         services.AddHttpClient("TimestampProbe");
+        if (registeredToken is not null)
+        {
+            // PostgreSQL registration is the only source for the token module path; the
+            // database name must be stable because the options lambda runs per scope.
+            services.AddDbContext<SealForgeDbContext>(o =>
+                o.UseInMemoryDatabase(databaseName));
+        }
+
         var sp = services.BuildServiceProvider();
+        if (registeredToken is not null)
+        {
+            using var seedScope = sp.CreateScope();
+            var db = seedScope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.RegisteredTokens.Add(registeredToken);
+            db.SaveChanges();
+        }
         var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
         var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
         return new HardwareTokenStatusProbe(
@@ -49,7 +69,6 @@ public sealed class HardwareTokenStatusProbeTests
         var probe = CreateProbe(new JsignOptions
         {
             Pkcs11ModulePath = null,
-            CertificateThumbprint = null
         });
 
         var status = await probe.GetStatusAsync();
@@ -64,7 +83,7 @@ public sealed class HardwareTokenStatusProbeTests
             AssertMatchesNotConfiguredContractFixture(status);
         }
 
-        Assert.False(status.ConfigurationComplete);
+        Assert.Equal(status.ModuleConfigured, status.ConfigurationComplete);
         Assert.False(status.TokenDetected);
         Assert.Empty(status.TokenCertificateThumbprints);
         // The encrypted PIN store is always "configured" (fixed blob path);
@@ -78,11 +97,15 @@ public sealed class HardwareTokenStatusProbeTests
         Assert.NotNull(status.Tools);
         Assert.False(status.Tools.JsignAvailable);
         Assert.False(status.Tools.VerificationAvailable);
-        Assert.Null(status.SigningCertificate);
+        // Registration identity comes only from the PostgreSQL RegisteredToken row.
+        Assert.Null(status.RegisteredTokenId);
         Assert.NotNull(status.LockedInstances);
         Assert.Empty(status.LockedInstances);
 
-        Assert.DoesNotContain("PIN", status.Message, StringComparison.OrdinalIgnoreCase);
+        // No secret material (PIN value, blob path, lease path) may leak.
+        Assert.DoesNotContain("test-pin", status.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("encrypted-pin.blob", status.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("leases", status.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -125,18 +148,19 @@ public sealed class HardwareTokenStatusProbeTests
             });
             await store.StoreEncryptedBlobAsync(Encrypt(store.PublicKey, "test-pin"));
 
+            var registered = new RegisteredToken(0, modulePath, "Test token", "test-serial", "Test vendor");
             var probe = CreateProbe(new JsignOptions
             {
-                Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AA:BB"
-            }, store);
+                Pkcs11ModulePath = null,
+            }, store, registeredToken: registered);
 
             var status = await probe.GetStatusAsync();
 
             Assert.Equal(HardwareTokenStatus.Unavailable, status.Status);
             Assert.True(status.ModuleConfigured);
             Assert.False(status.ModuleAvailable);
-            Assert.True(status.ConfigurationComplete);
+            // No global signing certificate exists any more.
+            Assert.Equal(status.ModuleConfigured, status.ConfigurationComplete);
             Assert.False(status.TokenDetected);
             Assert.True(status.PinSecretFileConfigured);
             Assert.True(status.PinSecretFileExists);
@@ -146,7 +170,9 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.Equal(Pkcs11ModuleState.Missing, status.Pkcs11Module?.State);
             Assert.Equal(Pkcs11ModuleFailureCode.FileNotFound, status.Pkcs11Module?.FailureCode);
             Assert.Equal(HardwareTokenState.NotQueried, status.Token?.State);
-            Assert.True(status.CertificateThumbprintConfigured);
+            // The registered DB row is the token's real identity — no global
+            // certificate selection exists on the response any more.
+            Assert.Equal(registered.Id, status.RegisteredTokenId);
             Assert.Equal(SigningReadinessState.Blocked, status.SigningReadiness?.State);
             Assert.Equal("PKCS11_MODULE_MISSING_UNLOADABLE", status.SigningReadiness?.ReasonCode);
 
@@ -182,10 +208,9 @@ public sealed class HardwareTokenStatusProbeTests
             await File.WriteAllTextAsync(modulePath, "not an ELF library");
             var probe = CreateProbe(new JsignOptions
             {
-                Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AA:BB",
+                Pkcs11ModulePath = null,
                 PinSecretFilePath = null
-            });
+            }, registeredToken: new RegisteredToken(0, modulePath, "Test token", "test-serial", "Test vendor"));
 
             var status = await probe.GetStatusAsync();
 
@@ -211,9 +236,10 @@ public sealed class HardwareTokenStatusProbeTests
     }
 
     [Fact]
-    public async Task IsolatedChildProbe_SuccessWithToken_SurfacesThumbprintsAndCertificateMatch()
+    public async Task IsolatedChildProbe_SuccessWithToken_SurfacesThumbprintsWithoutSelectingCertificate()
     {
         var modulePath = CreateTempModuleFile();
+        var registered = new RegisteredToken(1, modulePath, "Test Token", "A1B2", "Test vendor");
         var fakeChild = new FakeStatusChildProcess(new Pkcs11StatusChildResponse(
             Pkcs11ModuleState.Loaded,
             FailureCode: null,
@@ -222,20 +248,14 @@ public sealed class HardwareTokenStatusProbeTests
             TokenReason: null,
             Label: "Test Token",
             Serial: "A1B2",
-            CertificateThumbprints: new[] { "ABCDEF1234567890ABCDEF1234567890ABCDEF12" },
-            SigningCertificate: new SigningCertificateStatus(
-                Valid: true,
-                NotAfter: "2099-01-01T00:00:00.0000000+00:00",
-                DaysRemaining: 25000,
-                ThumbprintMatch: null)));
+            CertificateThumbprints: new[] { "ABCDEF1234567890ABCDEF1234567890ABCDEF12" }));
 
         try
         {
             var probe = CreateProbe(new JsignOptions
             {
                 Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AB:CD:EF:12:34:56:78:90:AB:CD:EF:12:34:56:78:90:AB:CD:EF:12"
-            }, statusChildProcess: fakeChild);
+            }, statusChildProcess: fakeChild, registeredToken: registered);
 
             var status = await probe.GetStatusAsync();
 
@@ -246,11 +266,9 @@ public sealed class HardwareTokenStatusProbeTests
             Assert.Equal("Test Token", status.TokenLabel);
             Assert.Equal("A1B2", status.TokenSerialNumber);
             Assert.Single(status.TokenCertificateThumbprints);
-            Assert.True(status.CertificateThumbprintMatches);
-            Assert.NotNull(status.SigningCertificate);
-            Assert.True(status.SigningCertificate!.ThumbprintMatch);
-            Assert.True(status.SigningCertificate.Valid);
-            Assert.Equal("ABCDEF1234567890ABCDEF1234567890ABCDEF12", status.TokenCertificateThumbprint);
+            // The scan reports the full inventory; the token's real identity is
+            // the registered DB row, never a selected certificate.
+            Assert.Equal(registered.Id, status.RegisteredTokenId);
             Assert.Null(status.Pkcs11Module?.Reason);
         }
         finally
@@ -271,16 +289,15 @@ public sealed class HardwareTokenStatusProbeTests
             TokenReason: null,
             Label: null,
             Serial: null,
-            CertificateThumbprints: Array.Empty<string>(),
-            SigningCertificate: null));
+            CertificateThumbprints: Array.Empty<string>()));
 
         try
         {
             var probe = CreateProbe(new JsignOptions
             {
                 Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AA:BB"
-            }, statusChildProcess: fakeChild);
+            }, statusChildProcess: fakeChild,
+                registeredToken: new RegisteredToken(1, modulePath, "Test token", "test-serial", "Test vendor"));
 
             var status = await probe.GetStatusAsync();
 
@@ -309,16 +326,15 @@ public sealed class HardwareTokenStatusProbeTests
             TokenReason: null,
             Label: null,
             Serial: null,
-            CertificateThumbprints: Array.Empty<string>(),
-            SigningCertificate: null));
+            CertificateThumbprints: Array.Empty<string>()));
 
         try
         {
             var probe = CreateProbe(new JsignOptions
             {
                 Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AA:BB"
-            }, statusChildProcess: fakeChild);
+            }, statusChildProcess: fakeChild,
+                registeredToken: new RegisteredToken(1, modulePath, "Test token", "test-serial", "Test vendor"));
 
             var status = await probe.GetStatusAsync();
 
@@ -345,16 +361,15 @@ public sealed class HardwareTokenStatusProbeTests
             TokenReason: "No PKCS#11 token is present in the configured module.",
             Label: null,
             Serial: null,
-            CertificateThumbprints: Array.Empty<string>(),
-            SigningCertificate: null));
+            CertificateThumbprints: Array.Empty<string>()));
 
         try
         {
             var probe = CreateProbe(new JsignOptions
             {
                 Pkcs11ModulePath = modulePath,
-                CertificateThumbprint = "AA:BB"
-            }, statusChildProcess: fakeChild);
+            }, statusChildProcess: fakeChild,
+                registeredToken: new RegisteredToken(1, modulePath, "Test token", "test-serial", "Test vendor"));
 
             var status = await probe.GetStatusAsync();
 
@@ -412,6 +427,19 @@ public sealed class HardwareTokenStatusProbeTests
             string modulePath,
             CancellationToken cancellationToken = default)
             => Task.FromResult(_response);
+    }
+
+    [Fact]
+    public void NotConfiguredFixture_MatchesCurrentWorkerContractEvenWhenOpenScIsInstalled()
+    {
+        var fixture = File.ReadAllText(FindRepoFile(
+            "tests", "SealForge.Tests", "Fixtures", "hardware-token-status-not-configured.json"));
+        var status = JsonSerializer.Deserialize<HardwareTokenStatusResponse>(fixture,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(HardwareTokenStatus.NotConfigured, status.Status);
+        Assert.Null(status.RegisteredTokenId);
+        Assert.Empty(status.TokenCertificateThumbprints);
+        AssertMatchesNotConfiguredContractFixture(status);
     }
 
     private static void AssertMatchesNotConfiguredContractFixture(

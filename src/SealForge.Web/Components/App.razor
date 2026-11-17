@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <link rel="icon" type="image/svg+xml" href="@Assets["favicon.svg"]" />
-    <link rel="icon" type="image/png" sizes="64x64" href="@Assets["favicon.png"]" />
+    <link rel="icon" type="image/png" href="@Assets["favicon.png"]" />
+    <link rel="shortcut icon" href="@Assets["favicon.ico"]" />
     <link rel="apple-touch-icon" href="@Assets["apple-touch-icon.png"]" />
     <title>SealForge</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
     <script src="/app.js"></script>
     <link href="/_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
-    <link href="/app.css" rel="stylesheet" />
+    <link href="@Assets["app.css"]" rel="stylesheet" />
     <link href="@Assets["SealForge.Web.styles.css"]" rel="stylesheet" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>

@@ -24,6 +24,12 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 ARG SEALFORGE_APP_UID=1654
 ENV APP_UID=${SEALFORGE_APP_UID}
 
+# LDAP authentication P/Invokes the platform OpenLDAP client. .NET 10 runtime
+# images are Ubuntu 24.04, where libldap2 provides libldap.so.2.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libldap2 libsasl2-2 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY --from=build /app/publish .
 

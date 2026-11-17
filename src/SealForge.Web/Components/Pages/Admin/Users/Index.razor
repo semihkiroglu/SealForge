@@ -7,7 +7,6 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @using SealForge.Web.Components.Pages.Admin
-@using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
@@ -18,19 +17,32 @@
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
 @inject IPasswordResetRateLimiter PasswordResetRateLimiter
+@inject ILdapDirectoryService LdapDirectoryService
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
 
-<div class="d-flex justify-space-between align-center gap-3 mb-4">
+<div class="d-flex flex-wrap justify-space-between align-center gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage user access, roles, and MFA enrollment.</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.PersonAdd"
-               OnClick="@OpenCreateUserDialog">
-        Create User
-    </MudButton>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   OnClick="@(() => _showFilters = !_showFilters)"
+                   data-testid="users-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                   OnClick="@OpenCreateUserDialog"
+                   data-testid="users-create-open">
+            Create
+        </MudButton>
+    </div>
 </div>
 
-@if (!string.IsNullOrEmpty(StatusMessage))
+@* While the details modal is open it owns the feedback; repeating it behind the
+   overlay produced a second, stale-looking alert after closing. *@
+@if (!string.IsNullOrEmpty(StatusMessage) && !showDetailDialog)
 {
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
@@ -40,8 +52,8 @@
 @if (showCreateUserDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Create User</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_createUserBusy"
@@ -49,6 +61,7 @@
                                aria-label="Close create user dialog" />
             </div>
 
+            <div class="sf-modal__body">
             @if (!string.IsNullOrWhiteSpace(_createUserError))
             {
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
@@ -58,44 +71,87 @@
 
             <MudForm @ref="_createUserForm">
                 <MudGrid Spacing="2">
-                    <MudItem xs="12" md="6">
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Info" Dense="true">
+                            @(IsCreateLdapRealm
+                                ? "Linked to an existing directory account. The password is verified by the directory and is never stored by SealForge. MFA enrollment is required on first login."
+                                : "Created in the Local realm. There is no self-service password reset: give the initial password to the user yourself. MFA enrollment is required on first login.")
+                        </MudAlert>
+                    </MudItem>
+                    <MudItem xs="12">
                         <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Required="true" RequiredError="Display name is required."
                                       Error="@(_createDisplayNameError is not null)"
                                       ErrorText="@_createDisplayNameError" />
                     </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createEmail" Label="Email"
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_createUsername" Label="Username"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Required="true" RequiredError="Email is required."
-                                      Error="@(_createEmailError is not null)"
-                                      ErrorText="@_createEmailError" />
+                                      Required="true" RequiredError="Username is required."
+                                      Error="@(_createUsernameError is not null)"
+                                      ErrorText="@_createUsernameError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudAlert Severity="Severity.Info" Dense="true">
-                            New users are created in the Local authentication realm and must enroll MFA on first login.
-                        </MudAlert>
+                        <MudSelect T="string" @bind-Value="_createRealmName" Label="Authentication Realm"
+                                   Variant="Variant.Outlined" FullWidth="true"
+                                   Disabled="@_createUserBusy"
+                                   data-testid="users-create-realm">
+                            @foreach (var realm in _createRealms)
+                            {
+                                <MudSelectItem T="string" Value="@realm.Name">@realm.DisplayName</MudSelectItem>
+                            }
+                        </MudSelect>
                     </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createPassword" Label="Initial Password (optional)"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      InputType="InputType.Password"
-                                      UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
-                                      HelperText="Leave blank to activate the account through the reset-password flow."
-                                      Error="@(_createPasswordError is not null)"
-                                      ErrorText="@_createPasswordError" />
-                    </MudItem>
-                    @if (!string.IsNullOrWhiteSpace(_createPassword))
+                    @if (IsCreateLdapRealm)
                     {
-                        <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_createDistinguishedName" Label="Distinguished Name"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          HelperText="Use 'Look up in directory'. A DN that does not match the directory account blocks sign-in."
+                                          Error="@(_createDistinguishedNameError is not null)"
+                                          ErrorText="@_createDistinguishedNameError" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Search"
+                                       Disabled="@(_createUserBusy || _createLdapLookupBusy)"
+                                       OnClick="@LookUpDistinguishedNameAsync"
+                                       data-testid="users-create-ldap-lookup">
+                                @if (_createLdapLookupBusy)
+                                {
+                                    <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                    <span>Looking up…</span>
+                                }
+                                else
+                                {
+                                    <span>Look up in directory</span>
+                                }
+                            </MudButton>
+                        </MudItem>
+                    }
+                    else
+                    {
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_createPassword" Label="Initial Password"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
-                                          Error="@(_createConfirmPasswordError is not null)"
-                                          ErrorText="@_createConfirmPasswordError" />
+                                          HelperText="At least 12 characters. Leave blank to generate a password that is shown once for you to hand over."
+                                          Error="@(_createPasswordError is not null)"
+                                          ErrorText="@_createPasswordError" />
                         </MudItem>
+                        @if (!string.IsNullOrWhiteSpace(_createPassword))
+                        {
+                            <MudItem xs="12">
+                                <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                                              Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                              InputType="InputType.Password"
+                                              UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
+                                              Error="@(_createConfirmPasswordError is not null)"
+                                              ErrorText="@_createConfirmPasswordError" />
+                            </MudItem>
+                        }
                     }
                     <MudItem xs="12">
                         <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
@@ -105,8 +161,10 @@
                     </MudItem>
                 </MudGrid>
             </MudForm>
+            </div>
 
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@_createUserBusy"
                            OnClick="@CloseCreateUserDialog">
@@ -114,7 +172,8 @@
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createUserBusy"
-                           OnClick="@CreateUserAsync">
+                           OnClick="@CreateUserAsync"
+                           data-testid="users-create-submit">
                     @if (_createUserBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
@@ -122,48 +181,59 @@
                     }
                     else
                     {
-                        <span>Create User</span>
+                        <span>Create</span>
                     }
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
 }
 
-<MudPaper Class="pa-4 mb-4">
-    <MudGrid>
-        <MudItem xs="12" md="6" lg="6">
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="users-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Display name or email" Variant="Variant.Outlined"
-                          FullWidth="true" Clearable="true"
+                          Placeholder="Display name or username" Variant="Variant.Outlined"
+                          Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
-        </MudItem>
-        <MudItem xs="12" sm="4" md="2" lg="2">
+            <MudSelect T="string" @bind-Value="realmFilter" Label="Realm"
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm"
+                       data-testid="users-filter-realm">
+                <MudSelectItem T="string" Value="@string.Empty">All realms</MudSelectItem>
+                @foreach (var realm in AvailableRealms)
+                {
+                    <MudSelectItem T="string" Value="@realm">@realm</MudSelectItem>
+                }
+            </MudSelect>
             <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
-                       Variant="Variant.Outlined" FullWidth="true">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enabled only</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Disabled only</MudSelectItem>
             </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="4" md="2" lg="2">
             <MudSelect T="UserFlagFilter" @bind-Value="adminFilter" Label="Admin"
-                       Variant="Variant.Outlined" FullWidth="true">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Admin only</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Non-admin only</MudSelectItem>
             </MudSelect>
-        </MudItem>
-        <MudItem xs="12" sm="4" md="2" lg="2">
             <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="MFA"
-                       Variant="Variant.Outlined" FullWidth="true">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enrolled</MudSelectItem>
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Not enrolled</MudSelectItem>
             </MudSelect>
-        </MudItem>
-    </MudGrid>
-</MudPaper>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="users-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
 
 @if (users is null)
 {
@@ -183,7 +253,8 @@ else
             <MudTable Items="@FilteredUsers" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Display Name</MudTh>
-                    <MudTh>Email</MudTh>
+                    <MudTh>Username</MudTh>
+                    <MudTh>Realm</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Admin</MudTh>
                     <MudTh>MFA Enrolled</MudTh>
@@ -192,15 +263,17 @@ else
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
-                    <MudTd DataLabel="Email">@context.Email</MudTd>
-                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Username">@context.Username</MudTd>
+                    <MudTd DataLabel="Realm">@context.Realm</MudTd>
+                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Enabled" : "Disabled")</MudTd>
+                    <MudTd DataLabel="Admin">@(context.IsAdmin ? "Admin" : "User")</MudTd>
+                    <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Enrolled" : "Not enrolled")</MudTd>
                     <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => ShowDetailAsync(context))">
+                                   OnClick="@(() => ShowDetailAsync(context))"
+                                   data-testid="users-details">
                             Details
                         </MudButton>
                     </MudTd>
@@ -216,13 +289,15 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card-xl">
-            <div class="d-flex align-center justify-space-between mb-4">
+        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog">
+            <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_userActionBusy"
                                OnClick="CloseDetail" aria-label="Close user details" />
             </div>
 
+            <div class="sf-modal__body">
             @* Actions taken inside this modal report here, not on the page behind it. *@
             @if (!string.IsNullOrEmpty(StatusMessage))
             {
@@ -231,67 +306,24 @@ else
                 </MudAlert>
             }
 
-            <MudTabs Rounded="true" Elevation="0" Class="sf-user-details-tabs">
+            <MudTabs @bind-ActivePanelIndex="_userDetailsTabIndex" Rounded="true" Elevation="0" Class="sf-user-details-tabs">
                 <MudTabPanel Text="User Info">
-                    <MudGrid Spacing="2">
-                        <MudItem xs="12" md="6">
-                            <MudTextField T="string" Value="@_selectedUser.DisplayName" Label="Display Name"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" md="6">
-                            <MudTextField T="string" Value="@_selectedUser.Email" Label="Email"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudTextField T="string" Value="@_selectedUser.Id.ToString()" Label="User ID"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@GetYesNo(_selectedUser.Enabled)" Label="Enabled"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@GetYesNo(_selectedUser.IsAdmin)" Label="Admin"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@GetYesNo(_selectedMfaState?.Enrolled)" Label="MFA Enrolled"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@_selectedUser.CreatedAt.ToString("g")" Label="Created At"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudTextField T="string" Value="@TruncateSecurityStamp(_selectedUser.SecurityStamp)" Label="Security Stamp"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudTextField T="string" Value="@GetLastActivityDisplay()" Label="Last activity / updated"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                    </MudGrid>
-
-                    <MudDivider Class="my-4" />
-                    <MudText Typo="Typo.h6" GutterBottom="true">User Actions</MudText>
-                    <div class="d-flex flex-wrap" style="gap: 8px;">
-                        <MudButton Variant="Variant.Outlined"
-                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
-                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
-                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
-                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
-                        </MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
-                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
-                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
-                        </MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Key"
-                                   OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
-                            Generate Reset Code
-                        </MudButton>
+                    <div class="sf-detail-grid">
+                        <DetailField Label="Display Name" Value="@_selectedUser.DisplayName" />
+                        <DetailField Label="Username" Value="@_selectedUsername" />
+                        <DetailField Label="Authentication Realm" Value="@_selectedRealm" />
+                        <DetailField Label="Created" Value="@_selectedUser.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")" />
+                        <DetailField Label="Account" Value="@(_selectedUser.Enabled ? "Enabled" : "Disabled")" />
+                        <DetailField Label="Role" Value="@(_selectedUser.IsAdmin ? "Administrator" : "User")" />
+                        <DetailField Label="Last activity / updated" Value="@GetLastActivityDisplay()" />
+                        <DetailField Label="Password" Value="@(_selectedHasLocalIdentity ? "Resettable here" : "Managed by the directory for this realm.")" />
+                        <DetailField Label="User ID" Value="@_selectedUser.Id.ToString()" Code="true" Full="true" />
+                        @if (_selectedDistinguishedName is not null)
+                        {
+                            <DetailField Label="Distinguished Name" Value="@_selectedDistinguishedName" Code="true" Full="true" />
+                        }
                     </div>
+
                 </MudTabPanel>
 
                 <MudTabPanel Text="MFA Management">
@@ -303,50 +335,167 @@ else
                     }
                     else
                     {
-                        <MudAlert Severity="@GetMfaHealthSeverity(_selectedMfaState)" Dense="true" Class="mb-4">
-                            @GetMfaHealthMessage(_selectedMfaState)
-                        </MudAlert>
-
-                        <MudGrid Spacing="2">
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Enrolled</MudText>
-                                <MudChip T="string" Color="@(_selectedMfaState.Enrolled ? Color.Success : Color.Error)" Size="Size.Small">
-                                    @GetYesNo(_selectedMfaState.Enrolled)
-                                </MudChip>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Reset Required</MudText>
-                                <MudText Typo="Typo.body1">@GetYesNo(_selectedMfaState.ResetRequired)</MudText>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Recovery Re-enroll Required</MudText>
-                                <MudText Typo="Typo.body1">@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)</MudText>
-                            </MudItem>
-                            <MudItem xs="12" sm="6">
-                                <MudText Typo="Typo.body2" Class="mud-text-secondary">Last Updated</MudText>
-                                <MudText Typo="Typo.body1">@_selectedMfaState.UpdatedAt.ToString("g")</MudText>
-                            </MudItem>
-                        </MudGrid>
-
-                        <MudDivider Class="my-4" />
-                        <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
-                        <div class="d-flex flex-wrap" style="gap: 8px;">
-                            <MudButton Variant="Variant.Outlined" Color="Color.Warning"
-                                       StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
-                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
-                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
-                                Reset MFA
-                            </MudButton>
-                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Refresh"
-                                       Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
-                                       OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
-                                Reset Recovery Codes
-                            </MudButton>
+                        <div class="sf-detail-grid">
+                            <DetailField Label="Enrolled" Value="@GetYesNo(_selectedMfaState.Enrolled)" />
+                            <DetailField Label="Reset Required" Value="@GetYesNo(_selectedMfaState.ResetRequired)" />
+                            <DetailField Label="Recovery Re-enroll Required" Value="@GetYesNo(_selectedMfaState.RecoveryCodeReenrollRequired)" />
+                            <DetailField Label="Last Updated" Value="@_selectedMfaState.UpdatedAt.ToString("g")" />
                         </div>
+
+                    }
+                </MudTabPanel>
+
+                <MudTabPanel Text="Clients &amp; Permissions">
+                    <MudText Typo="Typo.h6" Class="mb-2">Owned clients</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
+                        Ownership is accountability metadata. It grants no signing authority and does not affect these clients when the user is disabled.
+                    </MudText>
+                    @if (_selectedOwnedClients.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            This user does not own any clients.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Key Prefix</th>
+                                    <th>Enabled</th>
+                                    <th>Permissions</th>
+                                    <th>Expires</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var client in _selectedOwnedClients)
+                                {
+                                    <tr>
+                                        <td>@client.Name</td>
+                                        <td><code>@client.KeyPrefix...</code></td>
+                                        <td>@(client.Enabled ? "Yes" : "No")</td>
+                                        <td>@OwnedClientPermissionCount(client.Id)</td>
+                                        <td>@(client.ExpiresAt?.ToString("g") ?? "No expiry")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    <MudDivider Class="my-4" />
+                    <div class="d-flex flex-wrap align-center justify-space-between mb-2" style="gap: 8px;">
+                        <div>
+                            <MudText Typo="Typo.h6">Direct signing permissions</MudText>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                Granted directly to this user. Permissions held by clients they own are separate and appear in each client's details.
+                            </MudText>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="AddSigningPermission"
+                                   data-testid="user-add-signing-permission">
+                            Add Permission
+                        </MudButton>
+                    </div>
+                    @if (_selectedUserPermissions.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            No direct signing permissions. Access is granted only through an explicit certificate permission.
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
+                            <thead>
+                                <tr>
+                                    <th>Permission</th>
+                                    <th>Certificate</th>
+                                    <th>Enabled</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var permission in _selectedUserPermissions)
+                                {
+                                    <tr>
+                                        <td>@permission.Name</td>
+                                        <td>@permission.TokenCertificate.Label</td>
+                                        <td>@(permission.Enabled ? "Yes" : "No")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
                     }
                 </MudTabPanel>
             </MudTabs>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__secondary-actions sf-detail-actions">
+                    @if (_userDetailsTabIndex == 0)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
+                                   StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
+                            @(_selectedUser.Enabled ? "Disable User" : "Enable User")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                   Disabled="@_userActionBusy"
+                                   OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
+                            @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
+                        </MudButton>
+                        @if (_selectedHasLocalIdentity)
+                        {
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Key"
+                                       Disabled="@_userActionBusy"
+                                       OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
+                                       data-testid="user-generate-reset-code">
+                                Reset Password
+                            </MudButton>
+                        }
+                    }
+                    else if (_userDetailsTabIndex == 1 && _selectedMfaState is not null)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
+                                   Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
+                                   OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
+                            Reset MFA
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Refresh"
+                                   Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
+                                   OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
+                            Reset Codes
+                        </MudButton>
+                    }
+                    else if (_userDetailsTabIndex == 2)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="CreateApiClientForUser"
+                                   data-testid="user-create-client">
+                            Create Client
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Add"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   OnClick="AddSigningPermission"
+                                   data-testid="user-add-signing-permission">
+                            Add Permission
+                        </MudButton>
+                    }
+                </div>
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               Disabled="@_userActionBusy" OnClick="CloseDetail">Close</MudButton>
+                </div>
+            </div>
         </MudPaper>
     </MudOverlay>
 }
@@ -354,8 +503,11 @@ else
 @if (showMfaConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudText Typo="Typo.body1" Class="mt-3">
                 Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
                 <strong>@_selectedUser.DisplayName</strong>?
@@ -363,15 +515,18 @@ else
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
                 This is a high-risk administrator action. Fresh MFA verification may be required before it is executed.
             </MudAlert>
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
-                <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_mfaActionBusy"
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@_userActionBusy"
                            OnClick="CancelMfaConfirmation">
                     Cancel
                 </MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@_mfaActionBusy"
+                <MudButton Variant="Variant.Filled" Color="Color.Warning" Disabled="@_userActionBusy"
                            OnClick="ConfirmMfaActionAsync">
                     Confirm
                 </MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -385,8 +540,11 @@ else
 @if (showResetCodeDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This code will only be shown once.
                 Copy it now — it cannot be retrieved later.
@@ -404,8 +562,45 @@ else
                 This code expires in 30 minutes and can only be used once.
                 Share it with the user through a secure channel.
             </MudText>
-            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissResetCodeDialog">Done</MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (generatedInitialPassword is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">User Created</MudText>
+            </div>
+            <div class="sf-modal__body">
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                <strong>Important:</strong> This password is shown once.
+                Give it to the user now — it cannot be retrieved later.
+            </MudAlert>
+            <MudText Typo="Typo.body1" Class="mb-2">
+                Initial password for <strong>@generatedPasswordUsername</strong>:
+            </MudText>
+            <div class="mb-3">
+                <MudTextField Variant="Variant.Outlined" FullWidth="true"
+                              Value="@generatedInitialPassword" ReadOnly="true" Class="font-monospace"
+                              data-testid="generated-initial-password" />
+            </div>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                The user signs in with this password, then enrolls MFA.
+            </MudText>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog"
+                           data-testid="generated-password-done">Done</MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -415,35 +610,52 @@ else
     private List<UserRow>? users;
     private MudForm? _createUserForm;
     private bool showCreateUserDialog;
+    private int _userDetailsTabIndex;
     private bool _createUserBusy;
     private string _createDisplayName = string.Empty;
-    private string _createEmail = string.Empty;
+    private string _createUsername = string.Empty;
     private string _createPassword = string.Empty;
     private string _createConfirmPassword = string.Empty;
+    private string _createRealmName = AuthRealm.LocalRealmName;
+    private string _createDistinguishedName = string.Empty;
+    private List<AuthRealm> _createRealms = new();
+    private bool _createLdapLookupBusy;
     private bool _createIsAdmin;
     private string? _createUserError;
     private string? _createDisplayNameError;
-    private string? _createEmailError;
+    private string? _createUsernameError;
     private string? _createPasswordError;
     private string? _createConfirmPasswordError;
+    private string? _createDistinguishedNameError;
     private string searchText = string.Empty;
     private UserFlagFilter enabledFilter = UserFlagFilter.All;
     private UserFlagFilter adminFilter = UserFlagFilter.All;
     private UserFlagFilter mfaFilter = UserFlagFilter.All;
+    private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
     private bool showResetCodeDialog;
     private string? generatedPlaintextCode;
     private string? resetCodeTargetUser;
+    private string? generatedInitialPassword;
+    private string? generatedPasswordUsername;
     private Guid resetCodeTargetUserId;
     private User? _selectedUser;
+    private string realmFilter = string.Empty;
+    private string? _selectedUsername;
+    private string? _selectedRealm;
+    private string? _selectedDistinguishedName;
+    private bool _selectedHasLocalIdentity;
     private MfaState? _selectedMfaState;
+    private List<ApiClient> _selectedOwnedClients = new();
+    private Dictionary<Guid, int> _selectedOwnedClientPermissionCounts = new();
+    private List<SigningAssignment> _selectedUserPermissions = new();
     private bool showDetailDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "this action";
     private Func<Task>? _pendingReVerificationAction;
-    private bool _mfaActionBusy;
+    private bool _userActionBusy;
     private MfaAction _pendingMfaAction;
 
     private IEnumerable<UserRow> FilteredUsers
@@ -459,8 +671,11 @@ else
                 var search = searchText.Trim();
                 filteredUsers = filteredUsers.Where(user =>
                     user.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    user.Email.Contains(search, StringComparison.OrdinalIgnoreCase));
+                    user.Username.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
+
+            if (!string.IsNullOrWhiteSpace(realmFilter))
+                filteredUsers = filteredUsers.Where(user => user.Realm == realmFilter);
 
             if (enabledFilter == UserFlagFilter.EnabledOnly)
                 filteredUsers = filteredUsers.Where(user => user.Enabled);
@@ -481,10 +696,46 @@ else
         }
     }
 
+    private IEnumerable<string> AvailableRealms =>
+        (users ?? []).Select(user => user.Realm).Distinct(StringComparer.OrdinalIgnoreCase).Order();
+
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
+        (string.IsNullOrWhiteSpace(realmFilter) ? 0 : 1) +
+        (enabledFilter != UserFlagFilter.All ? 1 : 0) +
+        (adminFilter != UserFlagFilter.All ? 1 : 0) +
+        (mfaFilter != UserFlagFilter.All ? 1 : 0);
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private void ClearFilters()
+    {
+        searchText = string.Empty;
+        realmFilter = string.Empty;
+        enabledFilter = UserFlagFilter.All;
+        adminFilter = UserFlagFilter.All;
+        mfaFilter = UserFlagFilter.All;
+    }
+
     protected override async Task OnInitializedAsync()
     {
         users = await LoadUsersAsync();
+        await LoadCreateRealmsAsync();
     }
+
+    private async Task LoadCreateRealmsAsync()
+    {
+        _createRealms = await Db.AuthRealms
+            .AsNoTracking()
+            .Where(realm => realm.Enabled)
+            .OrderByDescending(realm => realm.IsBuiltIn)
+            .ThenBy(realm => realm.DisplayName)
+            .ToListAsync();
+    }
+
+    private bool IsCreateLdapRealm =>
+        _createRealms.FirstOrDefault(realm =>
+            string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase))?.IsLdap == true;
 
     private async Task<List<UserRow>> LoadUsersAsync()
     {
@@ -495,7 +746,18 @@ else
             {
                 Id = user.Id,
                 DisplayName = user.DisplayName,
-                Email = user.Email,
+                Username = Db.UserIdentities
+                    .Where(identity => identity.UserId == user.Id)
+                    .OrderByDescending(identity => identity.AuthRealm!.IsBuiltIn)
+                    .Select(identity => identity.Username)
+                    .FirstOrDefault() ?? "—",
+                Realm = Db.UserIdentities
+                    .Where(identity => identity.UserId == user.Id)
+                    .OrderByDescending(identity => identity.AuthRealm!.IsBuiltIn)
+                    .Select(identity => identity.AuthRealm!.Name)
+                    .FirstOrDefault() ?? "—",
+                HasLocalIdentity = Db.UserIdentities.Any(identity => identity.UserId == user.Id &&
+                    identity.AuthRealm != null && identity.AuthRealm.IsBuiltIn),
                 Enabled = user.Enabled,
                 IsAdmin = user.IsAdmin,
                 MfaEnrolled = Db.MfaStates
@@ -525,15 +787,19 @@ else
     private void ResetCreateUserForm()
     {
         _createDisplayName = string.Empty;
-        _createEmail = string.Empty;
+        _createUsername = string.Empty;
         _createPassword = string.Empty;
         _createConfirmPassword = string.Empty;
+        _createRealmName = AuthRealm.LocalRealmName;
+        _createDistinguishedName = string.Empty;
         _createIsAdmin = false;
+        _createLdapLookupBusy = false;
         _createUserError = null;
         _createDisplayNameError = null;
-        _createEmailError = null;
+        _createUsernameError = null;
         _createPasswordError = null;
         _createConfirmPasswordError = null;
+        _createDistinguishedNameError = null;
     }
 
     private async Task CreateUserAsync()
@@ -560,14 +826,18 @@ else
         _createUserBusy = true;
         try
         {
+            var isLdap = IsCreateLdapRealm;
             var result = await UserManagementService.CreateUserAsync(
                 _createDisplayName.Trim(),
-                _createEmail.Trim(),
-                string.IsNullOrWhiteSpace(_createPassword)
+                _createUsername.Trim(),
+                isLdap || string.IsNullOrWhiteSpace(_createPassword)
                     ? null
                     : _createPassword,
                 _createIsAdmin,
-                AuthRealm.LocalRealmName);
+                _createRealmName,
+                isLdap && !string.IsNullOrWhiteSpace(_createDistinguishedName)
+                    ? _createDistinguishedName.Trim()
+                    : null);
 
             if (!result.Succeeded)
             {
@@ -576,8 +846,15 @@ else
             }
 
             showCreateUserDialog = false;
+            var createdUsername = _createUsername.Trim();
             ResetCreateUserForm();
             await RefreshUsers();
+            if (result.InitialPassword is not null)
+            {
+                generatedInitialPassword = result.InitialPassword;
+                generatedPasswordUsername = createdUsername;
+            }
+
             StatusMessage = "User created successfully.";
             StatusMessageIsError = false;
         }
@@ -594,47 +871,102 @@ else
     private bool ValidateCreateUserForm()
     {
         _createDisplayNameError = null;
-        _createEmailError = null;
+        _createUsernameError = null;
         _createPasswordError = null;
         _createConfirmPasswordError = null;
+        _createDistinguishedNameError = null;
 
         if (string.IsNullOrWhiteSpace(_createDisplayName))
             _createDisplayNameError = "Display name is required.";
 
-        var email = _createEmail.Trim();
-        if (string.IsNullOrWhiteSpace(email))
-            _createEmailError = "Email is required.";
-        else if (!new EmailAddressAttribute().IsValid(email))
-            _createEmailError = "Enter a valid email address.";
+        if (string.IsNullOrWhiteSpace(_createUsername))
+            _createUsernameError = "Username is required.";
 
-        if (!string.IsNullOrWhiteSpace(_createPassword))
+        if (!IsCreateLdapRealm)
         {
-            _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
-            if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
-                _createConfirmPasswordError = "Passwords do not match.";
-        }
-        else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
-        {
-            _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
+            if (!string.IsNullOrWhiteSpace(_createPassword))
+            {
+                _createPasswordError = PasswordPolicy.ValidateNewPassword(_createPassword);
+                if (!string.Equals(_createPassword, _createConfirmPassword, StringComparison.Ordinal))
+                    _createConfirmPasswordError = "Passwords do not match.";
+            }
+            else if (!string.IsNullOrWhiteSpace(_createConfirmPassword))
+            {
+                _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
+            }
         }
 
         return _createDisplayNameError is null &&
-               _createEmailError is null &&
+               _createUsernameError is null &&
                _createPasswordError is null &&
                _createConfirmPasswordError is null &&
+               _createDistinguishedNameError is null &&
                _createUserError is null;
+    }
+
+    private async Task LookUpDistinguishedNameAsync()
+    {
+        if (_createUserBusy || _createLdapLookupBusy)
+            return;
+
+        _createDistinguishedNameError = null;
+        var realm = _createRealms.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, _createRealmName, StringComparison.OrdinalIgnoreCase));
+        if (realm is null)
+        {
+            _createDistinguishedNameError = "Select an LDAP realm first.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_createUsername))
+        {
+            _createUsernameError = "Username is required.";
+            return;
+        }
+
+        _createLdapLookupBusy = true;
+        try
+        {
+            var result = await LdapDirectoryService.ResolveDistinguishedNameAsync(
+                realm, _createUsername.Trim());
+            if (!result.Succeeded)
+            {
+                _createDistinguishedNameError =
+                    result.FailureReason ?? "The LDAP directory account could not be resolved.";
+                return;
+            }
+
+            _createDistinguishedName = result.DistinguishedName ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            _createDistinguishedNameError = "The LDAP directory lookup failed. Please try again.";
+        }
+        finally
+        {
+            _createLdapLookupBusy = false;
+        }
     }
 
     private async Task ToggleEnable(Guid userId, bool enable)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => ToggleEnableCore(userId, enable),
-                enable ? "enabling this user" : "disabling this user"))
-        {
+        if (_userActionBusy)
             return;
-        }
 
-        await ToggleEnableCore(userId, enable);
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => ToggleEnableCore(userId, enable),
+                    enable ? "enabling this user" : "disabling this user"))
+            {
+                await ToggleEnableCore(userId, enable);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task ToggleEnableCore(Guid userId, bool enable)
@@ -660,14 +992,23 @@ else
 
     private async Task ToggleAdmin(Guid userId, bool makeAdmin)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => ToggleAdminCore(userId, makeAdmin),
-                makeAdmin ? "granting administrator access" : "revoking administrator access"))
-        {
+        if (_userActionBusy)
             return;
-        }
 
-        await ToggleAdminCore(userId, makeAdmin);
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => ToggleAdminCore(userId, makeAdmin),
+                    makeAdmin ? "granting administrator access" : "revoking administrator access"))
+            {
+                await ToggleAdminCore(userId, makeAdmin);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task ToggleAdminCore(Guid userId, bool makeAdmin)
@@ -693,14 +1034,23 @@ else
 
     private async Task GenerateResetCode(Guid userId, string displayName)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => GenerateResetCodeCore(userId, displayName),
-                "generating a password reset code"))
-        {
+        if (_userActionBusy)
             return;
-        }
 
-        await GenerateResetCodeCore(userId, displayName);
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(
+                    () => GenerateResetCodeCore(userId, displayName),
+                    "generating a password reset code"))
+            {
+                await GenerateResetCodeCore(userId, displayName);
+            }
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
     private async Task GenerateResetCodeCore(Guid userId, string displayName)
@@ -780,16 +1130,27 @@ else
     {
         var pendingAction = _pendingReVerificationAction;
         ClearPendingReVerification();
-        if (pendingAction != null)
+        if (pendingAction is null)
+            return;
+
+        try
         {
             await pendingAction();
+        }
+        finally
+        {
+            ReleaseUserActionLock();
         }
     }
 
     private Task HandleMfaCancelled()
     {
+        if (_pendingReVerificationAction is null)
+            return Task.CompletedTask;
+
         ClearPendingReVerification();
         _pendingMfaAction = MfaAction.None;
+        _userActionBusy = false;
         return Task.CompletedTask;
     }
 
@@ -806,35 +1167,119 @@ else
 
     private async Task ShowDetailAsync(UserRow row)
     {
+        if (_userActionBusy)
+            return;
+
         StatusMessage = null;
-        _selectedUser = await Db.Users
+        var selectedUser = await Db.Users
             .AsNoTracking()
             .SingleOrDefaultAsync(user => user.Id == row.Id);
 
-        if (_selectedUser is null)
+        if (_userActionBusy)
+            return;
+
+        if (selectedUser is null)
         {
             SetStatus("The selected user could not be found.", true);
             return;
         }
 
-        _selectedMfaState = await Db.MfaStates
+        var selectedMfaState = await Db.MfaStates
             .AsNoTracking()
             .SingleOrDefaultAsync(state => state.UserId == row.Id);
+
+        var selectedDistinguishedName = await Db.UserIdentities
+            .AsNoTracking()
+            .Where(identity => identity.UserId == row.Id && identity.DistinguishedName != null)
+            .Select(identity => identity.DistinguishedName)
+            .FirstOrDefaultAsync();
+
+        var selectedOwnedClients = await Db.ApiClients
+            .AsNoTracking()
+            .Where(client => client.OwnerUserId == row.Id)
+            .OrderBy(client => client.Name)
+            .ToListAsync();
+
+        var selectedUserPermissions = await Db.SigningAssignments
+            .AsNoTracking()
+            .Include(assignment => assignment.TokenCertificate)
+            .Where(assignment => assignment.UserId == row.Id)
+            .OrderBy(assignment => assignment.Name)
+            .ToListAsync();
+
+        var ownedClientIds = selectedOwnedClients.Select(client => client.Id).ToList();
+        var ownedClientPermissionCounts = ownedClientIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await Db.SigningAssignments
+                .AsNoTracking()
+                .Where(assignment => assignment.ApiClientId.HasValue &&
+                    ownedClientIds.Contains(assignment.ApiClientId.Value))
+                .GroupBy(assignment => assignment.ApiClientId!.Value)
+                .Select(group => new { ApiClientId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(row => row.ApiClientId, row => row.Count);
+
+        if (_userActionBusy)
+            return;
+
+        _selectedUser = selectedUser;
+        _selectedUsername = row.Username;
+        _selectedRealm = row.Realm;
+        _selectedDistinguishedName = selectedDistinguishedName;
+        _selectedHasLocalIdentity = row.HasLocalIdentity;
+        _selectedMfaState = selectedMfaState;
+        _selectedOwnedClients = selectedOwnedClients;
+        _selectedOwnedClientPermissionCounts = ownedClientPermissionCounts;
+        _selectedUserPermissions = selectedUserPermissions;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         showMfaConfirmationDialog = false;
+        _userDetailsTabIndex = 0;
         showDetailDialog = true;
     }
 
     private void CloseDetail()
     {
+        if (_userActionBusy)
+            return;
+
         showDetailDialog = false;
+        // The modal owned this message; discarding it keeps it from reappearing
+        // on the page once the overlay is gone.
+        StatusMessage = null;
         showMfaConfirmationDialog = false;
         _showMfaReVerification = false;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         _selectedUser = null;
+        _selectedUsername = null;
+        _selectedRealm = null;
+        _selectedDistinguishedName = null;
+        _selectedHasLocalIdentity = false;
         _selectedMfaState = null;
+        _selectedOwnedClients = new();
+        _selectedOwnedClientPermissionCounts = new();
+        _selectedUserPermissions = new();
+    }
+
+    private string OwnedClientPermissionCount(Guid clientId) =>
+        _selectedOwnedClientPermissionCounts.TryGetValue(clientId, out var count) && count > 0
+            ? count.ToString()
+            : "None";
+
+    private void CreateApiClientForUser()
+    {
+        if (_selectedUser is null || _userActionBusy || !_selectedUser.Enabled)
+            return;
+
+        Navigation.NavigateTo($"/admin/clients?ownerId={_selectedUser.Id}");
+    }
+
+    private void AddSigningPermission()
+    {
+        if (_selectedUser is null || _userActionBusy)
+            return;
+
+        Navigation.NavigateTo($"/admin/signing-permissions?userId={_selectedUser.Id}");
     }
 
     private void BeginMfaAction(MfaAction action)
@@ -854,42 +1299,46 @@ else
 
     private async Task ConfirmMfaActionAsync()
     {
+        if (_userActionBusy)
+            return;
+
         if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
         {
             CancelMfaConfirmation();
             return;
         }
 
+        var action = _pendingMfaAction;
+        var targetUserId = _selectedUser.Id;
+        var actionDescription = GetPendingMfaActionDescription().ToLowerInvariant();
+        _pendingMfaAction = MfaAction.None;
         showMfaConfirmationDialog = false;
-        if (!await EnsureFreshMfaAsync(
-                ExecutePendingMfaActionAsync,
-                GetPendingMfaActionDescription().ToLowerInvariant()))
+        _userActionBusy = true;
+        try
         {
-            return;
+            if (await EnsureFreshMfaAsync(
+                    () => ExecuteMfaActionAsync(action, targetUserId),
+                    actionDescription))
+            {
+                await ExecuteMfaActionAsync(action, targetUserId);
+            }
         }
-
-        await ExecutePendingMfaActionAsync();
+        finally
+        {
+            ReleaseUserActionLock();
+        }
     }
 
-    private async Task ExecutePendingMfaActionAsync()
+    private async Task ExecuteMfaActionAsync(MfaAction action, Guid targetUserId)
     {
-        if (_selectedUser is null || _pendingMfaAction == MfaAction.None)
-            return;
-
         var authorization = await AdminAuth.GetCurrentAsync();
         if (!authorization.IsAdmin ||
             !authorization.IsMfaAuthenticated ||
             !authorization.IsMfaFresh)
         {
             SetStatus("Fresh MFA verification is required before this operation.", true);
-            _pendingMfaAction = MfaAction.None;
             return;
         }
-
-        var action = _pendingMfaAction;
-        var targetUserId = _selectedUser.Id;
-        _pendingMfaAction = MfaAction.None;
-        _mfaActionBusy = true;
 
         try
         {
@@ -911,10 +1360,6 @@ else
         catch (Exception)
         {
             SetStatus("The MFA management operation could not be completed.", true);
-        }
-        finally
-        {
-            _mfaActionBusy = false;
         }
     }
 
@@ -1021,7 +1466,7 @@ else
 
     private bool IsMfaActionDisabled(MfaAction action)
     {
-        if (_mfaActionBusy || _selectedMfaState is null)
+        if (_userActionBusy || _selectedMfaState is null)
             return true;
 
         return action == MfaAction.ResetMfa && !_selectedMfaState.Enrolled;
@@ -1034,47 +1479,20 @@ else
         _ => "Not available"
     };
 
-    private static string TruncateSecurityStamp(string? securityStamp)
-    {
-        if (string.IsNullOrEmpty(securityStamp))
-            return "Not available";
-
-        return securityStamp.Length <= 20
-            ? securityStamp
-            : $"{securityStamp[..20]}...";
-    }
-
     private string GetLastActivityDisplay() => _selectedMfaState is null
         ? "Not available"
         : _selectedMfaState.UpdatedAt.ToString("g");
-
-    private static Severity GetMfaHealthSeverity(MfaState state)
-    {
-        if (state.ResetRequired || !state.Enrolled)
-            return Severity.Warning;
-
-        return state.RecoveryCodeReenrollRequired
-            ? Severity.Info
-            : Severity.Success;
-    }
-
-    private static string GetMfaHealthMessage(MfaState state)
-    {
-        if (state.ResetRequired)
-            return "MFA requires reset.";
-
-        if (!state.Enrolled)
-            return "MFA is not enrolled.";
-
-        return state.RecoveryCodeReenrollRequired
-            ? "Recovery codes need re-enrollment."
-            : "MFA is active and healthy.";
-    }
 
     private void SetStatus(string message, bool isError)
     {
         StatusMessage = message;
         StatusMessageIsError = isError;
+    }
+
+    private void ReleaseUserActionLock()
+    {
+        if (!_showMfaReVerification && !showResetCodeDialog)
+            _userActionBusy = false;
     }
 
     private void DismissResetCodeDialog()
@@ -1083,6 +1501,13 @@ else
         generatedPlaintextCode = null;
         resetCodeTargetUser = null;
         resetCodeTargetUserId = Guid.Empty;
+        ReleaseUserActionLock();
+    }
+
+    private void DismissGeneratedPasswordDialog()
+    {
+        generatedInitialPassword = null;
+        generatedPasswordUsername = null;
     }
 
     private async Task CopyCodeToClipboard()
@@ -1122,7 +1547,9 @@ else
     {
         public Guid Id { get; init; }
         public string DisplayName { get; init; } = null!;
-        public string Email { get; init; } = null!;
+        public string Username { get; init; } = null!;
+        public string Realm { get; init; } = null!;
+        public bool HasLocalIdentity { get; init; }
         public bool Enabled { get; init; }
         public bool IsAdmin { get; init; }
         public bool MfaEnrolled { get; init; }

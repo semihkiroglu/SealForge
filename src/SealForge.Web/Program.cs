@@ -22,6 +22,7 @@ using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Logging;
+using SealForge.Infrastructure.Ldap;
 using SealForge.Infrastructure.Services;
 using SealForge.Infrastructure.Storage;
 using SealForge.Web.Auth;
@@ -79,8 +80,9 @@ var sealForgeConnectionString = builder.Configuration.GetConnectionString("SealF
 
 // AddSealForgeDbContext registers SealForgeDbContext as Scoped (Blazor-compatible).
 // Simplest approach — avoids EF Core 10's IDbContextFactory singleton→scoped DI conflict.
-builder.Services.AddDbContext<SealForgeDbContext>(options =>
-    options.UseNpgsql(sealForgeConnectionString));
+builder.Services.AddDbContext<SealForgeDbContext>((serviceProvider, options) =>
+    options.UseNpgsql(sealForgeConnectionString)
+        .UseApplicationServiceProvider(serviceProvider));
 builder.Services.AddSingleton<IRuntimeConfigurationService, RuntimeConfigurationService>();
 
 // PostgreSQL backup/restore runs in the Web container through the native
@@ -128,6 +130,7 @@ builder.Services.AddHealthChecks()
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
 builder.Services.AddScoped<DownloadGate>();
+builder.Services.AddScoped<ISigningPermissionAuthorizationService, SigningPermissionAuthorizationService>();
 builder.Services.AddScoped<SigningJobQueueService>();
 builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider>();
@@ -177,9 +180,10 @@ builder.Services.AddSingleton<IPasswordResetRateLimiter>(_ =>
         blockDurationSeconds: 900));
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
-// LDAP is an explicit integration seam. The default provider fails closed;
-// deployments that enable LDAP must replace it with a configured provider.
-builder.Services.AddScoped<ILdapAuthenticator, UnavailableLdapAuthenticator>();
+// LDAP runs through System.DirectoryServices.Protocols. Login depends only on
+// ILdapAuthenticator; admin directory lookups use ILdapDirectoryService.
+builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
+builder.Services.AddScoped<ILdapDirectoryService, LdapDirectoryService>();
 builder.Services.AddScoped<ITotpVerificationService, TotpVerificationService>();
 builder.Services.AddScoped<InteractiveLoginService>();
 builder.Services.AddScoped<AdminPasswordResetService>();
@@ -229,6 +233,7 @@ builder.Services.AddScoped<CircuitHandler, SessionCircuitHandler>();
 
 // Admin management services for user enable/disable/role and signing assignment CRUD
 builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>();
+builder.Services.AddScoped<AdminAuthRealmService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();
 builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();
@@ -256,6 +261,12 @@ builder.Services.AddHttpClient<TrustBundleStatusService>(client =>
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
 })
     .AddHttpMessageHandler<WorkerInternalAuthHandler>();
+
+builder.Services.AddHttpClient<ICertificateKeyVerifier, WorkerCertificateKeyVerifier>(client =>
+{
+    client.BaseAddress = new Uri(workerStatusApiUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(workerStatusApiTimeoutSeconds, 1, 30));
+}).AddHttpMessageHandler<WorkerInternalAuthHandler>();
 
 builder.Services.AddHttpClient<WorkerTokenSlotsService>(client =>
 {
@@ -782,6 +793,23 @@ app.MapGet("/admin/trust-bundle", async (
 var v1Api = app.MapGroup("/api/v1")
     .RequireAuthorization(AuthConstants.ApiClientPolicy);
 
+// API clients enumerate only their own usable permissions; IDs are never inferred during submission.
+v1Api.MapGet("/signing-permissions", async (HttpContext context, SealForgeDbContext db,
+    ISigningPermissionAuthorizationService permissions, CancellationToken ct) =>
+{
+    if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var clientId)) return Results.Forbid();
+    var ids = await db.SigningAssignments.AsNoTracking().Where(p => p.ApiClientId == clientId && p.Enabled)
+        .Select(p => p.Id).ToListAsync(ct);
+    var allowed = new List<object>();
+    foreach (var id in ids)
+    {
+        var decision = await permissions.AuthorizeAsync(id, null, clientId, ct);
+        if (decision.IsAuthorized) allowed.Add(new { assignmentId = id, name = decision.Assignment!.Name,
+            certificateLabel = decision.Certificate!.Label, certificateThumbprint = decision.Certificate.Thumbprint });
+    }
+    return Results.Ok(allowed);
+}).RequireApiScope(ApiScope.Submit).WithName("ListSigningPermissions");
+
 // POST /api/v1/signing-jobs — submit a new signing job via multipart form
 v1Api.MapPost("/signing-jobs", async (
     HttpRequest request,
@@ -790,6 +818,7 @@ v1Api.MapPost("/signing-jobs", async (
     SealForgeDbContext db,
     IArtifactStorage storage,
     IArtifactTypeDetector detector,
+    ISigningPermissionAuthorizationService permissions,
     ITlsCertificateMetadataService tlsMetadata,
     CancellationToken ct) =>
 {
@@ -815,6 +844,20 @@ v1Api.MapPost("/signing-jobs", async (
     var form = await request.ReadFormAsync(ct);
     var file = form.Files["artifact"];
     var clientCorrelationId = form["clientCorrelationId"].FirstOrDefault();
+    if (form["assignmentId"].Count != 1 || !Guid.TryParse(form["assignmentId"][0], out var assignmentId) || assignmentId == Guid.Empty)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 400,
+            metadata: new Dictionary<string, object?> { ["reason"] = "An explicit assignmentId is required" }, cancellationToken: ct);
+        return Results.BadRequest(new { error = "An explicit assignmentId is required." });
+    }
+    Guid? apiClientId = Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var clientId) ? clientId : null;
+    var permission = await permissions.AuthorizeAsync(assignmentId, null, apiClientId, ct);
+    if (!permission.IsAuthorized)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 403,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission denied", ["assignmentId"] = assignmentId }, cancellationToken: ct);
+        return Results.Forbid();
+    }
 
     if (file == null || file.Length == 0)
     {
@@ -907,12 +950,21 @@ v1Api.MapPost("/signing-jobs", async (
         return Results.Problem("An unexpected error occurred while processing the artifact.");
     }
 
+    var currentPermission = await permissions.AuthorizeAsync(assignmentId, null, apiClientId, ct);
+    if (!currentPermission.IsAuthorized || currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
+    {
+        await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 403,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing permission changed during upload" }, cancellationToken: ct);
+        return Results.Forbid();
+    }
     var job = new SigningJob(
         Guid.NewGuid().ToString("N"),
         file.FileName,
         artifactType,
         clientCorrelationId);
 
+    job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
     job.SetInputArtifactReference(inputArtifactReference);
     job.Enqueue();
 
@@ -953,7 +1005,9 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}", async (
     CancellationToken ct) =>
 {
     var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
-    if (job == null)
+    var ownsJob = Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) &&
+        job?.ApiClientId == ownerId && job.UserId is null;
+    if (job == null || !ownsJob)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobStatus, AuditOutcomes.NotFound, 404,
             jobId: jobId,
@@ -994,7 +1048,9 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
     CancellationToken ct) =>
 {
     var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
-    if (job == null)
+    var ownsJob = Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) &&
+        job?.ApiClientId == ownerId && job.UserId is null;
+    if (job == null || !ownsJob)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload, AuditOutcomes.NotFound, 404,
             jobId: jobId,

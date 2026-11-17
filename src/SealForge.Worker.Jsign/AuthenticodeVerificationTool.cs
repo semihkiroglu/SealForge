@@ -46,6 +46,7 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
     public async Task<VerificationResult> VerifyAsync(
         string filePath,
         ArtifactType artifactType,
+        string expectedCertificateFingerprint,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
@@ -76,14 +77,18 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
                 "The configured verification trust bundle is unavailable.");
         }
 
+        if (expectedCertificateFingerprint is not { Length: 64 } || !expectedCertificateFingerprint.All(char.IsAsciiHexDigit))
+            return Failure(filePath, SigningErrorCode.SIGNING_TARGET_MISMATCH,
+                "The authorized signer fingerprint is invalid.", "A complete certificate SHA-256 fingerprint is required.");
+
         try
         {
             return artifactType switch
             {
                 ArtifactType.Exe or ArtifactType.Dll or ArtifactType.Msi =>
-                    await VerifyAuthenticodeAsync(filePath, cancellationToken),
+                    await VerifyAuthenticodeAsync(filePath, expectedCertificateFingerprint, cancellationToken),
                 ArtifactType.Nupkg =>
-                    await VerifyNuGetPackageAsync(filePath, cancellationToken),
+                    await VerifyNuGetPackageAsync(filePath, expectedCertificateFingerprint, cancellationToken),
                 _ => Failure(
                     filePath,
                     SigningErrorCode.UNSUPPORTED_ARTIFACT_TYPE,
@@ -111,6 +116,7 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
 
     private async Task<VerificationResult> VerifyAuthenticodeAsync(
         string filePath,
+        string expectedCertificateFingerprint,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_options.OsslsigncodeExecutablePath) ||
@@ -125,6 +131,8 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
 
         var startInfo = CreateProcessStartInfo(_options.OsslsigncodeExecutablePath);
         startInfo.ArgumentList.Add("verify");
+        startInfo.ArgumentList.Add("-require-leaf-hash");
+        startInfo.ArgumentList.Add("sha256:" + expectedCertificateFingerprint);
         startInfo.ArgumentList.Add("-in");
         startInfo.ArgumentList.Add(filePath);
         startInfo.ArgumentList.Add("-CAfile");
@@ -216,6 +224,7 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
 
     private async Task<VerificationResult> VerifyNuGetPackageAsync(
         string filePath,
+        string expectedCertificateFingerprint,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_options.DotnetExecutablePath) ||
@@ -233,6 +242,8 @@ public sealed class AuthenticodeVerificationTool : IVerificationTool
         startInfo.ArgumentList.Add("verify");
         startInfo.ArgumentList.Add(filePath);
         startInfo.ArgumentList.Add("--all");
+        startInfo.ArgumentList.Add("--certificate-fingerprint");
+        startInfo.ArgumentList.Add(expectedCertificateFingerprint);
 
         var result = await RunProcessAsync(startInfo, cancellationToken);
         if (result.Success)

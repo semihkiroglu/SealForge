@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
@@ -12,8 +13,9 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_CreatesUserAssignment()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var (certificate, _) = AddEnrolledCertificate(db);
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
@@ -23,7 +25,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
             "Windows signing",
             target.Id,
             null,
-            "CERT-1",
+            certificate.Id,
             Enabled: true));
 
         Assert.True(result.Succeeded);
@@ -32,7 +34,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         var assignment = await db.SigningAssignments.SingleAsync();
         Assert.Equal(target.Id, assignment.UserId);
         Assert.Null(assignment.ApiClientId);
-        Assert.Equal("CERT-1", assignment.CertificateThumbprint);
+        Assert.Equal(certificate.Id, assignment.TokenCertificateId);
+        Assert.Equal(certificate.Thumbprint, (await db.TokenCertificates.SingleAsync()).Thumbprint);
         Assert.Contains(audit.Records, r =>
             r.EventType == AuditEventTypes.SigningAssignmentCreated &&
             r.Outcome == AuditOutcomes.Success &&
@@ -43,12 +46,14 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task UpdateAsync_ReassignsUserAssignmentToApiClient()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         var client = new ApiClient("CI", "ci_", "hash", "sign");
+        var (certificate, token) = AddEnrolledCertificate(db);
+        var replacementCertificate = SigningTestInventory.Certificate(token, "Replacement");
         var assignment = new SigningAssignment("Windows signing");
-        assignment.Configure("Windows signing", target.Id, null, "CERT-1", enabled: true);
-        db.AddRange(admin, target, client, assignment);
+        assignment.Configure("Windows signing", target.Id, null, certificate.Id, enabled: true);
+        db.AddRange(admin, target, client, replacementCertificate, assignment);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit);
@@ -57,13 +62,14 @@ public sealed class AdminSigningAssignmentManagementServiceTests
             "Release signing",
             null,
             client.Id,
-            "CERT-2",
+            replacementCertificate.Id,
             Enabled: false));
 
         Assert.True(result.Succeeded);
         Assert.True(result.Changed);
         Assert.Null(assignment.UserId);
         Assert.Equal(client.Id, assignment.ApiClientId);
+        Assert.Equal(replacementCertificate.Id, assignment.TokenCertificateId);
         Assert.Equal("Release signing", assignment.Name);
         Assert.False(assignment.Enabled);
         Assert.Contains(audit.Records, r =>
@@ -76,8 +82,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_StaleMfaIsDeniedWithoutMutation()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         db.Users.AddRange(admin, target);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
@@ -87,7 +93,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
             "Windows signing",
             target.Id,
             null,
-            null,
+            Guid.NewGuid(),
             Enabled: true));
 
         Assert.False(result.Succeeded);
@@ -100,7 +106,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_UnknownPrincipalIsRejected()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
+        var admin = new User("Admin", isAdmin: true);
         db.Users.Add(admin);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
@@ -110,7 +116,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
             "Windows signing",
             Guid.NewGuid(),
             null,
-            null,
+            Guid.NewGuid(),
             Enabled: true));
 
         Assert.False(result.Succeeded);
@@ -123,8 +129,8 @@ public sealed class AdminSigningAssignmentManagementServiceTests
     public async Task CreateAsync_RequiresExactlyOnePrincipal()
     {
         await using var db = CreateDbContext();
-        var admin = new User("Admin", "admin@example.com", isAdmin: true);
-        var target = new User("Target", "target@example.com");
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
         var client = new ApiClient("CI", "ci_", "hash", "sign");
         db.AddRange(admin, target, client);
         await db.SaveChangesAsync();
@@ -135,7 +141,7 @@ public sealed class AdminSigningAssignmentManagementServiceTests
             "Windows signing",
             target.Id,
             client.Id,
-            null,
+            Guid.NewGuid(),
             Enabled: true));
 
         Assert.False(result.Succeeded);
@@ -156,7 +162,31 @@ public sealed class AdminSigningAssignmentManagementServiceTests
         AdminActionAuthorization authorization,
         IAuditService auditService) =>
         new(db, new StubAdminActionAuthorizationService(authorization),
-            new StubSessionAuthorizationGuard(), auditService);
+            new StubSessionAuthorizationGuard(), auditService, new StubCertificateKeyVerifier());
+
+    /// <summary>
+    /// Seeds one real enrolled token and code-signing certificate (real X.509 DER)
+    /// and returns them so permission changes reference an actual certificate id.
+    /// </summary>
+    private static (SealForge.Domain.Entities.TokenCertificate Certificate, SealForge.Domain.Entities.RegisteredToken Token)
+        AddEnrolledCertificate(SealForgeDbContext db)
+    {
+        var token = SigningTestInventory.Token();
+        var certificate = SigningTestInventory.Certificate(token);
+        db.AddRange(token, certificate);
+        return (certificate, token);
+    }
+
+    /// <summary>
+    /// Test verification of the private-key proof: it reports success only for the
+    /// exact requested target identity, mirroring the production contract that the
+    /// activation verifier must return the certificate's own key id and label.
+    /// </summary>
+    private sealed class StubCertificateKeyVerifier : ICertificateKeyVerifier
+    {
+        public Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult(new KeyAccessResult(true, target.KeyId, null, target.CertificateLabel));
+    }
 
     private static AdminActionAuthorization FreshAdmin(Guid adminId) => new()
     {

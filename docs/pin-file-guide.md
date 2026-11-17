@@ -1,132 +1,52 @@
-# PIN Protection Guide
+# PIN protection and lifecycle
 
-SealForge PIN handling uses browser encryption and a worker-owned encrypted
-blob. The plaintext PIN-file flow was removed entirely — there is no
-`token_pin` file, no `secrets/` mount, and no development fallback. The
-browser-encrypted blob is the single PIN provisioning path.
+The only provisioning path is browser WebCrypto → encrypted envelope → Worker encrypted store → short-lived RAM lease. There is no plaintext PIN file, `secrets/` PIN mount, or development fallback. `token_pin` is only the Worker's logical secret name, not a persistent plaintext file.
 
-## Production Flow
+## PIN provisioning
 
-1. Open Admin → Tokens over HTTPS.
-2. Enter the token PIN in the password-only input. The input is not bound to a
-   Blazor/.NET model.
-3. Browser WebCrypto imports the worker's RSA-2048 public SPKI key, encrypts the
-   PIN using AES-256-GCM, and wraps the random AES key with RSA-OAEP-SHA256.
-4. The Web service relays only the encrypted envelope to the worker's internal
-   `/api/v1/pin/blob` endpoint.
-5. The worker validates the GCM authentication tag, stores the envelope in the
-   `pin-store` named volume, and never stores the PIN plaintext.
+1. Open Admin → Tokens over HTTPS. Select the physical identity in Add Token; tokens requiring a PIN or exposing no public certificates remain selectable.
+2. Enter the PIN only in the browser password input. It is not bound to a Blazor/.NET model.
+3. The browser obtains the Worker's RSA-2048 public SPKI key, encrypts the PIN with AES-256-GCM, and wraps the random AES key using RSA-OAEP-SHA256.
+4. Web forwards only the encrypted envelope to internal `/api/v1/pin/blob`. Fresh-MFA admin authorization applies; plaintext PIN never reaches the Web backend or PostgreSQL.
+5. After PIN provisioning, Verify & Save reads public and PIN-protected certificates through an authenticated Worker session. Permission activation separately requires live certificate/private-key proof.
 
-The worker keeps the RSA private key in process memory. A restart creates a new
-keypair, so a blob encrypted for a previous worker process is rejected and the
-PIN must be entered again. The public key contains no secret material.
+The envelope contains only `keyId`, `version`, `wrappedKey`, `nonce`, and authenticated `ciphertext`. The RSA private key never leaves the Worker. A mismatched key ID or AES-GCM/RSA verification error fails closed.
 
-## At-Rest and Lease Controls
+## Storage and leases
 
-The worker creates `/var/lib/sealforge/pin` with mode `0700` and writes the blob
-as an owner-only file (`0400`) under UID/GID `1654:1654`. The blob contains only
-`keyId`, `version`, `wrappedKey`, `nonce`, and authenticated `ciphertext` fields.
-It is not a DTO containing a PIN value.
+`/var/lib/sealforge/pin` is owner-only `0700`; the encrypted blob uses `0400`, with Worker UID/GID `1654:1654`. PIN persistence is selected only through UI + PostgreSQL using `token.pin_persist`; key material is not moved into the database.
 
-For PKCS#11 preflight and Jsign signing, the worker decrypts the blob transiently
-in memory and materializes a short-lived owner-only lease under the configured
-RAM-backed directory (production default: `/dev/shm/sealforge-leases`). The three
-consumers use the same `ISecretFileLeaseProvider` contract:
+- Default `false`: the RSA key is process-local. Worker restart generates a new key; envelopes encrypted with the old key are rejected and PIN re-entry is required.
+- `true`: the RSA key and encrypted blob are stored owner-only in the Worker secret volume. Matching valid key/blob material can be used after restart. Corrupt/missing keys are not silently accepted; re-entry is required.
 
-- `Pkcs11KeyAccessProvider` reads the lease only while logging in to PKCS#11.
-- `JsignSigningTool` passes only `file:<lease-path>` as `--storepass`.
-- `HardwareTokenStatusProbe` reads only sanitized lease metadata/status.
-
-The lease is deleted and its file bytes are overwritten during disposal. The
-worker does not put a PIN into a DTO, log, audit record, command argument, DB,
-environment value, or API response.
-
-## Zeroize and Tamper Behavior
-
-AES-GCM authentication detects ciphertext tampering. RSA-OAEP protects the
-wrapped AES key and a worker key identifier prevents cross-restart blobs from
-being accepted. Invalid or tampered blobs fail closed without returning plaintext.
-
-A failed token-login path enters the existing key soft-lock behavior and calls
-`ZeroizeAsync("token_pin")`. This deletes the stored encrypted blob, leaves the
-hardware token untouched, and surfaces `PIN_REQUIRED_REENTRY` in the worker
-status/health warnings. The administrator must enter the PIN again in Token
-Review before signing can proceed.
-
-## PC/SC Reader Restart and PIN Semantics
-
-The PC/SC daemon lifecycle affects PIN availability differently depending on
-whether the worker is idle or actively signing. USB hotplug uses the bounded
-helper action: select exactly one running `sealforge-pcscd` container, restart
-that container directly, and leave the signing worker untouched. The helper
-then runs the active `--pcsc-reachability-child` probe at most twice.
-
-### Idle worker, bounded direct pcscd restart
-
-When the worker has no active signing job and the hotplug helper restarts only
-the pcscd sidecar, the pcscd process terminates and starts again, invalidating
-existing PC/SC client contexts. The encrypted PIN blob and the worker's
-process-local RSA key survive because the worker container is **not** restarted.
-PIN availability is preserved. The next signing job opens a fresh PC/SC
-context against the new pcscd process and authenticates normally.
-
-The helper uses a 2-second target-discovery timeout, a 5-second direct restart
-timeout, and two 2-second post-action probe attempts, with 0.5 seconds of
-command timeout grace. This is approximately 11.5 seconds and remains below
-the systemd `TimeoutStartSec=15` budget. A successful probe emits
-`SEALFORGE_HOTPLUG_RESULT=verified`; connection or socket failures emit
-`failed`, and bounded probe/restart timeouts emit `timeout`.
-
-### Active signing, pcscd restarted (container restart only)
-
-If the pcscd container restarts while a signing operation is in progress:
-- the active PC/SC client context is invalidated
-- PKCS#11 preflight or Jsign signing fails
-- the pipeline soft-locks key access, zeroizes the encrypted PIN blob, and
-  surfaces `PIN_REQUIRED_REENTRY`
-- the administrator must re-enter the PIN in Token Review before signing can
-  proceed
-
-This is fail-closed behavior: no output is released without successful
-signing, timestamping, and verification.
-
-### Ephemeral worker-key (default, `token.pin_persist=false`)
-
-The RSA keypair that wraps the PIN AES key lives only in worker process memory.
-When the worker container restarts, the new process generates a new keypair.
-A previously valid encrypted blob is rejected because the old RSA private key
-no longer exists. PIN re-entry is required.
-
-The hotplug helper restarts only the pcscd sidecar and therefore preserves the
-ephemeral keypair and PIN availability while the worker is idle.
-
-### Persistent worker-key (`token.pin_persist=true`)
-
-When pin persistence is enabled, the RSA keypair is stored on the `pin-store`
-volume. A worker restart can decrypt existing blobs. However, an active-session
-restart still fails closed as described above.
-
-### Container restart ordering
-
-- **Correct:** restart only the pcscd sidecar directly, or use
-  `docker compose restart --no-deps sealforge-pcscd`.
-- **Never use:** plain `docker compose restart sealforge-pcscd`. The worker's
-  `depends_on.sealforge-pcscd.restart: true` causes Docker to cascade the
-  restart to the signing worker, discarding the ephemeral key and interrupting
-  any in-flight job.
-
-For additional context, see [Deployment Guide](deployment-docker-compose.md#hot-plug-behavior)
-and [Security Model](security-model.md).
+The Worker holds plaintext in memory only during use and materializes an owner-only lease in tmpfs under `/dev/shm/sealforge-leases`. `Pkcs11KeyAccessProvider` reads the lease during login; `JsignSigningTool` passes `--storepass file:<lease-path>`; `HardwareTokenStatusProbe` reads only sanitized availability metadata. Disposal zeroizes lease bytes and removes the file. The PIN must not appear in DTOs, logs, audit, DB, ENV, API responses, or command arguments.
 
 ```bash
 docker compose exec -u 1654 sealforge-worker-jsign \
   stat -c '%a %u:%g %n' /var/lib/sealforge/pin/encrypted-pin.blob
 ```
 
-Expected production blob mode is `400`, with owner UID/GID `1654:1654`. Do not
-use `cat`, `strings`, debug logging, or process inspection to print the blob or
-lease contents.
+Do not display contents with `cat`, `strings`, debug logs, or process inspection. Status output exposes no PIN/key/blob content.
 
-For a missing, tampered, cross-restart, or zeroized blob, status must report the
-PIN as unavailable and the UI must require re-entry. A healthy encrypted blob
-must show as ready without displaying its contents.
+## Failure, zeroization, and recovery
+
+A failed native PIN session zeroizes the stored blob before releasing the native session gate. Another queued request cannot automatically lease the same failed PIN again and consume the token's physical retry counter. Polling is PIN-free and does not retry login.
+
+Signing/permission validation failures use token-scoped soft-lock and audit; they do not reset the hardware token. On `PIN_REQUIRED_REENTRY`, provision the PIN again from the Admin → Tokens details modal. Soft-lock recovery requires fresh MFA and an explicit re-enable confirmation phrase. An old registration's lock is not transferred to a new token identity.
+
+## PC/SC restart
+
+USB hotplug directly restarts exactly one running pcscd sidecar through a bounded helper without touching the Worker. A bounded active reachability probe follows. Helper failure reports `failed`/`timeout`; success reports `verified`.
+
+- pcscd-only restart while the Worker is idle: the encrypted blob and process-local key remain; the next operation creates a new PC/SC context.
+- pcscd restart during active signing: the context may become invalid; preflight/Jsign failure blocks signing and applies the relevant soft-lock/PIN recovery. No output is published without successful timestamping and final verification.
+- Worker restart: the ephemeral key is always lost; a persistent key is reusable only with valid stored material.
+
+```bash
+# Sidecar-only maintenance; do not restart the dependent Worker:
+docker compose restart --no-deps sealforge-pcscd
+```
+
+Plain `docker compose restart sealforge-pcscd` can cascade to the Worker through dependency restart configuration, interrupt active work, and lose the ephemeral key. Use the deployment's same Compose file list.
+
+The [deployment](deployment-docker-compose.md), [security model](security-model.md), [Tokens contract](tokens-page-design.md), and [upgrade](signing-permissions-upgrade.md) guides also apply.

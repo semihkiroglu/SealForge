@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 TEST_ID="${GITHUB_RUN_ID:-local}-$$"
 RELEASE_ROOT="/opt/sealforge-ci-${TEST_ID}"
 STATE_DIR="/etc/sealforge-ci-${TEST_ID}"
-SOURCE_DIR="$(mktemp -d "/tmp/sealforge-installer-harness.XXXXXX")"
+SOURCE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-installer-harness.XXXXXX")"
 ARTIFACT_SHA256="$(printf '%064d' 7)"
 umask 077
 
@@ -34,19 +34,9 @@ cat > "$SOURCE_DIR/docker-compose.yml" <<'YAML'
 services:
   worker:
     image: alpine
-    environment:
-      - PKCS11_SLOT=${PKCS11_SLOT:-}
-      - Worker__CertificateLabel=${WORKER_CERT_LABEL:-}
-      - Worker__CertificateThumbprint=${WORKER_CERT_THUMBPRINT:-}
-      - Worker__Pkcs11ExtraLibs=${PKCS11_EXTRA_LIBS:-}
-      - Worker__Pkcs11Module=${PKCS11_MODULE:-}
 YAML
 printf '%s\n' \
-    "PKCS11_SLOT='0'" \
-    "WORKER_CERT_LABEL='old'" \
-    "WORKER_CERT_THUMBPRINT='0000000000000000000000000000000000000000'" \
-    "PKCS11_EXTRA_LIBS=''" \
-    "PKCS11_MODULE=''" > "$SOURCE_DIR/.env"
+    "POSTGRES_USER='harness_fixture'" > "$SOURCE_DIR/.env"
 mkdir -p "$SOURCE_DIR/deploy/scripts"
 cp "$ROOT/deploy/scripts/sealforge-hotplug-install.sh" "$SOURCE_DIR/deploy/scripts/"
 cp "$ROOT/deploy/scripts/pcscd-hotplug-rescan" "$SOURCE_DIR/deploy/scripts/"
@@ -288,7 +278,10 @@ set -e
 [[ "$dryrun_usb_rc" == 0 ]] || fail "dry-run USB=yes path failed (rc=$dryrun_usb_rc)"
 grep -q 'Would validate and persist USB hotplug helper digests' "$dryrun_usb_log" \
     || fail "dry-run USB=yes path did not reach the guarded digest step"
-pass "dry-run USB=yes path stays non-destructive"
+if grep -Eq 'PKCS#11 Slot|Certificate Thumbprint|Env-based token configuration' "$dryrun_usb_log"; then
+    fail "installer still prompts for token environment configuration"
+fi
+pass "dry-run USB=yes path stays non-destructive and prompts for no token env values"
 
 # A clean but stale checkout must be rejected even when SEALFORGE_VERSION is
 # unset. An untracked file must also fail before any deployment side effect.
@@ -337,31 +330,20 @@ source "$root/install.sh"
 
 DRY_RUN=false
 ARTIFACT_SHA256="$artifact"
-safe_env_write "$source_dir/.env" WORKER_CERT_LABEL "Audit #Label \${HOME} and 'quoted'"
-verify_effective_compose_value "$source_dir/.env" WORKER_CERT_LABEL "Audit #Label \${HOME} and 'quoted'"
-safe_env_write "$source_dir/.env" PKCS11_SLOT "7"
-safe_env_write "$source_dir/.env" WORKER_CERT_THUMBPRINT "85AADC6657F7BE59F4462174EF50AAB4A4AE3F54"
-safe_env_write "$source_dir/.env" PKCS11_EXTRA_LIBS "/usr/lib/libone.so,/usr/lib/libtwo.so"
-safe_env_write "$source_dir/.env" PKCS11_MODULE "/usr/lib/vendor/pkcs11.so"
-printf 'PKCS11_SLOT=99\n' >> "$source_dir/.env"
-safe_env_write "$source_dir/.env" PKCS11_SLOT "8"
-[[ "$(count_matching_lines '^PKCS11_SLOT=' "$source_dir/.env")" == 1 ]] \
-    || fail "duplicate PKCS11_SLOT active lines survived safe_env_write"
-python3 - "$source_dir/.env" <<'PY'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-lines = [line for line in path.read_text().splitlines() if not line.lstrip().startswith("PKCS11_SLOT=")]
-path.write_text("\n".join(lines) + "\n")
-PY
-safe_env_write "$source_dir/.env" PKCS11_SLOT "9"
-empty_env="$source_dir/empty.env"
-: > "$empty_env"
-[[ "$(count_matching_lines '^PKCS11_SLOT=' "$empty_env")" == 0 ]] \
-    || fail "empty env count did not normalize to zero"
-printf 'PASS: dotenv five-key matrix, duplicate cleanup, missing-key insertion, and effective Compose round-trip\n'
-# First install carries slot 7 into the persistent root.
-safe_env_write "$source_dir/.env" PKCS11_SLOT "7"
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+# Token environment configuration was removed: the installer must not define
+# a token prompt or an installer-managed env writer at all (module, slot,
+# certificate and timestamp URL are Admin UI runtime settings in the DB).
+if declare -F prompt_env_config >/dev/null 2>&1; then
+    fail "installer still defines prompt_env_config"
+fi
+if declare -F safe_env_write >/dev/null 2>&1; then
+    fail "installer still defines safe_env_write"
+fi
+printf 'PASS: installer exposes no token env prompt or env writer\n'
+
 HOTPLUG_HELPER_SHA256="$(sha256sum "$source_dir/deploy/scripts/pcscd-hotplug-rescan" | awk '{print $1}')"
 HOTPLUG_INSTALLER_SHA256="$(sha256sum "$source_dir/deploy/scripts/sealforge-hotplug-install.sh" | awk '{print $1}')"
 promote_to_persistent_root "$source_dir" "$artifact"
@@ -386,15 +368,14 @@ fi
 printf 'NON_ROOT_COMPOSE_CONFIG_RC=0\n'
 persist_install_state "$DEPLOYMENT_ROOT" true
 verify_persistent_release_root "$DEPLOYMENT_ROOT"
-# Same artifact reinstall edits staging to slot 8 and must update the real
-# target, not only the temporary bundle directory.
-safe_env_write "$source_dir/.env" PKCS11_SLOT "8"
+# Same-artifact reinstall: an existing operator .env is preserved. The
+# installer owns no environment keys and never rewrites the deployment config.
+sudo sh -c "printf '%s\n' 'SEALFORGE_OPERATOR_MARKER=1' >> '$DEPLOYMENT_ROOT/.env'"
 promote_to_persistent_root "$source_dir" "$artifact"
-target_slot="$(sudo awk -F= '/^PKCS11_SLOT=/{print $2; exit}' "$DEPLOYMENT_ROOT/.env")"
-printf 'REINSTALL_BEFORE=7 STAGING_AFTER_EDIT=8 TARGET_AFTER_SECOND_PROMOTE=%s\n' "$target_slot"
-[[ "$target_slot" == "'8'" ]] || fail "same-artifact reinstall left target .env at the old slot"
-pass() { :; }
-pass "same-artifact reinstall atomically carries new .env token value to target"
+target_marker="$(sudo awk -F= '/^SEALFORGE_OPERATOR_MARKER=/{print $2; exit}' "$DEPLOYMENT_ROOT/.env")"
+printf 'REINSTALL_TARGET_ENV_MARKER=%s\n' "$target_marker"
+[[ "$target_marker" == "1" ]] || fail "same-artifact reinstall rewrote the operator deployment .env"
+printf 'PASS: same-artifact reinstall preserves the operator-owned .env\n'
 printf 'production installer functions passed: root=%s\n' "$DEPLOYMENT_ROOT"
 BASH
 

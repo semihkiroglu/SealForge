@@ -1,0 +1,29 @@
+using SealForge.Application.Dtos;
+using SealForge.Domain.Entities;
+
+namespace SealForge.Application.Interfaces;
+
+public sealed record SigningPermissionDecision(SigningAssignment? Assignment, TokenCertificate? Certificate, string? Error = null)
+{
+    public bool IsAuthorized => Assignment is not null && Certificate is not null && Error is null;
+    public SigningTarget? Target => IsAuthorized ? ToTarget(Certificate!) : null;
+    public static SigningPermissionDecision Denied() => new(null, null, "The signing permission is unavailable or unauthorized.");
+    public static SigningTarget ToTarget(TokenCertificate certificate)
+    {
+        var token = certificate.RegisteredToken;
+        return new(token.Id, certificate.Id, token.ModulePath, token.SlotId, token.Serial, token.Manufacturer,
+            certificate.Thumbprint, certificate.Fingerprint, certificate.Label, certificate.KeyId);
+    }
+}
+
+public interface ISigningPermissionAuthorizationService
+{
+    Task<SigningPermissionDecision> AuthorizeAsync(Guid assignmentId, Guid? userId, Guid? apiClientId,
+        CancellationToken cancellationToken = default);
+    Task<SigningPermissionDecision> AuthorizeJobAsync(SigningJob job, CancellationToken cancellationToken = default);
+}
+
+public interface ICertificateKeyVerifier
+{
+    Task<KeyAccessResult> VerifyAsync(SigningTarget target, CancellationToken cancellationToken = default);
+}

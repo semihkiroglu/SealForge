@@ -41,9 +41,10 @@ public sealed class HardwareTokenStatusUiContractTests
 
         Assert.Contains("Token label", cut.Markup);
         Assert.Contains("Serial number", cut.Markup);
-        Assert.Contains("Certificate thumbprint match", cut.Markup);
-        Assert.Contains("✅ Match", cut.Markup);
-        Assert.DoesNotContain("❌ Mismatch", cut.Markup);
+        // The full certificate inventory is rendered; no single certificate is
+        // selected or matched.
+        Assert.Contains("Token certificate thumbprint", cut.Markup);
+        Assert.Contains("ABC123", cut.Markup);
         Assert.Contains("Token PIN configuration", cut.Markup);
         Assert.Contains("Save encrypted PIN", cut.Markup);
 
@@ -182,10 +183,10 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
 
-        var tokenConfig = new UiTokenConfigurationService
-        {
-            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
-        };
+        var tokenConfig = TokenConfigurationWithRegistration(
+            tokenLabel: "TestToken",
+            certificateLabel: "TestCert",
+            sourceLib: "/usr/lib/pkcs11/libtoken.so");
         context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
 
@@ -199,8 +200,9 @@ public sealed class HardwareTokenStatusUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
 
-        // Row content — two-line token/certificate cell
-        Assert.Contains("TestCert", cut.Markup);
+        // Row content — two-line cell: token label + registered certificate count
+        Assert.Contains("TestToken", cut.Markup);
+        Assert.Contains("1 registered certificate(s)", cut.Markup);
         Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
 
         // PIN chip — provisioned
@@ -237,7 +239,10 @@ public sealed class HardwareTokenStatusUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty']")));
 
-        Assert.Contains("No token configured", cut.Markup);
+        Assert.DoesNotContain("No token registered", cut.Markup);
+        Assert.Equal(
+            "No signing token is registered. Use Add Token to connect and enroll one.",
+            cut.Find("[data-testid='tokens-empty-note']").TextContent.Trim());
 
         // Table NOT rendered when no selection
         Assert.Empty(cut.FindAll("[data-testid='tokens-table']"));
@@ -253,10 +258,10 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
 
-        var tokenConfig = new UiTokenConfigurationService
-        {
-            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
-        };
+        var tokenConfig = TokenConfigurationWithRegistration(
+            tokenLabel: "TestToken",
+            certificateLabel: "TestCert",
+            sourceLib: "/usr/lib/pkcs11/libtoken.so");
         context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
 
@@ -277,11 +282,11 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Single(cut.FindAll("[data-testid='tokens-details-tabs']"));
         Assert.Single(cut.FindAll("[data-testid='tokens-details-close']"));
 
-        // General tab content — metadata fields
+        // General tab content — token metadata + registered certificates table
         Assert.Contains("Token Details", cut.Markup);
         Assert.Contains("TestCert", cut.Markup);
         Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
-        Assert.Contains("ABCD1234ABCD1234", cut.Markup);
+        Assert.Contains(RegistrationThumbprintSha1, cut.Markup);
 
         // PIN state chip in General tab
         var pinChip = cut.Find("[data-testid='tokens-details-pin-state']");
@@ -308,13 +313,15 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
 
-        // Seed a locked key access state
-        SeedLockedKeyState(dbOptions);
+        var tokenConfig = TokenConfigurationWithRegistration(
+            tokenLabel: "TestToken",
+            certificateLabel: "TestCert",
+            sourceLib: "/usr/lib/pkcs11/libtoken.so");
 
-        var tokenConfig = new UiTokenConfigurationService
-        {
-            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
-        };
+        // Key access states are keyed to the registered token identity
+        // (token:<RegisteredTokenId:N>) — a foreign key never surfaces here.
+        SeedLockedKeyState(dbOptions, tokenConfig.Registration!.Id);
+
         context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
 
@@ -359,10 +366,10 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
 
-        var tokenConfig = new UiTokenConfigurationService
-        {
-            Selection = new TokenSelection(0, "TestToken", "TestCert", "ABCD1234ABCD1234", "/usr/lib/pkcs11/libtoken.so")
-        };
+        var tokenConfig = TokenConfigurationWithRegistration(
+            tokenLabel: "TestToken",
+            certificateLabel: "TestCert",
+            sourceLib: "/usr/lib/pkcs11/libtoken.so");
         context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
 
@@ -387,8 +394,9 @@ public sealed class HardwareTokenStatusUiContractTests
         // Actions tab content
         Assert.Single(cut.FindAll("[data-testid='tokens-details-actions']"));
 
-        // Save button present
-        Assert.Single(cut.FindAll("[data-testid='tokens-save']"));
+        // Save/apply path: registrations are written by the Add Token wizard;
+        // the Actions tab renders the Registration section instead of a save button.
+        Assert.Contains("Registration", cut.Markup);
 
         // Remove button present
         Assert.Single(cut.FindAll("[data-testid='tokens-remove']"));
@@ -418,10 +426,10 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
 
-        var tokenConfig = new UiTokenConfigurationService
-        {
-            Selection = new TokenSelection(0, null, "CertOnly", "ABCD1234", "/usr/lib/lib.so")
-        };
+        var tokenConfig = TokenConfigurationWithRegistration(
+            tokenLabel: null,
+            certificateLabel: "CertOnly",
+            sourceLib: "/usr/lib/lib.so");
         context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(tokenConfig));
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
 
@@ -435,9 +443,6 @@ public sealed class HardwareTokenStatusUiContractTests
             TokenLabel: "Test",
             TokenSerialNumber: "S1",
             TokenCertificateThumbprints: [],
-            TokenCertificateThumbprint: null,
-            ConfiguredCertificateThumbprint: null,
-            CertificateThumbprintMatches: false,
             PinSecretFileConfigured: false,
             PinSecretFileExists: false,
             PinSecretFileReadable: false,
@@ -470,15 +475,46 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("Healthy", keyAccessChip.TextContent);
     }
 
-    private static void SeedLockedKeyState(DbContextOptions<SealForgeDbContext> dbOptions)
+    private static void SeedLockedKeyState(
+        DbContextOptions<SealForgeDbContext> dbOptions,
+        Guid registeredTokenId)
     {
         using var db = new SealForgeDbContext(dbOptions);
         db.Database.EnsureCreated();
-        var lockedKey = new KeyAccessState("worker-1", "Default key");
+        var lockedKey = new KeyAccessState($"token:{registeredTokenId:N}", "Default key");
         lockedKey.SoftLock("PKCS#11 CKR_USER_PIN_LOCKED");
         db.KeyAccessStates.Add(lockedKey);
         db.SaveChanges();
     }
+
+    // The old TokenSelection carried a 16-char placeholder thumbprint; the
+    // registration model carries the certificate's real SHA-1 hex thumbprint.
+    private const string RegistrationThumbprintSha1 = "ABCD1234ABCD1234ABCD1234ABCD1234ABCD1234";
+
+    private static UiTokenConfigurationService TokenConfigurationWithRegistration(
+        string? tokenLabel,
+        string? certificateLabel,
+        string sourceLib)
+        => new()
+        {
+            Registration = new TokenRegistration(
+                Id: Guid.NewGuid(),
+                SlotId: 0,
+                // TokenRegistration.TokenLabel is non-nullable; the old selection
+                // stored null labels, which DisplayValue renders as "—" either way.
+                TokenLabel: tokenLabel ?? string.Empty,
+                SourceLib: sourceLib,
+                TokenSerial: "SERIAL-001",
+                TokenManufacturer: "Test manufacturer",
+                Certificates:
+                [
+                    new TokenCertificateInfo(
+                        RegistrationThumbprintSha1,
+                        certificateLabel,
+                        Der: [0x30, 0x03, 0x02, 0x01, 0x01],
+                        KeyId: "01")
+                ])
+        };
 
     private static HttpClient CreateClient(HttpMessageHandler? handler = null)
         => new(handler ?? new UiHttpMessageHandler()) { BaseAddress = new Uri("http://localhost/") };
@@ -514,7 +550,7 @@ public sealed class HardwareTokenStatusUiContractTests
             .ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => Assert.Contains(
-            "Not configured — select a signing certificate in the token wizard.", provider.Markup));
+            "Not registered — enroll a physical token in the token wizard.", provider.Markup));
 
         Assert.Contains("Configuration", provider.Markup);
         Assert.DoesNotContain("PKCS#11 module", provider.Markup);
@@ -540,11 +576,18 @@ public sealed class HardwareTokenStatusUiContractTests
         provider.WaitForAssertion(() => Assert.Contains("Signing readiness", provider.Markup));
 
         Assert.Contains("Token label", provider.Markup);
-        Assert.Contains("Certificate thumbprint configuration", provider.Markup);
+        // Certificate choice is an explicit, per-permission signing action —
+        // the health page never selects or matches a global certificate.
+        Assert.Contains("Certificate selection", provider.Markup);
+        Assert.Contains("Explicit signing permission", provider.Markup);
+        // Signing readiness comes only from the structured component state.
+        Assert.Contains("Ready", provider.Markup);
+        Assert.Contains("Detected", provider.Markup);
         Assert.Contains("Timestamp URL", provider.Markup);
         Assert.Contains("Locked key access", provider.Markup);
         Assert.DoesNotContain("PKCS#11 module", provider.Markup);
         Assert.DoesNotContain("Read-only", provider.Markup);
+        Assert.DoesNotContain("Certificate thumbprint match", provider.Markup);
     }
 
     private static BunitContext CreateHealthPageContext(HealthSnapshotService snapshotService)

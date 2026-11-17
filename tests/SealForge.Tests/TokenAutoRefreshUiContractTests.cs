@@ -102,6 +102,9 @@ public sealed class TokenAutoRefreshUiContractTests
 
         await cut.Find("[data-testid='tokens-wizard-pin-next']").ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll("[data-testid='tokens-wizard-summary']"));
+        // The TSA is a global signing setting: the token wizard only reports it,
+        // it is edited in Admin → Settings → Signing.
+        Assert.Empty(cut.FindAll("[data-testid='tokens-wizard-timestamp-url']"));
         await cut.Find("[data-testid='tokens-wizard-save']").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
@@ -118,9 +121,8 @@ public sealed class TokenAutoRefreshUiContractTests
             "SERIAL-HOTPLUG",
             "Test manufacturer",
             "/usr/lib/pkcs11/test.so",
-            "ABC123",
-            "Signing certificate",
-            TokenSlotStatus.Operable)],
+            TokenSlotStatus.Operable,
+            Certificates: [new TokenCertificateInfo("ABC123", "Signing certificate")])],
         [new Pkcs11LibraryInventory(
             "/usr/lib/pkcs11/test.so",
             Pkcs11LibraryLoadStatus.Loaded,

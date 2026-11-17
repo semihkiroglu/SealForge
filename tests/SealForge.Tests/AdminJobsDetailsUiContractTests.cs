@@ -11,6 +11,7 @@ using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Components.Pages;
 using SealForge.Web.Components.Pages.Admin.Jobs;
 using JobsPage = SealForge.Web.Components.Pages.Admin.Jobs.Index;
+using SealForge.Web.Services;
 
 namespace SealForge.Tests;
 
@@ -78,12 +79,15 @@ public sealed class AdminJobsDetailsUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
         context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
-        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Sign>>(NullLogger<Sign>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Jobs>>(NullLogger<Jobs>.Instance));
+        context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
+            new UiSigningPermissionAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard()));
         UiRenderTestHelpers.AddConfiguration(context);
 
-        var requests = context.Render<Requests>();
-        var sign = context.Render<Sign>();
-        requests.WaitForAssertion(() => Assert.Contains("Requests", requests.Markup));
+        var requests = context.Render<Jobs>();
+        var sign = context.Render<Jobs>();
+        requests.WaitForAssertion(() => Assert.Contains("Jobs", requests.Markup));
         sign.WaitForAssertion(() => Assert.Contains("Sign", sign.Markup));
 
         Assert.DoesNotContain("FailureDetail", requests.Markup);

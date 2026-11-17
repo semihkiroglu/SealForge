@@ -1,24 +1,36 @@
-@page "/admin/api-clients"
-<PageTitle>API Clients — SealForge</PageTitle>
+@page "/admin/clients"
+<PageTitle>Clients — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using System.Net
 @using Microsoft.AspNetCore.Authorization
 @using System.Linq
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
 @inject AdminApiClientService ApiClientService
 @inject IAdminActionAuthorizationService AdminAuth
+@inject NavigationManager Nav
 
-<MudText Typo="Typo.h4" GutterBottom="true">Admin — API Clients</MudText>
-<div class="d-flex align-center justify-space-between mb-4">
+<MudText Typo="Typo.h4" GutterBottom="true">Admin — Clients</MudText>
+<div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">Manage API clients used to access SealForge programmatically.</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="OpenCreateDialog">
-        Create API Client
-    </MudButton>
+    <div class="d-flex flex-wrap align-center gap-2">
+        <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
+                   StartIcon="@Icons.Material.Filled.FilterAlt"
+                   aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
+                   @onclick="@(() => _showFilters = !_showFilters)"
+                   data-testid="api-clients-filter-toggle">
+            @GetFilterButtonText()
+        </MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" @onclick="@(() => OpenCreateDialog())"
+                   data-testid="api-clients-create-open">
+            Create
+        </MudButton>
+    </div>
 </div>
 
 @if (!string.IsNullOrEmpty(StatusMessage))
@@ -28,6 +40,45 @@
     </MudAlert>
 }
 
+@if (_showFilters)
+{
+    <MudPaper Class="pa-3 mb-4" data-testid="api-clients-filter-bar">
+        <div class="d-flex flex-wrap align-center gap-3">
+            <MudTextField @bind-Value="clientSearch" Immediate="true" Label="Search"
+                          Placeholder="Client name" Variant="Variant.Outlined"
+                          Clearable="true" Class="sf-filter-field"
+                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "api-client-search" }' />
+            <MudAutocomplete T="OwnerFilterOption" @bind-Value="ownerFilter" Label="Owner"
+                             Variant="Variant.Outlined" Class="sf-filter-field"
+                             SearchFunc="SearchOwnerOptions"
+                             ToStringFunc="@(owner => owner?.Label ?? string.Empty)"
+                             Clearable="true" CoerceValue="false"
+                             data-testid="api-clients-filter-owner" />
+            <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="scopeFilter" Label="Scopes"
+                       Variant="Variant.Outlined" Class="sf-filter-field"
+                       AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter"
+                       data-testid="api-clients-filter-scopes">
+                @foreach (var scope in Enum.GetValues<ApiScope>())
+                {
+                    <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>
+                }
+            </MudSelect>
+            <MudSelect T="ClientEnabledFilter" @bind-Value="enabledFilter" Label="Enabled"
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
+                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.All">All</MudSelectItem>
+                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.EnabledOnly">Enabled only</MudSelectItem>
+                <MudSelectItem T="ClientEnabledFilter" Value="@ClientEnabledFilter.DisabledOnly">Disabled only</MudSelectItem>
+            </MudSelect>
+            <MudButton Variant="Variant.Text" Color="Color.Default"
+                       StartIcon="@Icons.Material.Filled.ClearAll"
+                       @onclick="ClearFilters" Class="sf-filter-bar__clear"
+                       data-testid="api-clients-filter-clear">
+                Clear
+            </MudButton>
+        </div>
+    </MudPaper>
+}
+
 @if (clients is null)
 {
     <MudProgressLinear Indeterminate="true" Class="my-4" />
@@ -35,38 +86,39 @@
 else
 {
     <MudPaper Class="mb-8">
-        @if (!clients.Any())
+        @if (!FilteredClients.Any())
         {
-            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">No API clients configured. Click "Create API Client" to add one.</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-4 sf-empty-state">
+                @(clients.Count == 0 ? "No clients configured. Click \"Create\" to add one." : "No clients match the selected filters.")
+            </MudText>
         }
         else
         {
-            <MudTable Items="@clients" Hover="true" Striped="true">
+            <MudTable Items="@FilteredClients" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Name</MudTh>
+                    <MudTh>Owner</MudTh>
                     <MudTh>Key Prefix</MudTh>
                     <MudTh>Enabled</MudTh>
                     <MudTh>Scopes</MudTh>
-                    <MudTh>IP Allowlist</MudTh>
+                    <MudTh>Permissions</MudTh>
                     <MudTh>Expires</MudTh>
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Name">@context.Name</MudTd>
+                    <MudTd DataLabel="Owner">@OwnerDisplayName(context)</MudTd>
                     <MudTd DataLabel="Key Prefix"><code>@context.KeyPrefix...</code></MudTd>
                     <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Scopes">@(context.Scopes ?? "—")</MudTd>
-                    <MudTd DataLabel="IP Allowlist">@(context.IpAllowlist ?? "—")</MudTd>
+                    <MudTd DataLabel="Permissions">@PermissionCountDisplay(context.Id)</MudTd>
                     <MudTd DataLabel="Expires">@(context.ExpiresAt?.ToString("g") ?? "—")</MudTd>
                     <MudTd DataLabel="Actions">
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                                   Color="@(context.Enabled ? Color.Error : Color.Success)"
-                                   @onclick="() => ToggleEnable(context.Id, !context.Enabled)">
-                            @(context.Enabled ? "Disable" : "Enable")
-                        </MudButton>
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ms-1"
-                                   @onclick="() => RotateKey(context.Id, context.Name)">
-                            Rotate Key
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   @onclick="() => OpenManageDialog(context)"
+                                   data-testid="api-client-details">
+                            Details
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
@@ -82,14 +134,30 @@ else
 @if (showCreateDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">Create API Client</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Create Client</MudText>
+            </div>
+            <div class="sf-modal__body">
             <div class="mb-3">
                 <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
             </div>
             <div class="mb-3">
+                <MudSelect T="string" @bind-Value="createOwnerId" Label="Owner" Required="true"
+                           Variant="Variant.Outlined" FullWidth="true"
+                           data-testid="api-client-owner">
+                    @foreach (var owner in availableOwners)
+                    {
+                        <MudSelectItem T="string" Value="@owner.Id.ToString()">@OwnerLabel(owner)</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    The accountable user for this machine credential. Disabling the owner does not disable the client.
+                </MudText>
+            </div>
+            <div class="mb-3">
                 <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="createScopes" Variant="Variant.Outlined" FullWidth="true"
-                           Label="Scopes" AnchorOrigin="Origin.BottomCenter" Class="sf-scope-select">
+                           Label="Scopes" AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Class="sf-scope-select">
                     @foreach (var scope in Enum.GetValues<ApiScope>())
                     {
                         <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>
@@ -99,17 +167,223 @@ else
             </div>
             <div class="mb-3">
                 <MudDatePicker @bind-Date="createExpiry" Variant="Variant.Outlined" Label="Expiry (optional)" />
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty for no expiry.</MudText>
             </div>
             <div class="mb-3">
                 <MudTextField @bind-Value="createIpAllowlist" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="IP Allowlist (semicolon-separated, optional)" Placeholder="e.g. 10.0.0.1;192.168.1.100" />
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">Leave empty to allow all IPs.</MudText>
             </div>
-            <div class="mt-4 d-flex" style="justify-content: flex-end; gap: 8px;">
-                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog">Cancel</MudButton>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Text" Color="Color.Default" @onclick="CloseCreateDialog" Disabled="@isCreating">Cancel</MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CreateClient" Disabled="@isCreating">
                     @(isCreating ? "Creating..." : "Create")
                 </MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@* ── Manage Dialog (tabbed client details) ── *@
+@if (showManageDialog && _selectedClient is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-lg">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Client — @_selectedClient.Name</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="@CloseManageDialog" aria-label="Close client details"
+                               Disabled="@_manageActionBusy" />
+            </div>
+
+            <div class="sf-modal__body">
+                @* Actions taken inside this modal report here, not on the page behind it. *@
+                @if (!string.IsNullOrEmpty(StatusMessage))
+                {
+                    <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                        @StatusMessage
+                    </MudAlert>
+                }
+
+                <MudTabs Rounded="true" Elevation="0" Class="sf-user-details-tabs">
+                    <MudTabPanel Text="Client Info">
+                        <div class="sf-detail-grid">
+                            <DetailField Label="Name" Value="@_selectedClient.Name" />
+                            <DetailField Label="Owner" Value="@OwnerDisplayName(_selectedClient)" />
+                            <DetailField Label="Key Prefix" Value="@(_selectedClient.KeyPrefix + "...")" Code="true" />
+                            <DetailField Label="Account" Value="@(_selectedClient.Enabled ? "Enabled" : "Disabled")" />
+                            <DetailField Label="Created" Value="@_selectedClient.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")" />
+                            <DetailField Label="Expires" Value="@(_selectedClient.ExpiresAt?.ToString("g") ?? "No expiry")" />
+                            <DetailField Label="Scopes" Value="@(_selectedClient.Scopes ?? "No scopes — the key cannot access any API endpoints.")" />
+                            <DetailField Label="IP Allowlist" Value="@(_selectedClient.IpAllowlist ?? "All IP addresses allowed")" />
+                            <DetailField Label="Signing permissions" Value="@SelectedPermissionSummary" />
+                            <DetailField Label="Client ID" Value="@_selectedClient.Id.ToString()" Code="true" Full="true" />
+                        </div>
+                    </MudTabPanel>
+
+                    <MudTabPanel Text="Permissions">
+                        <MudText Typo="Typo.h6">Signing permissions for this client</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                            Granted directly to this client. The accountable owner does not inherit them.
+                        </MudText>
+                        @if (selectedClientPermissions.Count == 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                No signing permissions. This client cannot sign until an explicit certificate permission is granted.
+                            </MudText>
+                        }
+                        else
+                        {
+                            <MudSimpleTable Dense="true" Hover="true" Class="mb-2">
+                                <thead>
+                                    <tr>
+                                        <th>Permission</th>
+                                        <th>Certificate</th>
+                                        <th>Enabled</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var permission in selectedClientPermissions)
+                                    {
+                                        <tr>
+                                            <td>@permission.Name</td>
+                                            <td>@permission.TokenCertificate.Label</td>
+                                            <td>@(permission.Enabled ? "Yes" : "No")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        }
+                    </MudTabPanel>
+
+                    <MudTabPanel Text="Settings">
+                        <MudText Typo="Typo.h6">Ownership</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                            Accountability metadata only. It grants no signing authority and does not affect the client when the owner is disabled.
+                        </MudText>
+                        <div class="d-flex align-center mb-2" style="gap: 8px;">
+                            <MudSelect T="string" @bind-Value="_ownerEditUserId" Label="Owner"
+                                       Variant="Variant.Outlined" Class="sf-field-grow"
+                                       data-testid="api-client-owner-edit">
+                                @foreach (var owner in availableOwners)
+                                {
+                                    <MudSelectItem T="string" Value="@owner.Id.ToString()">@OwnerLabel(owner)</MudSelectItem>
+                                }
+                            </MudSelect>
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                       Disabled="@(_manageActionBusy || !CanAssignOwner)"
+                                       OnClick="AssignOwner"
+                                       aria-label="Save owner"
+                                       Class="sf-field-icon-button"
+                                       data-testid="api-client-owner-save">
+                                <MudIcon Icon="@Icons.Material.Filled.Save" />
+                            </MudButton>
+                        </div>
+
+                        <MudDivider Class="my-4" />
+                        <MudText Typo="Typo.h6">Runtime access</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                            Changes apply to the existing key immediately. Unknown scopes and malformed IP addresses are rejected.
+                        </MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" md="6">
+                                <MudSelect T="ApiScope" MultiSelection="true" @bind-SelectedValues="_editScopes"
+                                           Variant="Variant.Outlined" FullWidth="true" Label="Scopes"
+                                           AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter"
+                                           data-testid="api-client-edit-scopes">
+                                    @foreach (var scope in Enum.GetValues<ApiScope>())
+                                    {
+                                        <MudSelectItem Value="scope" T="ApiScope">@scope.GetLabel()</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudDatePicker @bind-Date="_editExpiry" Variant="Variant.Outlined"
+                                               Label="Expiry (optional)" Clearable="true"
+                                               data-testid="api-client-edit-expiry" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudTextField @bind-Value="_editIpAllowlist" Variant="Variant.Outlined" FullWidth="true"
+                                              Immediate="true" Label="IP Allowlist (semicolon-separated, optional)"
+                                              Placeholder="e.g. 10.0.0.1;192.168.1.100"
+                                              data-testid="api-client-edit-ip-allowlist" />
+                            </MudItem>
+                        </MudGrid>
+                        <div class="sf-detail-actions mt-3">
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Save"
+                                       Disabled="@_manageActionBusy"
+                                       OnClick="SaveClientSettings"
+                                       data-testid="api-client-settings-save">
+                                Save Settings
+                            </MudButton>
+                        </div>
+
+                        <MudDivider Class="my-4" />
+                        <MudText Typo="Typo.h6" Class="sf-warning-text">Danger zone</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            Deleting revokes the key, disables the client and removes it from the list.
+                            Audit, signing permission and job history are preserved.
+                        </MudText>
+                        <div class="sf-detail-actions mt-3">
+                            @if (!_deleteArmed)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                           StartIcon="@Icons.Material.Filled.Delete"
+                                           Disabled="@_manageActionBusy"
+                                           OnClick="ArmDeleteClient"
+                                           data-testid="api-client-delete">
+                                    Delete Client
+                                </MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                           StartIcon="@Icons.Material.Filled.DeleteForever"
+                                           Disabled="@_manageActionBusy"
+                                           OnClick="DeleteClient"
+                                           data-testid="api-client-delete-confirm">
+                                    Confirm delete
+                                </MudButton>
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
+                                           Disabled="@_manageActionBusy"
+                                           OnClick="CancelDeleteClient"
+                                           data-testid="api-client-delete-cancel">
+                                    Cancel
+                                </MudButton>
+                            }
+                        </div>
+                    </MudTabPanel>
+                </MudTabs>
+            </div>
+
+            <div class="sf-modal__footer">
+                <div class="sf-modal__secondary-actions sf-detail-actions">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Add"
+                               Disabled="@(_manageActionBusy || !IsSelectedClientEligibleForPermission)"
+                               OnClick="GrantSigningPermission"
+                               data-testid="api-client-grant-permission">
+                        Add Permission
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                               Color="@(_selectedClient.Enabled ? Color.Error : Color.Success)"
+                               StartIcon="@(_selectedClient.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                               Disabled="@_manageActionBusy"
+                               OnClick="@(() => ToggleEnable(_selectedClient.Id, !_selectedClient.Enabled))">
+                        @(_selectedClient.Enabled ? "Disable" : "Enable")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
+                               StartIcon="@Icons.Material.Filled.Refresh"
+                               Disabled="@(_manageActionBusy || _selectedClient.IsDeleted)"
+                               OnClick="@(() => RotateKey(_selectedClient.Id, _selectedClient.Name))">
+                        Rotate Key
+                    </MudButton>
+                </div>
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               Disabled="@_manageActionBusy" OnClick="CloseManageDialog">Close</MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -119,8 +393,11 @@ else
 @if (showKeyDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="pa-6 sf-dialog-card">
-            <MudText Typo="Typo.h5">@keyDialogTitle</MudText>
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">@keyDialogTitle</MudText>
+            </div>
+            <div class="sf-modal__body">
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This key will only be shown once.
                 Copy it now — it cannot be retrieved later.
@@ -138,8 +415,11 @@ else
                 Store this key securely. For security, SealForge only stores a hash
                 of this key — the plaintext cannot be recovered.
             </MudText>
-            <div class="mt-4 d-flex" style="justify-content: flex-end;">
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="CloseKeyDialog">Done</MudButton>
+                </div>
             </div>
         </MudPaper>
     </MudOverlay>
@@ -153,16 +433,39 @@ else
 
 @code {
     private List<ApiClient>? clients;
+    private List<User> availableOwners = new();
+    private Dictionary<Guid, string> ownerUsernames = new();
+    private Dictionary<Guid, int> permissionCounts = new();
+    private List<SigningAssignment> selectedClientPermissions = new();
     private string? StatusMessage;
     private bool StatusMessageIsError;
+
+    // Filter state
+    private bool _showFilters;
+    private string clientSearch = string.Empty;
+    private ClientEnabledFilter enabledFilter = ClientEnabledFilter.All;
+    private OwnerFilterOption? ownerFilter;
+    private IReadOnlyCollection<ApiScope> scopeFilter = new HashSet<ApiScope>();
+    private List<OwnerFilterOption> ownerOptions = new();
 
     // Create dialog state
     private bool showCreateDialog;
     private bool isCreating;
     private string createName = string.Empty;
+    private string createOwnerId = string.Empty;
     private IReadOnlyCollection<ApiScope> createScopes = new HashSet<ApiScope>();
     private string createIpAllowlist = string.Empty;
     private DateTime? createExpiry;
+
+    // Manage dialog state
+    private bool showManageDialog;
+    private bool _manageActionBusy;
+    private ApiClient? _selectedClient;
+    private string _ownerEditUserId = string.Empty;
+    private IReadOnlyCollection<ApiScope> _editScopes = new HashSet<ApiScope>();
+    private DateTime? _editExpiry;
+    private string _editIpAllowlist = string.Empty;
+    private bool _deleteArmed;
 
     // Key display dialog state
     private bool showKeyDialog;
@@ -173,24 +476,263 @@ else
     private string _mfaActionDescription = "this action";
     private Func<Task>? _pendingMfaAction;
 
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(clientSearch) ? 0 : 1) +
+        (enabledFilter != ClientEnabledFilter.All ? 1 : 0) +
+        (ownerFilter is null ? 0 : 1) +
+        (scopeFilter.Count == 0 ? 0 : 1);
+
+    private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
+
+    private static string OwnerDisplayName(ApiClient client)
+    {
+        if (client.OwnerUser is null)
+            return "Not assigned";
+
+        return client.OwnerUser.Enabled
+            ? client.OwnerUser.DisplayName
+            : $"{client.OwnerUser.DisplayName} (disabled)";
+    }
+
+    private string OwnerLabel(User user)
+    {
+        var username = ownerUsernames.GetValueOrDefault(user.Id);
+        return string.IsNullOrWhiteSpace(username)
+            ? user.DisplayName
+            : $"{user.DisplayName} ({username})";
+    }
+
+    private void LoadEditState(ApiClient client)
+    {
+        _editScopes = ParseScopes(client.Scopes);
+        _editExpiry = client.ExpiresAt?.UtcDateTime.Date;
+        _editIpAllowlist = client.IpAllowlist ?? string.Empty;
+        _deleteArmed = false;
+    }
+
+    private static bool IsValidIpAllowlist(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        return value
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(entry => IPAddress.TryParse(entry, out _));
+    }
+
+    private static HashSet<ApiScope> ParseScopes(string? scopes)
+    {
+        var parsed = new HashSet<ApiScope>();
+        if (string.IsNullOrWhiteSpace(scopes))
+            return parsed;
+
+        var lookup = Enum.GetValues<ApiScope>()
+            .ToDictionary(scope => scope.GetName(), StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in scopes.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (lookup.TryGetValue(entry, out var scope))
+                parsed.Add(scope);
+        }
+
+        return parsed;
+    }
+
+    private string PermissionCountDisplay(Guid clientId) =>
+        permissionCounts.TryGetValue(clientId, out var count) && count > 0
+            ? count.ToString()
+            : "None";
+
+    private string SelectedPermissionSummary =>
+        selectedClientPermissions.Count == 0
+            ? "None"
+            : $"{selectedClientPermissions.Count} certificate permission{(selectedClientPermissions.Count == 1 ? string.Empty : "s")}";
+
+    private bool CanAssignOwner =>
+        Guid.TryParse(_ownerEditUserId, out var ownerId) &&
+        ownerId != Guid.Empty &&
+        _selectedClient?.OwnerUserId != ownerId;
+
+    private bool IsSelectedClientEligibleForPermission =>
+        _selectedClient is { Enabled: true } && !_selectedClient.IsExpired();
+
+    private IEnumerable<ApiClient> FilteredClients
+    {
+        get
+        {
+            if (clients is null)
+                return Enumerable.Empty<ApiClient>();
+
+            IEnumerable<ApiClient> filtered = clients;
+            if (!string.IsNullOrWhiteSpace(clientSearch))
+            {
+                var search = clientSearch.Trim();
+                filtered = filtered.Where(client =>
+                    client.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (ownerFilter is not null)
+                filtered = filtered.Where(client => client.OwnerUserId == ownerFilter.Id);
+
+            if (scopeFilter.Count > 0)
+            {
+                filtered = filtered.Where(client =>
+                    scopeFilter.Any(scope => client.HasScope(scope.GetName())));
+            }
+
+            if (enabledFilter == ClientEnabledFilter.EnabledOnly)
+                filtered = filtered.Where(client => client.Enabled);
+            else if (enabledFilter == ClientEnabledFilter.DisabledOnly)
+                filtered = filtered.Where(client => !client.Enabled);
+
+            return filtered;
+        }
+    }
+
+    private void ClearFilters()
+    {
+        clientSearch = string.Empty;
+        enabledFilter = ClientEnabledFilter.All;
+        ownerFilter = null;
+        scopeFilter = new HashSet<ApiScope>();
+    }
+
+    private async Task<IEnumerable<OwnerFilterOption>> SearchOwnerOptions(string value, CancellationToken cancellationToken)
+    {
+        var search = value?.Trim() ?? string.Empty;
+        return await Task.FromResult(ownerOptions
+            .Where(option => option.Label.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .ToList());
+    }
+
+    [SupplyParameterFromQuery(Name = "ownerId")]
+    public string? OwnerIdQuery { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
-        await RefreshClients();
+        await LoadData();
+        if (Guid.TryParse(OwnerIdQuery, out var ownerId) &&
+            availableOwners.Any(owner => owner.Id == ownerId))
+        {
+            OpenCreateDialog(ownerId.ToString());
+        }
+    }
+
+    private async Task LoadData()
+    {
+        clients = await Db.ApiClients
+            .Include(c => c.OwnerUser)
+            .AsNoTracking()
+            .Where(c => c.DeletedAt == null)
+            .OrderBy(c => c.Name)
+            .ToListAsync();
+
+        availableOwners = await Db.Users
+            .AsNoTracking()
+            .Where(user => user.Enabled)
+            .OrderBy(user => user.DisplayName)
+            .ToListAsync();
+
+        ownerUsernames = await Db.UserIdentities
+            .AsNoTracking()
+            .Where(identity => identity.AuthRealm != null &&
+                identity.AuthRealm.IsBuiltIn &&
+                identity.AuthRealm.Name.ToLower() == AuthRealm.LocalRealmName)
+            .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
+
+        ownerOptions = availableOwners
+            .Select(owner => new OwnerFilterOption(owner.Id, OwnerLabel(owner)))
+            .OrderBy(option => option.Label)
+            .ToList();
+
+        permissionCounts = await Db.SigningAssignments
+            .AsNoTracking()
+            .Where(assignment => assignment.ApiClientId.HasValue)
+            .GroupBy(assignment => assignment.ApiClientId!.Value)
+            .Select(group => new { ApiClientId = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(row => row.ApiClientId, row => row.Count);
     }
 
     private async Task RefreshClients()
     {
-        clients = await Db.ApiClients
-            .OrderBy(c => c.Name)
+        await LoadData();
+        if (_selectedClient is not null)
+        {
+            _selectedClient = clients?.FirstOrDefault(client => client.Id == _selectedClient.Id);
+            _ownerEditUserId = _selectedClient?.OwnerUserId?.ToString() ?? string.Empty;
+            if (_selectedClient is not null)
+                LoadEditState(_selectedClient);
+            await LoadSelectedClientPermissions();
+        }
+    }
+
+    private async Task LoadSelectedClientPermissions()
+    {
+        if (_selectedClient is null)
+        {
+            selectedClientPermissions = new List<SigningAssignment>();
+            return;
+        }
+
+        selectedClientPermissions = await Db.SigningAssignments
+            .AsNoTracking()
+            .Include(assignment => assignment.TokenCertificate)
+            .Where(assignment => assignment.ApiClientId == _selectedClient.Id)
+            .OrderBy(assignment => assignment.Name)
             .ToListAsync();
+    }
+
+    // ── Manage dialog ───────────────────────────────────────────
+
+    private async Task OpenManageDialog(ApiClient row)
+    {
+        if (_manageActionBusy || showKeyDialog)
+            return;
+
+        StatusMessage = null;
+        _selectedClient = await Db.ApiClients
+            .Include(client => client.OwnerUser)
+            .AsNoTracking()
+            .SingleOrDefaultAsync(client => client.Id == row.Id && client.DeletedAt == null);
+
+        if (_selectedClient is null)
+        {
+            StatusMessage = "The selected client could not be found.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        _ownerEditUserId = _selectedClient.OwnerUserId?.ToString() ?? string.Empty;
+        LoadEditState(_selectedClient);
+        await LoadSelectedClientPermissions();
+        showManageDialog = true;
+    }
+
+    private void CloseManageDialog()
+    {
+        // Source callbacks queued behind a busy action or the one-time key dialog must not close it.
+        if (_manageActionBusy || showKeyDialog)
+            return;
+
+        showManageDialog = false;
+        _selectedClient = null;
+        _ownerEditUserId = string.Empty;
+        selectedClientPermissions = new List<SigningAssignment>();
+        _editScopes = new HashSet<ApiScope>();
+        _editExpiry = null;
+        _editIpAllowlist = string.Empty;
+        _deleteArmed = false;
     }
 
     // ── Create ──────────────────────────────────────────────────
 
-    private void OpenCreateDialog()
+    private void OpenCreateDialog(string? ownerId = null)
     {
+        if (isCreating || showKeyDialog)
+            return;
+
         StatusMessage = null;
         createName = string.Empty;
+        createOwnerId = ownerId ?? string.Empty;
         createScopes = new HashSet<ApiScope>();
         createIpAllowlist = string.Empty;
         createExpiry = null;
@@ -199,29 +741,61 @@ else
 
     private void CloseCreateDialog()
     {
+        // Closing must not clear an in-flight create lock (a queued close can arrive mid-request).
+        if (isCreating)
+            return;
+
         showCreateDialog = false;
-        isCreating = false;
     }
 
     private async Task CreateClient()
     {
-        StatusMessage = null;
-
-        if (string.IsNullOrWhiteSpace(createName))
-        {
-            StatusMessage = "Name is required.";
-            StatusMessageIsError = true;
+        if (isCreating || !showCreateDialog)
             return;
-        }
 
-        if (!await EnsureFreshMfaAsync(
-                CreateClientCore,
-                "creating this API client"))
+        isCreating = true;
+        var keepLocked = false;
+        try
         {
-            return;
-        }
+            StatusMessage = null;
 
-        await CreateClientCore();
+            if (string.IsNullOrWhiteSpace(createName))
+            {
+                StatusMessage = "Name is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            if (!Guid.TryParse(createOwnerId, out var ownerUserId) || ownerUserId == Guid.Empty)
+            {
+                StatusMessage = "Owner is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            if (!IsValidIpAllowlist(createIpAllowlist))
+            {
+                StatusMessage = "IP allowlist entries must be individual IPv4 or IPv6 addresses separated by semicolons.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            if (!await EnsureFreshMfaAsync(
+                    CreateClientCore,
+                    "creating this client"))
+            {
+                // The MFA modal now owns the lock; its cancel handler releases it.
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await CreateClientCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                isCreating = false;
+        }
     }
 
     private async Task CreateClientCore()
@@ -239,15 +813,23 @@ else
                 ? string.Join(";", createScopes.Select(s => s.GetName()))
                 : null;
 
+            if (!Guid.TryParse(createOwnerId, out var ownerUserId) || ownerUserId == Guid.Empty)
+            {
+                StatusMessage = "Owner is required.";
+                StatusMessageIsError = true;
+                return;
+            }
+
             var result = await ApiClientService.CreateAsync(
                 createName.Trim(),
+                ownerUserId,
                 scopesString,
                 expiry,
                 string.IsNullOrWhiteSpace(createIpAllowlist) ? null : createIpAllowlist.Trim());
 
             if (result == null)
             {
-                StatusMessage = "Authorization failed — a fresh MFA-authenticated admin session is required.";
+                StatusMessage = "Authorization failed — a fresh MFA-authenticated admin session and an enabled owner are required.";
                 StatusMessageIsError = true;
                 return;
             }
@@ -255,18 +837,18 @@ else
             showCreateDialog = false;
 
             // Show the plaintext key once
-            keyDialogTitle = "API Client Created";
+            keyDialogTitle = "Client Created";
             keyDialogClientName = result.Value.Client.Name;
             plaintextKey = result.Value.PlaintextKey;
             showKeyDialog = true;
 
-            StatusMessage = $"API client \"{result.Value.Client.Name}\" created successfully.";
+            StatusMessage = $"Client \"{result.Value.Client.Name}\" created successfully.";
             StatusMessageIsError = false;
             await RefreshClients();
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Failed to create API client: {ex.Message}";
+            StatusMessage = $"Failed to create client: {ex.Message}";
             StatusMessageIsError = true;
         }
         finally
@@ -279,19 +861,34 @@ else
 
     private async Task ToggleEnable(Guid clientId, bool enable)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => ToggleEnableCore(clientId, enable),
-                enable ? "enabling this API client" : "disabling this API client"))
-        {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient?.Id != clientId)
             return;
-        }
 
-        await ToggleEnableCore(clientId, enable);
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(
+                    () => ToggleEnableCore(clientId, enable),
+                    enable ? "enabling this client" : "disabling this client"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await ToggleEnableCore(clientId, enable);
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
     }
 
     private async Task ToggleEnableCore(Guid clientId, bool enable)
     {
         StatusMessage = null;
+        _manageActionBusy = true;
 
         try
         {
@@ -303,15 +900,17 @@ else
 
             if (changed)
             {
-                StatusMessage = $"API client {(enable ? "enabled" : "disabled")} successfully.";
+                StatusMessage = $"Client {(enable ? "enabled" : "disabled")} successfully.";
                 StatusMessageIsError = false;
                 await RefreshClients();
+                if (_selectedClient?.Id == clientId)
+                    _selectedClient = clients?.FirstOrDefault(client => client.Id == clientId);
             }
             else
             {
                 StatusMessage = enable
-                    ? "API client not found or already enabled."
-                    : "API client not found or already disabled.";
+                    ? "Client not found or already enabled."
+                    : "Client not found or already disabled.";
                 StatusMessageIsError = true;
             }
         }
@@ -320,25 +919,269 @@ else
             StatusMessage = $"Operation failed: {ex.Message}";
             StatusMessageIsError = true;
         }
+        finally
+        {
+            _manageActionBusy = false;
+        }
+    }
+
+    // ── Owner ───────────────────────────────────────────────────
+
+    private async Task AssignOwner()
+    {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient is null || !CanAssignOwner)
+            return;
+
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(AssignOwnerCore, "changing this client owner"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await AssignOwnerCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
+    }
+
+    private async Task AssignOwnerCore()
+    {
+        StatusMessage = null;
+        _manageActionBusy = true;
+
+        try
+        {
+            if (_selectedClient is null ||
+                !Guid.TryParse(_ownerEditUserId, out var ownerUserId) ||
+                ownerUserId == Guid.Empty)
+            {
+                StatusMessage = "Select an enabled owner.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            var changed = await ApiClientService.AssignOwnerAsync(_selectedClient.Id, ownerUserId);
+            if (changed)
+            {
+                StatusMessage = "Owner assigned successfully.";
+                StatusMessageIsError = false;
+                await RefreshClients();
+            }
+            else
+            {
+                StatusMessage = "Client not found, owner is not enabled, or the owner is unchanged.";
+                StatusMessageIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to assign owner: {ex.Message}";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            _manageActionBusy = false;
+        }
+    }
+
+    private void GrantSigningPermission()
+    {
+        if (_selectedClient is null || _manageActionBusy || showKeyDialog ||
+            !IsSelectedClientEligibleForPermission)
+            return;
+
+        Nav.NavigateTo($"/admin/signing-permissions?clientId={_selectedClient.Id}");
+    }
+
+    // ── Runtime settings ────────────────────────────────────────
+
+    private async Task SaveClientSettings()
+    {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient is null)
+            return;
+
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(SaveClientSettingsCore, "updating this client's access settings"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await SaveClientSettingsCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
+    }
+
+    private async Task SaveClientSettingsCore()
+    {
+        StatusMessage = null;
+        _manageActionBusy = true;
+
+        try
+        {
+            if (_selectedClient is null)
+                return;
+
+            var scopes = _editScopes.Count == 0
+                ? null
+                : string.Join(";", _editScopes.Select(scope => scope.GetName()));
+            DateTimeOffset? expiry = _editExpiry.HasValue
+                ? new DateTimeOffset(_editExpiry.Value, TimeSpan.Zero)
+                : null;
+
+            var result = await ApiClientService.UpdateSettingsAsync(
+                _selectedClient.Id,
+                scopes,
+                expiry,
+                string.IsNullOrWhiteSpace(_editIpAllowlist) ? null : _editIpAllowlist);
+            if (!result.Succeeded)
+            {
+                StatusMessage = result.Error ?? "Settings could not be updated.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            StatusMessage = result.Changed
+                ? "Client settings updated successfully."
+                : "No changes detected.";
+            StatusMessageIsError = false;
+            await RefreshClients();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to update client settings: {ex.Message}";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            _manageActionBusy = false;
+        }
+    }
+
+    // ── Delete ──────────────────────────────────────────────────
+
+    private void ArmDeleteClient()
+    {
+        if (_manageActionBusy)
+            return;
+
+        StatusMessage = null;
+        _deleteArmed = true;
+    }
+
+    private void CancelDeleteClient()
+    {
+        _deleteArmed = false;
+    }
+
+    private async Task DeleteClient()
+    {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient is null || !_deleteArmed)
+            return;
+
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(DeleteClientCore, "deleting this client"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await DeleteClientCore();
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
+    }
+
+    private async Task DeleteClientCore()
+    {
+        StatusMessage = null;
+        _manageActionBusy = true;
+
+        try
+        {
+            if (_selectedClient is null)
+                return;
+
+            var clientName = _selectedClient.Name;
+            var deleted = await ApiClientService.DeleteAsync(_selectedClient.Id);
+            if (!deleted)
+            {
+                StatusMessage = "Client not found, already deleted, or authorization failed.";
+                StatusMessageIsError = true;
+                return;
+            }
+
+            showManageDialog = false;
+            _selectedClient = null;
+            _deleteArmed = false;
+            selectedClientPermissions = new List<SigningAssignment>();
+            await RefreshClients();
+            StatusMessage = $"Client \"{clientName}\" deleted. Its key is revoked and history is preserved.";
+            StatusMessageIsError = false;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to delete client: {ex.Message}";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            _manageActionBusy = false;
+        }
     }
 
     // ── Rotate Key ──────────────────────────────────────────────
 
     private async Task RotateKey(Guid clientId, string clientName)
     {
-        if (!await EnsureFreshMfaAsync(
-                () => RotateKeyCore(clientId, clientName),
-                "rotating this API client key"))
-        {
+        if (_manageActionBusy || !showManageDialog || showKeyDialog || _selectedClient?.Id != clientId)
             return;
-        }
 
-        await RotateKeyCore(clientId, clientName);
+        _manageActionBusy = true;
+        var keepLocked = false;
+        try
+        {
+            if (!await EnsureFreshMfaAsync(
+                    () => RotateKeyCore(clientId, clientName),
+                    "rotating this client key"))
+            {
+                keepLocked = _showMfaReVerification;
+                return;
+            }
+
+            await RotateKeyCore(clientId, clientName);
+        }
+        finally
+        {
+            if (!keepLocked)
+                _manageActionBusy = false;
+        }
     }
 
     private async Task RotateKeyCore(Guid clientId, string clientName)
     {
         StatusMessage = null;
+        _manageActionBusy = true;
 
         try
         {
@@ -346,7 +1189,7 @@ else
 
             if (result == null)
             {
-                StatusMessage = "API client not found or authorization failed.";
+                StatusMessage = "Client not found or authorization failed.";
                 StatusMessageIsError = true;
                 return;
             }
@@ -360,11 +1203,17 @@ else
             StatusMessage = $"Key rotated successfully for \"{clientName}\".";
             StatusMessageIsError = false;
             await RefreshClients();
+            if (_selectedClient?.Id == clientId)
+                _selectedClient = clients?.FirstOrDefault(client => client.Id == clientId);
         }
         catch (Exception ex)
         {
             StatusMessage = $"Failed to rotate key: {ex.Message}";
             StatusMessageIsError = true;
+        }
+        finally
+        {
+            _manageActionBusy = false;
         }
     }
 
@@ -427,13 +1276,28 @@ else
 
     private Task HandleMfaCancelled()
     {
+        if (_pendingMfaAction is null)
+            return Task.CompletedTask;
+
         _pendingMfaAction = null;
         _mfaActionDescription = "this action";
+        // The source action kept its lock while the modal was open; cancelling is a failure path.
+        isCreating = false;
+        _manageActionBusy = false;
         return Task.CompletedTask;
     }
 
     private void ClearStatus()
     {
         StatusMessage = null;
+    }
+
+    private sealed record OwnerFilterOption(Guid Id, string Label);
+
+    private enum ClientEnabledFilter
+    {
+        All,
+        EnabledOnly,
+        DisabledOnly
     }
 }

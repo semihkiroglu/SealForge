@@ -179,7 +179,7 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     public async Task PasswordResetCode_PersistsWithOneTimeUse()
     {
         // Arrange
-        var user = new User("Test User", "test@example.com");
+        var user = new User("Test User");
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
 

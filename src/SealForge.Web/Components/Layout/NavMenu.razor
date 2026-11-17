@@ -8,8 +8,7 @@
 
     <AuthorizeView Policy="@AuthConstants.InteractiveUserPolicy">
         <Authorized>
-            <MudNavLink Href="/sign" Icon="@Icons.Material.Filled.Edit" Class="sf-nav-link">Sign</MudNavLink>
-            <MudNavLink Href="/requests" Icon="@Icons.Material.Filled.Checklist" Class="sf-nav-link">Requests</MudNavLink>
+            <MudNavLink Href="/jobs" Icon="@Icons.Material.Filled.Work" Class="sf-nav-link">Jobs</MudNavLink>
             <MudNavLink Href="/api-docs" Icon="@Icons.Material.Filled.Book" Class="sf-nav-link">API Docs</MudNavLink>
         </Authorized>
     </AuthorizeView>
@@ -20,13 +19,13 @@
         <Authorized>
             <MudText Typo="Typo.overline" Class="sf-nav-header d-block px-3 pt-3 pb-2">Administration</MudText>
             <MudNavLink Href="/admin/users" Icon="@Icons.Material.Filled.Group" Class="sf-nav-link">Users</MudNavLink>
-            <MudNavLink Href="/admin/api-clients" Icon="@Icons.Material.Filled.Key" Class="sf-nav-link">API Clients</MudNavLink>
+            <MudNavLink Href="/admin/clients" Icon="@Icons.Material.Filled.Key" Class="sf-nav-link">Clients</MudNavLink>
             <MudNavLink Href="/admin/jobs" Icon="@Icons.Material.Filled.Work" Class="sf-nav-link">Jobs</MudNavLink>
             <MudNavLink Href="/admin/audit" Icon="@Icons.Material.Filled.History" Class="sf-nav-link">Audit</MudNavLink>
             <MudNavLink Href="/admin/health" Icon="@Icons.Material.Filled.MonitorHeart" Class="sf-nav-link">Health</MudNavLink>
             <MudNavLink Href="/admin/tokens" Icon="@Icons.Material.Filled.Token" Class="sf-nav-link">Tokens</MudNavLink>
-            <MudNavLink Href="/admin/ldap-realms" Icon="@Icons.Material.Filled.AccountTree" Class="sf-nav-link">LDAP Realms</MudNavLink>
-            <MudNavLink Href="/admin/signing-assignments" Icon="@Icons.Material.Filled.Assignment" Class="sf-nav-link">Signing</MudNavLink>
+            <MudNavLink Href="/admin/realms" Icon="@Icons.Material.Filled.AccountTree" Class="sf-nav-link">Realms</MudNavLink>
+            <MudNavLink Href="/admin/signing-permissions" Icon="@Icons.Material.Filled.Assignment" Class="sf-nav-link">Signing Permissions</MudNavLink>
             <MudNavLink Href="/admin/backup" Icon="@Icons.Material.Filled.Storage" Class="sf-nav-link">Backup &amp; Restore</MudNavLink>
             <MudNavLink Href="/admin/settings" Icon="@Icons.Material.Filled.Settings" Class="sf-nav-link">Settings</MudNavLink>
             <MudNavLink Href="/admin/login-limits" Icon="@Icons.Material.Filled.Speed" Class="sf-nav-link">Rate Limits</MudNavLink>

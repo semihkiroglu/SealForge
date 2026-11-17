@@ -58,7 +58,6 @@ public class HealthWarningService : IHealthWarningService
                         PinSecretFileReadable: false,
                         PinSecretFileOwnerOnly: false,
                         PinSecretFileHasContent: false,
-                        CertificateThumbprintMatches: null,
                         SoftLockedKeyCount: 0,
                         EndpointReachable: false,
                         UnreachableMessage: "Unable to reach token status endpoint.")
@@ -98,25 +97,11 @@ public class HealthWarningService : IHealthWarningService
         }
         else
         {
-            // Fallback: static placeholders when no token-health provider
-            // is available (backward compatibility with older DI setups).
             warnings.Add(new HealthWarning
             {
-                Code = "TOKEN_SOFT_LOCK_ADMIN_REVIEW",
-                Message = "One or more signing token key access instances are soft-locked and require admin review for re-enablement.",
-                Severity = HealthWarningSeverity.Critical
-            });
-            warnings.Add(new HealthWarning
-            {
-                Code = "PIN_SECRET_MISSING",
-                Message = "PIN secret provider is not configured or the secret file is inaccessible. Signing operations that require PIN will fail.",
-                Severity = HealthWarningSeverity.Critical
-            });
-            warnings.Add(new HealthWarning
-            {
-                Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
-                Message = "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.",
-                Severity = HealthWarningSeverity.Critical
+                Code = "TOKEN_STATUS_UNAVAILABLE",
+                Message = "Token health provider is unavailable.",
+                Severity = HealthWarningSeverity.Warning
             });
         }
 
@@ -187,7 +172,7 @@ public class HealthWarningService : IHealthWarningService
                 warnings.Add(new HealthWarning
                 {
                     Code = "API_CLIENT_IP_ALLOWLIST_MISSING",
-                    Message = "One or more API clients have no IP allowlist configured. Consider restricting API client access by source IP.",
+                    Message = "One or more clients have no IP allowlist configured. Consider restricting their access by source IP.",
                     Severity = HealthWarningSeverity.Warning
                 });
             }
@@ -247,21 +232,25 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
-            if (!snapshot.TimestampReachable)
+            // A registered token makes TSA configuration mandatory. Without a
+            // token, the TOKEN_NOT_CONFIGURED warning already explains the
+            // blocked signing path, so a second timestamp warning is noise.
+            if (snapshot.TokenRegistered && !snapshot.TimestampReachable)
             {
+                var timestampConfigured = !string.IsNullOrWhiteSpace(snapshot.TimestampUrl);
                 warnings.Add(new HealthWarning
                 {
-                    Code = "TIMESTAMP_UNAVAILABLE",
-                    Message = "Timestamp authority (TSA) server is unreachable, not configured, or returned errors. Signed artifacts will lack trusted timestamps.",
+                    Code = timestampConfigured ? "TIMESTAMP_UNAVAILABLE" : "TIMESTAMP_NOT_CONFIGURED",
+                    Message = timestampConfigured
+                        ? "Timestamp authority (TSA) server is unreachable or returned errors. Signed artifacts cannot be timestamped until it responds."
+                        : "Timestamp authority (TSA) is not configured. Configure signing.timestamp_url under Admin → Settings → Signing; signing remains blocked without mandatory timestamping.",
                     Severity = HealthWarningSeverity.Critical
                 });
             }
 
             // ── PIN secret provider checks ──────────────────────
-            // PIN state is meaningful only when a token is actually
-            // configured; without a selected certificate there is no signing
-            // path, so PIN warnings would be misleading.
-            var tokenConfigured = snapshot.CertificateThumbprintConfigured == true;
+            // PIN state belongs to the physical registration, never a selected certificate.
+            var tokenConfigured = snapshot.TokenRegistered;
             var pinRequiresReentry = snapshot.PinZeroized ||
                 string.Equals(snapshot.SigningReadiness?.ReasonCode, "PIN_REQUIRED_REENTRY", StringComparison.Ordinal) ||
                 !string.IsNullOrWhiteSpace(snapshot.PinLifecycleReason) &&
@@ -300,36 +289,15 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
-            // ── Token-status checks ────────────────────────────
-            // Token state warnings are meaningful only when a signing token is
-            // actually configured. Without a selected certificate the system is
-            // intentionally not signing — a fresh install must not produce
-            // "not configured" / "not detected" warning noise.
-            if (tokenConfigured)
-            {
-                // New Workers expose structured component states. Older Workers do
-                // not, so retain the legacy aggregate-status fallback for one
-                // compatibility window.
-                if (snapshot.Pkcs11Module is not null)
-                {
-                    AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
-                }
-                else
-                {
-                    AddLegacyTokenStatusWarnings(warnings, snapshot.Status, tokenId);
-                }
-            }
-
-            // ── Certificate thumbprint mismatch ────────────────
-            if (snapshot.CertificateThumbprintMatches == false)
-            {
+            if (snapshot.Pkcs11Module is not null)
+                AddStructuredTokenStatusWarnings(warnings, snapshot, tokenId);
+            else
                 warnings.Add(new HealthWarning
                 {
-                    Code = "CERT_THUMBPRINT_MISMATCH",
-                    Message = "The token certificate thumbprint does not match the configured signing certificate. Signing operations may fail or produce unexpected results.",
-                    Severity = HealthWarningSeverity.Critical
+                    Code = "TOKEN_STATUS_UNAVAILABLE",
+                    Message = "Signing worker component metadata is unavailable.",
+                    Severity = HealthWarningSeverity.Warning
                 });
-            }
 
             // ── Host swap detection ─────────────────────────────
             // Advisory only — does not block signing. Container swap is
@@ -432,58 +400,13 @@ public class HealthWarningService : IHealthWarningService
         }
     }
 
-    private static void AddLegacyTokenStatusWarnings(
-        List<HealthWarning> warnings,
-        Dtos.HardwareTokenStatus status,
-        string tokenId)
-    {
-        switch (status)
-        {
-            case Dtos.HardwareTokenStatus.NotDetected:
-            {
-                var message = "Hardware token not detected. Ensure the device is connected and accessible to the PKCS#11 module.";
-                if (tokenId.Length > 0)
-                    message = $"{tokenId}: {message}";
-
-                warnings.Add(new HealthWarning
-                {
-                    Code = "TOKEN_NOT_DETECTED",
-                    Message = message,
-                    Severity = HealthWarningSeverity.Warning
-                });
-                break;
-            }
-
-            case Dtos.HardwareTokenStatus.NotConfigured:
-                AddTokenNotConfiguredWarning(warnings, reason: null, tokenId: tokenId);
-                break;
-
-            case Dtos.HardwareTokenStatus.Unavailable:
-            {
-                var message = "PKCS#11 module is missing, unloadable, or does not expose the expected interface. Key access via hardware token is unavailable.";
-                if (tokenId.Length > 0)
-                    message = $"{tokenId}: {message}";
-
-                warnings.Add(new HealthWarning
-                {
-                    Code = "PKCS11_MODULE_MISSING_UNLOADABLE",
-                    Message = message,
-                    Severity = HealthWarningSeverity.Critical
-                });
-                break;
-            }
-
-            // Detected — no warning needed, token is healthy
-        }
-    }
-
     private static void AddTokenNotConfiguredWarning(
         List<HealthWarning> warnings,
         string? reason,
         string tokenId = "")
     {
         var message = reason
-            ?? "Hardware token configuration is incomplete. The signing certificate is not selected.";
+            ?? "A physical signing token has not been registered.";
         if (tokenId.Length > 0)
             message = $"{tokenId}: {message}";
 

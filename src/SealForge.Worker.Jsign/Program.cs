@@ -91,16 +91,8 @@ builder.Services.AddSingleton<IArtifactStorage>(
 var jsignOptions = new JsignOptions
 {
     ExecutablePath = "/usr/local/bin/jsign",
-    Pkcs11ModulePath = builder.Configuration["Worker:Pkcs11ModulePath"],
-    Pkcs11ExtraLibs = builder.Configuration["PKCS11_EXTRA_LIBS"]
-        ?? builder.Configuration["Worker:Pkcs11ExtraLibs"],
     PcscSocketPath = builder.Configuration["Worker:PcscSocketPath"]
-        ?? builder.Configuration["PCSCLITE_CSOCK_NAME"],
-    Pkcs11Slot = builder.Configuration["Worker:Pkcs11Slot"],
-    Pkcs11ConfigPath = builder.Configuration["Worker:Pkcs11ConfigPath"],
-    CertificateLabel = builder.Configuration["Worker:CertificateLabel"],
-    CertificateThumbprint = builder.Configuration["Worker:CertificateThumbprint"],
-    TimestampUrl = builder.Configuration["Worker:TimestampUrl"]
+        ?? builder.Configuration["PCSCLITE_CSOCK_NAME"]
 };
 builder.Services.AddSingleton(jsignOptions);
 builder.Services.AddSingleton<WorkerTokenConfigurationResolver>();
@@ -154,13 +146,12 @@ builder.Services.AddSingleton<TrustBundleStatusProvider>();
 
 // ── Key Access ───────────────────────────────────────────────
 builder.Services.AddSingleton<ISwapDetector, ProcSwapsDetector>();
-builder.Services.AddSingleton<IKeyAccessProvider, Pkcs11KeyAccessProvider>();
-// The processor's startup selector may be empty before Admin -> Tokens saves a
-// selection. Pkcs11KeyAccessProvider uses the refreshed runtime-configured
-// thumbprint at key-access time and still fails closed without a selection.
-var thumbprint = builder.Configuration["Worker:CertificateThumbprint"] ?? string.Empty;
-builder.Services.AddSingleton<KeySelector>(sp =>
-    new KeySelector.ThumbprintSelector(thumbprint));
+// One provider instance serves both the IKeyAccessProvider contract and the
+// registration-time authenticated inventory endpoint: both share the same
+// native-session gate, so a PIN can never be reused across sessions.
+builder.Services.AddSingleton<Pkcs11KeyAccessProvider>();
+builder.Services.AddSingleton<IKeyAccessProvider>(sp => sp.GetRequiredService<Pkcs11KeyAccessProvider>());
+builder.Services.AddScoped<ISigningPermissionAuthorizationService, SigningPermissionAuthorizationService>();
 
 // ── Signing & Verification ───────────────────────────────────
 builder.Services.AddSingleton<ISigningTool, JsignSigningTool>();
@@ -207,6 +198,85 @@ app.MapGet(
     (Pkcs11TokenSlotScanner scanner, CancellationToken cancellationToken) =>
         scanner.ScanAsync(cancellationToken))
     .WithName("WorkerTokenSlots");
+
+// Registration-time authenticated inventory. The selected identity (module,
+// slot, serial, manufacturer) must match the current configured-module
+// discovery scan — an unconfigured library path, a default or a first-slot
+// fallback is never accepted. The inventory itself is read through a fresh
+// PIN-authenticated session on the exact token; the request's own status and
+// certificate entries are ignored. Failures are reported as an Error-status
+// TokenSlotInfo so the admin sees the refusal message.
+app.MapPost(
+    "/api/v1/token-enrollment-inventory",
+    async (TokenSlotInfo? requested, Pkcs11TokenSlotScanner scanner, Pkcs11KeyAccessProvider provider,
+        IAuditService audit, CancellationToken cancellationToken) =>
+{
+    if (requested is null)
+        return Results.BadRequest(new TokenConfigurationResult(false, "The token enrollment inventory request is invalid."));
+
+    var discovery = await scanner.ScanAsync(cancellationToken);
+    var matches = discovery.Tokens.Count(token => token.SlotId == requested.SlotId &&
+        string.Equals(token.SourceLib, requested.SourceLib, StringComparison.Ordinal) &&
+        string.Equals(token.Serial, requested.Serial, StringComparison.Ordinal) &&
+        string.Equals(token.Manufacturer, requested.Manufacturer, StringComparison.OrdinalIgnoreCase));
+    var inventory = matches == 1
+        ? await provider.ReadEnrollmentInventoryAsync(requested, cancellationToken)
+        : new TokenSlotInfo(
+            requested.SlotId,
+            requested.Label,
+            requested.Serial,
+            requested.Manufacturer,
+            requested.SourceLib,
+            TokenSlotStatus.Error,
+            ErrorCode: "ENROLLMENT_TOKEN_UNAVAILABLE",
+            Message: "The selected token is no longer uniquely available in the configured PKCS#11 discovery. Scan again.");
+
+    await audit.RecordAuditAsync(new AuditRecord(
+        Category: "TokenEnrollment",
+        EventType: "EnrollmentInventoryRead",
+        Outcome: inventory.Status == TokenSlotStatus.Operable ? AuditOutcomes.Success : AuditOutcomes.Denied,
+        ActorType: AuditActorTypes.Worker,
+        Metadata: new Dictionary<string, object?>
+        {
+            ["slotId"] = requested.SlotId,
+            ["serial"] = requested.Serial,
+            ["manufacturer"] = requested.Manufacturer,
+            ["certificateCount"] = inventory.Certificates?.Count ?? 0,
+            ["errorCode"] = inventory.ErrorCode
+        }), cancellationToken);
+
+    return Results.Ok(inventory);
+}).WithName("WorkerTokenEnrollmentInventory");
+
+app.MapPost("/api/v1/certificates/validate", async (SigningTarget target, SealForgeDbContext db,
+    IKeyAccessProvider provider, ISecretFileLeaseProvider pins, IAuditService audit, CancellationToken ct) =>
+{
+    var certificate = await db.TokenCertificates.AsNoTracking().Include(c => c.RegisteredToken)
+        .SingleOrDefaultAsync(c => c.Id == target.TokenCertificateId && c.RegisteredToken.Enabled, ct);
+    if (certificate is null || SigningPermissionDecision.ToTarget(certificate) != target)
+        return Results.Ok(new KeyAccessResult(false, Message: "The enrolled certificate target is invalid."));
+    var instanceId = $"token:{target.RegisteredTokenId:N}";
+    var state = await db.KeyAccessStates.SingleOrDefaultAsync(s => s.KeyInstanceId == instanceId, ct);
+    if (state is { CanSign: false })
+        return Results.Ok(new KeyAccessResult(false, Message: "The token is soft-locked; fresh MFA administrator re-enable is required."));
+    var pinStatus = await pins.GetStatusAsync("token_pin", ct);
+    if (!pinStatus.Available)
+        return Results.Ok(new KeyAccessResult(false, Message: "Provision the encrypted token PIN before activating a permission."));
+    var result = await provider.SelectKeyAsync(target, ct);
+    if (!result.Success)
+    {
+        await pins.ZeroizeAsync("token_pin", CancellationToken.None);
+        state ??= new SealForge.Domain.Entities.KeyAccessState(instanceId, certificate.RegisteredToken.Label);
+        if (db.Entry(state).State == EntityState.Detached) db.KeyAccessStates.Add(state);
+        state.SoftLock(result.Message ?? "Certificate key validation failed.");
+        await db.SaveChangesAsync(ct);
+    }
+    await audit.RecordAuditAsync(new AuditRecord("SigningPermission", "CertificateKeyValidated",
+        result.Success ? AuditOutcomes.Success : AuditOutcomes.Denied, AuditActorTypes.Worker,
+        Metadata: new Dictionary<string, object?> { ["registeredTokenId"] = target.RegisteredTokenId,
+            ["certificateId"] = target.TokenCertificateId }), ct);
+    return Results.Ok(result);
+}).WithName("ValidateEnrolledCertificateKey");
 
 // Read-only trust bundle summary (CA count, fingerprint, last reload time).
 // Admin-only surface: the worker status API is reachable only on the Docker

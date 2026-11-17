@@ -129,8 +129,9 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
         };
 
-        // New workers expose each component independently. Do not synthesize
-        // these keys for old workers so clients can retain legacy fallbacks.
+        // Current component metadata is required; older worker contracts are unsupported.
+        if (status.Pkcs11Module is null || status.Token is null || status.SigningReadiness is null)
+            issues.Add("Signing worker component metadata is unavailable.");
         if (status.Pkcs11Module is { } module)
         {
             data["pkcs11Module"] = new Dictionary<string, object>
@@ -139,7 +140,6 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
                 ["failureCode"] = module.FailureCode?.ToString() ?? string.Empty,
                 ["reason"] = module.Reason ?? string.Empty
             };
-            data["certificateThumbprintConfigured"] = status.CertificateThumbprintConfigured;
         }
 
         if (status.Token is { } token)
@@ -171,39 +171,19 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             issues.Add("Signing token is not available.");
         }
 
-        // Signing certificate check
-        if (status.SigningCertificate is { } cert)
-        {
-            data["signingCertificateValid"] = cert.Valid;
-            data["signingCertificateNotAfter"] = cert.NotAfter ?? string.Empty;
-            data["signingCertificateDaysRemaining"] = cert.DaysRemaining?.ToString() ?? string.Empty;
-            data["signingCertificateThumbprintMatch"] = cert.ThumbprintMatch?.ToString() ?? string.Empty;
-
-            if (!cert.Valid || (cert.DaysRemaining.HasValue && cert.DaysRemaining.Value <= 30))
-            {
-                issues.Add(cert.DaysRemaining <= 0
-                    ? "Signing certificate has expired."
-                    : "Signing certificate expires soon or is invalid.");
-            }
-        }
-        else
-        {
-            data["signingCertificateValid"] = "false";
-            data["signingCertificateNotAfter"] = string.Empty;
-            data["signingCertificateDaysRemaining"] = string.Empty;
-            data["signingCertificateThumbprintMatch"] = string.Empty;
-        }
-
         // Tools check
         if (!status.ToolsReady)
         {
             issues.Add("Signing or verification tools are unavailable.");
         }
 
-        // TSA check
-        if (!status.TimestampReachable)
+        // TSA check — only meaningful once a token is registered. Before that,
+        // the missing-token issue already describes the blocked signing path.
+        if (status.RegisteredTokenId is not null && !status.TimestampReachable)
         {
-            issues.Add("Timestamp authority is unreachable or not configured.");
+            issues.Add(string.IsNullOrWhiteSpace(status.TimestampUrl)
+                ? "Timestamp authority is not configured."
+                : "Timestamp authority is unreachable.");
         }
 
         // Locked instances

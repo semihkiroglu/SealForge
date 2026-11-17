@@ -50,7 +50,7 @@
                           Placeholder="Paste the setup code here" Margin="Margin.Dense"
                           Immediate="true" OnKeyDown="OnSetupKeyDown" Class="font-monospace mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ValidateCodeAsync"
-                       Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
+                       Disabled="@(IsProcessing || _activeIndex != 0)" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
             </MudButton>
 
@@ -108,8 +108,6 @@
             }
             <MudTextField @bind-Value="DisplayName" Label="Display Name" Variant="Variant.Outlined" Margin="Margin.Dense"
                           Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
-            <MudTextField @bind-Value="Email" Label="Email" Variant="Variant.Outlined" Margin="Margin.Dense"
-                          Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudTextField @bind-Value="AdminUsername" Label="Username" Variant="Variant.Outlined" Margin="Margin.Dense"
                           Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudTextField @bind-Value="Password" Label="Password (min. 12 characters)" Variant="Variant.Outlined"
@@ -119,7 +117,7 @@
                           Margin="Margin.Dense" InputType="InputType.Password"
                           Immediate="true" OnKeyDown="OnSetupKeyDown" Class="mb-4" />
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ProceedToTotpAsync"
-                       Disabled="@IsProcessing" Class="mt-6" FullWidth="true">
+                       Disabled="@(IsProcessing || _activeIndex != 1)" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Checking..." : "Continue to TOTP Setup")
             </MudButton>
         </MudStep>
@@ -140,13 +138,17 @@
                                  Secret="@TotpSecret"
                                  TotpCode="@TotpCodeInput"
                                  TotpCodeChanged="@OnTotpCodeInputChanged"
-                                 IsVerifying="@IsProcessing"
+                                 IsVerifying="@(IsProcessing || _activeIndex != 2)"
                                  InstructionText="Scan the QR code with your authenticator app, or enter the secret key manually."
                                  OnVerify="VerifyTotpAsync"
                                  OnCopySecret="CopyTotpSecret" />
         </MudStep>
 
         <MudStep Title="Recovery Codes">
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-4" Dense="true">@ErrorMessage</MudAlert>
+            }
             <MudText Typo="Typo.body1" Class="mb-4 mud-text-secondary">
                 MFA setup is complete. Save your recovery codes before continuing to login.
             </MudText>
@@ -168,10 +170,10 @@
                           Variant="Variant.Outlined" Lines="10" ReadOnly="true"
                           Margin="Margin.Dense" Class="mb-4 font-monospace" />
             <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
-                       OnClick="CopyRecoveryCodes" Class="mb-4" FullWidth="true">
+                       OnClick="CopyRecoveryCodes" Disabled="@IsProcessing" Class="mb-4" FullWidth="true">
                 Copy Recovery Codes
             </MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="FinishSetupAsync" FullWidth="true">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="FinishSetupAsync" Disabled="@IsProcessing" FullWidth="true">
                 Continue to Login
             </MudButton>
         </MudStep>
@@ -187,10 +189,10 @@
     private string? InfoMessage { get; set; }
     private string? SuccessMessage { get; set; }
     private bool IsProcessing { get; set; }
+    private bool _navigationPending;
 
     private string? SetupCodeInput { get; set; }
     private string? DisplayName { get; set; }
-    private string? Email { get; set; }
     private string? AdminUsername { get; set; }
     private string? Password { get; set; }
     private string? ConfirmPassword { get; set; }
@@ -212,7 +214,7 @@
     {
         if (!await InitialSetupService.IsSetupRequiredAsync(Db))
         {
-            Navigation.NavigateTo("/login", forceLoad: true);
+            NavigateToLogin();
             return;
         }
 
@@ -226,6 +228,9 @@
 
     private void SelectBackupFile(IBrowserFile file)
     {
+        if (IsProcessing || _activeIndex != 0)
+            return;
+
         IsRestoreMode = true;
         SelectedBackup = file;
         var validation = RestoreService.ValidateBackupFile(SelectedBackup.Name, SelectedBackup.Size);
@@ -234,6 +239,9 @@
 
     private void ReturnToFreshSetup()
     {
+        if (IsProcessing || _activeIndex != 0)
+            return;
+
         IsRestoreMode = false;
         SelectedBackup = null;
         RestoreErrorMessage = null;
@@ -242,6 +250,9 @@
 
     private async Task RestoreBackupAsync()
     {
+        if (IsProcessing || _activeIndex != 0)
+            return;
+
         ErrorMessage = null;
         InfoMessage = null;
         RestoreErrorMessage = null;
@@ -277,7 +288,7 @@
                 return;
             }
 
-            Navigation.NavigateTo("/login", forceLoad: true);
+            NavigateToLogin();
         }
         catch (OperationCanceledException)
         {
@@ -295,12 +306,15 @@
         }
         finally
         {
-            IsProcessing = false;
+            IsProcessing = _navigationPending;
         }
     }
 
     private async Task ValidateCodeAsync()
     {
+        if (IsProcessing || _activeIndex != 0)
+            return;
+
         ErrorMessage = null;
         InfoMessage = null;
 
@@ -358,17 +372,15 @@
 
     private async Task ProceedToTotpAsync()
     {
+        if (IsProcessing || _activeIndex != 1)
+            return;
+
         ErrorMessage = null;
         InfoMessage = null;
 
         if (string.IsNullOrWhiteSpace(DisplayName))
         {
             ErrorMessage = "Display name is required.";
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(Email) || !Email.Contains('@'))
-        {
-            ErrorMessage = "A valid email address is required.";
             return;
         }
         if (string.IsNullOrWhiteSpace(AdminUsername))
@@ -435,6 +447,9 @@
 
     private async Task VerifyTotpAsync()
     {
+        if (IsProcessing || _activeIndex != 2)
+            return;
+
         ErrorMessage = null;
         InfoMessage = null;
 
@@ -459,7 +474,6 @@
             var result = await SetupService.CompleteSetupAsync(
                 Db,
                 DisplayName!,
-                Email!,
                 AdminUsername!,
                 Password!,
                 TotpSecret);
@@ -486,8 +500,29 @@
 
     private async Task FinishSetupAsync()
     {
-        Navigation.NavigateTo("/login", forceLoad: true);
+        if (IsProcessing || _activeIndex != 3)
+            return;
+
+        IsProcessing = true;
+        ErrorMessage = null;
+        try
+        {
+            NavigateToLogin();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Unable to navigate to login after initial setup.");
+            ErrorMessage = "Unable to start navigation. Please try again.";
+            IsProcessing = false;
+        }
         await Task.CompletedTask;
+    }
+
+    private void NavigateToLogin()
+    {
+        Navigation.NavigateTo("/login", forceLoad: true);
+        _navigationPending = true;
+        IsProcessing = true;
     }
 
     private async Task CopyTotpSecret()
