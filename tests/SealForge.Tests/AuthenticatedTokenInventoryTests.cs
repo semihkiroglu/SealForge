@@ -59,7 +59,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         TryDelete(_root);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task AuthenticatedEnrollment_InventoriesPublicAndPinProtectedCertificatesWithActualDerAndCkaId()
     {
         using var store = CreatePinStore(_root, _token.TokenPin);
@@ -103,7 +103,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         Assert.True((await store.GetStatusAsync(PinSecretName)).Available);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task UnauthenticatedDiscovery_MissesPinProtectedCertificate_ThatAuthenticatedEnrollmentIncludes()
     {
         // The read-only discovery scan never logs in, so it cannot see
@@ -125,7 +125,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
             "The authenticated inventory must be strictly richer than the unauthenticated discovery.");
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task EnrollmentWithoutPinLease_FailsClosedBeforeAnyTokenSession()
     {
         using var store = CreatePinStore(_root, pin: null);
@@ -140,7 +140,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         Assert.Null(inventory.Certificates);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task EnrollmentWithMismatchedIdentity_FailsClosedWithoutFallback()
     {
         using var serialStore = CreatePinStore(_root, _token.TokenPin);
@@ -165,7 +165,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         Assert.Null(wrongSlot.Certificates);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task FailedPinIsZeroizedAndNeverRetriedAutomatically()
     {
         var wrongPin = Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
@@ -187,7 +187,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         Assert.Null(second.Certificates);
     }
 
-    [Fact]
+    [SoftHsmFact]
     public async Task MalformedCertificateObject_StaysInTheInventoryAsErrorEntry()
     {
         var malformedDer = "this-is-not-a-certificate"u8.ToArray();
@@ -207,7 +207,7 @@ public sealed class AuthenticatedTokenInventoryTests : IAsyncLifetime
         Assert.Equal(2, certificates.Count(entry => entry.Error is null));
     }
 
-    [Fact]
+    [SoftHsmFact]
     public void KeyAccessContract_DoesNotExposeTheRegistrationInventory()
     {
         // The authenticated inventory is a worker-internal registration call on
