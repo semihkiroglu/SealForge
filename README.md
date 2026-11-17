@@ -334,7 +334,7 @@ configuration records in PostgreSQL (`pkcs11.modules`,
 - [Brand identity](https://getsealforge.com/brand.html)
 
 Branding sources, guides, templates and production tools are maintained in the
-separate private brand source repository. This application retains its
+separate brand source repository. This application retains its
 committed static logo, icon and font files in `src/SealForge.Web/wwwroot/`,
 including their font notices. Building or running it does not require the
 branding repository or its tools.
