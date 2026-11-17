@@ -5,6 +5,8 @@
 
 # Sign code, keep your keys.
 
+[Website](https://getsealforge.com) · [Documentation](docs/README.md)
+
 SealForge is an open-source, self-hosted code signing platform built around
 PKCS#11. It provides a centralized, controlled, and auditable workflow for
 signing software artifacts with operator-supplied cryptographic devices and
@@ -34,6 +36,29 @@ verification, and audit records.
   administrative operations for traceability.
 * **Docker Compose deployment** — run the reverse proxy, web application,
   signing worker, and PostgreSQL database as a self-contained deployment.
+
+## Requirements
+
+**Runtime**
+
+* Linux host with Docker Engine and Docker Compose (x86_64 or arm64).
+* A PKCS#11 provider — USB token, smart card, HSM, or software module —
+  matching the host architecture.
+* A code-signing certificate and its private key, available through that
+  provider.
+* An RFC 3161 timestamp authority and the trust material required to verify it.
+* Persistent storage for PostgreSQL and signed artifacts, plus an HTTPS entry
+  point.
+
+**Development**
+
+* [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+* Docker Engine and Docker Compose for container-backed tests and local
+  deployment
+* SoftHSM2 and OpenSC for a software-token fixture (optional; not a substitute
+  for physical-token verification)
+
+See [local development and debugging](docs/development.md) for setup details.
 
 ## How it works
 
@@ -370,6 +395,29 @@ narrow:
 | `postgres` | Jobs, audit, users, config | Token PIN |
 
 See the [Security model](docs/security-model.md) for details.
+
+---
+
+## Reporting security issues
+
+Report suspected vulnerabilities privately to
+[security@getsealforge.com](mailto:security@getsealforge.com). Do not open a
+public issue for a security report. Include the affected commit or version,
+reproduction steps, and impact; never include live PINs, private keys, API
+keys, or production data. See the [Security model](docs/security-model.md) for
+trust boundaries and assumptions.
+
+---
+
+## Contributing
+
+Open an issue or contact the maintainers before non-trivial or structural
+changes so scope and approach can be agreed. Keep changes focused, follow the
+existing layer boundaries, and update affected callers, tests, and
+documentation. Run the relevant build and test scope before handing off — see
+[test verification](docs/testing.md). Never include PINs, private keys, API
+keys, recovery codes, or production data in issues, commits, logs, or
+screenshots.
 
 ---
 
