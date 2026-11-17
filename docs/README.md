@@ -1,7 +1,7 @@
 # SealForge documentation
 
-SealForge is an auditable PKCS#11 code signing infrastructure that operates
-with explicit certificate-use permissions.
+**Sign code, keep your keys.** SealForge is an auditable PKCS#11 code signing
+infrastructure that operates with explicit certificate-use permissions.
 
 ## Contents
 

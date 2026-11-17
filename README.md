@@ -3,12 +3,12 @@
   <img src="src/SealForge.Web/wwwroot/brand/logo-on-light.svg" alt="SealForge" width="330">
 </picture>
 
-# SealForge — Self-Hosted Code Signing Infrastructure
+# SealForge
 
-**SealForge** is an open-source, self-hosted code signing platform built around
-PKCS#11. It provides a centralized, controlled, and auditable workflow for
-signing software artifacts with operator-supplied cryptographic devices and
-modules.
+**Sign code, keep your keys.** SealForge is an open-source, self-hosted code
+signing platform built around PKCS#11. It provides a centralized, controlled,
+and auditable workflow for signing software artifacts with operator-supplied
+cryptographic devices and modules.
 
 SealForge works with vendor-agnostic PKCS#11 providers: USB security tokens,
 smart cards, hardware security modules (HSMs), and software-based PKCS#11
