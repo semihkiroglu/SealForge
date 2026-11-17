@@ -28,18 +28,13 @@ bash deploy/scripts/verify-production-images.sh
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
-### Public release path (planned)
+### Public release path
 
-The first public release will publish versioned web, worker and proxy images
-with a signed release manifest. The intended flow is: verify the install script
-against the release register, verify the manifest and pinned image digests, pull
-the exact digests, start the stack, complete first-run setup, then enroll the
-token and grant a Signing Permission.
-
-The current installer still builds from the verified release bundle, and the
-production override consumes private arm64 digests from the release register.
-Public Docker Hub images and the digest-pinned installer path are not published
-yet; do not advertise anonymous pulls before both exist.
+The release publishes versioned web, worker and proxy images with a signed
+release manifest. The flow is: verify the install script against the release
+register, verify the manifest and pinned image digests, pull the exact digests,
+start the stack, complete first-run setup, then enroll the token and grant a
+Signing Permission.
 
 ## Services
 
@@ -342,11 +337,10 @@ Current immutable image components:
 | `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>` |
 | `sealforge-nginx` | `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>` |
 
-The Docker Hub repository is private in the current release contract. A
-consumer must authenticate with `docker login docker.io` before the preflight;
-anonymous pulls are not a supported fallback. The preflight fails if registry
-authentication, digest lookup, or the registered linux/arm64 platform is
-missing.
+Registry access is controlled by the release operator. Authenticate with
+`docker login docker.io` before the preflight; anonymous pulls are not a
+supported fallback. The preflight fails if registry authentication, digest
+lookup, or the registered linux/arm64 platform is missing.
 
 ## Sensitive Mount Boundaries
 
