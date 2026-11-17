@@ -144,7 +144,7 @@ directly from the download stream:
 
 ```bash
 EXPECTED_INSTALL_SHA256='<install.sh SHA-256 value from the protected release register>'
-curl -fsSL -o install.sh https://github.com/semihkiroglu/SealForge/releases/latest/download/install.sh
+curl -fsSL -o install.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/install.sh
 printf '%s  %s\n' "$EXPECTED_INSTALL_SHA256" install.sh | sha256sum --check --strict && bash ./install.sh
 ```
 
@@ -192,7 +192,7 @@ running it as well:
 
 ```bash
 EXPECTED_UNINSTALL_SHA256='<uninstall.sh SHA-256 value from the protected release register>'
-curl -fsSL -o uninstall.sh https://github.com/semihkiroglu/SealForge/releases/latest/download/uninstall.sh
+curl -fsSL -o uninstall.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/uninstall.sh
 printf '%s  %s\n' "$EXPECTED_UNINSTALL_SHA256" uninstall.sh | sha256sum --check --strict && bash ./uninstall.sh
 ```
 
@@ -329,12 +329,12 @@ configuration records in PostgreSQL (`pkcs11.modules`,
 
 ## Documentation
 
-- [Brand story and Cove transition (private)](https://github.com/semihkiroglu/sealforge-branding/blob/main/branding-cove/docs/identity-story.md)
-- [Brand identity, artwork and corporate templates (private)](https://github.com/semihkiroglu/sealforge-branding)
-- [Website publication — GitHub Pages](https://github.com/semihkiroglu/sealforge-branding/blob/main/docs/github-pages.md)
+- [Product website](https://getsealforge.com/)
+- [Website repository](https://github.com/SealForgeProject/site)
+- [Brand identity](https://getsealforge.com/brand.html)
 
 Branding sources, guides, templates and production tools are maintained in the
-separate private `sealforge-branding` repository. This application retains its
+separate private brand source repository. This application retains its
 committed static logo, icon and font files in `src/SealForge.Web/wwwroot/`,
 including their font notices. Building or running it does not require the
 branding repository or its tools.
