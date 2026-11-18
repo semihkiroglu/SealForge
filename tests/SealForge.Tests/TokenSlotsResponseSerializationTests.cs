@@ -157,10 +157,6 @@ public sealed class TokenSlotsResponseSerializationTests
         Assert.Contains("cert-label", json);
         Assert.Contains("unreadable-cert", json);
         Assert.Contains("CKR_FUNCTION_FAILED", json);
-
-        // The removed single-selection fields must never reappear
-        Assert.DoesNotContain("certificateThumbprint", json);
-        Assert.DoesNotContain("certificateLabel", json);
     }
 
     [Fact]

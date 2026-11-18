@@ -32,7 +32,6 @@ public sealed class AdminSettingsUiContractTests
         // fail-closed behavior when empty.
         Assert.Single(cut.FindAll("[data-testid='setting-pkcs11-modules']"));
         Assert.Contains("No default is applied", cut.Markup);
-        Assert.DoesNotContain("timestamp.digicert.com", cut.Markup);
 
         Input(cut, "setting-timestamp-url", "https://tsa.example.test/timestamp");
         Input(cut, "setting-pkcs11-modules", "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so");

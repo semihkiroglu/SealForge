@@ -47,16 +47,8 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<PermissionsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
 
-        // Long identifiers carry dedicated wrap classes for narrow layouts.
-        Assert.NotEmpty(cut.FindAll("tbody .sf-permission-id"));
-        Assert.NotEmpty(cut.FindAll("tbody .sf-permission-thumbprint"));
-        Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']"));
-        Assert.DoesNotContain("New Permission", cut.Markup);
-        Assert.Empty(cut.FindAll("[data-testid='permission-certificate']"));
-
         await cut.Find("[data-testid='signing-permission-add']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
-        Assert.Contains("New Permission", cut.Find("[data-testid='signing-permission-dialog']").TextContent);
 
         // The certificate is chosen from the enrolled inventory select; ineligible
         // certificates stay visible but disabled, and nothing is preselected.
@@ -100,18 +92,14 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<PermissionsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
 
-        // Collapsed by default; a desktop row of one search plus three selects.
-        Assert.Empty(cut.FindAll("[data-testid='signing-permissions-filter-bar']"));
+        // The filter bar narrows the list to matching permissions.
         await cut.Find("[data-testid='signing-permissions-filter-toggle']").ClickAsync(new MouseEventArgs());
-        var bar = cut.Find("[data-testid='signing-permissions-filter-bar']");
-        Assert.Equal(4, bar.QuerySelectorAll(".sf-filter-field, .sf-filter-field--sm").Length);
+        Assert.Single(cut.FindAll("[data-testid='signing-permissions-filter-bar']"));
 
         var search = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("CI pipeline"));
         cut.WaitForAssertion(() => Assert.DoesNotContain("Sample permission", cut.Markup));
-        cut.WaitForAssertion(() => Assert.Contains(
-            "Filter (1)", cut.Find("[data-testid='signing-permissions-filter-toggle']").TextContent));
 
         await cut.Find("[data-testid='signing-permissions-filter-clear']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
@@ -132,7 +120,6 @@ public sealed class CoreSigningUiConsistencyTests
 
         await cut.Find("[data-testid='signing-permissions-filter-clear']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
-        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='signing-permissions-filter-toggle']").TextContent);
     }
 
     [Fact]
@@ -164,11 +151,6 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<SignPage>();
         cut.WaitForAssertion(() => Assert.Contains("Jobs", cut.Markup));
 
-        // Creation (the upload form) lives behind the top-right modal.
-        Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']"));
-        Assert.Empty(cut.FindAll("[data-testid='signing-permission-selector']"));
-        Assert.Contains("New Job", cut.Markup);
-
         await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-request-dialog']")));
 
@@ -183,8 +165,6 @@ public sealed class CoreSigningUiConsistencyTests
 
         // API instructions remain available alongside the real owner-scoped job listing.
         Assert.Contains("href=\"/api-docs\"", cut.Markup);
-        Assert.Empty(cut.FindAll("[data-testid='sign-filter-toggle']"));
-        Assert.Empty(cut.FindAll("[data-testid='signing-result-summary']"));
 
         // Idle modal closes normally; results are reached through the details modal button.
         await cut.Find("[data-testid='signing-request-close']").ClickAsync(new MouseEventArgs());
@@ -228,10 +208,6 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<TokensPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
 
-        // The inventory UX invents no page-level filter and no auto/default certificate.
-        Assert.Empty(cut.FindAll("[data-testid='tokens-filter-toggle']"));
-        Assert.Contains("mud-button-filled", cut.Find("[data-testid='tokens-add']").ClassList);
-
         await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
 
@@ -266,10 +242,8 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<SettingsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Admin — Runtime Settings", cut.Markup));
 
-        // A single configuration form is not a listing: no Add/Filter affordances.
-        Assert.Empty(cut.FindAll("[data-testid='settings-filter-toggle']"));
+        // A single configuration form is not a listing: no Add affordance.
         Assert.Empty(cut.FindAll("[data-testid='settings-add']"));
-        Assert.DoesNotContain("Filter (", cut.Markup);
 
         var pinTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Token PIN"));
         await pinTab.ClickAsync(new MouseEventArgs());

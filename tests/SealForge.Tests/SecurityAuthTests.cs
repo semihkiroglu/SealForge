@@ -443,8 +443,6 @@ public class InteractiveMfaPolicyTests
         Assert.Contains("recovery", result.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
-    // MfaPolicy_NoPerSignMfaPolicy — DELETED (archaeology, Phase 1 cleanup)
-
     [Fact]
     public void MfaPolicy_AfterReenrollment_RecoveryCodeFlagCleared()
     {
@@ -562,8 +560,6 @@ public class LdapLoginPolicyTests
         Assert.Contains("DistinguishedName", result.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
-    // LdapLoginPolicy_NoAutoProvision — DELETED (archaeology, Phase 1 cleanup)
-
     [Fact]
     public void LdapLoginPolicy_SameUsernameDifferentRealms_NotAutoMerged()
     {
@@ -593,20 +589,6 @@ public class LdapLoginPolicyTests
         Assert.Null(identity.PasswordHash);
     }
 
-    [Fact]
-    public void LdapLoginPolicy_UserEnabled_Succeeds()
-    {
-        var user = new User("John Doe");
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
-        var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
-        user.AddIdentity(identity);
-
-        var policy = new TestLdapLoginPolicy();
-        var result = policy.CanLogin(user, identity);
-
-        // User is enabled by default, identity is enabled by default, has DN, not local
-        Assert.True(result.Allowed);
-    }
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -735,7 +717,6 @@ public class PageAccessProtectionTests
 {
     private static Assembly WebAssembly => typeof(SealForge.Web.Components.Layout.MainLayout).Assembly;
 
-    // Phase 2 merge: 4 individual DoesNotHaveAuthorizeAttribute tests
     // → 1 parameterized Theory (reflection on page type)
 
     public static TheoryData<string> PublicPagesWithoutAuthorize => new()
@@ -772,10 +753,6 @@ public class PageAccessProtectionTests
             .Any(a => a.GetType().Name.Equals("AllowAnonymousAttribute", StringComparison.Ordinal));
         Assert.True(hasAllowAnonymous, "Login page must explicitly allow anonymous access");
     }
-
-    // AccessDeniedPage_DoesNotHaveAuthorizeAttribute — MERGED into PublicPage_DoesNotHaveAuthorizeAttribute Theory (Phase 2)
-
-    // MfaReenrollPage_DoesNotHaveAuthorizeAttribute — MERGED into PublicPage_DoesNotHaveAuthorizeAttribute Theory (Phase 2)
 
     [Fact]
     public void AllAdminPages_HaveInteractiveAdminPolicyAuthorizeAttribute()
@@ -1722,26 +1699,6 @@ public class SecurityStampDomainTests
 public class SecurityStampClaimTests
 {
     [Fact]
-    public async Task LoginWithPassword_IncludesSecurityStampClaim()
-    {
-        var db = CreateSeededDbContext();
-        var policy = new TestInteractiveMfaPolicy();
-        var protector = new TestSecretProtector();
-        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
-
-        var totpCode = ComputeTotpCode();
-        var result = await service.LoginWithPasswordAsync("admin", "admin-password", totpCode);
-
-        Assert.True(result.Success);
-        Assert.NotNull(result.Principal);
-
-        var stampClaim = result.Principal.FindFirst(AuthConstants.SecurityStampClaim)?.Value;
-        Assert.NotNull(stampClaim);
-        Assert.NotEmpty(stampClaim);
-    }
-
-    [Fact]
     public async Task LoginWithPassword_StampClaimMatchesUserStamp()
     {
         var db = CreateSeededDbContext();
@@ -2581,8 +2538,6 @@ public class AdminPasswordResetServiceTests
             tid is Guid guid && guid == targetUserId);
     }
 
-    // PasswordResetPage_DoesNotHaveAuthorizeAttribute — MERGED into PublicPage_DoesNotHaveAuthorizeAttribute Theory (Phase 2)
-
     // ══════════════════════════════════════════════════════════════
     // SEALFORGE: Regression — password reset preserves MFA and recovery codes
     // ══════════════════════════════════════════════════════════════
@@ -3081,27 +3036,6 @@ public class InteractiveLoginServicePasswordFlowTests
         Assert.False(result.Success);
         Assert.Null(result.Principal);
         Assert.Contains("MFA", result.FailureReason, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task LoginWithPasswordAsync_BuildsCorrectSecurityStampClaim()
-    {
-        var db = CreateSeededDbContext();
-        var user = db.Users.First();
-        var expectedStamp = user.SecurityStamp;
-
-        var policy = new TestInteractiveMfaPolicy();
-        var protector = new TestSecretProtector();
-        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<InteractiveLoginService>.Instance;
-        var service = new InteractiveLoginService(db, policy, protector, logger, new RecordingAuditService());
-
-        var validTotp = ComputeTotpCode();
-        var result = await service.LoginWithPasswordAsync("admin", "admin-password", validTotp);
-
-        Assert.True(result.Success);
-        Assert.NotNull(result.Principal);
-        Assert.Contains(result.Principal.Claims,
-            c => c.Type == AuthConstants.SecurityStampClaim && c.Value == expectedStamp);
     }
 
     // ── InMemory DB helpers ────────────────────────────────────

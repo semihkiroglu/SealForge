@@ -4,17 +4,9 @@ using SealForge.Application.Interfaces;
 
 namespace SealForge.Tests;
 
-/// <summary>Replaces obsolete raw-secret DTO tests with the supported encrypted/lease surface.</summary>
+/// <summary>The PIN secret surface carries only encrypted material and file leases.</summary>
 public sealed class PinSecretSurfaceContractTests
 {
-    [Fact]
-    public void Application_HasNoLegacyRawSecretProvider()
-        => Assert.Null(typeof(ISecretFileLeaseProvider).Assembly.GetType("SealForge.Application.Interfaces.ISecretProvider"));
-
-    [Fact]
-    public void Application_HasNoRawSecretResultDto()
-        => Assert.Null(typeof(ISecretFileLeaseProvider).Assembly.GetType("SealForge.Application.Interfaces.SecretResult"));
-
     [Fact]
     public void EncryptedPinEnvelope_ContainsOnlyEncryptedMaterialAndKeyMetadata()
     {

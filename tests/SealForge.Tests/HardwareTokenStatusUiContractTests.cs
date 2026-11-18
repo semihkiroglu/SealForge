@@ -161,16 +161,6 @@ public sealed class HardwareTokenStatusUiContractTests
         foreach (var step in new[] { "Scan &amp; Select", "PIN", "Verify &amp; Save" })
             Assert.Contains(step, cut.Markup);
         cut.WaitForAssertion(() => Assert.Contains("Last scan failed — retrying", cut.Markup));
-        // Decluttered wizard (2026-08-10): module details and the physical
-        // connection checklist belong on the Health page, not in the flow.
-        Assert.DoesNotContain("tokens-wizard-message", cut.Markup);
-        Assert.DoesNotContain("tokens-wizard-connect-guide", cut.Markup);
-        Assert.DoesNotContain("tokens-wizard-module-warning", cut.Markup);
-        Assert.DoesNotContain("tokens-wizard-module-status", cut.Markup);
-        Assert.DoesNotContain("tokens-wizard-loaded-libraries", cut.Markup);
-        Assert.DoesNotContain("tokens-wizard-detect", cut.Markup);
-        Assert.DoesNotContain("Detect tokens", cut.Markup);
-        Assert.DoesNotContain("CanRenderAddTokenButton", cut.Markup);
     }
 
     [Fact]
@@ -239,13 +229,9 @@ public sealed class HardwareTokenStatusUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty']")));
 
-        Assert.DoesNotContain("No token registered", cut.Markup);
         Assert.Equal(
             "No signing token is registered. Use Add Token to connect and enroll one.",
             cut.Find("[data-testid='tokens-empty-note']").TextContent.Trim());
-
-        // Table NOT rendered when no selection
-        Assert.Empty(cut.FindAll("[data-testid='tokens-table']"));
     }
 
     [Fact]

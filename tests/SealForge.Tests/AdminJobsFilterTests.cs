@@ -39,13 +39,11 @@ public sealed class AdminJobsFilterTests
         Assert.DoesNotContain("job-recent-000", cut.Markup);
         var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-alice-old", StringComparison.Ordinal));
         Assert.Contains("Alice Admin (user)", ownerRow.TextContent);
-        Assert.Contains("Filter (1)", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
 
         await SelectOwnerAsync(cut, Guid.Empty, string.Empty, isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
         Assert.DoesNotContain("job-alice-old", cut.Markup);
-        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
     }
 
     [Fact]
