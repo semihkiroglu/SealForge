@@ -1118,8 +1118,7 @@ public class ReleaseBuilderContractTests
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"), builderPath);
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
                       Path.Combine(ciDirectory, "version-grammar.sh"));
-            File.Copy(Path.Combine(sourceRoot, "install.sh"), Path.Combine(fixtureRoot, "install.sh"));
-            File.Copy(Path.Combine(sourceRoot, "uninstall.sh"), Path.Combine(fixtureRoot, "uninstall.sh"));
+            File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(fixtureRoot, "bootstrap.sh"));
             File.WriteAllText(
                 Path.Combine(fixtureRoot, "install-manifest.sha256"),
                 "# deliberately wrong checked-in manifest\n");
@@ -1133,8 +1132,7 @@ public class ReleaseBuilderContractTests
                 "add",
                 "tests/ci/build-release.sh",
                 "tests/ci/version-grammar.sh",
-                "install.sh",
-                "uninstall.sh",
+                "bootstrap.sh",
                 "install-manifest.sha256");
             RunGit(fixtureRoot, "commit", "-m", "fixture release tree");
             RunGit(fixtureRoot, "tag", "-a", version, "-m", "fixture release tag");
@@ -1214,7 +1212,7 @@ public class ReleaseBuilderContractTests
     // ── R10 behavioral regression tests ──────────────────────────
 
     /// <summary>
-    /// Creates a fixture repo with build scripts, install.sh, uninstall.sh,
+    /// Creates a fixture repo with the release bootstrap,
     /// and a valid checked-in manifest, then runs the release builder in
     /// signed mode.  Returns (combinedOutput, exitCode, markerPath).
     /// </summary>
@@ -1259,7 +1257,7 @@ public class ReleaseBuilderContractTests
 
     /// <summary>
     /// Sets up a minimal fixture repo: copies build-release.sh, version-grammar.sh,
-    /// install.sh, uninstall.sh; creates install-manifest.sha256 with <paramref name="manifestContent"/>;
+    /// bootstrap.sh; creates install-manifest.sha256 with <paramref name="manifestContent"/>;
     /// git init, add, commit, and annotated tag.  Returns (fixtureRoot, fakeBin).
     /// The caller is responsible for cleanup.
     /// </summary>
@@ -1282,8 +1280,7 @@ public class ReleaseBuilderContractTests
                   Path.Combine(ciDirectory, "build-release.sh"));
         File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
                   Path.Combine(ciDirectory, "version-grammar.sh"));
-        File.Copy(Path.Combine(sourceRoot, "install.sh"), Path.Combine(fixtureRoot, "install.sh"));
-        File.Copy(Path.Combine(sourceRoot, "uninstall.sh"), Path.Combine(fixtureRoot, "uninstall.sh"));
+        File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(fixtureRoot, "bootstrap.sh"));
         MakeExecutable(Path.Combine(ciDirectory, "build-release.sh"));
 
         RunGit(fixtureRoot, "init");
@@ -1308,8 +1305,7 @@ public class ReleaseBuilderContractTests
             "add",
             "tests/ci/build-release.sh",
             "tests/ci/version-grammar.sh",
-            "install.sh",
-            "uninstall.sh",
+            "bootstrap.sh",
         };
         if (addManifestToGit)
             addArgs.Add("install-manifest.sha256");
@@ -1485,8 +1481,7 @@ public class ReleaseBuilderContractTests
                       Path.Combine(preflightCi, "build-release.sh"));
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
                       Path.Combine(preflightCi, "version-grammar.sh"));
-            File.Copy(Path.Combine(sourceRoot, "install.sh"), Path.Combine(preflightFixture, "install.sh"));
-            File.Copy(Path.Combine(sourceRoot, "uninstall.sh"), Path.Combine(preflightFixture, "uninstall.sh"));
+            File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(preflightFixture, "bootstrap.sh"));
             MakeExecutable(Path.Combine(preflightCi, "build-release.sh"));
 
             RunGit(preflightFixture, "init");
@@ -1495,8 +1490,7 @@ public class ReleaseBuilderContractTests
             RunGit(preflightFixture, "add",
                 "tests/ci/build-release.sh",
                 "tests/ci/version-grammar.sh",
-                "install.sh",
-                "uninstall.sh");
+                "bootstrap.sh");
             RunGit(preflightFixture, "commit", "-m", "fixture tree");
 
             var preflightOutput = Path.Combine(Path.GetTempPath(), $"sealforge-preflight-out-{Guid.NewGuid():N}");

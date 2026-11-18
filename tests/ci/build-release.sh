@@ -161,7 +161,7 @@ if any(Path(p).is_absolute() or ".." in Path(p).parts for _, p in file_entries):
 
 def mode_for(relative: str) -> int:
     """Return the only modes permitted in a release bundle."""
-    if relative in {"install.sh", "uninstall.sh"} or relative.endswith(".sh"):
+    if relative.endswith(".sh"):
         return 0o750
     return 0o640
 
@@ -286,7 +286,7 @@ if [[ "$CHECK_ONLY" != true ]]; then
     trap 'rm -rf "$work_dir" "$public_key"' EXIT
     minisign -R -s "$SIGNING_KEY" -p "$public_key" >/dev/null
     minisign -V -q -x "$signature" -p "$public_key" -m "$manifest"
-    python3 - "$ROOT/install.sh" "$public_key" <<'PY'
+    python3 - "$ROOT/bootstrap.sh" "$public_key" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -303,18 +303,18 @@ def read_public(path: Path) -> str:
 embedded = read_public(installer)
 actual = read_public(derived)
 if embedded != actual:
-    raise SystemExit("embedded installer minisign public key does not match the offline signing key")
+    raise SystemExit("embedded bootstrap minisign public key does not match the offline signing key")
 print("Embedded minisign public key: PASS (pinned signer match)")
 PY
 fi
 
-cp -- "$ROOT/install.sh" "$OUTPUT_DIR/install.sh"
-cp -- "$ROOT/uninstall.sh" "$OUTPUT_DIR/uninstall.sh"
-chmod 0755 "$OUTPUT_DIR/install.sh" "$OUTPUT_DIR/uninstall.sh"
+cp -- "$ROOT/bootstrap.sh" "$OUTPUT_DIR/bootstrap.sh"
+chmod 0755 "$OUTPUT_DIR/bootstrap.sh"
+sha256sum "$OUTPUT_DIR/bootstrap.sh" >"$OUTPUT_DIR/bootstrap.sh.sha256"
 
 printf 'Release artifacts generated in %s\n' "$OUTPUT_DIR"
 printf '  %s\n' "$(basename "$tarball")" "$(basename "$manifest")"
 if [[ "$CHECK_ONLY" != true ]]; then
     printf '  %s\n' "$(basename "$signature")"
 fi
-printf '  install.sh\n  uninstall.sh\n'
+printf '  bootstrap.sh\n  bootstrap.sh.sha256\n'

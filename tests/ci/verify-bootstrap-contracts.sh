@@ -1,51 +1,107 @@
 #!/usr/bin/env bash
-# Hermetic TUI pipe bootstrap test. No network or Docker access.
+# Offline release-selection, signature-call and TTY handoff contract.
 set -Eeuo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-cd "$(dirname "$0")/../.."
 bash -n bootstrap.sh
-bash bootstrap.sh --help | grep -q 'SealForge one-command TUI launcher'
+bash bootstrap.sh --help | grep -q 'latest published GitHub Release'
 
-command -v script >/dev/null 2>&1 || { echo 'SKIP: util-linux script(1) required for interactive contract'; exit 0; }
-command -v sudo >/dev/null 2>&1 || { echo 'SKIP: sudo required for root bootstrap contract'; exit 0; }
+command -v script >/dev/null 2>&1 || { echo 'SKIP: util-linux script(1) required'; exit 0; }
 
 test_root="$(mktemp -d)"
-trap 'sudo rm -rf -- "$test_root"' EXIT
-mkdir -p "$test_root/bin"
+trap 'rm -rf -- "$test_root"' EXIT
+mkdir -p "$test_root/bin" "$test_root/release"
 
-cat > "$test_root/bin/git" <<'GIT'
+cat >"$test_root/release/releases.json" <<'JSON'
+[
+  {"tag_name":"v9.8.7-beta.2","draft":false,"published_at":"2026-11-18T12:00:00Z"},
+  {"tag_name":"v9.8.7-beta.1","draft":false,"published_at":"2026-11-17T12:00:00Z"},
+  {"tag_name":"v9.8.8","draft":true,"published_at":null}
+]
+JSON
+
+python3 - "$test_root/release" <<'PY'
+import gzip, hashlib, io, sys, tarfile
+from pathlib import Path
+
+root = Path(sys.argv[1])
+files = {"scripts/installer/sealforge-tui.sh":
+         b'#!/usr/bin/env bash\n[[ -t 0 ]] || exit 8\nprintf "TUI_TTY_OK args=%s\\n" "$*"\n'}
+dirs = {"scripts", "scripts/installer"}
+empty = hashlib.sha256(b"").hexdigest()
+records = {}
+for name in dirs:
+    records[name] = (empty, "0750", "d")
+for name, data in files.items():
+    records[name] = (hashlib.sha256(data).hexdigest(), "0750", "f")
+
+raw = io.BytesIO()
+with tarfile.open(fileobj=raw, mode="w") as tar:
+    for name in sorted(dirs, key=lambda p: (p.count("/"), p)):
+        item = tarfile.TarInfo(name + "/")
+        item.type, item.mode = tarfile.DIRTYPE, 0o750
+        tar.addfile(item)
+    for name, data in sorted(files.items()):
+        item = tarfile.TarInfo(name)
+        item.size, item.mode = len(data), 0o750
+        tar.addfile(item, io.BytesIO(data))
+
+canonical = hashlib.sha256()
+for name, (digest, mode, kind) in sorted(records.items()):
+    canonical.update(name.encode() + b"\0" + kind.encode() + b"\0" +
+                     mode.encode() + b"\0" + digest.encode() + b"\n")
+archive_name = "sealforge-v9.8.7-beta.2.tar.gz"
+manifest = [f"{canonical.hexdigest()}  0640  a  {archive_name}"]
+manifest += [f"{digest}  {mode}  {kind}  {name}"
+             for name, (digest, mode, kind) in sorted(records.items())]
+with (root / archive_name).open("wb") as target:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=target, mtime=0) as compressed:
+        compressed.write(raw.getvalue())
+(root / "install-manifest.sha256").write_text("\n".join(manifest) + "\n")
+(root / "install-manifest.sha256.minisig").write_text("fixture signature\n")
+PY
+
+cat >"$test_root/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-if [[ "${1:-}" == 'clone' ]]; then
-    dest="${!#}"
-    mkdir -p "$dest/.git"
-    touch "$dest/docker-compose.yml"
-    mkdir -p "$dest/scripts/installer"
-    cat > "$dest/scripts/installer/sealforge-tui.sh" <<'TUI'
-#!/usr/bin/env bash
-[[ -t 0 ]] || { echo 'TUI_NO_TTY'; exit 8; }
-printf 'TUI_TTY_OK args=%s\n' "$*"
-TUI
-elif [[ "${1:-}" == '-C' ]]; then
-    case "${3:-}" in
-        remote) printf 'https://github.com/SealForgeProject/sealforge.git\n' ;;
-        branch) printf 'main\n' ;;
-        status) : ;;
-        pull) printf 'MOCK_FAST_FORWARD_OK\n' ;;
-        *) exit 99 ;;
+out=""
+url=""
+while (($#)); do
+    case "$1" in
+        -o) out="$2"; shift 2 ;;
+        -*) shift ;;
+        *) url="$1"; shift ;;
     esac
-else
-    exit 99
+done
+case "$url" in
+    */releases?per_page=100) source="$SEALFORGE_TEST_RELEASE_DIR/releases.json" ;;
+    */releases/download/v9.8.7-beta.2/install-manifest.sha256) source="$SEALFORGE_TEST_RELEASE_DIR/install-manifest.sha256" ;;
+    */releases/download/v9.8.7-beta.2/install-manifest.sha256.minisig) source="$SEALFORGE_TEST_RELEASE_DIR/install-manifest.sha256.minisig" ;;
+    */releases/download/v9.8.7-beta.2/sealforge-v9.8.7-beta.2.tar.gz) source="$SEALFORGE_TEST_RELEASE_DIR/sealforge-v9.8.7-beta.2.tar.gz" ;;
+    *) echo "Unexpected download URL: $url" >&2; exit 22 ;;
+esac
+cp "$source" "$out"
+CURL
+
+cat >"$test_root/bin/minisign" <<'MINISIGN'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ "$*" == *"install-manifest.sha256"* ]]
+[[ -s "${!#}" ]]
+MINISIGN
+chmod +x "$test_root/bin/"*
+
+test_bootstrap="$PWD/bootstrap.sh"
+if (( EUID != 0 )); then
+    # The fixture performs no privileged operation; bypass only the production
+    # root guard so the download/verification/TTY contract runs unprivileged.
+    test_bootstrap="$test_root/bootstrap.sh"
+    sed 's/(( EUID == 0 )) || fail "Run with sudo."/true # contract-test root bypass/' \
+        "$PWD/bootstrap.sh" >"$test_bootstrap"
 fi
-GIT
-chmod +x "$test_root/bin/git"
+cmd="env PATH='$test_root/bin:$PATH' SEALFORGE_TEST_RELEASE_DIR='$test_root/release' bash '$test_bootstrap' --dry-run"
+output="$(script -q -e -c "$cmd" /dev/null)"
+grep -q 'Verified SealForge v9.8.7-beta.2 release' <<<"$output"
+grep -q 'TUI_TTY_OK args=--dry-run' <<<"$output"
 
-# sudo's secure_path is explicitly overridden inside env, not through sudo -E.
-cmd="sudo env PATH='$test_root/bin:$PATH' SEALFORGE_BOOTSTRAP_SOURCE_DIR='$test_root/source' bash '$PWD/bootstrap.sh' --dry-run"
-first="$(script -q -e -c "$cmd" /dev/null)"
-grep -q 'TUI_TTY_OK args=--dry-run' <<< "$first"
-second="$(script -q -e -c "$cmd" /dev/null)"
-grep -q 'MOCK_FAST_FORWARD_OK' <<< "$second"
-grep -q 'TUI_TTY_OK args=--dry-run' <<< "$second"
-
-printf 'TUI pipe bootstrap contracts: PASS\n'
+printf 'Latest published release bootstrap contract: PASS\n'

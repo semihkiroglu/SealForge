@@ -81,25 +81,21 @@ With one enabled local admin, `--user` can be omitted; multiple admins require a
 
 ## Uninstall
 
-The uninstaller reads the root-owned `/etc/sealforge/install-state` file and
-uses only its verified, SHA-pinned release root; it does not trust the current
-working directory. Verify the script against the release notes before running:
+Uninstall from the same TUI manager. It stops only the selected Compose
+project, backs up `.env`, and lets you keep all data, remove only PostgreSQL,
+or remove all project volumes. Destructive volume removal requires typing
+`DESTROY`; removing the deployment directory separately requires typing
+`DELETE`. The signed release bootstrap is the recommended way to reopen the
+manager:
 
 ```bash
-EXPECTED_UNINSTALL_SHA256='<uninstall.sh SHA-256 value from the release notes>'
-curl -fsSL -o uninstall.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/uninstall.sh
-printf '%s  %s\n' "$EXPECTED_UNINSTALL_SHA256" uninstall.sh | sha256sum --check --strict && bash ./uninstall.sh
+python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
+  | while IFS= read -r url; do curl -fsSL "$url"; done \
+  | sudo bash
 ```
 
-The root-owned deployment `.env` backup is kept outside the release root under
-`/etc/sealforge/env-backups/<artifact-sha256>.env.bak`. Delete it explicitly
-when it is no longer needed, and use `--remove-all-data` only for a confirmed
-destructive teardown:
-
-```bash
-bash ./uninstall.sh --remove-env-bak
-bash ./uninstall.sh --remove-all-data
-```
+Choose **Uninstall / remove data** in the TUI and follow its confirmations.
+Data volumes are kept by default. See the [TUI guide](tui-installer.md#uninstall).
 
 ## Troubleshooting
 

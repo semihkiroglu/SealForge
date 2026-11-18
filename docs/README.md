@@ -9,8 +9,8 @@ reference for operators and developers.
 
 ## Installation and deployment
 
-- [Installation options](installation.md) — One-command TUI, verified signed
-  release, and manual Docker Compose
+- [Installation](installation.md) — One-command TUI installer and manual
+  Docker Compose option
 - [Terminal TUI installer](tui-installer.md) — Install, reconfigure, update,
   status/logs, TLS restart, and uninstall over SSH
 - [Docker Compose deployment](deployment-docker-compose.md) — Manual production
@@ -18,9 +18,8 @@ reference for operators and developers.
   configuration
 - [Operations](operations.md) — Health checks, backup/restore, uninstall, admin
   recovery, and troubleshooting
-- [Release signing and bootstrap trust](release-signing.md) — Signed bundle,
-  minisign trust anchor, offline image publication, and the protected release
-  register
+- [Release signing and bootstrap trust](release-signing.md) — Signed TUI bundle,
+  offline image publication, and the protected release register
 - [Physical token end-to-end test](physical-token-smoke-test.md) — Real
   API/Worker flow; not counted as passing without physical hardware
 

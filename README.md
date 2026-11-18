@@ -14,12 +14,22 @@
 On a **Linux x86_64 or ARM64 host**, open a terminal (or an interactive SSH session) and run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
+python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
+  | while IFS= read -r url; do curl -fsSL "$url"; done \
+  | sudo bash
 ```
 
-This downloads the official source checkout and opens the **SealForge TUI** to install, configure, inspect, update deployment settings, or uninstall the Docker Compose stack. Requires `git` and an interactive terminal; the TUI checks Docker/Compose prerequisites. Physical USB hotplug also requires host `systemd` and `udev`.
+This selects the latest published release, verifies its signed source bundle,
+and opens the **SealForge TUI** to install, configure, inspect, update, or
+uninstall the Docker Compose deployment. Requires `python3`, `curl`, `sudo`,
+and an interactive Linux terminal; the TUI checks Docker/Compose prerequisites
+and can install supported packages. USB hotplug also requires host `systemd`
+and `udev`. A bootstrap SHA-256 check is recommended; see
+[installation](docs/installation.md).
 
-**Trust note:** This convenient one-liner executes code from the moving `main` branch as root; it does **not** verify a signed release. For a verified deployment, see [installation alternatives](docs/installation.md). Never run a downloaded script without trusting its source.
+**Trust note:** The bootstrap itself runs with root privileges. The downloaded
+release bundle is verified against its signed manifest; independently verify
+the bootstrap SHA-256 for stronger first-script provenance.
 
 ## Features
 
@@ -43,7 +53,7 @@ The source is built with **.NET 10**. Docker is needed for PostgreSQL-backed int
 
 ## Documentation
 
-- [Installation alternatives: verified release and manual Compose](docs/installation.md)
+- [Installation](docs/installation.md)
 - [TUI installer and management](docs/tui-installer.md)
 - [Deployment details and hardware tokens](docs/deployment-docker-compose.md)
 - [Operations](docs/operations.md) · [Release trust](docs/release-signing.md) · [All technical docs](docs/README.md)

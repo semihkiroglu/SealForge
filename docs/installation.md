@@ -1,40 +1,58 @@
-# Installation alternatives
+# Installation
 
-The default onboarding experience is the [interactive TUI installer](tui-installer.md). This page is for operators who need a **verified release** or prefer to manage Docker Compose manually.
+The SealForge TUI is the single installer and deployment manager. It installs,
+configures, updates, inspects and uninstalls the Docker Compose stack.
 
-## Option 1 — Interactive TUI (default)
+## Quick install
 
-Run on a Linux host from an interactive terminal or SSH session:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
-```
-
-The convenience bootstrap requires `git`. It clones or fast-forwards the public `main` branch in `/opt/sealforge-tui-source` and launches `scripts/installer/sealforge-tui.sh`, restoring stdin from `/dev/tty` so the menu works even when the bootstrap itself was piped to Bash. The checkout persists for later runs. If the checkout has local changes or an unexpected origin, the bootstrap stops rather than overwriting it.
-
-The TUI can use a local source build or release-tag + digest-pinned Docker Hub images. Those image digests must come from the release register; no mutable tag-only production references are accepted. Read the [TUI guide](tui-installer.md) for TLS, USB hotplug, settings, updates, and uninstallation.
-
-**Security trade-off:** `curl | sudo bash` executes remotely retrieved code with root privileges. Both the bootstrap script and the source checkout follow the **mutable `main` branch**, and this convenience path does not perform the signed release-manifest verification. Choose the verified method below when a signed release and independent provenance checks are required.
-
-## Option 2 — Verified signed release
-
-The existing `install.sh` path verifies a minisign-signed release manifest, the archive contents, and the release's file modes before deployment. To secure the initial bootstrap, obtain the `install.sh` SHA-256 from the **independent, out-of-band release register**, not from the same download session.
+This selects the latest published GitHub Release, including prereleases, and
+starts that release's TUI bootstrap:
 
 ```bash
-EXPECTED_INSTALL_SHA256='<SHA-256 from the independent release register>'
-curl -fsSL -o install.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/install.sh
-printf '%s  %s\n' "$EXPECTED_INSTALL_SHA256" install.sh | sha256sum --check --strict
-bash ./install.sh
+python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
+  | while IFS= read -r url; do curl -fsSL "$url"; done \
+  | sudo bash
 ```
 
-This is the trust-anchored path and is separate from the TUI. It builds from the verified release source by default. Detailed prerequisites, signature verification, rollback, and uninstallation: [release signing and bootstrap trust](release-signing.md) and [Docker Compose deployment](deployment-docker-compose.md).
+The bootstrap downloads the same latest release's source bundle, verifies its
+minisign-signed manifest and every bundled file, then opens the TUI. It does not
+clone or execute the moving `main` branch. The TUI needs an interactive Linux
+terminal (SSH must use `-t`).
 
-## Option 3 — Manual Docker Compose
+### Recommended bootstrap hash check
 
-For manual management, prepare a clean copy of the official source or authenticated release bundle, install Linux Docker Engine and Docker Compose, configure production credentials/TLS, and use the appropriate Compose overlays. The **full supported procedure** is in the [Docker Compose deployment guide](deployment-docker-compose.md). Do not use local-development defaults in production.
+For an additional check on the bootstrap before executing it, resolve the
+latest release's tag and compare the downloaded file with the independently
+recorded SHA-256 from the release operator:
 
-The base Compose file is for source builds/development; `docker-compose.prod.yml` requires verified image **version + SHA-256 index digests**, while `docker-compose.usb.yml` enables physical USB token access through the isolated PC/SC sidecar. Run `deploy/scripts/verify-production-images.sh` before a production pull.
+```bash
+release_tag="$(python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); print(next(v["tag_name"] for v in r if not v.get("draft") and v.get("published_at")))')"
+curl -fsSL "https://github.com/SealForgeProject/sealforge/releases/download/${release_tag}/bootstrap.sh" -o bootstrap.sh
+printf '%s  %s\n' '<bootstrap SHA-256 from the independent release record>' bootstrap.sh | sha256sum --check --strict
+sudo bash ./bootstrap.sh
+```
 
-## After installation
+The signed manifest protects the downloaded release bundle after bootstrap
+starts. The optional bootstrap hash check protects the first script itself;
+the expected value must come from a channel independent of that download.
 
-Open the HTTPS endpoint, retrieve the initial setup code using the TUI or Web container logs, complete administrator setup, configure your PKCS#11 provider and RFC 3161 timestamp authority, enroll the token/certificates, and grant explicit signing permissions. See [operations](operations.md) and [physical-token verification](physical-token-smoke-test.md).
+## What the TUI configures
+
+The wizard supports local source builds or digest-pinned Docker Hub images,
+generated database credentials, TLS mode and public URL, USB token access and
+hotplug, and deployment settings. USB hotplug requires host `systemd` and
+`udev`. TLS can use supplied certificates or a self-signed certificate for
+lab/demo use.
+
+After the stack starts, complete administrator setup, configure the PKCS#11
+provider and timestamp authority, enroll the token and certificates, then
+grant a Signing Permission. See the [TUI guide](tui-installer.md), [deployment
+guide](deployment-docker-compose.md), and [operations guide](operations.md).
+
+## Manual Docker Compose
+
+Manual Compose is available for operators who do not want the TUI. Prepare a
+trusted release bundle or checkout, configure production credentials and TLS,
+then use the [Docker Compose deployment guide](deployment-docker-compose.md).
+The production overlay requires a release tag and image digests; the USB
+overlay enables physical token access.

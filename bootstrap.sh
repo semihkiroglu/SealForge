@@ -2,71 +2,178 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-# Convenience bootstrap for the interactive SealForge terminal installer.
-# This is NOT the signed-release installation path. See docs/installation.md.
-readonly REPOSITORY='https://github.com/SealForgeProject/sealforge.git'
-readonly BRANCH='main'
-readonly SOURCE_DIR="${SEALFORGE_BOOTSTRAP_SOURCE_DIR:-/opt/sealforge-tui-source}"
+# Download the latest signed source release and launch its TUI manager.
+readonly REPOSITORY="SealForgeProject/sealforge"
+readonly RELEASE_PUBLIC_KEY=$(cat <<'EOF'
+untrusted comment: minisign public key 798A648B09F9257A
+RWR6JfkJi2SKeRfLcJtLDybZVePnHHRwqvgEVbYECkWESiDHucnp+jBK
+EOF
+)
+
+fail() { printf 'SealForge TUI: ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    cat <<'USAGE'
-SealForge one-command TUI launcher (Linux).
-
-Downloads or updates a local copy of the public source repository, then
-opens its interactive installation and management menu. Requires root,
-git, and an interactive terminal. Docker prerequisites are handled by
-the TUI.
+    cat <<'EOF'
+SealForge TUI — install, configure, manage, or uninstall the Docker Compose stack.
 
 Usage:
-  curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
+  Download bootstrap.sh from the latest published GitHub Release and run it with sudo.
 
-Optional arguments are passed to scripts/installer/sealforge-tui.sh (e.g. --dir PATH).
-
-Security: this convenience flow executes code from the moving main branch;
-it does not authenticate a signed release. For verified production
-installation, see docs/installation.md in the project repository.
-USAGE
+Arguments are passed to the TUI, for example: --dir /opt/sealforge
+EOF
 }
 
-fail() { printf 'SealForge bootstrap: ERROR: %s\n' "$*" >&2; exit 1; }
+[[ "${1:-}" != "--help" && "${1:-}" != "-h" ]] || { usage; exit 0; }
+[[ "$(uname -s)" == Linux ]] || fail "A Linux host is required."
+(( EUID == 0 )) || fail "Run with sudo."
 
-if [[ "${1:-}" == '--help' || "${1:-}" == '-h' ]]; then
-    usage
-    exit 0
+for command_name in curl python3 tar sha256sum; do
+    command -v "$command_name" >/dev/null 2>&1 || fail "$command_name is required."
+done
+
+if ! command -v minisign >/dev/null 2>&1; then
+    [[ -r /etc/os-release ]] || fail "Install minisign from your distribution packages, then retry."
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    case "${ID:-}:${ID_LIKE:-}" in
+        debian:*|ubuntu:*|linuxmint:*|pop:*) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y minisign ;;
+        fedora:*|rhel:*|centos:*|rocky:*|almalinux:*) dnf install -y minisign ;;
+        arch:*|manjaro:*|endeavouros:*) pacman -Sy --noconfirm minisign ;;
+        alpine:*) apk add --no-cache minisign ;;
+        opensuse*:*|sles:*|suse:*) zypper --non-interactive install minisign ;;
+        *) fail "Install minisign using your distribution package manager, then retry." ;;
+    esac
+    command -v minisign >/dev/null 2>&1 || fail "Could not install minisign."
 fi
 
-[[ "$(uname -s)" == 'Linux' ]] || fail 'A Linux host is required.'
-(( EUID == 0 )) || fail 'Run using sudo bash (the TUI manages Docker and root-owned deployment files).'
-command -v git >/dev/null 2>&1 || fail 'git is required; install it before running the bootstrap.'
-command -v bash >/dev/null 2>&1 || fail 'bash is required.'
-[[ "$SOURCE_DIR" == /* && "$SOURCE_DIR" != '/' ]] || fail 'The source directory must be an absolute non-root path.'
-[[ ! -L "$SOURCE_DIR" ]] || fail 'The source directory must not be a symbolic link.'
-( : </dev/tty ) 2>/dev/null || fail 'An interactive terminal is required (use SSH -t or run in a terminal).'
+release_json="$(mktemp)"
+release_dir="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-release.XXXXXX")"
+cleanup() { rm -f -- "$release_json"; rm -rf -- "$release_dir"; }
+trap cleanup EXIT
 
-if [[ -e "$SOURCE_DIR" ]]; then
-    [[ -d "$SOURCE_DIR/.git" ]] || fail "Existing source path is not a Git checkout: $SOURCE_DIR"
-    origin="$(git -C "$SOURCE_DIR" remote get-url origin 2>/dev/null)" \
-        || fail "Cannot inspect source checkout: $SOURCE_DIR"
-    [[ "$origin" == "$REPOSITORY" || "$origin" == "${REPOSITORY%.git}" ]] \
-        || fail "Unexpected Git origin in $SOURCE_DIR: $origin"
-    [[ "$(git -C "$SOURCE_DIR" branch --show-current)" == "$BRANCH" ]] \
-        || fail "Existing checkout must be on branch $BRANCH; resolve it manually."
-    [[ -z "$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=all)" ]] \
-        || fail "Existing checkout has local changes: $SOURCE_DIR"
-    printf 'Updating SealForge source in %s ...\n' "$SOURCE_DIR"
-    git -C "$SOURCE_DIR" pull --ff-only origin "$BRANCH" \
-        || fail 'Could not safely fast-forward the source checkout.'
+curl -fsSL --retry 3 \
+    "https://api.github.com/repos/${REPOSITORY}/releases?per_page=100" \
+    -o "$release_json" || fail "Could not find the latest published release."
+version="$(python3 - "$release_json" <<'PY'
+import json, re, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    releases = json.load(source)
+tag = next((release.get("tag_name", "") for release in releases
+            if not release.get("draft", True) and release.get("published_at")), "")
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", tag):
+    raise SystemExit("Latest release has an invalid version tag.")
+print(tag)
+PY
+)" || fail "Could not read the latest release tag."
+archive="sealforge-${version}.tar.gz"
+base="https://github.com/${REPOSITORY}/releases/download/${version}"
+manifest="$release_dir/install-manifest.sha256"
+signature="$manifest.minisig"
+tarball="$release_dir/$archive"
+public_key="$release_dir/release.pub"
+
+printf '%s\n' "$RELEASE_PUBLIC_KEY" >"$public_key"
+curl -fsSL --retry 3 "$base/install-manifest.sha256" -o "$manifest" \
+    || fail "The latest release is missing its signed manifest."
+curl -fsSL --retry 3 "$base/install-manifest.sha256.minisig" -o "$signature" \
+    || fail "The latest release is missing its manifest signature."
+minisign -V -q -x "$signature" -p "$public_key" -m "$manifest" \
+    || fail "Release manifest signature verification failed."
+curl -fsSL --retry 3 "$base/$archive" -o "$tarball" \
+    || fail "The latest release is missing $archive."
+
+mkdir "$release_dir/extracted"
+python3 - "$manifest" "$tarball" "$archive" "$release_dir/extracted" <<'PY'
+import hashlib
+import io
+import posixpath
+import re
+import sys
+import tarfile
+from pathlib import Path
+
+manifest_path, tar_path, archive_name, destination = sys.argv[1:]
+entry_pattern = re.compile(r"^([0-9a-f]{64})  ([0-7]{4})  ([fda])  ([A-Za-z0-9._/-]+)$")
+records = {}
+archive_digest = None
+with open(manifest_path, encoding="utf-8") as source:
+    for raw in source:
+        line = raw.rstrip("\n")
+        if not line or line.startswith("#"):
+            continue
+        match = entry_pattern.fullmatch(line)
+        if not match:
+            raise SystemExit(f"Invalid release manifest entry: {line}")
+        digest, mode, kind, name = match.groups()
+        if name in records or (kind == "a" and archive_digest is not None):
+            raise SystemExit(f"Duplicate release manifest entry: {name}")
+        if (name.startswith("/") or "\\" in name or "//" in name
+                or any(part in ("", ".", "..") for part in name.rstrip("/").split("/"))):
+            raise SystemExit(f"Unsafe release path: {name}")
+        if kind == "a":
+            if name != archive_name:
+                raise SystemExit(f"Unexpected release archive: {name}")
+            archive_digest = digest
+        else:
+            records[name] = (digest, mode, kind)
+if archive_digest is None or not records:
+    raise SystemExit("Release manifest is incomplete.")
+
+empty_digest = hashlib.sha256(b"").hexdigest()
+observed = {}
+with tarfile.open(tar_path, "r:gz") as archive:
+    for member in archive:
+        name = member.name.rstrip("/") if member.isdir() else member.name
+        if member.isdir():
+            kind, digest = "d", empty_digest
+        elif member.isfile():
+            kind = "f"
+            stream = archive.extractfile(member)
+            if stream is None:
+                raise SystemExit(f"Could not read release file: {name}")
+            digest = hashlib.sha256(stream.read()).hexdigest()
+        else:
+            raise SystemExit(f"Release contains a link or special file: {name}")
+        mode = f"{member.mode & 0o7777:04o}"
+        if name in observed:
+            raise SystemExit(f"Duplicate release archive path: {name}")
+        if records.get(name) != (digest, mode, kind):
+            raise SystemExit(f"Release file does not match signed manifest: {name}")
+        observed[name] = (digest, mode, kind)
+    if observed.keys() != records.keys():
+        missing = sorted(records.keys() - observed.keys())
+        extra = sorted(observed.keys() - records.keys())
+        raise SystemExit(f"Release archive entries differ from manifest (missing={missing}, extra={extra}).")
+
+canonical = hashlib.sha256()
+for name, (digest, mode, kind) in sorted(observed.items()):
+    canonical.update(name.encode("utf-8") + b"\0" + kind.encode("ascii") + b"\0"
+                     + mode.encode("ascii") + b"\0" + digest.encode("ascii") + b"\n")
+if canonical.hexdigest() != archive_digest:
+    raise SystemExit("Release archive digest does not match the signed manifest.")
+
+root = Path(destination)
+with tarfile.open(tar_path, "r:gz") as archive:
+    for member in archive:
+        name = member.name.rstrip("/") if member.isdir() else member.name
+        target = root.joinpath(*name.split("/"))
+        if member.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+            target.chmod(member.mode & 0o777)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(member) as source, target.open("xb") as output:
+                output.write(source.read())
+            target.chmod(member.mode & 0o777)
+PY
+
+tui="$release_dir/extracted/scripts/installer/sealforge-tui.sh"
+[[ -f "$tui" && ! -L "$tui" ]] \
+    || fail "Latest release does not contain the SealForge TUI. Publish a new release with the TUI before using this installer."
+
+printf 'Verified SealForge %s release. Opening the TUI...\n' "$version"
+if [[ -r /dev/tty ]]; then
+    bash "$tui" "$@" </dev/tty
 else
-    printf 'Fetching SealForge source into %s ...\n' "$SOURCE_DIR"
-    mkdir -p "$(dirname "$SOURCE_DIR")"
-    git clone --depth 1 --branch "$BRANCH" -- "$REPOSITORY" "$SOURCE_DIR" \
-        || fail 'Could not clone the public SealForge repository.'
+    fail "An interactive terminal is required (use SSH -t)."
 fi
-
-[[ -f "$SOURCE_DIR/docker-compose.yml" && -f "$SOURCE_DIR/scripts/installer/sealforge-tui.sh" ]] \
-    || fail 'Source checkout lacks the Docker Compose files or the TUI.'
-
-printf 'Opening SealForge TUI ...\n'
-# The shell running this script received its stdin from curl. Reattach stdin
-# to the controlling terminal before opening the interactive TUI.
-exec bash "$SOURCE_DIR/scripts/installer/sealforge-tui.sh" "$@" </dev/tty

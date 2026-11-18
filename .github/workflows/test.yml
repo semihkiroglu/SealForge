@@ -187,34 +187,19 @@ jobs:
       - name: bash -n syntax check
         run: |
           set -euo pipefail
-          bash -n install.sh
           bash -n bootstrap.sh
-          bash -n uninstall.sh
           bash -n deploy/scripts/resolve-opensc-module.sh
           bash -n tests/ci/smoke-test-usb-token.sh
-          bash -n tests/ci/verify-installer-contracts.sh
           bash -n tests/ci/verify-usb-contracts.sh
           bash -n tests/ci/build-release.sh
-          bash -n tests/ci/verify-release-download.sh
           bash -n tests/ci/verify-production-image-preflight.sh
-          echo "Installer, uninstaller, resolver, smoke, release builder, and harness syntax: PASS"
-
-      - name: Installer local dry-run with exact commit pin
-        run: |
-          set -euo pipefail
-          commit_sha="$(git rev-parse HEAD)"
-          bash "$GITHUB_WORKSPACE/install.sh" \
-            --dry-run --yes --no-usb --local "$GITHUB_WORKSPACE" \
-            --expected-commit "$commit_sha"
+          echo "Bootstrap, resolver, smoke, release builder, and harness syntax: PASS"
 
       - name: TUI installer contracts and dry runs
         run: bash tests/ci/verify-tui-contracts.sh
 
       - name: One-command TUI bootstrap contract
         run: bash tests/ci/verify-bootstrap-contracts.sh
-
-      - name: Hermetic production-function harness
-        run: bash tests/ci/verify-installer-contracts.sh
 
       - name: Production image preflight regression matrix
         run: bash tests/ci/verify-production-image-preflight.sh
@@ -239,6 +224,8 @@ jobs:
           bash tests/ci/build-release.sh --version "$VERSION" --check --output-dir "$RUNNER_TEMP/sealforge-release"
           test -s "$RUNNER_TEMP/sealforge-release/sealforge-${VERSION}.tar.gz"
           test -s "$RUNNER_TEMP/sealforge-release/install-manifest.sha256"
+          test -s "$RUNNER_TEMP/sealforge-release/bootstrap.sh"
+          test -s "$RUNNER_TEMP/sealforge-release/bootstrap.sh.sha256"
           echo "Release artifact hash/manifest check: PASS"
 
       - name: Release bundle Compose config and Docker build
@@ -252,29 +239,3 @@ jobs:
           docker compose --project-directory "$staging" config --quiet
           docker compose --project-directory "$staging" build --pull=false
           echo "Release bundle Compose config and Docker build: PASS"
-
-      - name: README release download flow
-        if: github.ref_type != 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          destination="$RUNNER_TEMP/readme-release-download"
-          rm -rf "$destination"
-          mkdir -p "$destination"
-          VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
-          release_tag="$VERSION"
-          if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" \
-              --json assets --jq '[.assets[] | select(.name == "install.sh")] | length' \
-              | grep -q '^1$'; then
-            gh release download "$release_tag" \
-              --repo "$GITHUB_REPOSITORY" \
-              --pattern install.sh \
-              --dir "$destination"
-          else
-            # Bootstrap the release download path before the release is published.
-            gh api "repos/$GITHUB_REPOSITORY/contents/install.sh?ref=$GITHUB_SHA" \
-              --jq .content | base64 --decode > "$destination/install.sh"
-          fi
-          test -s "$destination/install.sh"
-          printf 'README release download flow: PASS\n'

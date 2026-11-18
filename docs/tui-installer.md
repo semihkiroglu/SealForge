@@ -1,16 +1,13 @@
 # Terminal TUI installer and manager
 
-`sealforge-tui.sh` is an operator-facing terminal UI for a single-host Docker
-Compose deployment. It installs, reconfigures, inspects and uninstalls a
-SealForge stack over SSH or a local terminal.
+`sealforge-tui.sh` is the single operator interface for installing,
+reconfiguring, inspecting, updating and uninstalling a single-host Docker
+Compose deployment. The release bootstrap verifies the latest published
+bundle, then launches this TUI.
 
-> **Trust boundary:** the TUI does not replace the signed-release
-> [`install.sh`](../install.sh) flow. It runs the source tree or release bundle
-> it is started from and does not verify a signed manifest. For a
-> trust-anchored production install, use the verification gate in the
-> [installation alternatives](installation.md#option-2--verified-signed-release). Docker Hub
-> mode pins the image digests, but the Compose files and this script still come
-> from the checkout or bundle you execute.
+> **Trust boundary:** use the release bootstrap for normal installation. It
+> verifies the signed manifest and all files before starting the TUI. Running
+> the TUI directly from a source checkout trusts that checkout.
 
 ## Requirements
 
@@ -27,16 +24,19 @@ the TUI helper from the distribution repositories when they are missing. If
 the distribution package is older than Compose 2.24.4, install Docker Engine
 from the official Docker repository and run the TUI again.
 
-## One-command installation
+## Start from the latest release
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
+python3 -c 'import json,urllib.request; r=json.load(urllib.request.urlopen("https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100")); x=next(v for v in r if not v.get("draft") and v.get("published_at")); print(next(a["browser_download_url"] for a in x["assets"] if a["name"]=="bootstrap.sh"))' \
+  | while IFS= read -r url; do curl -fsSL "$url"; done \
+  | sudo bash
 ```
 
-The public bootstrap keeps the source checkout at `/opt/sealforge-tui-source`
-and restores the interactive terminal before launching the TUI. The bootstrap
-follows the mutable `main` branch and is **not** a signed-release verification.
-See [installation alternatives](installation.md) for the verified path.
+The command selects the latest published GitHub Release, including
+prereleases. The bootstrap verifies that release's signed bundle, extracts it
+to a temporary directory, and launches its TUI; it does not clone `main`.
+Optional independent bootstrap-hash verification is documented in
+[installation](installation.md).
 
 ## Running from an existing checkout
 
@@ -143,7 +143,7 @@ The overlay order is the same as the manual deployment guide:
 | Path | Purpose |
 | --- | --- |
 | `/opt/sealforge` | Default deployment directory. |
-| `/opt/sealforge-tui` | Default when `/etc/sealforge/install-state` exists. Whenever that verified state exists, Compose project `sealforge` is replaced with `sealforge-tui` to avoid touching the verified deployment's containers and volumes, even with a custom `--dir`. An explicit `--dir /opt/sealforge` is refused in that case. |
+| `/opt/sealforge` | Default deployment directory. |
 | `<deployment>/.env` | Managed environment file, mode `600`, root-owned. |
 | `<deployment>/.sealforge-tui-state` | Project name, image source, USB and hotplug state, mode `600`. No secrets. |
 | `/etc/sealforge/env-backups/` | Uninstall-time `.env` backups, mode `700` directory, mode `600` files. |
@@ -193,18 +193,15 @@ A failed health check keeps the deployment in place for troubleshooting; use
 
 The shared host hotplug helper (`deploy/scripts/sealforge-hotplug-install.sh`)
 is wired to the default Compose project name `sealforge`. The TUI installs the
-udev/systemd chain only when all of these hold:
+udev/systemd chain only when:
 
 - the USB overlay is enabled;
 - the project name is `sealforge`;
-- no `/etc/sealforge/install-state` from a verified `install.sh` deployment
-  exists.
+- host `systemd` and `udev` are available.
 
-In every other case the USB Compose overlay still starts the pcscd sidecar and
-signing works, but replugging the token requires restarting the
-`sealforge-pcscd` container manually. The TUI never overwrites or removes a
-hotplug chain owned by the verified deployment. Disabling the USB overlay in a
-TUI deployment offers to remove the chain the TUI installed.
+For another project name or a host without `systemd`/`udev`, the USB Compose
+overlay still starts the pcscd sidecar and signing works, but replugging the
+token requires restarting `sealforge-pcscd` manually.
 
 ## Uninstall
 
@@ -220,9 +217,9 @@ project label remains before removing volumes, optionally removes the
 udev/systemd USB hotplug chain, and optionally deletes the deployment
 directory after typing `DELETE`.
 
-Uninstall does not remove Docker images. If `/etc/sealforge/install-state`
-exists, that verified deployment belongs to `install.sh`/`uninstall.sh`; the
-TUI only manages its own Compose project and never edits the verified state.
+Uninstall does not remove Docker images. The TUI manages the selected Compose
+project and its own deployment directory; it does not remove unrelated
+containers or volumes.
 
 ## Troubleshooting
 

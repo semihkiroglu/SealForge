@@ -6,8 +6,8 @@ IFS=$'\n\t'
 #
 # This is the operator-facing TUI for a single-host Docker Compose deployment.
 # It manages the deployment .env, the Compose overlay selection, image source,
-# status, logs and teardown. The signed-release install.sh/uninstall.sh path
-# remains the trust-anchored release flow; this tool does not replace it.
+# status, logs and teardown. bootstrap.sh downloads and verifies the latest
+# signed release before launching this manager.
 #
 # Usage:
 #   sudo bash scripts/installer/sealforge-tui.sh
@@ -368,13 +368,6 @@ $volumes
 
 Continuing reuses that existing data. Choose No to change the project name
 under Advanced settings, or to remove the old deployment first." || return 1
-}
-
-guard_verified_project() {
-    local verified_state="${1:-/etc/sealforge/install-state}"
-    [[ -f "$verified_state" && "$PROJECT_NAME" == "sealforge" ]] || return 0
-    PROJECT_NAME="sealforge-tui"
-    info "Verified install.sh deployment detected; using Compose project 'sealforge-tui'."
 }
 
 preflight() {
@@ -1126,9 +1119,7 @@ install_hotplug() {
     local script="$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh"
     if [[ "$USB" != "true" ]]; then
         if [[ "$HOTPLUG_INSTALLED" == "true" && -f "$script" ]]; then
-            if [[ -f /etc/sealforge/install-state ]]; then
-                warn "A verified install.sh deployment exists; leaving the shared USB hotplug chain in place."
-            elif tui_yesno "USB hotplug" "The USB overlay is disabled but the hotplug chain installed by this TUI is still present. Remove it?"; then
+            if tui_yesno "USB hotplug" "The USB overlay is disabled but the hotplug chain installed by this TUI is still present. Remove it?"; then
                 run bash "$script" uninstall || warn "Hotplug removal failed."
                 HOTPLUG_INSTALLED=false
             fi
@@ -1137,10 +1128,6 @@ install_hotplug() {
     fi
     if [[ "$PROJECT_NAME" != "sealforge" ]]; then
         warn "USB hotplug rescan only supports the default Compose project 'sealforge'; the stack runs without it. Restart the pcscd sidecar manually after replugging the token."
-        return 0
-    fi
-    if [[ -f /etc/sealforge/install-state ]]; then
-        warn "A verified install.sh deployment exists; not installing the shared USB hotplug chain from the TUI."
         return 0
     fi
     if ! command -v systemctl >/dev/null 2>&1; then
@@ -1336,10 +1323,6 @@ cmd_uninstall() {
     if [[ "$DRY_RUN" != "true" ]]; then
         docker info >/dev/null 2>&1 || die "Docker Engine is not running; refusing to report a partial uninstall."
     fi
-    if [[ -f /etc/sealforge/install-state ]]; then
-        warn "A verified install.sh deployment state exists. This TUI only removes its own Compose project '$PROJECT_NAME'; use uninstall.sh for the verified deployment."
-    fi
-
     tui_yesno "Uninstall" "Stop and remove the SealForge containers for project '$PROJECT_NAME'?" || return 0
 
     local data_choice
@@ -1379,9 +1362,7 @@ Inspect: docker ps -a --filter label=com.docker.compose.project=$PROJECT_NAME"
     fi
 
     if [[ "$HOTPLUG_INSTALLED" == "true" && -f "$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh" ]]; then
-        if [[ -f /etc/sealforge/install-state ]]; then
-            warn "Leaving the shared USB hotplug chain; a verified install.sh deployment owns /etc/sealforge."
-        elif tui_yesno "USB hotplug" "Remove the udev/systemd hotplug chain installed for this deployment?"; then
+        if tui_yesno "USB hotplug" "Remove the udev/systemd hotplug chain installed for this deployment?"; then
             run bash "$DEPLOY_DIR/deploy/scripts/sealforge-hotplug-install.sh" uninstall || warn "Hotplug removal failed."
             HOTPLUG_INSTALLED=false
         fi
@@ -1497,7 +1478,7 @@ self_test() {
     for fn in tui_msg tui_yesno tui_input tui_password tui_menu tui_text \
         preflight init_values settings_menu write_env_file deploy_stack \
         prompt_hub_inputs assert_separate_dirs check_project_collision \
-        guard_verified_project assert_deploy_trust sync_deploy_files cmd_uninstall; do
+        assert_deploy_trust sync_deploy_files cmd_uninstall; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 
@@ -1515,20 +1496,6 @@ self_test() {
         err "version_ge accepted an older patch version"
         failures=$((failures + 1))
     fi
-
-    local probe saved_project
-    probe="$(mktemp)"
-    saved_project="$PROJECT_NAME"
-    PROJECT_NAME="sealforge"
-    guard_verified_project "$probe" >/dev/null
-    [[ "$PROJECT_NAME" == "sealforge-tui" ]] \
-        || { err "Verified deployment guard did not rename project 'sealforge'"; failures=$((failures + 1)); }
-    PROJECT_NAME="custom-project"
-    guard_verified_project "$probe" >/dev/null
-    [[ "$PROJECT_NAME" == "custom-project" ]] \
-        || { err "Verified deployment guard overrode an explicit project name"; failures=$((failures + 1)); }
-    rm -f "$probe"
-    PROJECT_NAME="$saved_project"
 
     if ((failures > 0)); then
         err "Self-test failed with $failures problem(s)."
@@ -1556,15 +1523,6 @@ while (($#)); do
 done
 
 [[ "$DEPLOY_DIR" == /* && "$DEPLOY_DIR" != "/" ]] || die "Deployment directory must be an absolute non-root path."
-if [[ "$DEPLOY_DIR" == "$DEFAULT_DEPLOY_DIR" && -f "/etc/sealforge/install-state" ]]; then
-    if [[ "$DIR_EXPLICIT" == "true" ]]; then
-        die "A verified install.sh deployment exists at $DEFAULT_DEPLOY_DIR. Choose another --dir (for example /opt/sealforge-tui), or use uninstall.sh for that deployment."
-    fi
-    DEPLOY_DIR="/opt/sealforge-tui"
-    if [[ "$PROJECT_NAME" == "sealforge" ]]; then
-        PROJECT_NAME="sealforge-tui"
-    fi
-fi
 ENV_FILE="$DEPLOY_DIR/$ENV_FILE_NAME"
 STATE_FILE="$DEPLOY_DIR/$STATE_FILE_NAME"
 
@@ -1585,10 +1543,6 @@ detect_tui
 if [[ -f "$STATE_FILE" ]]; then
     load_state
 fi
-
-# A verified install.sh deployment owns project "sealforge" on this host. Never
-# reuse that project, even when a custom --dir or an old state file says so.
-guard_verified_project
 
 if [[ "$DRY_RUN" != "true" ]]; then
     mkdir -p "$DEPLOY_DIR" 2>/dev/null || true

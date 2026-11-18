@@ -2,15 +2,13 @@
 
 SealForge release verification has two layers:
 
-1. The release manifest is verified with the minisign public key embedded in
-   `install.sh` before the installer downloads the release tarball.
-2. The standalone bootstrap scripts are verified by the operator against an
-   out-of-band trust record before either script is executed.
+1. The release manifest and every file in the source bundle are verified with
+   the minisign public key embedded in `bootstrap.sh`.
+2. Operators can verify the standalone `bootstrap.sh` against its SHA-256 in
+   the independent release record before running it.
 
-The embedded key protects the bundle after the bootstrap has started. It cannot
-prove that the bootstrap script itself was not replaced together with a
-modified embedded key; the out-of-band record closes that bootstrap provenance
-gap.
+The embedded key protects the bundle after bootstrap starts. Only an
+independent hash check protects the bootstrap itself before execution.
 
 ## Required out-of-band trust record
 
@@ -19,8 +17,7 @@ a channel separate from the GitHub repository and GitHub Release assets (for
 example, the organization's protected release register or password-manager
 record):
 
-- SHA-256 of `install.sh`.
-- SHA-256 of `uninstall.sh`.
+- SHA-256 of `bootstrap.sh`.
 - Minisign public-key fingerprint and the complete public key.
 - Release tag and the commit SHA it points at exactly (in a signed build the
   tag must point exactly at HEAD).
@@ -31,26 +28,24 @@ copy of the previous record for rollback and incident investigation.
 
 ## Bootstrap verification
 
-Download the installer first; compare its local bytes with the values in the
-protected release register, and run it only after the comparison passes.
-Running the script straight from a pipe (`curl ... | bash`) skips this check.
-For scripts downloaded from the authenticated release flow, the comparison is:
+Download the bootstrap from the selected GitHub Release, compare its local
+bytes with the value in the independent release record, and run it only after
+the comparison passes. Running it straight from a pipe skips this optional
+check:
 
 ```bash
-EXPECTED_INSTALL_SHA256='<value from the protected release register>'
-EXPECTED_UNINSTALL_SHA256='<value from the protected release register>'
-
-test "$(sha256sum install.sh | awk '{print $1}')" = "$EXPECTED_INSTALL_SHA256"
-test "$(sha256sum uninstall.sh | awk '{print $1}')" = "$EXPECTED_UNINSTALL_SHA256"
-chmod 0755 install.sh uninstall.sh
+EXPECTED_BOOTSTRAP_SHA256='<value from the independent release record>'
+test "$(sha256sum bootstrap.sh | awk '{print $1}')" = "$EXPECTED_BOOTSTRAP_SHA256"
+chmod 0755 bootstrap.sh
+sudo bash ./bootstrap.sh
 ```
 
 Do not replace the values with hashes copied from the same untrusted download
 session. If either comparison fails, do not execute the script; preserve the
 files and report the mismatch to the release operator.
 
-The installer then independently verifies `install-manifest.sha256` with the
-embedded minisign key and checks the canonical release content digest. In
+The bootstrap verifies `install-manifest.sha256` with the embedded minisign key
+and checks every bundled path, type, mode and content digest. In
 canonical manifest v2, the archive digest is computed from the sorted
 `path\0type\0mode\0sha256\n` sequence of the file (`f`) and directory (`d`)
 records in the archive. The `a` line of the manifest holds this digest; the
@@ -67,10 +62,10 @@ weakened.
 2. Record the new public-key fingerprint and the complete public key in the
    out-of-band release register. Mark the old fingerprint as retiring; never
    replace it silently.
-3. Update the embedded public key in `install.sh`; build the release from an
+3. Update the embedded public key in `bootstrap.sh`; build the release from an
    annotated tag that points exactly at HEAD and is GPG-signed with the pinned
    operator fingerprint, and verify the signed manifest with the new key.
-4. Publish the new bootstrap checksums and the tag/commit binding through the
+4. Publish the new bootstrap checksum and the tag/commit binding through the
    separate channel before the release assets are announced.
 5. During the transition window, accept only the explicitly listed old release
    records needed for rollback. Do not accept an unlisted key or a key whose
@@ -203,7 +198,7 @@ bash tests/ci/build-release.sh \
 The private key itself (the material) is never copied into the repository, CI
 variables, shell history, or release assets; on the command line only the file
 path appears. In signed mode the command also compares the generated minisign
-public key with the public key pinned inside `install.sh` and fails on a
+public key with the public key pinned inside `bootstrap.sh` and fails on a
 mismatch.
 
 Take the tag in the `--version <current-release-tag>` template from the
@@ -231,8 +226,8 @@ guessed.
 Review the output asset list and checksums; then publish the five assets from
 the controlled release machine:
 
-- `install.sh`
-- `uninstall.sh`
+- `bootstrap.sh`
+- `bootstrap.sh.sha256`
 - `install-manifest.sha256`
 - `install-manifest.sha256.minisig`
 - `sealforge-<current-release-tag>.tar.gz`
@@ -244,7 +239,7 @@ record for rollback. Never copy private key material into the repository, CI
 variables, command-line arguments (other than the file path), shell history, or
 release assets.
 
-The installer accepts only the canonical manifest v2 format (`digest  mode  type  path`
+The bootstrap accepts only the canonical manifest v2 format (`digest  mode  type  path`
 lines; separated by two spaces). The digest binds path + entry type + normalized
 mode + content SHA-256; after extraction, explicit mode normalization and a
 signed path/mode allowlist check are performed. This prevents a tarball
