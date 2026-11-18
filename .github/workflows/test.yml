@@ -206,6 +206,9 @@ jobs:
             --dry-run --yes --no-usb --local "$GITHUB_WORKSPACE" \
             --expected-commit "$commit_sha"
 
+      - name: TUI installer contracts and dry runs
+        run: bash tests/ci/verify-tui-contracts.sh
+
       - name: Hermetic production-function harness
         run: bash tests/ci/verify-installer-contracts.sh
 

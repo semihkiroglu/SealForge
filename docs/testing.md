@@ -106,7 +106,9 @@ After local verification, the operator builds/pushes images on a separately
 controlled machine, records exact image index digests and platforms in the
 protected release register, and runs
 `deploy/scripts/verify-production-images.sh` before production Compose.
-The current register supports linux/arm64 only. GitHub Actions billing/quota
+The preflight accepts linux/amd64 (primary) and linux/arm64 (alternative) hosts
+and rejects manifests that do not publish the host platform. The current
+register records linux/arm64 manifests only. GitHub Actions billing/quota
 state is not local verification evidence; remote run failures must be reported
 honestly while service remains unavailable.
 

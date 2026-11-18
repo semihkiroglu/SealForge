@@ -534,8 +534,7 @@ public class DockerComposeProdTests
         var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
         Assert.True(web.ContainsKey("image"), "Web service must have image override");
         var image = web["image"]!.ToString()!;
-        Assert.Contains("sealforge", image);
-        Assert.Contains("web-", image);
+        Assert.Contains("sealforge/web:", image);
     }
 
     [Fact]
@@ -544,8 +543,7 @@ public class DockerComposeProdTests
         var worker = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-worker-jsign");
         Assert.True(worker.ContainsKey("image"), "Worker service must have image override");
         var image = worker["image"]!.ToString()!;
-        Assert.Contains("sealforge", image);
-        Assert.Contains("worker-jsign-", image);
+        Assert.Contains("sealforge/worker-jsign:", image);
     }
 
     [Fact]
@@ -553,7 +551,7 @@ public class DockerComposeProdTests
     {
         var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
         var image = web["image"]!.ToString()!;
-        Assert.Contains("semihkiroglu", image);
+        Assert.StartsWith("docker.io/sealforge/", image);
     }
 
     [Fact]
@@ -585,12 +583,14 @@ public class DockerComposeProdTests
     }
 
     [Fact]
-    public void ProdCompose_RequiresArm64Preflight()
+    public void ProdCompose_PreflightCoversSupportedPlatforms()
     {
         var preflight = Path.Combine(RepoRoot, "deploy", "scripts", "verify-production-images.sh");
         Assert.True(File.Exists(preflight), "production image preflight must exist");
         var content = File.ReadAllText(preflight);
+        Assert.Contains("linux/amd64", content, StringComparison.Ordinal);
         Assert.Contains("linux/arm64", content, StringComparison.Ordinal);
+        Assert.Contains("does not publish the host platform", content, StringComparison.Ordinal);
         Assert.Contains("docker buildx imagetools inspect", content, StringComparison.Ordinal);
         Assert.Contains("docker login docker.io", content, StringComparison.Ordinal);
     }
@@ -609,16 +609,16 @@ public class DockerComposeProdTests
         Assert.StartsWith("docker.io/", worker["image"]!.ToString());
         Assert.StartsWith("docker.io/", nginx["image"]!.ToString());
 
-        Assert.Contains("semihkiroglu/sealforge:web-", web["image"]!.ToString());
-        Assert.Contains("semihkiroglu/sealforge:worker-jsign-", worker["image"]!.ToString());
-        Assert.Contains("semihkiroglu/sealforge:nginx-", nginx["image"]!.ToString());
+        Assert.Contains("sealforge/web:", web["image"]!.ToString());
+        Assert.Contains("sealforge/worker-jsign:", worker["image"]!.ToString());
+        Assert.Contains("sealforge/nginx:", nginx["image"]!.ToString());
     }
 
     [Fact]
     public void ProdCompose_HasDefaultNamespace()
     {
         var web = GetProdService(ParseProdCompose(ProdComposePath), "sealforge-web");
-        Assert.Contains("semihkiroglu", web["image"]!.ToString()!);
+        Assert.Contains("docker.io/sealforge/", web["image"]!.ToString()!);
     }
 
     [Fact]
@@ -2505,7 +2505,7 @@ public class NginxComposeIntegrationTests
         var content = ReadProdCompose();
         var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("docker.io/semihkiroglu/sealforge:nginx-", proxyText);
+        Assert.Contains("docker.io/sealforge/nginx:", proxyText);
     }
 
     [Fact]
