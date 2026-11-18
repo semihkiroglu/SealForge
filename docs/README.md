@@ -1,26 +1,54 @@
 # SealForge documentation
 
-**Sign code, keep your keys.** SealForge is an auditable PKCS#11 code signing
+**Sign code, keep your keys.** SealForge is an auditable PKCS#11 code-signing
 infrastructure that operates with explicit certificate-use permissions.
 
-## Contents
+End-user installation, product information, and downloads live on
+[getsealforge.com](https://getsealforge.com). This directory holds the technical
+and developer references.
 
-- Brand identity — SealForge meaning and source/runtime boundaries
-- [Architecture](architecture.md) — Components and data flow
-- [Signing Permissions design](signing-permissions-design.md) — Token inventory, certificate permissions, and fail-closed signing
-- [Upgrading incompatible installations](signing-permissions-upgrade.md) — Backup, migration prerequisites, and explicit reset procedure
-- [Security model](security-model.md) — Authorization boundaries, ownership, MFA, PIN, and hardening
-- [Docker Compose deployment](deployment-docker-compose.md) — Infrastructure and bootstrap setup; runtime settings live in UI + PostgreSQL
-- [Terminal TUI installer](tui-installer.md) — Step-by-step install, reconfigure and uninstall over SSH
-- [API reference](api.md) — Explicit assignmentId, job states, and owner-only download
-- [Operations](operations.md) — Health checks and troubleshooting
-- [PIN protection and lifecycle](pin-file-guide.md) — Browser-side encryption, encrypted storage, and short-lived RAM lease
-- [CA trust store](trust-store-guide.md) — Providing and importing CA certificates
-- [Release signing and bootstrap trust](release-signing.md) — Independent hash register, signed bundle, and pinned image identity
-- [Docker Hub repository descriptions](docker-hub/README.md) — Public image descriptions, version policy, and links
-- [Tests](testing.md) — Unit, PostgreSQL integration, security, regression, and SoftHSM coverage
-- [Physical token E2E](physical-token-smoke-test.md) — Real API/Worker flow; not counted as passing without physical hardware
-- [Local development](development.md) — Build, debug, and SoftHSM fixtures
+## Deployment and operation
+
+- [Docker Compose deployment](deployment-docker-compose.md) — Manual production
+  deployment, TLS, PostgreSQL, secrets, image pinning, USB token and PKCS#11
+  configuration
+- [Terminal TUI installer](tui-installer.md) — Install, reconfigure, update,
+  inspect and uninstall over SSH
+- [Release signing and bootstrap trust](release-signing.md) — Signed bundle,
+  minisign trust anchor, offline image publication, and the protected release
+  register
+- [Operations](operations.md) — Health checks, backup/restore, admin recovery,
+  uninstall, and troubleshooting
+- [Physical token end-to-end test](physical-token-smoke-test.md) — Real
+  API/Worker flow; not counted as passing without physical hardware
+
+## Technical reference
+
+- [Architecture](architecture.md) — Components, persistence model, and workflow
+- [Security model](security-model.md) — Authorization boundaries, ownership,
+  MFA, PIN, hardening, and trust boundaries
+- [API reference](api.md) — Explicit `assignmentId`, job states, owner-only
+  download
+- [Signing Permissions design](signing-permissions-design.md) — Token inventory,
+  certificate permissions, and fail-closed signing
+- [PIN protection and lifecycle](pin-file-guide.md) — Browser-side encryption,
+  encrypted storage, and short-lived RAM lease
+- [CA trust store](trust-store-guide.md) — Providing and importing CA
+  certificates
+- [Docker Hub repository descriptions](docker-hub/README.md) — Public image
+  descriptions, version policy, and links
+
+## Development
+
+- [Local development](development.md) — Build, debug, SoftHSM fixtures, and
+  development troubleshooting
+- [Tests](testing.md) — Unit, PostgreSQL integration, security, regression, and
+  SoftHSM coverage
+- [Tokens UI contract](tokens-page-design.md) — Token inventory and enrollment
+  behavior
+- [Modal layout](modal-layout.md) — Shared dialog regions and styling contract
+- [Upgrading incompatible installations](signing-permissions-upgrade.md) —
+  Backup, migration prerequisites, and explicit reset procedure
 
 ## Quick links
 

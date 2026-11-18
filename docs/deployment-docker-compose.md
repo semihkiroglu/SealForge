@@ -2,10 +2,15 @@
 
 ## Overview
 
-SealForge ships with a reference Docker Compose configuration for single-host
-deployment. Hardware-token signing is the primary production path. For a
-physical USB token the USB override is required; without it, the base stack is
-intended for development and CI with a software token.
+This is the manual deployment guide: it assumes you operate Docker Compose,
+PostgreSQL, TLS, and the PKCS#11 device yourself. The default installation path
+is the one-click signed-release installer in the
+[main README](../README.md#quick-start--one-click-installation); use this guide
+when you need full control over those infrastructure inputs.
+
+Hardware-token signing is the primary production path. For a physical USB token
+the USB override is required; without it, the base stack is intended for
+development and CI with a software token.
 
 | File | Usage |
 |------|-------|
@@ -34,10 +39,12 @@ overlay selection, see the [terminal TUI installer](tui-installer.md).
 ### Public release path
 
 The release publishes versioned web, worker and proxy images in the public
-`sealforge` Docker Hub namespace with a signed release manifest. The flow is:
-verify the install script against the release register, verify the manifest and
-pinned image digests, pull the exact digests, start the stack, complete
-first-run setup, then enroll the token and grant a Signing Permission.
+`sealforge` Docker Hub namespace. For this manual path: read the release tag and
+the three image index digests from the protected release register, run the
+preflight, pull the exact digests, start the stack, complete first-run setup,
+then enroll the token and grant a Signing Permission. Trust anchors, offline
+publication, and digest recording are described in
+[release signing](release-signing.md).
 
 ## Services
 
@@ -58,7 +65,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The installer builds locally from the verified signed source bundle on x86_64 and arm64; locally built images are not signed-release artifacts. The target production platforms are **linux/amd64 (primary)** and **linux/arm64 (alternative)**. The current protected register records arm64 manifests only, so an amd64 production deployment fails closed until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
+1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). Release images are published for **linux/amd64 (primary)** and **linux/arm64 (alternative)**; deploy the platform that the protected release register records for the selected tag. A locally built image is not a signed-release artifact. Physical USB-token hotplug requires a Linux host with systemd and udev.
 2. **Physical USB security token** — required for production signing.
 3. **PKCS#11 middleware** (operator-provided `.so` file) — not packaged.
 4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
@@ -166,9 +173,7 @@ Checklist before every production deploy:
    ```
    The preflight verifies registry access, exact tag-to-register digest
    binding, and that the manifest publishes the host platform
-   (`linux/amd64` or `linux/arm64`); any other platform is rejected. The
-   current register contains arm64 manifests only, so amd64 hosts fail closed
-   until an amd64 manifest is registered. Never
+   (`linux/amd64` or `linux/arm64`); any other platform is rejected. Never
    replace a digest with a tag-only reference in the production Compose file.
 2. **No secret files to generate** — `INTERNAL_API_SECRET` and the
    SecretProtector key are provisioned automatically by `sealforge-secret-init`
@@ -327,10 +332,8 @@ docker.io/sealforge/nginx:<version>@sha256:<nginx-index-digest>
 
 `SEALFORGE_IMAGE_VERSION` is mandatory in production mode; all three digest
 variables remain mandatory. A tag without its release-register digest is
-rejected by Compose interpolation. The target platforms are `linux/amd64`
-(primary) and `linux/arm64` (alternative). The current register contains
-arm64 manifests only; amd64 production deployments fail closed until an
-amd64 manifest is published and the register is independently updated.
+rejected by Compose interpolation. The preflight fails closed when the host
+platform is absent from the selected manifest.
 
 Prerelease versions (`vMAJOR.MINOR.PATCH-<prerelease>`) never receive the
 `latest` tag. A stable release may publish `latest`, but the production
@@ -480,21 +483,10 @@ The signing worker must never receive `/dev/bus/usb` directly.
 
 Keep the USB override last so its explicit profile reset activates pcscd, while
 the production override supplies the pre-built worker image to the worker, CA
-init, and pcscd services:
-
-```bash
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.prod.yml \
-  -f docker-compose.usb.yml \
-  up -d
-
-tests/ci/smoke-test-usb-token.sh --prod
-```
-
-`tests/ci/verify-compose-usb.py` can be run without a token to validate the
-merged security contract and confirm that production services contain no local
-`build` definitions.
+init, and pcscd services (compose command above). Verify the running stack with
+`tests/ci/smoke-test-usb-token.sh --prod`. `tests/ci/verify-compose-usb.py` runs
+without a token and validates the merged security contract, including that
+production services contain no local `build` definitions.
 
 ### Hot-plug behavior
 

@@ -261,7 +261,7 @@ printf 'services:\n  worker:\n    image: alpine\n' > "$linked_repo/docker-compos
 printf 'TEST=1\n' > "$linked_repo/.env.example"
 git -C "$linked_repo" add docker-compose.yml .env.example
 git -C "$linked_repo" commit -q -m 'harness fixture'
-git -C "$linked_repo" remote add origin https://github.com/semihkiroglu/SealForge.git
+git -C "$linked_repo" remote add origin https://github.com/SealForgeProject/sealforge.git
 git -C "$linked_repo" worktree add -q -b harness-linked "$linked_tree" HEAD
 linked_commit="$(git -C "$linked_tree" rev-parse HEAD)"
 bash "$ROOT/install.sh" --dry-run --yes --no-usb --local "$linked_tree" --expected-commit "$linked_commit" >/dev/null

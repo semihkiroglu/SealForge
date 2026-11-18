@@ -13,13 +13,13 @@ IFS=$'\n\t'
 # Usage:
 #   curl -fsSL -o install.sh <release-asset-url>
 #   bash install.sh
-#   SEALFORGE_VERSION=v1.0.0-beta.6 bash install.sh   # pin a specific release
+#   SEALFORGE_VERSION=<release-tag> bash install.sh    # pin a specific release
 #   bash install.sh --local PATH --expected-commit <full-sha>
 
 readonly PROJECT_NAME="sealforge"
 readonly INSTALL_STATE_DIR="${SEALFORGE_INSTALL_STATE_DIR:-/etc/sealforge}"
 readonly INSTALL_STATE_FILE="${SEALFORGE_INSTALL_STATE_FILE:-${INSTALL_STATE_DIR}/install-state}"
-readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-semihkiroglu/SealForge}"
+readonly RELEASE_REPOSITORY="${SEALFORGE_RELEASE_REPOSITORY:-SealForgeProject/sealforge}"
 readonly RELEASE_ROOT_BASE="${SEALFORGE_RELEASE_ROOT:-/opt/sealforge/releases}"
 readonly EMBEDDED_MINISIGN_PUBLIC_KEY=$(cat <<'EOF'
 untrusted comment: minisign public key 798A648B09F9257A
@@ -43,7 +43,7 @@ SealForge installer — verified-bundle deployment via Docker Compose.
 
 Usage:
   bash install.sh
-  SEALFORGE_VERSION=v1.0.0-beta.6 bash install.sh   # pin a specific release
+  SEALFORGE_VERSION=<release-tag> bash install.sh    # pin a specific release
   bash install.sh --local PATH --expected-commit <full-sha>
 
 Options:

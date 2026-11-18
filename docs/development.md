@@ -384,20 +384,10 @@ equivalents or override paths.
 | `SEALFORGE_TLS_KEY_FILE` | No | `/etc/nginx/certs/key.pem` | TLS private key path (container path) |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Maximum upload size (MiB). Nginx computes `client_max_body_size = this value + 5`. Upper bound: `4096` |
 
-#### Production image release contract
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `SEALFORGE_IMAGE_VERSION` | No (mandatory for the prod override) | current release tag | Signed release version selected by the production override |
-| `SEALFORGE_WEB_IMAGE_DIGEST` | Yes for the production override | — | Web image index digest from the protected release register |
-| `SEALFORGE_WORKER_IMAGE_DIGEST` | Yes for the production override | — | Worker image index digest from the protected release register |
-| `SEALFORGE_NGINX_IMAGE_DIGEST` | Yes for the production override | — | Nginx image index digest from the protected release register |
-
-The production override combines every image as `tag@sha256:<digest>` and
-fails closed when a digest is missing. The current register supports only
-linux/arm64; until an amd64 production manifest is published independently
-and added to the register, use the signed local-build base Compose path for
-local x86_64 development.
+Production image variables, digest pinning, and the release register are
+documented in the
+[Docker Compose deployment guide](deployment-docker-compose.md#production-deployment-checklist);
+they are not part of local development.
 
 #### SoftHSM (local development)
 
@@ -512,16 +502,6 @@ selections come from the UI + PostgreSQL, test helpers set up their own
 token directly. These values are for test fixtures only; they do not touch
 runtime signing configuration via ENV.
 
-### G. CI/CD publishing boundary
-
-Docker Hub credentials are not stored in GitHub Actions and are not
-referenced by any repository workflow. The push trigger of the full test
-workflow is limited to the `main` branch only; any workflow that can run on
-tags must not contain a `secrets.` reference. The release operator
-authenticates on a separately controlled machine, publishes the images
-offline, records image index digests in the protected release register, and
-supplies those digests to the production pre-flight.
-
 ## SoftHSM setup details
 
 SoftHSM emulates a PKCS#11 hardware security module in software. It is used
@@ -564,101 +544,26 @@ For signing: [Jsign JAR](https://github.com/ebourg/jsign/releases) at `/opt/jsig
 bash tests/ci/smoke-test-softhsm.sh
 ```
 
-### Step-by-step manual setup (Linux)
+### Step-by-step setup (Linux)
 
-These steps create a persistent SoftHSM token that survives the current shell.
+Use the fixture script instead of retyping the steps; it performs the same
+sequence idempotently:
 
 ```bash
-# ── 1. Set up directories ──
 export TOKEN_DIR=/tmp/sealforge-softhsm-tokens
-export TOKEN_LABEL="SealForgeTest"
-export TOKEN_PIN="12345678"
-export CERT_ID="A1B2"
-export CERT_SUBJECT="/CN=SealForge Test Signing/O=SealForge Test/OU=Development"
-
-mkdir -p "$TOKEN_DIR"
-
-# ── 2. Create the SoftHSM configuration ──
-# This tells SoftHSM where to store token data on disk
-cat > "$TOKEN_DIR/softhsm2.conf" <<EOF
-directories.tokendir = $TOKEN_DIR
-objectstore.backend = file
-log.level = ERROR
-EOF
-export SOFTHSM2_CONF="$TOKEN_DIR/softhsm2.conf"
-
-# ── 3. Initialize a SoftHSM slot (token) ──
-# --free     use the first available slot
-# --label    friendly name for the token
-# --so-pin   Security Officer PIN (for token management)
-# --pin      User PIN (for signing operations)
-softhsm2-util --init-token --free --label "$TOKEN_LABEL" \
-    --so-pin "$TOKEN_PIN" --pin "$TOKEN_PIN"
-
-# ── 4. Generate an RSA 2048-bit private key ──
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
-    -out "$TOKEN_DIR/test-key.pem"
-
-# ── 5. Create a self-signed X.509 certificate (10 years) ──
-openssl req -new -x509 -key "$TOKEN_DIR/test-key.pem" \
-    -out "$TOKEN_DIR/test-cert.pem" -days 3650 \
-    -subj "$CERT_SUBJECT"
-
-# ── 6. Convert the key to PKCS#8 format ──
-# softhsm2-util --import requires PKCS#8 DER/PEM, not legacy PKCS#1
-openssl pkcs8 -topk8 -nocrypt -in "$TOKEN_DIR/test-key.pem" \
-    -out "$TOKEN_DIR/test-key-pkcs8.pem"
-
-# ── 7. Import the private key into the SoftHSM token ──
-softhsm2-util --import "$TOKEN_DIR/test-key-pkcs8.pem" \
-    --token "$TOKEN_LABEL" --label "sealforge-test-key" \
-    --id "$CERT_ID" --pin "$TOKEN_PIN"
-
-# ── 8. Import the certificate into the SoftHSM token ──
-pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
-    --pin "$TOKEN_PIN" --write-object "$TOKEN_DIR/test-cert.pem" \
-    --type cert --label "sealforge-test-cert" --id "$CERT_ID"
-
-# ── 9. Verify the objects in the token ──
-pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login \
-    --pin "$TOKEN_PIN" --list-objects
-
-# Expected output:
-#   Public Key Object; RSA 2048 bits
-#   label:      sealforge-test-key
-#   ID:         a1b2
-#   Certificate Object; type = X.509 cert
-#   label:      sealforge-test-cert
-#   ID:         a1b2
-
-# ── 10. Get the certificate's SHA-1 fingerprint (reference) ──
-# Used to verify the Admin → Tokens inventory; not written to .env
-# (there is no environment override).
-openssl x509 -in "$TOKEN_DIR/test-cert.pem" -noout -fingerprint -sha1 | \
-    cut -d= -f2 | tr -d ':'
-# Example output: 85AADC6657F7BE59F4462174EF50AAB4A4AE3F54
-
-# ── 11. PIN ──
-# There is no PIN file. The PIN is entered once on Admin → Tokens; the
-# browser encrypts it with WebCrypto, and the worker uses only the encrypted
-# envelope and a short-lived /dev/shm lease.
-
-# ── 12. Clean up key material ──
-# The key and certificate are in the token now — temporary files are not needed
-rm -f "$TOKEN_DIR/test-key.pem" "$TOKEN_DIR/test-key-pkcs8.pem"
+eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh "$TOKEN_DIR")"
 ```
 
-### Persistent token for development
-
-For a token that survives across sessions (unlike the `mktemp`-based smoke
-tests):
+The fixture writes `softhsm2.conf` under `$TOKEN_DIR`, initializes the
+`SealForgeTest` slot, generates an RSA 2048-bit key, imports a self-signed
+X.509 certificate, and prints `SOFTHSM2_CONF`, `TOKEN_LABEL`, `TOKEN_PIN`, and
+`CERT_ID`. It removes the temporary key/certificate files after import, so read
+the certificate fingerprint from the token when comparing it with the
+Admin → Tokens inventory:
 
 ```bash
-# Use setup.sh directly — it is idempotent
-eval "$(bash tests/SealForge.Tests/Infrastructure/SoftHsm/setup.sh /tmp/sealforge-softhsm-tokens)"
-echo "SOFTHSM2_CONF=$SOFTHSM2_CONF"
-echo "TOKEN_LABEL=$TOKEN_LABEL"
-echo "TOKEN_PIN=$TOKEN_PIN"
+pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin "$TOKEN_PIN" \
+    --list-objects
 ```
 
 ### Key and certificate details

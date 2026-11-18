@@ -1,7 +1,7 @@
 # SealForge on Docker Hub
 
 Copy the short description and the matching README into each Docker Hub
-repository before publishing the release images.
+repository when the release images are published.
 
 | Repository | Short description |
 |------------|-------------------|
@@ -15,12 +15,14 @@ digest recorded in the protected release register.
 
 ## Shared links
 
-- Website: <https://semihkiroglu.github.io/sealforge-site/>
+- Website: <https://getsealforge.com>
 - Project home: <https://github.com/SealForgeProject>
+- Application source: <https://github.com/SealForgeProject/sealforge>
+- Website source: <https://github.com/SealForgeProject/site>
+- Docker Hub: <https://hub.docker.com/u/sealforge>
 
-## Before publication
+## Release-specific values
 
-- Add the direct public source-code URL here and in every README once the
-  source repository is publicly reachable; do not publish an unreachable link.
-- Use `getsealforge.com` only after its DNS/TLS configuration serves the site
-  over HTTPS with a valid certificate.
+Each published README names the release tag and the three index digests from
+the protected release register. Keep the descriptions free of placeholder
+release values; the register is the only source for a tag and its digests.
