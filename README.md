@@ -110,6 +110,16 @@ the configured PKCS#11 provider.
 > requires a Linux host with systemd and udev. See
 > [Docker Compose deployment](docs/deployment-docker-compose.md).
 
+For an interactive, step-by-step install over SSH, see the
+[terminal TUI installer](docs/tui-installer.md):
+
+```bash
+sudo bash sealforge-tui.sh
+```
+
+The TUI is a management convenience over a Compose deployment. The signed
+release `install.sh` flow below remains the trust-anchored production path.
+
 ---
 
 ## Quick start
@@ -126,24 +136,25 @@ current working directory is trusted.
 
 ### Public image flow
 
-The release publishes versioned web, worker and proxy images with a signed
-release manifest. The install flow is:
+The release publishes versioned web, worker and proxy images in the public
+`sealforge` Docker Hub namespace with a signed release manifest.
 
-1. Download the install script and compare its SHA-256 with the value published
-   in the release register.
-2. The installer verifies the signed manifest and the pinned image digests.
-3. It pulls the exact image digests and starts the proxy, web application,
-   worker and PostgreSQL together.
-4. Complete first-run setup, enroll the token and grant a Signing Permission.
+The default installer verifies the signed source bundle and builds the stack
+locally from that verified source. To deploy the published images instead, use
+the digest-pinned production override in the
+[Docker Compose deployment guide](docs/deployment-docker-compose.md): load the
+release tag and the three image index digests from the release notes,
+run the fail-closed image preflight, then start the stack from those
+exact digests and complete first-run setup.
 
 ### Verifying the install script
 
-Obtain the install script's SHA-256 value from the protected release
-register, independent of the download channel. Do not run the script
+Obtain the install script's SHA-256 value from the release notes,
+independent of the download channel. Do not run the script
 directly from the download stream:
 
 ```bash
-EXPECTED_INSTALL_SHA256='<install.sh SHA-256 value from the protected release register>'
+EXPECTED_INSTALL_SHA256='<install.sh SHA-256 value from the release notes>'
 curl -fsSL -o install.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/install.sh
 printf '%s  %s\n' "$EXPECTED_INSTALL_SHA256" install.sh | sha256sum --check --strict && bash ./install.sh
 ```
@@ -187,11 +198,11 @@ The uninstaller reads the root-owned state file and uses only its verified,
 SHA-pinned release root. It does not trust the current working directory and
 will not run a modified hotplug installer.
 
-Verify the uninstall script against the independent release register before
+Verify the uninstall script against the release notes before
 running it as well:
 
 ```bash
-EXPECTED_UNINSTALL_SHA256='<uninstall.sh SHA-256 value from the protected release register>'
+EXPECTED_UNINSTALL_SHA256='<uninstall.sh SHA-256 value from the release notes>'
 curl -fsSL -o uninstall.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/uninstall.sh
 printf '%s  %s\n' "$EXPECTED_UNINSTALL_SHA256" uninstall.sh | sha256sum --check --strict && bash ./uninstall.sh
 ```
@@ -217,8 +228,7 @@ bash ./uninstall.sh --remove-all-data
 > database connection, HTTPS certificate, and host paths according to the
 > deployment guide; the token and other UI settings are read only from
 > PostgreSQL. The commands below are for local development from source; in
-> production, use the digest-pinned images from the protected release
-> register.
+> production, use the digest-pinned images from the release notes.
 
 ```bash
 # 1. Prepare the environment
@@ -332,13 +342,6 @@ configuration records in PostgreSQL (`pkcs11.modules`,
 - [Product website](https://getsealforge.com/)
 - [Website repository](https://github.com/SealForgeProject/site)
 - [Brand identity](https://getsealforge.com/brand.html)
-
-Branding sources, guides, templates and production tools are maintained in the
-separate brand source repository. This application retains its
-committed static logo, icon and font files in `src/SealForge.Web/wwwroot/`,
-including their font notices. Building or running it does not require the
-branding repository or its tools.
-
 - [Architecture](docs/architecture.md)
 - [Security model](docs/security-model.md)
 - [Docker Compose deployment](docs/deployment-docker-compose.md)

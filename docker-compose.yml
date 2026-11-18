@@ -49,7 +49,7 @@ services:
       # SEC-REVIEW P1-2: password for the least-privilege worker role,
       # ensured by the web on startup (must match the worker's connection).
       - WorkerDbPassword=${WORKER_DB_PASSWORD:-sealforge_worker_pw}
-      - SEALFORGE_MAX_UPLOAD_SIZE=1024m
+      - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}m
       - SecretProtector__KeyFilePath=/run/sealforge-secrets/sealforge_protector_key
       - SecretProtector__FailOnMissingKey=true
       - HealthChecks__ArtifactStoragePath=/var/lib/sealforge/artifacts

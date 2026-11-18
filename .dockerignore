@@ -3,6 +3,7 @@
 **/.git/
 **/.gitignore
 **/.env
+**/.sealforge-tui-state
 **/node_modules/
 **/artifacts/
 **/secrets/

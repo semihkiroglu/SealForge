@@ -18,7 +18,7 @@ WORKER = "sealforge-worker-jsign"
 CA_INIT = "sealforge-worker-ca-init"
 SECRET_INIT = "sealforge-secret-init"
 PCSCD = "sealforge-pcscd"
-WORKER_IMAGE_PREFIX = "docker.io/semihkiroglu/sealforge:worker-jsign-"
+WORKER_IMAGE_PREFIX = "docker.io/sealforge/worker-jsign:"
 
 failures: list[str] = []
 
@@ -192,11 +192,17 @@ def check_usb(config: dict[str, Any]) -> None:
 
 
 def check_production(config: dict[str, Any]) -> None:
+    worker_images = set()
     for name in (WORKER, CA_INIT, SECRET_INIT, PCSCD):
         item = service(config, name)
         image = item.get("image", "")
         expect(image.startswith(WORKER_IMAGE_PREFIX), f"production {name} must use the published worker image")
         expect("build" not in item, f"production {name} must not retain a local build definition")
+        worker_images.add(image)
+    expect(
+        len(worker_images) == 1,
+        "production worker, CA init, secret init and pcscd must share one worker image digest",
+    )
 
 
 def check_production_without_usb(config: dict[str, Any]) -> None:

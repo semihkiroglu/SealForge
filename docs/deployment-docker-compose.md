@@ -28,23 +28,26 @@ bash deploy/scripts/verify-production-images.sh
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
+For a step-by-step terminal flow that manages the same environment inputs and
+overlay selection, see the [terminal TUI installer](tui-installer.md).
+
 ### Public release path
 
-The release publishes versioned web, worker and proxy images with a signed
-release manifest. The flow is: verify the install script against the release
-register, verify the manifest and pinned image digests, pull the exact digests,
-start the stack, complete first-run setup, then enroll the token and grant a
-Signing Permission.
+The release publishes versioned web, worker and proxy images in the public
+`sealforge` Docker Hub namespace with a signed release manifest. The flow is:
+verify the install script against the release register, verify the manifest and
+pinned image digests, pull the exact digests, start the stack, complete
+first-run setup, then enroll the token and grant a Signing Permission.
 
 ## Services
 
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
-| `nginx` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS termination, routing to web |
-| `sealforge-web` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
+| `nginx` | Build (local) / immutable `docker.io/sealforge/nginx:<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS termination, routing to web |
+| `sealforge-web` | Build (local) / immutable `docker.io/sealforge/web:<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
 | `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
 | `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager, activated by the physical-token override |
-| `sealforge-worker-jsign` | Build (local) / immutable `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<register-digest>` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
+| `sealforge-worker-jsign` | Build (local) / immutable `docker.io/sealforge/worker-jsign:<version>@sha256:<register-digest>` (production) | none (8081 internal only) | Non-root Jsign signing/verification and token status; accesses pcscd only through a Unix socket |
 | `postgres` | postgres:16-alpine | none (internal) | Database |
 
 ## Proxy Trust Boundary
@@ -55,7 +58,7 @@ Nginx replaces `X-Forwarded-For` with the socket peer address (`$remote_addr`) i
 
 ## Prerequisites
 
-1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The installer builds locally from the verified signed source bundle on x86_64 and arm64; locally built images are not signed-release artifacts. The pre-built production images currently recorded in the protected register support **linux/arm64 only**; do not use the production override on amd64 until an amd64 manifest is published and added to the register. Physical USB-token hotplug requires a Linux host with systemd and udev.
+1. **Linux Docker Engine** 24+ and **Docker Compose** 2.24.4+ (`!reset` merge tags are used by the production and USB overrides). The installer builds locally from the verified signed source bundle on x86_64 and arm64; locally built images are not signed-release artifacts. The target production platforms are **linux/amd64 (primary)** and **linux/arm64 (alternative)**. The current protected register records arm64 manifests only, so an amd64 production deployment fails closed until an amd64 manifest is published and registered. Physical USB-token hotplug requires a Linux host with systemd and udev.
 2. **Physical USB security token** — required for production signing.
 3. **PKCS#11 middleware** (operator-provided `.so` file) — not packaged.
 4. **No `.env` secrets** — `INTERNAL_API_SECRET` and the SecretProtector key
@@ -161,9 +164,11 @@ Checklist before every production deploy:
    export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
    bash deploy/scripts/verify-production-images.sh
    ```
-   The preflight verifies authenticated registry access, exact tag-to-register
-   digest binding, and a platform set containing only `linux/arm64`. It rejects
-   amd64 hosts and any non-arm64 manifest for the current register. Never
+   The preflight verifies registry access, exact tag-to-register digest
+   binding, and that the manifest publishes the host platform
+   (`linux/amd64` or `linux/arm64`); any other platform is rejected. The
+   current register contains arm64 manifests only, so amd64 hosts fail closed
+   until an amd64 manifest is registered. Never
    replace a digest with a tag-only reference in the production Compose file.
 2. **No secret files to generate** — `INTERNAL_API_SECRET` and the
    SecretProtector key are provisioned automatically by `sealforge-secret-init`
@@ -287,8 +292,9 @@ cd sealforge
 # 2. Prepare environment, secrets, middleware, and trust (same as above)
 #    Attach the physical token using the host procedure below.
 
-# 3. Authenticate to the private Docker Hub repository on the operator host.
-#    Do not put this credential in GitHub Actions or a command argument.
+# 3. Authenticate to Docker Hub on the operator host only when needed to avoid
+#    anonymous pull rate limits. Public image pulls do not require credentials;
+#    never store a registry credential in GitHub Actions or a command argument.
 docker login docker.io
 
 # 4. Load the exact values from the protected release register.
@@ -297,7 +303,7 @@ export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest>'
 export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
 export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest>'
 
-# 5. Fail-closed authenticated digest and platform preflight.
+# 5. Fail-closed digest and platform preflight.
 bash deploy/scripts/verify-production-images.sh
 
 # 6. Start using immutable image references and USB-token passthrough.
@@ -314,16 +320,22 @@ curl -k https://localhost/health
 Production image references are always of this form:
 
 ```text
-docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>
-docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>
-docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>
+docker.io/sealforge/web:<version>@sha256:<web-index-digest>
+docker.io/sealforge/worker-jsign:<version>@sha256:<worker-index-digest>
+docker.io/sealforge/nginx:<version>@sha256:<nginx-index-digest>
 ```
 
 `SEALFORGE_IMAGE_VERSION` is mandatory in production mode; all three digest
 variables remain mandatory. A tag without its release-register digest is
-rejected by Compose interpolation. The current register contains
-linux/arm64 manifests only; amd64 support must not be claimed or enabled until
-an amd64 manifest is published and the register is independently updated.
+rejected by Compose interpolation. The target platforms are `linux/amd64`
+(primary) and `linux/arm64` (alternative). The current register contains
+arm64 manifests only; amd64 production deployments fail closed until an
+amd64 manifest is published and the register is independently updated.
+
+Prerelease versions (`vMAJOR.MINOR.PATCH-<prerelease>`) never receive the
+`latest` tag. A stable release may publish `latest`, but the production
+override never uses it: production runs only the immutable tag + digest
+reference above.
 
 The default installer path is intentionally unchanged: it uses the signed
 base Compose source and performs a local build. The production override is a
@@ -333,14 +345,14 @@ Current immutable image components:
 
 | Image | Immutable reference format |
 |-------|----------------------------|
-| `sealforge-web` | `docker.io/semihkiroglu/sealforge:web-<version>@sha256:<web-index-digest>` |
-| `sealforge-worker-jsign` | `docker.io/semihkiroglu/sealforge:worker-jsign-<version>@sha256:<worker-index-digest>` |
-| `sealforge-nginx` | `docker.io/semihkiroglu/sealforge:nginx-<version>@sha256:<nginx-index-digest>` |
+| `sealforge-web` | `docker.io/sealforge/web:<version>@sha256:<web-index-digest>` |
+| `sealforge-worker-jsign` | `docker.io/sealforge/worker-jsign:<version>@sha256:<worker-index-digest>` |
+| `sealforge-nginx` | `docker.io/sealforge/nginx:<version>@sha256:<nginx-index-digest>` |
 
-Registry access is controlled by the release operator. Authenticate with
-`docker login docker.io` before the preflight; anonymous pulls are not a
-supported fallback. The preflight fails if registry authentication, digest
-lookup, or the registered linux/arm64 platform is missing.
+Registry access is public for the `sealforge` Docker Hub repositories.
+Authenticate with `docker login docker.io` only to avoid anonymous pull rate
+limits; the preflight never relies on an authenticated session. It still fails
+closed if digest lookup or the host platform is missing from the manifest.
 
 ## Sensitive Mount Boundaries
 
@@ -727,8 +739,8 @@ The Web container caches TLS certificate metadata from the first trusted proxied
 - The web container **must not** mount the PIN file, PKCS#11 module, or Jsign.
 - The worker publishes **no public port**.
 - The reverse proxy is the only public-facing service.
-- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` (default `1024m`, upper bound `4096m`). Invalid values or values above the upper bound cause the web container to exit on startup. The Nginx reverse proxy is pre-configured with a matching limit (`client_max_body_size 1029m` — 1024m + 5 MiB margin for multipart headers).
+- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` as a bare MiB integer (default `1024`, upper bound `4096`). Compose passes the value to the Web service with an `m` suffix, and Nginx adds a 5 MiB margin for multipart headers (`client_max_body_size 1029m` for the default). Invalid values, suffixes, or values above the upper bound cause the web container to exit on startup.
 - No vendor PKCS#11 middleware is packaged — the deployment mounts it itself.
 - Jsign is packaged in the worker image with version pinning.
 - Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [Release Signing and Bootstrap Trust](release-signing.md) for the buildx publication boundary.
-- Production consumers must supply the three image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; anonymous registry access and mutable tag-only references are not supported.
+- Production consumers must supply the three image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; the public images can be pulled anonymously, but mutable tag-only references are not supported.

@@ -8,8 +8,8 @@ IFS=$'\n\t'
 # The preflight inspects tag-only references so the registry tag is bound to the
 # digest recorded in the protected release register before Compose uses it.
 
-VERSION="${SEALFORGE_IMAGE_VERSION:-v1.0.0-beta.5}"
-REGISTRY="docker.io/semihkiroglu/sealforge"
+VERSION="${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}"
+REGISTRY="docker.io/sealforge"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 source "$ROOT/tests/ci/version-grammar.sh"
@@ -27,8 +27,9 @@ is_strict_semver "$VERSION" \
     || fail "SEALFORGE_IMAGE_VERSION is not a strict SemVer release tag: $VERSION"
 
 case "$(uname -m)" in
-    aarch64|arm64) ;;
-    *) fail "the registered production images support linux/arm64 only; host architecture is $(uname -m)" ;;
+    x86_64|amd64) HOST_PLATFORM="linux/amd64" ;;
+    aarch64|arm64) HOST_PLATFORM="linux/arm64" ;;
+    *) fail "unsupported host architecture: $(uname -m); supported: linux/amd64, linux/arm64" ;;
 esac
 
 command -v docker >/dev/null 2>&1 || fail "docker CLI is required"
@@ -44,15 +45,16 @@ inspect_image() {
     local actual_digest=""
     local plain_digest=""
     local platform_count=0
+    local host_platform_seen=false
     local platform
 
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] \
         || fail "$digest_var must be the 64-character lowercase SHA-256 index digest from the protected release register"
 
     case "$component" in
-        WEB) tag_reference="${REGISTRY}:web-${VERSION}" ;;
-        WORKER) tag_reference="${REGISTRY}:worker-jsign-${VERSION}" ;;
-        NGINX) tag_reference="${REGISTRY}:nginx-${VERSION}" ;;
+        WEB) tag_reference="${REGISTRY}/web:${VERSION}" ;;
+        WORKER) tag_reference="${REGISTRY}/worker-jsign:${VERSION}" ;;
+        NGINX) tag_reference="${REGISTRY}/nginx:${VERSION}" ;;
         *) fail "unknown production image component: $component" ;;
     esac
 
@@ -140,20 +142,23 @@ inspect_image() {
         [[ -n "$platform" ]] || continue
         # Attestation manifests (buildx provenance/SBOM) surface as
         # unknown/unknown in the index — they are not runnable platforms and
-        # must not fail the arm64-only gate.
+        # must not fail the platform gate.
         [[ "$platform" == "unknown/unknown" ]] && continue
         platform_count=$((platform_count + 1))
-        [[ "$platform" == "linux/arm64" ]] \
-            || fail "$tag_reference publishes unsupported platform: $platform (linux/arm64 only)"
+        [[ "$platform" == "linux/amd64" || "$platform" == "linux/arm64" ]] \
+            || fail "$tag_reference publishes unsupported platform: $platform (supported: linux/amd64, linux/arm64)"
+        [[ "$platform" == "$HOST_PLATFORM" ]] && host_platform_seen=true
     done < <(printf '%s\n' "$output" | awk '$1 == "Platform:" {print $2}')
     [[ "$platform_count" -gt 0 ]] \
-        || fail "$tag_reference does not publish a detectable linux/arm64 platform"
+        || fail "$tag_reference does not publish a detectable runnable platform"
+    [[ "$host_platform_seen" == true ]] \
+        || fail "$tag_reference does not publish the host platform $HOST_PLATFORM"
 
-    pass "$component image tag digest and linux/arm64-only manifest verified"
+    pass "$component image tag digest and $HOST_PLATFORM manifest verified"
 }
 
 inspect_image WEB
 inspect_image WORKER
 inspect_image NGINX
 
-pass "production image preflight passed for $VERSION (linux/arm64 only)"
+pass "production image preflight passed for $VERSION ($HOST_PLATFORM)"

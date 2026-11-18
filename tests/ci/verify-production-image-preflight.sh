@@ -41,7 +41,7 @@ fi
 }
 
 case "${FAKE_DOCKER_MODE:-match}" in
-    match|platform-mismatch|format-fallback-match|no-prefix|nested-only|duplicate-mismatch)
+    match|amd64-only|both|unsupported-platform|format-fallback-match|no-prefix|nested-only|duplicate-mismatch)
         digest="$FAKE_REGISTER_DIGEST" ;;
     digest-mismatch|format-digest-mismatch)
         digest="$FAKE_REGISTER_OTHER_DIGEST" ;;
@@ -80,10 +80,17 @@ case "${FAKE_DOCKER_MODE:-match}" in
         printf 'Digest: sha256:%s\n' "$digest" ;;
 esac
 printf '\nManifests:\n'
-printf '  Platform: linux/arm64\n'
-if [[ "${FAKE_DOCKER_MODE:-match}" == platform-mismatch ]]; then
-    printf '  Platform: linux/amd64\n'
-fi
+case "${FAKE_DOCKER_MODE:-match}" in
+    amd64-only)
+        printf '  Platform: linux/amd64\n' ;;
+    both)
+        printf '  Platform: linux/arm64\n'
+        printf '  Platform: linux/amd64\n' ;;
+    unsupported-platform)
+        printf '  Platform: linux/ppc64le\n' ;;
+    *)
+        printf '  Platform: linux/arm64\n' ;;
+esac
 DOCKER
 chmod 0755 "$fake_bin/docker"
 
@@ -91,7 +98,7 @@ cat > "$fake_bin/uname" <<'UNAME'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 if [[ "${1:-}" == -m ]]; then
-    printf 'aarch64\n'
+    printf '%s\n' "${FAKE_HOST_ARCH:-aarch64}"
 else
     exec /usr/bin/uname "$@"
 fi
@@ -101,6 +108,7 @@ chmod 0755 "$fake_bin/uname"
 run_preflight() {
     local version="$1"
     local docker_mode="$2"
+    local host_arch="${3:-aarch64}"
 
     env \
         PATH="$fake_bin:$PATH" \
@@ -111,6 +119,7 @@ run_preflight() {
         FAKE_REGISTER_DIGEST="$register_digest" \
         FAKE_REGISTER_OTHER_DIGEST="$other_digest" \
         FAKE_DOCKER_MODE="$docker_mode" \
+        FAKE_HOST_ARCH="$host_arch" \
         bash "$ROOT/deploy/scripts/verify-production-images.sh"
 }
 
@@ -270,11 +279,51 @@ run_expect_rc 1 \
     exit 1
 }
 
+run_expect_rc 0 \
+    "arm64 host accepts an arm64 manifest" \
+    run_preflight v1.2.3 match aarch64
+
+run_expect_rc 0 \
+    "amd64 host accepts an amd64 manifest" \
+    run_preflight v1.2.3 amd64-only x86_64
+
+run_expect_rc 0 \
+    "multi-arch manifest accepted on arm64" \
+    run_preflight v1.2.3 both aarch64
+
+run_expect_rc 0 \
+    "multi-arch manifest accepted on amd64" \
+    run_preflight v1.2.3 both x86_64
+
 run_expect_rc 1 \
-    "non-arm64 platform rejected" \
-    run_preflight v1.2.3 platform-mismatch
+    "amd64 host rejects an arm64-only manifest" \
+    run_preflight v1.2.3 match x86_64
+[[ "$LAST_OUTPUT" == *"does not publish the host platform linux/amd64"* ]] || {
+    printf 'FAIL: arm64-only manifest did not report the missing host platform\n%s\n' "$LAST_OUTPUT" >&2
+    exit 1
+}
+
+run_expect_rc 1 \
+    "arm64 host rejects an amd64-only manifest" \
+    run_preflight v1.2.3 amd64-only aarch64
+[[ "$LAST_OUTPUT" == *"does not publish the host platform linux/arm64"* ]] || {
+    printf 'FAIL: amd64-only manifest did not report the missing host platform\n%s\n' "$LAST_OUTPUT" >&2
+    exit 1
+}
+
+run_expect_rc 1 \
+    "unsupported platform rejected" \
+    run_preflight v1.2.3 unsupported-platform aarch64
 [[ "$LAST_OUTPUT" == *"unsupported platform"* ]] || {
-    printf 'FAIL: non-arm64 platform did not report the platform-set failure\n%s\n' "$LAST_OUTPUT" >&2
+    printf 'FAIL: unsupported platform did not report the platform-set failure\n%s\n' "$LAST_OUTPUT" >&2
+    exit 1
+}
+
+run_expect_rc 1 \
+    "unsupported host architecture rejected" \
+    run_preflight v1.2.3 match riscv64
+[[ "$LAST_OUTPUT" == *"unsupported host architecture"* ]] || {
+    printf 'FAIL: unsupported host architecture did not report the host failure\n%s\n' "$LAST_OUTPUT" >&2
     exit 1
 }
 

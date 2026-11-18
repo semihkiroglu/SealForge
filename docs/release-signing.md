@@ -93,20 +93,29 @@ local verification package passes, the operator works on a controlled machine
 and keeps the registry credential separate from the repository and GitHub
 Actions.
 
-The current image contract supports **linux/arm64 only**. Do not publish or
-document `linux/amd64` support until an amd64 manifest is built, pushed, and
-independently verified.
+The target image platforms are **linux/amd64 (primary)** and **linux/arm64
+(alternative)**. The current protected register still contains arm64 manifests
+only; do not advertise or deploy amd64 production images until an amd64
+manifest is built, pushed, independently verified, and its digest is added to
+the register. The preflight is host-aware and fails closed when the selected
+manifest does not publish the host platform.
 
 The release tag and the image digests are read from the protected release
 register, not from this document; `docker-compose.prod.yml` requires
 `SEALFORGE_IMAGE_VERSION` together with the `sha256:` digest for every image
-and does not accept a tag-only reference. Values such as `v1.0.0-beta.5` in the
-repository (for example, the default inside
-`deploy/scripts/verify-production-images.sh`) are in-source defaults; they do
-not replace the current record in the protected register. Read the version and
-digests to publish from the protected release register; the
-`<current-release-tag>` placeholder in this document is the current release
+and does not accept a tag-only reference. `deploy/scripts/verify-production-images.sh`
+requires `SEALFORGE_IMAGE_VERSION` explicitly and has no in-source version
+default, so an unset value fails instead of silently selecting an old release.
+Read the version and digests to publish from the protected release register;
+the `<current-release-tag>` placeholder in this document is the current release
 tag in the register.
+
+Images are published as three independent public repositories:
+`docker.io/sealforge/web`, `docker.io/sealforge/worker-jsign`, and
+`docker.io/sealforge/nginx`. A prerelease tag such as
+`vMAJOR.MINOR.PATCH-beta.N` must never update the `latest` tag. Only a stable
+`vMAJOR.MINOR.PATCH` release may move `latest`; production deployments never
+use `latest` and always pin tag + digest.
 
 `SEALFORGE_IMAGE_VERSION` must satisfy both official SemVer and Docker tag
 grammar, because it is interpolated into every image reference in this section.
@@ -121,35 +130,40 @@ register; the commands below only read that exported value:
 # Authenticate interactively or through the operator's credential helper.
 docker login docker.io
 
-REPOSITORY=docker.io/semihkiroglu/sealforge
+REPOSITORY=docker.io/sealforge
+
+# Publish the platforms verified for this release. linux/amd64 is the primary
+# target; arm64 is the alternative. The current register records the arm64
+# manifest until the amd64 build and runtime checks pass.
+PLATFORMS="${PLATFORMS:-linux/arm64}"
 
 # Build and publish the three components from the clean, verified release tree.
-docker buildx build --platform linux/arm64 \
+docker buildx build --platform "$PLATFORMS" \
   --file deploy/docker/web/Dockerfile \
-  --tag "${REPOSITORY}:web-${VERSION}" --push .
-docker buildx build --platform linux/arm64 \
+  --tag "${REPOSITORY}/web:${VERSION}" --push .
+docker buildx build --platform "$PLATFORMS" \
   --file deploy/docker/worker/Dockerfile \
-  --tag "${REPOSITORY}:worker-jsign-${VERSION}" --push .
-docker buildx build --platform linux/arm64 \
+  --tag "${REPOSITORY}/worker-jsign:${VERSION}" --push .
+docker buildx build --platform "$PLATFORMS" \
   --file deploy/nginx/Dockerfile \
-  --tag "${REPOSITORY}:nginx-${VERSION}" --push .
+  --tag "${REPOSITORY}/nginx:${VERSION}" --push .
 
 # While authenticated, inspect every published image. Record the exact index
-# digest and the listed linux/arm64 platform in the protected release register.
+# digest and the observed platform set in the protected release register.
 for component in web worker-jsign nginx; do
-  docker buildx imagetools inspect "${REPOSITORY}:${component}-${VERSION}"
+  docker buildx imagetools inspect "${REPOSITORY}/${component}:${VERSION}"
 done
 ```
 
 The protected release register binds the release tag and commit to these three
-image index digests, the observed platform set, and the private registry
-authentication requirement. Deployment exports those register values as
-`SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST`, and
-`SEALFORGE_NGINX_IMAGE_DIGEST`; `deploy/scripts/verify-production-images.sh`
-verifies the exact digest and the linux/arm64 manifest on an arm64 host before
-Compose runs (attestation `unknown/unknown` entries are not counted as a
-platform). The repository deliberately contains no live registry credential or
-invented digest value.
+image index digests and the observed platform set. Deployment exports those
+register values as `SEALFORGE_WEB_IMAGE_DIGEST`,
+`SEALFORGE_WORKER_IMAGE_DIGEST`, and `SEALFORGE_NGINX_IMAGE_DIGEST`;
+`deploy/scripts/verify-production-images.sh` verifies the exact digest and the
+host platform (`linux/amd64` or `linux/arm64`) before Compose runs (attestation
+`unknown/unknown` entries are not counted as a platform). The repositories are
+public, so pulls do not require a registry credential. The repository
+deliberately contains no live registry credential or invented digest value.
 
 ## Local/offline release publication
 
