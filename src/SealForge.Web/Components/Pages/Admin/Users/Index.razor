@@ -98,23 +98,24 @@
                                           Required="true" RequiredError="Username is required."
                                           Error="@(_createUsernameError is not null)"
                                           ErrorText="@_createUsernameError"
+                                          OnKeyDown="OnCreateUsernameKeyDown"
                                           data-testid="users-create-username" />
                             @if (IsCreateLdapRealm)
                             {
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                           StartIcon="@Icons.Material.Filled.Search"
-                                           Class="mt-1 ml-2 flex-shrink-0"
+                                           Class="ml-2 flex-shrink-0"
+                                           Style="height:56px;width:56px;min-width:56px;padding:0"
                                            Disabled="@(_createUserBusy || _createLdapLookupBusy)"
                                            OnClick="@LookUpDistinguishedNameAsync"
+                                           aria-label="Look up directory account"
                                            data-testid="users-create-ldap-lookup">
                                     @if (_createLdapLookupBusy)
                                     {
-                                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                                        <span>Looking up…</span>
+                                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" />
                                     }
                                     else
                                     {
-                                        <span>Look up</span>
+                                        <MudIcon Icon="@Icons.Material.Filled.Search" />
                                     }
                                 </MudButton>
                             }
@@ -936,6 +937,12 @@ else
     {
         // A different username belongs to a different directory account.
         ClearCreateDirectoryLookup();
+    }
+
+    private async Task OnCreateUsernameKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && IsCreateLdapRealm)
+            await LookUpDistinguishedNameAsync();
     }
 
     private void ClearCreateDirectoryLookup()
