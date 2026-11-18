@@ -20,7 +20,7 @@ the TUI.
 Usage:
   curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
 
-Optional arguments are passed to sealforge-tui.sh (e.g. --dir PATH).
+Optional arguments are passed to scripts/installer/sealforge-tui.sh (e.g. --dir PATH).
 
 Security: this convenience flow executes code from the moving main branch;
 it does not authenticate a signed release. For verified production
@@ -63,10 +63,10 @@ else
         || fail 'Could not clone the public SealForge repository.'
 fi
 
-[[ -f "$SOURCE_DIR/docker-compose.yml" && -f "$SOURCE_DIR/sealforge-tui.sh" ]] \
+[[ -f "$SOURCE_DIR/docker-compose.yml" && -f "$SOURCE_DIR/scripts/installer/sealforge-tui.sh" ]] \
     || fail 'Source checkout lacks the Docker Compose files or the TUI.'
 
 printf 'Opening SealForge TUI ...\n'
 # The shell running this script received its stdin from curl. Reattach stdin
 # to the controlling terminal before opening the interactive TUI.
-exec bash "$SOURCE_DIR/sealforge-tui.sh" "$@" </dev/tty
+exec bash "$SOURCE_DIR/scripts/installer/sealforge-tui.sh" "$@" </dev/tty

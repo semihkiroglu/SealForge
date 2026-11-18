@@ -20,7 +20,8 @@ if [[ "${1:-}" == 'clone' ]]; then
     dest="${!#}"
     mkdir -p "$dest/.git"
     touch "$dest/docker-compose.yml"
-    cat > "$dest/sealforge-tui.sh" <<'TUI'
+    mkdir -p "$dest/scripts/installer"
+    cat > "$dest/scripts/installer/sealforge-tui.sh" <<'TUI'
 #!/usr/bin/env bash
 [[ -t 0 ]] || { echo 'TUI_NO_TTY'; exit 8; }
 printf 'TUI_TTY_OK args=%s\n' "$*"

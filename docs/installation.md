@@ -10,7 +10,7 @@ Run on a Linux host from an interactive terminal or SSH session:
 curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
 ```
 
-The convenience bootstrap requires `git`. It clones or fast-forwards the public `main` branch in `/opt/sealforge-tui-source` and launches `sealforge-tui.sh`, restoring stdin from `/dev/tty` so the menu works even when the bootstrap itself was piped to Bash. The checkout persists for later runs. If the checkout has local changes or an unexpected origin, the bootstrap stops rather than overwriting it.
+The convenience bootstrap requires `git`. It clones or fast-forwards the public `main` branch in `/opt/sealforge-tui-source` and launches `scripts/installer/sealforge-tui.sh`, restoring stdin from `/dev/tty` so the menu works even when the bootstrap itself was piped to Bash. The checkout persists for later runs. If the checkout has local changes or an unexpected origin, the bootstrap stops rather than overwriting it.
 
 The TUI can use a local source build or release-tag + digest-pinned Docker Hub images. Those image digests must come from the release register; no mutable tag-only production references are accepted. Read the [TUI guide](tui-installer.md) for TLS, USB hotplug, settings, updates, and uninstallation.
 

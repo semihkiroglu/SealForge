@@ -42,16 +42,16 @@ See [installation alternatives](installation.md) for the verified path.
 
 ```bash
 # Full-screen (or plain) menu
-sudo bash sealforge-tui.sh
+sudo bash scripts/installer/sealforge-tui.sh
 
 # Choose a deployment directory
-sudo bash sealforge-tui.sh --dir /opt/sealforge
+sudo bash scripts/installer/sealforge-tui.sh --dir /opt/sealforge
 
 # Plan and validate the flow without changing the host
-bash sealforge-tui.sh --dry-run --dir /tmp/sealforge-stack
+bash scripts/installer/sealforge-tui.sh --dry-run --dir /tmp/sealforge-stack
 
 # Check Compose/ENV coverage, labels, functions and .env.example entries
-bash sealforge-tui.sh --self-test
+bash scripts/installer/sealforge-tui.sh --self-test
 ```
 
 `--dry-run` performs the prompts and prints every planned host action without

@@ -10,13 +10,13 @@ IFS=$'\n\t'
 # remains the trust-anchored release flow; this tool does not replace it.
 #
 # Usage:
-#   sudo bash sealforge-tui.sh
-#   sudo bash sealforge-tui.sh --dir /opt/sealforge
-#   bash sealforge-tui.sh --dry-run --dir ./sealforge-stack
-#   bash sealforge-tui.sh --self-test
+#   sudo bash scripts/installer/sealforge-tui.sh
+#   sudo bash scripts/installer/sealforge-tui.sh --dir /opt/sealforge
+#   bash scripts/installer/sealforge-tui.sh --dry-run --dir ./sealforge-stack
+#   bash scripts/installer/sealforge-tui.sh --self-test
 
 readonly SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd -P)"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")/../.." && pwd -P)"
 readonly DEFAULT_DEPLOY_DIR="/opt/sealforge"
 readonly STATE_FILE_NAME=".sealforge-tui-state"
 readonly ENV_FILE_NAME=".env"
@@ -87,7 +87,7 @@ usage() {
 SealForge TUI installer and manager.
 
 Usage:
-  sudo bash sealforge-tui.sh [options]
+  sudo bash scripts/installer/sealforge-tui.sh [options]
 
 Options:
   --dir PATH    Deployment directory (default: $DEFAULT_DEPLOY_DIR)

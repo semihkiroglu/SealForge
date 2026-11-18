@@ -4,8 +4,8 @@
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-bash -n sealforge-tui.sh
-bash sealforge-tui.sh --self-test
+bash -n scripts/installer/sealforge-tui.sh
+bash scripts/installer/sealforge-tui.sh --self-test
 
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
@@ -22,7 +22,7 @@ run_flow() {
 
 # Local build flow.
 printf 'install\nlocal\nlocal-self-signed\n\n\ny\nn\nn\ny\nquit\n' \
-    | run_flow local-flow bash sealforge-tui.sh --dry-run --dir "$workdir/local-flow"
+    | run_flow local-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/local-flow"
 [[ ! -e "$workdir/local-flow" ]] \
     || { echo "dry run created files: $workdir/local-flow" >&2; exit 1; }
 
@@ -33,7 +33,7 @@ digest_b="$(printf 'b%.0s' {1..64})"
 digest_c="$(printf 'c%.0s' {1..64})"
 printf 'install\nhub\nv1.2.3\n%s\n%s\n%s\nlocal-self-signed\n\n\ny\nn\nn\ny\nquit\n' \
     "$digest_a" "$digest_b" "$digest_c" \
-    | run_flow hub-flow bash sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
+    | run_flow hub-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
 [[ ! -e "$workdir/hub-flow" ]] \
     || { echo "dry run created files: $workdir/hub-flow" >&2; exit 1; }
 
@@ -43,7 +43,7 @@ mkdir -p "$deploy"
 printf 'PROJECT_NAME=sealforge-tui-contract-test\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
     >"$deploy/.sealforge-tui-state"
 printf 'uninstall\ny\nall\nDESTROY\ny\nDELETE\nquit\n' \
-    | run_flow uninstall-flow bash sealforge-tui.sh --dry-run --dir "$deploy"
+    | run_flow uninstall-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$deploy"
 [[ -f "$deploy/.sealforge-tui-state" ]] \
     || { echo "dry-run uninstall removed the deployment directory" >&2; exit 1; }
 
