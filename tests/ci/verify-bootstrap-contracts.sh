@@ -10,7 +10,7 @@ command -v script >/dev/null 2>&1 || { echo 'SKIP: util-linux script(1) required
 command -v sudo >/dev/null 2>&1 || { echo 'SKIP: sudo required for root bootstrap contract'; exit 0; }
 
 test_root="$(mktemp -d)"
-trap 'rm -rf -- "$test_root"' EXIT
+trap 'sudo rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"
 
 cat > "$test_root/bin/git" <<'GIT'
