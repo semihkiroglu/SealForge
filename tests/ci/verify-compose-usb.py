@@ -116,8 +116,20 @@ def check_base(config: dict[str, Any]) -> None:
     expect(pcscd.get("profiles") == ["usb"], "pcscd must stay disabled without the USB override")
     expect(pcscd.get("network_mode") == "none", "pcscd must not have network access")
     expect(pcscd.get("user") == "0:0", "pcscd must use root owner bits without Linux capabilities")
-    expect(pcscd.get("entrypoint") == ["/usr/sbin/pcscd"], "pcscd must run only the resource manager")
-    expect(pcscd.get("command") == ["--foreground", "--disable-polkit"], "pcscd flags must stay explicit")
+    # A restart may leave the previous container's socket inode and pidfile
+    # on the shared volume. Allow only this exact cleanup and exec sequence:
+    # an arbitrary shell command would be a dangerous security regression.
+    expect(
+        pcscd.get("entrypoint") == ["/bin/sh", "-c"],
+        "pcscd must use the constrained stale-socket cleanup entrypoint",
+    )
+    expect(
+        pcscd.get("command") == [
+            "rm -f /run/pcscd/pcscd.comm /run/pcscd/pcscd.pid "
+            "&& exec /usr/sbin/pcscd --foreground --disable-polkit"
+        ],
+        "pcscd must clean stale state and exec only the resource manager with explicit flags",
+    )
     expect(pcscd.get("read_only") is True, "pcscd root filesystem must be read-only")
     expect(has_all_cap_drop(pcscd), "pcscd must drop all capabilities")
     expect(no_new_privileges(pcscd), "pcscd must set no-new-privileges:true")
