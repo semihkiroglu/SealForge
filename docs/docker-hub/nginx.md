@@ -31,10 +31,10 @@ SAN match prevents nginx from starting.
   production deployments never use it.
 - Production references pin both the release tag and the SHA-256 index digest,
   for example `docker.io/sealforge/nginx:<version>@sha256:<digest>`.
-- Target platforms are `linux/amd64` (primary) and `linux/arm64`
-  (alternative). The current protected register records arm64 manifests
-  only; do not run this image on a host architecture the selected manifest
-  does not publish until an amd64 manifest is published and registered.
+- Release image indexes include `linux/amd64` and `linux/arm64`. Deploy the
+  platform that the release register records for the selected tag; the
+  preflight rejects a host whose platform is not in that index. The mounted
+  PKCS#11 module must match the host architecture.
 
 ## Relationship to the other SealForge images
 
@@ -61,7 +61,9 @@ included in the image at `/usr/share/doc/sealforge/`.
 
 ## Links
 
-- Website: <https://semihkiroglu.github.io/sealforge-site/>
+- Website: <https://getsealforge.com>
 - Project home: <https://github.com/SealForgeProject>
-- Deployment documentation: `docs/deployment-docker-compose.md` in the
-  source release bundle
+- Application source: <https://github.com/SealForgeProject/sealforge>
+- Website source: <https://github.com/SealForgeProject/site>
+- Docker Hub: <https://hub.docker.com/u/sealforge>
+- Deployment guide: <https://github.com/SealForgeProject/sealforge/blob/main/docs/deployment-docker-compose.md>

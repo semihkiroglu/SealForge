@@ -1,6 +1,6 @@
 # Certificate inventory and Signing Permissions
 
-This contract applies to `feat/token-certificate-permissions`; integration into `main` is a separate decision.
+This is the current contract on `main`.
 
 ## Inventory
 

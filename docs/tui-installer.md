@@ -8,7 +8,8 @@ SealForge stack over SSH or a local terminal.
 > [`install.sh`](../install.sh) flow. It runs the source tree or release bundle
 > it is started from and does not verify a signed manifest. For a
 > trust-anchored production install, use the signed installer with the
-> verification gate in the [main README](../README.md#quick-start). Docker Hub
+> verification gate in the
+> [main README](../README.md#quick-start--one-click-installation). Docker Hub
 > mode pins the image digests, but the Compose files and this script still come
 > from the checkout or bundle you execute.
 
@@ -118,9 +119,7 @@ directory. It works on `x86_64` and `arm64`.
 **Docker Hub** pulls digest-pinned images. It requires a strict SemVer tag and
 all three image index digests from the protected release register. The manifest
 must publish the host architecture: `linux/amd64` is the primary target and
-`linux/arm64` is the alternative. The current protected register contains
-arm64 manifests only, so an amd64 deployment fails the image preflight until an
-amd64 manifest is published and registered. The TUI runs
+`linux/arm64` is the alternative. The TUI runs
 `deploy/scripts/verify-production-images.sh` before pulling; a tag without the
 three digests is never accepted. The production override fails closed when any
 of these values is missing or the host platform is absent from the manifest.
@@ -219,9 +218,8 @@ TUI only manages its own Compose project and never edits the verified state.
 
 - **Docker Hub 404 / pull denied** — the image may not be published yet, the
   tag may be prerelease-only, or the manifest may not include the host
-  architecture. The current register is arm64-only; use the local source build
-  on amd64 until an amd64 manifest is registered. Verify the protected register
-  first.
+  architecture. Verify the protected release register first; otherwise use the
+  local source build.
 - **Port 443 is in use** — stop the Compose project printed by the error, or
   use another host. The TUI does not remap the HTTPS port.
 - **`docker compose config` fails** — Docker Hub mode requires the tag and all

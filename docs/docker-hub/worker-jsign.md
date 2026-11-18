@@ -34,12 +34,10 @@ a short-lived RAM lease; no plaintext PIN file is used.
   production deployments never use it.
 - Production references pin both the release tag and the SHA-256 index digest,
   for example `docker.io/sealforge/worker-jsign:<version>@sha256:<digest>`.
-- Target platforms are `linux/amd64` (primary) and `linux/arm64`
-  (alternative). The current protected register records arm64 manifests
-  only. The worker image and the mounted PKCS#11 module must match the host
-  architecture; do not run the image on a host architecture the selected
-  manifest does not publish until an amd64 manifest is published and
-  registered.
+- Release image indexes include `linux/amd64` and `linux/arm64`. Deploy the
+  platform that the release register records for the selected tag; the
+  preflight rejects a host whose platform is not in that index. The mounted
+  PKCS#11 module must match the host architecture.
 
 ## Relationship to the other SealForge images
 
@@ -69,7 +67,9 @@ including the bundled Jsign license, are included in the image at
 
 ## Links
 
-- Website: <https://semihkiroglu.github.io/sealforge-site/>
+- Website: <https://getsealforge.com>
 - Project home: <https://github.com/SealForgeProject>
-- Deployment documentation: `docs/deployment-docker-compose.md` in the
-  source release bundle
+- Application source: <https://github.com/SealForgeProject/sealforge>
+- Website source: <https://github.com/SealForgeProject/site>
+- Docker Hub: <https://hub.docker.com/u/sealforge>
+- Deployment guide: <https://github.com/SealForgeProject/sealforge/blob/main/docs/deployment-docker-compose.md>

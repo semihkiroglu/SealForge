@@ -79,6 +79,28 @@ dotnet SealForge.Web.dll recover-admin --user admin
 
 With one enabled local admin, `--user` can be omitted; multiple admins require an explicit choice. `--user` matches the admin's local realm username. The command writes a high-entropy, single-use reset code valid for 30 minutes only to operator stdout; PostgreSQL stores its ASP.NET Core PasswordHasher hash. Mandatory MFA re-enrollment, unused recovery-code removal, and security-stamp rotation invalidate existing sessions; the audit event contains no secret. Set a new password/MFA on the reset page.
 
+## Uninstall
+
+The uninstaller reads the root-owned `/etc/sealforge/install-state` file and
+uses only its verified, SHA-pinned release root; it does not trust the current
+working directory. Verify the script against the release notes before running:
+
+```bash
+EXPECTED_UNINSTALL_SHA256='<uninstall.sh SHA-256 value from the release notes>'
+curl -fsSL -o uninstall.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/uninstall.sh
+printf '%s  %s\n' "$EXPECTED_UNINSTALL_SHA256" uninstall.sh | sha256sum --check --strict && bash ./uninstall.sh
+```
+
+The root-owned deployment `.env` backup is kept outside the release root under
+`/etc/sealforge/env-backups/<artifact-sha256>.env.bak`. Delete it explicitly
+when it is no longer needed, and use `--remove-all-data` only for a confirmed
+destructive teardown:
+
+```bash
+bash ./uninstall.sh --remove-env-bak
+bash ./uninstall.sh --remove-all-data
+```
+
 ## Troubleshooting
 
 | Symptom | Check |

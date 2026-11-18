@@ -612,8 +612,8 @@ removal_report() {
     echo "  │    - /usr/local/libexec/sealforge/               │"
     echo "  │                                                  │"
     echo "  │  To reinstall later:                             │"
-    echo "  │    See https://github.com/semihkiroglu/SealForge │"
-    echo "  │    for the latest release bundle.               │"
+    echo "  │    github.com/SealForgeProject/sealforge         │"
+    echo "  │    getsealforge.com                              │"
     echo "  └──────────────────────────────────────────────────┘"
     echo ""
 }
