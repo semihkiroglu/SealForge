@@ -122,15 +122,29 @@ public sealed class LdapDirectoryService : ILdapDirectoryService
             realm, LdapConnectionFactory.CreateServiceCredential(realm));
         connection.Bind();
 
-        var entry = LdapAuthenticator.FindSingleEntry(connection, realm, username);
+        var entry = LdapAuthenticator.FindSingleEntry(
+            connection, realm, username, ["displayName", "cn"]);
         return entry is null
             ? new LdapDirectoryResult(
                 false,
                 "The LDAP search did not return exactly one matching directory account.",
                 null)
-            : new LdapDirectoryResult(true, null, entry.DistinguishedName);
+            : new LdapDirectoryResult(
+                true,
+                null,
+                entry.DistinguishedName,
+                FirstAttribute(entry, "displayName") ?? FirstAttribute(entry, "cn"));
     }
 
+    private static string? FirstAttribute(SearchResultEntry entry, string name)
+    {
+        if (!entry.Attributes.Contains(name))
+            return null;
+
+        return entry.Attributes[name] is DirectoryAttribute { Count: > 0 } attribute
+            ? attribute[0]?.ToString()?.Trim()
+            : null;
+    }
 
     private static bool IsExpected(Exception exception) =>
         exception is LdapException or SocketException or TimeoutException or IOException

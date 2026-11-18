@@ -452,8 +452,8 @@ public sealed class UserActionLockTests
         await createButton.ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Initial Password", page.Cut.Markup));
 
-        page.Cut.FindAll("input")[0].Input("New User");
-        page.Cut.FindAll("input")[1].Input("new-user@example.com");
+        page.Cut.Find("[data-testid='users-create-display-name']").Input("New User");
+        page.Cut.Find("[data-testid='users-create-username']").Input("new-user@example.com");
 
         await page.Track(page.Cut.InvokeAsync(() =>
         {

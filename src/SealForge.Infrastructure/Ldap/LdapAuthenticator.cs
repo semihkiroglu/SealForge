@@ -154,13 +154,14 @@ public sealed class LdapAuthenticator : ILdapAuthenticator
     internal static SearchResultEntry? FindSingleEntry(
         LdapConnection connection,
         AuthRealm realm,
-        string username)
+        string username,
+        string[]? attributeNames = null)
     {
         var request = new SearchRequest(
             realm.LdapBaseDn,
             BuildFilter(realm, username),
             SearchScope.Subtree,
-            "1.1")
+            attributeNames is { Length: > 0 } ? attributeNames : ["1.1"])
         {
             // One extra entry proves a duplicate mapping without reading them all.
             SizeLimit = 2

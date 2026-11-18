@@ -10,7 +10,11 @@ public sealed record LdapConnectionTestResult(bool Reachable, string? Message);
 /// <summary>
 /// Result of resolving a directory account to its distinguished name.
 /// </summary>
-public sealed record LdapDirectoryResult(bool Succeeded, string? FailureReason, string? DistinguishedName);
+public sealed record LdapDirectoryResult(
+    bool Succeeded,
+    string? FailureReason,
+    string? DistinguishedName,
+    string? DisplayName = null);
 
 /// <summary>
 /// Admin-only directory operations used to configure and provision LDAP

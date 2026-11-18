@@ -79,21 +79,8 @@
                         </MudAlert>
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Required="true" RequiredError="Display name is required."
-                                      Error="@(_createDisplayNameError is not null)"
-                                      ErrorText="@_createDisplayNameError" />
-                    </MudItem>
-                    <MudItem xs="12">
-                        <MudTextField @bind-Value="_createUsername" Label="Username"
-                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Required="true" RequiredError="Username is required."
-                                      Error="@(_createUsernameError is not null)"
-                                      ErrorText="@_createUsernameError" />
-                    </MudItem>
-                    <MudItem xs="12">
-                        <MudSelect T="string" @bind-Value="_createRealmName" Label="Authentication Realm"
+                        <MudSelect T="string" @bind-Value="_createRealmName" @bind-Value:after="OnCreateRealmChanged"
+                                   Label="Authentication Realm"
                                    Variant="Variant.Outlined" FullWidth="true"
                                    Disabled="@_createUserBusy"
                                    data-testid="users-create-realm">
@@ -103,31 +90,56 @@
                             }
                         </MudSelect>
                     </MudItem>
+                    <MudItem xs="12">
+                        <div class="d-flex align-start">
+                            <MudTextField @bind-Value="_createUsername" @bind-Value:after="OnCreateUsernameChanged"
+                                          Label="Username"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Required="true" RequiredError="Username is required."
+                                          Error="@(_createUsernameError is not null)"
+                                          ErrorText="@_createUsernameError"
+                                          data-testid="users-create-username" />
+                            @if (IsCreateLdapRealm)
+                            {
+                                <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                           StartIcon="@Icons.Material.Filled.Search"
+                                           Class="mt-1 ml-2 flex-shrink-0"
+                                           Disabled="@(_createUserBusy || _createLdapLookupBusy)"
+                                           OnClick="@LookUpDistinguishedNameAsync"
+                                           data-testid="users-create-ldap-lookup">
+                                    @if (_createLdapLookupBusy)
+                                    {
+                                        <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                        <span>Looking up…</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Look up</span>
+                                    }
+                                </MudButton>
+                            }
+                        </div>
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Disabled="@(!CanEditCreateDirectoryFields)"
+                                      Required="true" RequiredError="Display name is required."
+                                      Error="@(_createDisplayNameError is not null)"
+                                      ErrorText="@_createDisplayNameError"
+                                      HelperText='@(IsCreateLdapRealm ? "Filled from the directory lookup." : null)'
+                                      data-testid="users-create-display-name" />
+                    </MudItem>
                     @if (IsCreateLdapRealm)
                     {
                         <MudItem xs="12">
                             <MudTextField @bind-Value="_createDistinguishedName" Label="Distinguished Name"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          HelperText="Use 'Look up in directory'. A DN that does not match the directory account blocks sign-in."
+                                          ReadOnly="true"
+                                          HelperText="Filled from the directory lookup. A DN that does not match the directory account blocks sign-in."
                                           Error="@(_createDistinguishedNameError is not null)"
-                                          ErrorText="@_createDistinguishedNameError" />
-                        </MudItem>
-                        <MudItem xs="12">
-                            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                       StartIcon="@Icons.Material.Filled.Search"
-                                       Disabled="@(_createUserBusy || _createLdapLookupBusy)"
-                                       OnClick="@LookUpDistinguishedNameAsync"
-                                       data-testid="users-create-ldap-lookup">
-                                @if (_createLdapLookupBusy)
-                                {
-                                    <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
-                                    <span>Looking up…</span>
-                                }
-                                else
-                                {
-                                    <span>Look up in directory</span>
-                                }
-                            </MudButton>
+                                          ErrorText="@_createDistinguishedNameError"
+                                          data-testid="users-create-distinguished-name" />
                         </MudItem>
                     }
                     else
@@ -155,7 +167,7 @@
                     }
                     <MudItem xs="12">
                         <MudSwitch @bind-Value="_createIsAdmin" Color="Color.Primary"
-                                   Disabled="@_createUserBusy">
+                                   Disabled="@(_createUserBusy || !CanEditCreateDirectoryFields)">
                             Administrator role
                         </MudSwitch>
                     </MudItem>
@@ -620,6 +632,7 @@ else
     private string _createDistinguishedName = string.Empty;
     private List<AuthRealm> _createRealms = new();
     private bool _createLdapLookupBusy;
+    private bool _createLdapResolved;
     private bool _createIsAdmin;
     private string? _createUserError;
     private string? _createDisplayNameError;
@@ -737,6 +750,10 @@ else
         _createRealms.FirstOrDefault(realm =>
             string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase))?.IsLdap == true;
 
+    // A directory identity is bound to whatever the lookup resolved: until that
+    // succeeds there is nothing safe to edit or submit.
+    private bool CanEditCreateDirectoryFields => !IsCreateLdapRealm || _createLdapResolved;
+
     private async Task<List<UserRow>> LoadUsersAsync()
     {
         return await Db.Users
@@ -794,6 +811,7 @@ else
         _createDistinguishedName = string.Empty;
         _createIsAdmin = false;
         _createLdapLookupBusy = false;
+        _createLdapResolved = false;
         _createUserError = null;
         _createDisplayNameError = null;
         _createUsernameError = null;
@@ -895,6 +913,11 @@ else
                 _createConfirmPasswordError = "Enter the initial password first or leave confirmation blank.";
             }
         }
+        else if (!_createLdapResolved)
+        {
+            _createDistinguishedNameError =
+                "Look up the directory account before creating this user.";
+        }
 
         return _createDisplayNameError is null &&
                _createUsernameError is null &&
@@ -902,6 +925,26 @@ else
                _createConfirmPasswordError is null &&
                _createDistinguishedNameError is null &&
                _createUserError is null;
+    }
+
+    private void OnCreateRealmChanged()
+    {
+        ClearCreateDirectoryLookup();
+    }
+
+    private void OnCreateUsernameChanged()
+    {
+        // A different username belongs to a different directory account.
+        ClearCreateDirectoryLookup();
+    }
+
+    private void ClearCreateDirectoryLookup()
+    {
+        _createLdapResolved = false;
+        _createDistinguishedName = string.Empty;
+        _createDistinguishedNameError = null;
+        if (IsCreateLdapRealm)
+            _createDisplayName = string.Empty;
     }
 
     private async Task LookUpDistinguishedNameAsync()
@@ -925,6 +968,7 @@ else
         }
 
         _createLdapLookupBusy = true;
+        _createLdapResolved = false;
         try
         {
             var result = await LdapDirectoryService.ResolveDistinguishedNameAsync(
@@ -933,14 +977,19 @@ else
             {
                 _createDistinguishedNameError =
                     result.FailureReason ?? "The LDAP directory account could not be resolved.";
+                _createDistinguishedName = string.Empty;
                 return;
             }
 
             _createDistinguishedName = result.DistinguishedName ?? string.Empty;
+            _createDisplayName = result.DisplayName ?? _createUsername.Trim();
+            _createDisplayNameError = null;
+            _createLdapResolved = !string.IsNullOrWhiteSpace(_createDistinguishedName);
         }
         catch (Exception)
         {
             _createDistinguishedNameError = "The LDAP directory lookup failed. Please try again.";
+            _createDistinguishedName = string.Empty;
         }
         finally
         {
