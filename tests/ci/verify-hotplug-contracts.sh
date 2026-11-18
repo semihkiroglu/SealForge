@@ -1117,8 +1117,7 @@ DOCKER_OBSERVER_EOF
         chmod +x "$REAL_DOCKER_WRAPPER"
         sed "s|readonly docker=/usr/bin/docker|readonly docker=$REAL_DOCKER_WRAPPER|" \
             "$HELPER" | \
-            sed "s|readonly lock=/run/sealforge-hotplug/pcscd.lock|readonly lock=$REAL_LOCK_DIR/pcscd.lock|" \
-            "$HELPER" | \
+            sed "s|readonly lock=/run/sealforge-hotplug/pcscd.lock|readonly lock=$REAL_LOCK_DIR/pcscd.lock|" | \
             sed "s|readonly project_file=/etc/sealforge/pcscd-project|readonly project_file=$PROBE_TMP/nonexistent-project/pcscd-project|" | \
             sed "s|readonly default_project=sealforge|readonly default_project=$REAL_PROJECT|" \
             > "$REAL_HELPER"
