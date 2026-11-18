@@ -188,6 +188,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n install.sh
+          bash -n bootstrap.sh
           bash -n uninstall.sh
           bash -n deploy/scripts/resolve-opensc-module.sh
           bash -n tests/ci/smoke-test-usb-token.sh
@@ -208,6 +209,9 @@ jobs:
 
       - name: TUI installer contracts and dry runs
         run: bash tests/ci/verify-tui-contracts.sh
+
+      - name: One-command TUI bootstrap contract
+        run: bash tests/ci/verify-bootstrap-contracts.sh
 
       - name: Hermetic production-function harness
         run: bash tests/ci/verify-installer-contracts.sh

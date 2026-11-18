@@ -3,10 +3,11 @@
 ## Overview
 
 This is the manual deployment guide: it assumes you operate Docker Compose,
-PostgreSQL, TLS, and the PKCS#11 device yourself. The default installation path
-is the one-click signed-release installer in the
-[main README](../README.md#quick-start--one-click-installation); use this guide
-when you need full control over those infrastructure inputs.
+PostgreSQL, TLS, and the PKCS#11 device yourself. The default onboarding path is
+the [interactive TUI installer](installation.md#option-1--interactive-tui-default);
+the [verified signed release](installation.md#option-2--verified-signed-release)
+is the trust-anchored alternative. Use this guide when you need full control
+over those infrastructure inputs.
 
 Hardware-token signing is the primary production path. For a physical USB token
 the USB override is required; without it, the base stack is intended for

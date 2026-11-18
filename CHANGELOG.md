@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **One-command TUI bootstrap (`bootstrap.sh`)** — fetches or fast-forwards the
+  public source checkout and launches `sealforge-tui.sh` with an interactive
+  terminal. The convenience path follows `main` and is not signed-release
+  verification; see [installation options](docs/installation.md).
 - **Certificate inventory and Signing Permissions** — complete public and
   PIN-protected X.509 inventory with persistent token/certificate identities and
   no default certificate; explicit certificate-use permission for one user or

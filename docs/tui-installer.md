@@ -7,9 +7,8 @@ SealForge stack over SSH or a local terminal.
 > **Trust boundary:** the TUI does not replace the signed-release
 > [`install.sh`](../install.sh) flow. It runs the source tree or release bundle
 > it is started from and does not verify a signed manifest. For a
-> trust-anchored production install, use the signed installer with the
-> verification gate in the
-> [main README](../README.md#quick-start--one-click-installation). Docker Hub
+> trust-anchored production install, use the verification gate in the
+> [installation alternatives](installation.md#option-2--verified-signed-release). Docker Hub
 > mode pins the image digests, but the Compose files and this script still come
 > from the checkout or bundle you execute.
 
@@ -28,7 +27,18 @@ the TUI helper from the distribution repositories when they are missing. If
 the distribution package is older than Compose 2.24.4, install Docker Engine
 from the official Docker repository and run the TUI again.
 
-## Usage
+## One-command installation
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
+```
+
+The public bootstrap keeps the source checkout at `/opt/sealforge-tui-source`
+and restores the interactive terminal before launching the TUI. The bootstrap
+follows the mutable `main` branch and is **not** a signed-release verification.
+See [installation alternatives](installation.md) for the verified path.
+
+## Running from an existing checkout
 
 ```bash
 # Full-screen (or plain) menu

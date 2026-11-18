@@ -5,196 +5,51 @@
 
 # Sign code, keep your keys.
 
-[Website](https://getsealforge.com) · [Documentation](docs/README.md) ·
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) ·
-[Releases](https://github.com/SealForgeProject/sealforge/releases)
+[Website](https://getsealforge.com) · [Technical docs](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-SealForge is an open-source, self-hosted code signing platform built around
-PKCS#11. It provides a centralized, controlled, and auditable workflow for
-signing software artifacts with operator-supplied cryptographic devices and
-modules.
+**SealForge** is an open-source, self-hosted code-signing platform for teams and CI/CD pipelines. It uses PKCS#11-compatible USB tokens, smart cards, HSMs, or software providers without exporting private keys. A separate signing worker handles signing, timestamping, and verification; the web UI and REST API manage permissions, jobs, and audit records.
 
-SealForge is vendor-agnostic across PKCS#11 providers — USB security tokens,
-smart cards, hardware security modules (HSMs), and software modules. Private
-keys stay inside the configured provider; SealForge manages access control,
-signing requests, execution, timestamping, verification, and audit records.
+## Quick start — interactive installer
+
+On a **Linux x86_64 or ARM64 host**, open a terminal (or an interactive SSH session) and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SealForgeProject/sealforge/main/bootstrap.sh | sudo bash
+```
+
+This downloads the official source checkout and opens the **SealForge TUI** to install, configure, inspect, update deployment settings, or uninstall the Docker Compose stack. Requires `git` and an interactive terminal; the TUI checks Docker/Compose prerequisites. Physical USB hotplug also requires host `systemd` and `udev`.
+
+**Trust note:** This convenient one-liner executes code from the moving `main` branch as root; it does **not** verify a signed release. For a verified deployment, see [installation alternatives](docs/installation.md). Never run a downloaded script without trusting its source.
 
 ## Features
 
-* **PKCS#11-based signing** — operator-supplied tokens, smart cards, HSMs, or
-  software providers; private key material is never exported.
-* **Centralized authorization** — Signing Permissions bind one user or API
-  client to one enrolled certificate; there is no default certificate.
-* **REST API** — submit a signing job with an explicit `assignmentId`, track
-  its status, download the verified artifact.
-* **Admin UI** — users, API clients, Signing Permissions, authentication
-  policies, token health, jobs, audit.
-* **Isolated signing worker** — signing and verification run in a separate
-  non-root worker through Jsign.
-* **Timestamping and verification** — mandatory RFC 3161 timestamp and
-  signature verification before download.
-* **Auditable operations** — signing and security-relevant administrative
-  actions are recorded.
+- **PKCS#11 signing:** USB tokens, smart cards, HSMs, or software modules; keys stay with the provider.
+- **Certificate permissions:** explicitly authorize users or API clients to use enrolled certificates.
+- **REST API and web UI:** submit jobs, track status, and download verified signed artifacts.
+- **Isolated Jsign worker:** signing, timestamping, verification, and auditable operations.
+- **Docker Compose:** HTTPS proxy, web app, worker, PostgreSQL, and optional USB sidecar.
 
-## Architecture
+Supported artifacts: `.exe`, `.dll`, `.msi`, and `.nupkg`. The worker and any external PKCS#11 library must match the Linux host architecture. See the [architecture](docs/architecture.md) and [security model](docs/security-model.md) for implementation boundaries and current limitations.
 
-```text
-Browser / API Client → Nginx (HTTPS) → Web
-                                        ├─ PostgreSQL: inventory, permissions, jobs, audit, settings
-                                        ├─ Shared artifact volume
-                                        └─ internal authenticated Worker API
-                                             └─ PKCS#11 → Jsign → TSA → verification
-```
+## For developers
 
-The Web application handles authentication, UI, and the API. The Worker owns
-PKCS#11 access, signing, timestamping, and verification; it publishes no port.
-Both share PostgreSQL and the artifact volume, but the token PIN and signing
-keys are never available to Web. See the
-[architecture](docs/architecture.md) and [security model](docs/security-model.md)
-documents for the full component and trust-boundary description.
+The source is built with **.NET 10**. Docker is needed for PostgreSQL-backed integration tests and the complete release-validation suite; SoftHSM is available for development fixtures. Software-token tests do not prove compatibility with a physical token.
 
-## Requirements
-
-**Runtime**
-
-* Linux host with Docker Engine 24+ and Docker Compose 2.24.4+ (`linux/amd64`
-  or `linux/arm64`).
-* A PKCS#11 provider matching the host architecture, and a code-signing
-  certificate whose private key stays inside that provider.
-* An RFC 3161 timestamp authority and the trust material to verify it.
-* Persistent storage for PostgreSQL and artifacts, plus an HTTPS entry point.
-
-**Development**
-
-* [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-* Docker Engine and Docker Compose for Testcontainers and local deployments
-* SoftHSM2 and OpenSC for the software-token fixture (optional; not a
-  substitute for physical-token verification)
-
-## Quick start — one-click installation
-
-SealForge deploys from signed GitHub Release assets. The installer verifies the
-minisign signature of `install-manifest.sha256`, then the tarball and every
-regular file listed in the manifest, and promotes the verified bundle under
-`/opt/sealforge/releases/<sha256>`. No file from the current directory is
-trusted.
-
-Obtain the `install.sh` SHA-256 value from the release notes, independent of the
-download channel, then verify before running:
-
-```bash
-EXPECTED_INSTALL_SHA256='<install.sh SHA-256 value from the release notes>'
-curl -fsSL -o install.sh https://github.com/SealForgeProject/sealforge/releases/latest/download/install.sh
-printf '%s  %s\n' "$EXPECTED_INSTALL_SHA256" install.sh | sha256sum --check --strict && bash ./install.sh
-```
-
-If the hash does not match, do not run the script. In automation, keep the same
-gate and finish with `bash ./install.sh --yes` (USB support stays disabled).
-Copying the hash from the same download channel is not independent
-verification; see [release signing and bootstrap trust](docs/release-signing.md).
-
-The installer checks Docker/Compose/architecture, generates `.env` from
-`.env.example`, optionally installs the USB hotplug chain, starts Compose, and
-verifies `/health` fail-closed. It never collects or writes a PIN, password, or
-token to disk. To deploy pre-built Docker Hub images instead, follow the
-digest-pinned production flow in the
-[deployment guide](docs/deployment-docker-compose.md#production-deployment-checklist).
-
-An interactive terminal installer (`sealforge-tui.sh`) covers install,
-reconfigure, status, logs, TLS restart, and uninstall over SSH. It is a
-management convenience over a Compose deployment and does not replace the
-signed-release trust path — see the
-[TUI installer guide](docs/tui-installer.md).
-
-## Alternative — manual Docker Compose
-
-For full control over infrastructure inputs, deploy with Compose directly:
-
-```bash
-git clone https://github.com/SealForgeProject/sealforge.git
-cd sealforge
-install -m 600 .env.example .env     # edit host-specific paths
-
-# Evaluation with a software token:
-docker compose -f docker-compose.yml up -d --build
-
-# Physical USB token (adds the pcscd sidecar):
-# docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
-
-docker compose logs sealforge-web     # prints the one-time setup code
-```
-
-Token module/slot selection and the timestamp URL are runtime settings in
-PostgreSQL, managed from the Admin UI — there are no environment overrides.
-Production deployments pin the release tag and all three image index digests
-and run the fail-closed preflight before Compose. The complete procedure,
-including TLS, PostgreSQL, secrets, USB passthrough, and PKCS#11 module
-configuration, is the
-[Docker Compose deployment guide](docs/deployment-docker-compose.md).
-
-## Development
-
-Build and test from source:
-
-```bash
-dotnet restore
-dotnet build
-dotnet test          # PostgreSQL-backed tests require Docker
-```
-
-Local setup, debugging, SoftHSM fixtures, and development troubleshooting are in
-the [development guide](docs/development.md). Test scope and the Docker
-requirement are described in [test verification](docs/testing.md).
-
-## Scope
-
-| Area | Capability |
-|------|-----------|
-| Artifact types | `.exe` `.dll` `.msi` `.nupkg` |
-| Signing tool | Jsign (bundled in the worker image) |
-| Key access | Registered PKCS#11 token + explicit certificate-use permission |
-| Deployment | Single-host Docker Compose (4 long-running services + one-shot CA init; pcscd sidecar for physical USB access) |
-| API | Submit → poll status → download (asynchronous only) |
-| Auth | Password + TOTP MFA, LDAP realms, scoped API keys |
-
-Known limitations: single worker and single host; local artifact storage only;
-no mTLS between containers; TOTP only (no FIDO2/WebAuthn); one active physical
-token (multiple certificates and permissions per token); no inner signing for
-`.nupkg`; no CI-specific plugins.
+- [Development and debugging](docs/development.md)
+- [Testing and CI](docs/testing.md)
+- [REST API reference](docs/api.md)
+- [Architecture](docs/architecture.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Documentation
 
-End-user guides, downloads, and product information live on
-[getsealforge.com](https://getsealforge.com). This repository keeps the
-developer and technical references:
+- [Installation alternatives: verified release and manual Compose](docs/installation.md)
+- [TUI installer and management](docs/tui-installer.md)
+- [Deployment details and hardware tokens](docs/deployment-docker-compose.md)
+- [Operations](docs/operations.md) · [Release trust](docs/release-signing.md) · [All technical docs](docs/README.md)
 
-- [Documentation index](docs/README.md)
-- [Architecture](docs/architecture.md)
-- [Security model](docs/security-model.md)
-- [API reference](docs/api.md)
-- [Docker Compose deployment](docs/deployment-docker-compose.md)
-- [Release signing and bootstrap trust](docs/release-signing.md)
-- [Operations](docs/operations.md)
-- [Development](docs/development.md) · [Testing](docs/testing.md)
-- [Changelog](CHANGELOG.md)
+For product information and user-facing guides, visit **[getsealforge.com](https://getsealforge.com)**. This repository is the developer hub.
 
-## Contributing
+## Security and license
 
-Open an issue or contact the maintainers before non-trivial or structural
-changes so scope and approach can be agreed. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the process, test expectations, and
-sensitive-data rules.
-
-## Security
-
-Report suspected vulnerabilities privately to
-`security [at] getsealforge [dot] com` (replace the bracketed words when
-sending). Do not open a public issue for a security report. See
-[SECURITY.md](SECURITY.md) and the [security model](docs/security-model.md).
-
-## License
-
-SealForge is licensed under the [Apache License 2.0](LICENSE).
-Third-party components remain under their own licenses — see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
-[THIRD-PARTY-SBOM.md](THIRD-PARTY-SBOM.md).
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md); do not open public security issues. Licensed under [Apache 2.0](LICENSE), with [third-party notices](THIRD_PARTY_NOTICES.md) and [SBOM](THIRD-PARTY-SBOM.md).
