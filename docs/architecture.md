@@ -63,3 +63,25 @@ The Worker's DB role reads only the required metadata; it cannot modify job owne
 The old token/certificate selection model is not supported. Old selections and runtime aliases are never converted into authority: unbound old jobs stay unauthorized, and a database with old signing assignments rolls the whole migration back unchanged. Terminal historical jobs are preserved and are not assigned fictional permissions. The backup and explicit upgrade/reset procedure is [here](signing-permissions-upgrade.md).
 
 Details: [permissions design](signing-permissions-design.md), [security model](security-model.md), [deployment](deployment-docker-compose.md), [tests](testing.md). SoftHSM simulation is not physical SafeNet E2E evidence.
+
+## Current scope and limitations
+
+SealForge V1 supports EXE, DLL, MSI, and NUPKG signing, with a single
+worker on a single Linux host, asynchronous jobs, explicit certificate-use
+permissions, TOTP MFA, LDAP realms, and scoped API keys. Supported token
+providers depend on compatible host-architecture PKCS#11 modules.
+
+| Area | V1 limitation |
+|------|---------------|
+| Malware scanning | Only `NoOpScanner` is present; no real AV integration. |
+| Worker | No multi-worker orchestration. |
+| Storage | Local filesystem; no S3/Azure Blob backend. |
+| TLS | No mTLS between containers. |
+| MFA | No FIDO2/WebAuthn/passkey. |
+| Tokens | Single active physical token; multiple certificates/permissions on that token. |
+| NuGet | No extraction, signing, or repackaging of inner NUPKG contents. |
+| CI integrations | No Jenkins/GitLab/TeamCity-specific plugins or endpoints. |
+| Signing tools | Windows SignTool is not bundled; Linux worker uses Jsign. |
+
+Future work includes AV integration, remote artifact storage, hardware
+second factors, and multi-token support. These are not V1 features.

@@ -5,6 +5,8 @@ infrastructure that operates with explicit certificate-use permissions.
 
 ## Contents
 
+- [Installation options](installation.md) — One-command TUI, verified release, and manual Docker Compose
+
 - Brand identity — SealForge meaning and source/runtime boundaries
 - [Architecture](architecture.md) — Components and data flow
 - [Signing Permissions design](signing-permissions-design.md) — Token inventory, certificate permissions, and fail-closed signing
