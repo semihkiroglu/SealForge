@@ -40,6 +40,10 @@
   `/health`, and a stale-lease startup sweep.
 
 ### Changed
+- **Release manifest is generated at release time** — the stale checked-in
+  `install-manifest.sha256` is removed; `build-release.sh --check` emits the
+  canonical manifest, and a signed build still requires it to be tracked at HEAD
+  and to match the generated content.
 - **UI + PostgreSQL is the sole source for runtime signing settings** —
   module/slot/certificate selection, timestamp URL, and PIN persistence have no
   ENV override; the plaintext PIN file path and `SECRETS_DIR` mount are removed.

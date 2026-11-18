@@ -94,11 +94,9 @@ and keeps the registry credential separate from the repository and GitHub
 Actions.
 
 The target image platforms are **linux/amd64 (primary)** and **linux/arm64
-(alternative)**. The current protected register still contains arm64 manifests
-only; do not advertise or deploy amd64 production images until an amd64
-manifest is built, pushed, independently verified, and its digest is added to
-the register. The preflight is host-aware and fails closed when the selected
-manifest does not publish the host platform.
+(alternative)**. A public release must publish both platforms in one image
+index. The preflight is host-aware and fails closed when the selected manifest
+does not publish the host platform.
 
 The release tag and the image digests are read from the protected release
 register, not from this document; `docker-compose.prod.yml` requires
@@ -132,10 +130,10 @@ docker login docker.io
 
 REPOSITORY=docker.io/sealforge
 
-# Publish the platforms verified for this release. linux/amd64 is the primary
-# target; arm64 is the alternative. The current register records the arm64
-# manifest until the amd64 build and runtime checks pass.
-PLATFORMS="${PLATFORMS:-linux/arm64}"
+# Publish both release platforms in one index. linux/amd64 is the primary
+# target; arm64 is the alternative. Do not narrow this list for a public
+# release: a first public release must publish both platforms.
+PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 
 # Build and publish the three components from the clean, verified release tree.
 docker buildx build --platform "$PLATFORMS" \
@@ -217,14 +215,18 @@ signed release flow:
 bash tests/ci/build-release.sh --version "$VERSION" --check --output-dir ./dist/check
 ```
 
-This command builds an unsigned source tarball and canonical manifest, compares
-the generated manifest byte for byte with the tracked `install-manifest.sha256`
-at the repository root, and fails if they differ. `--check` skips tag verification,
-minisign signing, and the
+This command builds an unsigned source tarball and canonical manifest. The
+repository carries no `install-manifest.sha256` between releases: release
+preparation runs this command first, commits the generated manifest, and only
+then creates the signed tag. If a manifest is tracked at HEAD it must be a
+regular blob and must match the generated manifest byte for byte, otherwise the
+build fails. `--check` skips tag verification, minisign signing, and the
 embedded-key pin comparison; it is therefore not signed-release evidence, only
-a source/manifest drift check. `--allow-dirty` is for local inspection only; it
-is forbidden in a signed build. `--version` must be given explicitly in every
-mode; the version is never guessed.
+a source/manifest drift check. A signed build always requires the canonical
+manifest to be tracked at HEAD and to match the generated content.
+`--allow-dirty` is for local inspection only; it is forbidden in a signed
+build. `--version` must be given explicitly in every mode; the version is never
+guessed.
 
 Review the output asset list and checksums; then publish the five assets from
 the controlled release machine:

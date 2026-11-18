@@ -253,25 +253,30 @@ Path(manifest_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 
 # Verify the checked-in manifest is a tracked regular blob at HEAD (R10-F2).
-if ! git -C "$ROOT" ls-files --error-unmatch install-manifest.sha256 >/dev/null 2>&1; then
+# The repository only carries a manifest while preparing a release, so an
+# absent manifest is allowed for --check; a signed build always requires it.
+if git -C "$ROOT" ls-files --error-unmatch install-manifest.sha256 >/dev/null 2>&1; then
+    manifest_type="$(git -C "$ROOT" cat-file -t "HEAD:install-manifest.sha256" 2>/dev/null || echo "missing")"
+    if [[ "$manifest_type" != "blob" ]]; then
+        printf 'ERROR: install-manifest.sha256 at HEAD is a %s, not a regular file; a signed release requires a regular blob manifest.\n' "$manifest_type" >&2
+        exit 1
+    fi
+    # Verify the tree entry is a regular file (mode 100xxx), not a symlink (120000).
+    manifest_mode="$(git -C "$ROOT" ls-tree HEAD install-manifest.sha256 | awk '{print substr($1,1,3)}')"
+    if [[ "$manifest_mode" != "100" ]]; then
+        printf 'ERROR: install-manifest.sha256 at HEAD is not a regular file (mode %s); a signed release requires a regular blob manifest.\n' "$manifest_mode" >&2
+        exit 1
+    fi
+    # Compare HEAD blob content (not worktree) against the generated manifest.
+    if ! git -C "$ROOT" cat-file blob "HEAD:install-manifest.sha256" | cmp -s - "$manifest"; then
+        printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2
+        exit 1
+    fi
+elif [[ "$CHECK_ONLY" != true ]]; then
     printf '%s\n' 'ERROR: install-manifest.sha256 is not tracked at HEAD; a signed release requires a tracked canonical manifest.' >&2
     exit 1
-fi
-manifest_type="$(git -C "$ROOT" cat-file -t "HEAD:install-manifest.sha256" 2>/dev/null || echo "missing")"
-if [[ "$manifest_type" != "blob" ]]; then
-    printf 'ERROR: install-manifest.sha256 at HEAD is a %s, not a regular file; a signed release requires a regular blob manifest.\n' "$manifest_type" >&2
-    exit 1
-fi
-# Verify the tree entry is a regular file (mode 100xxx), not a symlink (120000).
-manifest_mode="$(git -C "$ROOT" ls-tree HEAD install-manifest.sha256 | awk '{print substr($1,1,3)}')"
-if [[ "$manifest_mode" != "100" ]]; then
-    printf 'ERROR: install-manifest.sha256 at HEAD is not a regular file (mode %s); a signed release requires a regular blob manifest.\n' "$manifest_mode" >&2
-    exit 1
-fi
-# Compare HEAD blob content (not worktree) against the generated manifest.
-if ! git -C "$ROOT" cat-file blob "HEAD:install-manifest.sha256" | cmp -s - "$manifest"; then
-    printf '%s\n' 'ERROR: checked-in install-manifest.sha256 differs from the canonical release content manifest.' >&2
-    exit 1
+else
+    printf 'Note: no tracked install-manifest.sha256; generated %s for release preparation.\n' "$manifest"
 fi
 
 if [[ "$CHECK_ONLY" != true ]]; then

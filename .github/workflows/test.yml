@@ -234,8 +234,8 @@ jobs:
       - name: Release artifact hash and manifest check
         run: |
           set -euo pipefail
-          VERSION="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' install-manifest.sha256 | sed 's/^sealforge-//; s/\.tar\.gz$//')"
-          [[ -n "$VERSION" ]] || { echo "::error ::could not resolve release version from checked-in manifest"; exit 1; }
+          VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
+          [[ -n "$VERSION" ]] || { echo "::error ::could not resolve release version from Directory.Build.props"; exit 1; }
           bash tests/ci/build-release.sh --version "$VERSION" --check --output-dir "$RUNNER_TEMP/sealforge-release"
           test -s "$RUNNER_TEMP/sealforge-release/sealforge-${VERSION}.tar.gz"
           test -s "$RUNNER_TEMP/sealforge-release/install-manifest.sha256"
@@ -244,7 +244,7 @@ jobs:
       - name: Release bundle Compose config and Docker build
         run: |
           set -euo pipefail
-          VERSION="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' install-manifest.sha256 | sed 's/^sealforge-//; s/\.tar\.gz$//')"
+          VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
           staging="$RUNNER_TEMP/release-staging"
           rm -rf "$staging"
           mkdir -p "$staging"
@@ -262,7 +262,7 @@ jobs:
           destination="$RUNNER_TEMP/readme-release-download"
           rm -rf "$destination"
           mkdir -p "$destination"
-          VERSION="$(awk '$3 == "a" && $4 ~ /^sealforge-.*\.tar\.gz$/ { print $4; exit }' install-manifest.sha256 | sed 's/^sealforge-//; s/\.tar\.gz$//')"
+          VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
           release_tag="$VERSION"
           if gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" \
               --json assets --jq '[.assets[] | select(.name == "install.sh")] | length' \
