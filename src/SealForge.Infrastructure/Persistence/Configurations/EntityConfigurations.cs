@@ -105,6 +105,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasKey(e => e.Id);
         builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
         builder.Property(e => e.IsAdmin).HasDefaultValue(false);
+        builder.HasIndex(e => e.DeletedAt);
         builder.Property(e => e.SecurityStamp)
             .HasColumnName("security_stamp")
             .HasMaxLength(128)
@@ -126,6 +127,13 @@ public class UserIdentityConfiguration : IEntityTypeConfiguration<UserIdentity>
         builder.Property(e => e.Username).HasMaxLength(255).IsRequired();
         builder.Property(e => e.PasswordHash).HasMaxLength(500);
         builder.Property(e => e.DistinguishedName).HasMaxLength(1000);
+        builder.HasIndex(e => e.AuthRealmId);
+        builder.Property<string>("NormalizedUsername")
+            .HasMaxLength(255)
+            .HasComputedColumnSql("lower(\"Username\")", stored: true);
+        builder.HasIndex("AuthRealmId", "NormalizedUsername")
+            .IsUnique()
+            .HasFilter("\"DeletedAt\" IS NULL");
 
         builder.HasOne(e => e.AuthRealm)
             .WithMany()

@@ -41,17 +41,12 @@ public sealed class AdminUserManagementService : IUserManagementService
         bool enabled,
         CancellationToken cancellationToken = default)
     {
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
 
         var target = await _db.Users
-            .SingleOrDefaultAsync(user => user.Id == targetUserId, cancellationToken);
+            .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
         if (target == null)
             return UserManagementResult.Failure("Target user was not found.");
 
@@ -65,18 +60,16 @@ public sealed class AdminUserManagementService : IUserManagementService
                 "The last enabled administrator cannot be disabled.");
         }
 
+        var adminUserId = await GetAdminUserIdAsync();
+        if (!enabled && targetUserId == adminUserId)
+            return UserManagementResult.Failure("You cannot disable your own account.");
+
         if (enabled)
             target.Enable();
         else
-        {
             target.Disable();
-            _sessionStore.RevokeAllForUser(targetUserId, "user-disabled");
-        }
 
-        await _db.SaveChangesAsync(cancellationToken);
-
-        var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
+        await SaveAuditedChangeAsync(new AuditRecord(
             "UserManagement",
             enabled ? AuditEventTypes.UserEnabled : AuditEventTypes.UserDisabled,
             AuditOutcomes.Success,
@@ -88,6 +81,9 @@ public sealed class AdminUserManagementService : IUserManagementService
             }),
             cancellationToken);
 
+        if (!enabled)
+            _sessionStore.RevokeAllForUser(targetUserId, "user-disabled");
+
         return UserManagementResult.Success(changed: true);
     }
 
@@ -96,17 +92,12 @@ public sealed class AdminUserManagementService : IUserManagementService
         bool isAdmin,
         CancellationToken cancellationToken = default)
     {
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
 
         var target = await _db.Users
-            .SingleOrDefaultAsync(user => user.Id == targetUserId, cancellationToken);
+            .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
         if (target == null)
             return UserManagementResult.Failure("Target user was not found.");
 
@@ -120,11 +111,12 @@ public sealed class AdminUserManagementService : IUserManagementService
                 "The last enabled administrator cannot be demoted.");
         }
 
-        target.SetIsAdmin(isAdmin);
-        await _db.SaveChangesAsync(cancellationToken);
-
         var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
+        if (!isAdmin && targetUserId == adminUserId)
+            return UserManagementResult.Failure("You cannot revoke your own administrator role.");
+
+        target.SetIsAdmin(isAdmin);
+        await SaveAuditedChangeAsync(new AuditRecord(
             "UserManagement",
             isAdmin ? AuditEventTypes.UserAdminRoleGranted : AuditEventTypes.UserAdminRoleRevoked,
             AuditOutcomes.Success,
@@ -136,6 +128,117 @@ public sealed class AdminUserManagementService : IUserManagementService
             }),
             cancellationToken);
 
+        return UserManagementResult.Success(changed: true);
+    }
+
+    public async Task<UserManagementResult> DeleteAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var authorizationFailure = await AuthorizeAsync(cancellationToken);
+        if (authorizationFailure != null)
+            return authorizationFailure;
+
+        var adminUserId = await GetAdminUserIdAsync();
+        if (targetUserId == adminUserId)
+            return UserManagementResult.Failure("You cannot delete your own account.");
+
+        var target = await _db.Users.Include(user => user.Identities)
+            .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
+        if (target == null)
+            return UserManagementResult.Failure("Target user was not found.");
+
+        if (target.Enabled && target.IsAdmin &&
+            !await HasAnotherEnabledAdminAsync(targetUserId, cancellationToken))
+            return UserManagementResult.Failure("The last enabled administrator cannot be deleted.");
+
+        target.Delete();
+        var mfaState = await _db.MfaStates.SingleOrDefaultAsync(state => state.UserId == targetUserId, cancellationToken);
+        mfaState?.MarkResetRequired();
+        mfaState?.ClearRecoveryCodeReenrollRequired();
+        var recoveryCodes = await _db.RecoveryCodes
+            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
+            .ToListAsync(cancellationToken);
+        _db.RecoveryCodes.RemoveRange(recoveryCodes);
+        var resetCodes = await _db.PasswordResetCodes
+            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var code in resetCodes)
+            code.MarkUsed();
+
+        await SaveAuditedChangeAsync(new AuditRecord(
+            "UserManagement",
+            AuditEventTypes.UserDeleted,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: adminUserId,
+            Metadata: new Dictionary<string, object?> { ["TargetUserId"] = targetUserId }),
+            cancellationToken);
+        _sessionStore.RevokeAllForUser(targetUserId, "user-deleted");
+        return UserManagementResult.Success(changed: true);
+    }
+
+    public Task<UserManagementResult> ResetMfaAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default) =>
+        ResetMfaCoreAsync(targetUserId, recoveryOnly: false, cancellationToken);
+
+    public Task<UserManagementResult> ResetRecoveryCodesAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default) =>
+        ResetMfaCoreAsync(targetUserId, recoveryOnly: true, cancellationToken);
+
+    private async Task<UserManagementResult> ResetMfaCoreAsync(
+        Guid targetUserId,
+        bool recoveryOnly,
+        CancellationToken cancellationToken)
+    {
+        var authorizationFailure = await AuthorizeAsync(cancellationToken);
+        if (authorizationFailure != null)
+            return authorizationFailure;
+
+        var target = await _db.Users
+            .SingleOrDefaultAsync(user => user.Id == targetUserId && user.DeletedAt == null, cancellationToken);
+        if (target == null)
+            return UserManagementResult.Failure("Target user was not found.");
+
+        var state = await _db.MfaStates
+            .SingleOrDefaultAsync(state => state.UserId == targetUserId, cancellationToken);
+        if (state == null)
+        {
+            state = new MfaState(targetUserId);
+            _db.MfaStates.Add(state);
+        }
+
+        if (recoveryOnly)
+        {
+            if (!state.Enrolled)
+                state.MarkResetRequired();
+            state.MarkRecoveryCodeReenrollRequired();
+        }
+        else
+        {
+            state.MarkResetRequired();
+            state.ClearRecoveryCodeReenrollRequired();
+        }
+
+        var codes = await _db.RecoveryCodes
+            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
+            .ToListAsync(cancellationToken);
+        _db.RecoveryCodes.RemoveRange(codes);
+        target.RotateSecurityStamp();
+        await SaveAuditedChangeAsync(new AuditRecord(
+            recoveryOnly ? "MfaRecovery" : "MfaReset",
+            recoveryOnly ? "RecoveryCodeReenrollRequested" : AuditEventTypes.MfaResetSucceeded,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: await GetAdminUserIdAsync(),
+            Metadata: new Dictionary<string, object?>
+            {
+                ["TargetUserId"] = targetUserId,
+                ["InvalidatedRecoveryCodeCount"] = codes.Count
+            }), cancellationToken);
+        _sessionStore.RevokeAllForUser(targetUserId, "mfa-reset");
         return UserManagementResult.Success(changed: true);
     }
 
@@ -156,11 +259,6 @@ public sealed class AdminUserManagementService : IUserManagementService
         string? distinguishedName = null,
         CancellationToken cancellationToken = default)
     {
-        var guardResult = await _sessionGuard.AuthorizeAsync(
-            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
-        if (!guardResult.IsAuthorized)
-            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
-
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
             return authorizationFailure;
@@ -189,7 +287,8 @@ public sealed class AdminUserManagementService : IUserManagementService
 
         var usernameLookup = normalizedUsername.ToLowerInvariant();
         if (await _db.UserIdentities.AnyAsync(
-                identity => identity.AuthRealmId == realm.Id && identity.Username.ToLower() == usernameLookup,
+                identity => identity.AuthRealmId == realm.Id && identity.DeletedAt == null &&
+                    identity.Username.ToLower() == usernameLookup,
                 cancellationToken))
         {
             return UserManagementResult.Failure(DuplicateIdentityError(realm.Name));
@@ -248,31 +347,29 @@ public sealed class AdminUserManagementService : IUserManagementService
         _db.UserIdentities.Add(identity);
         _db.MfaStates.Add(new MfaState(user.Id));
 
+        var adminUserId = await GetAdminUserIdAsync();
         try
         {
-            await _db.SaveChangesAsync(cancellationToken);
+            await SaveAuditedChangeAsync(new AuditRecord(
+                "UserManagement",
+                AuditEventTypes.UserCreated,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["TargetUserId"] = user.Id,
+                    ["AuthRealm"] = realm.Name,
+                    ["IsAdmin"] = isAdmin
+                }),
+                cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException
+            { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
+              ConstraintName: "IX_user_identities_AuthRealmId_NormalizedUsername" })
         {
-            // A concurrent request can add the same username between the preflight
-            // check and SaveChangesAsync.
             return UserManagementResult.Failure(DuplicateIdentityError(realm.Name));
         }
-
-        var adminUserId = await GetAdminUserIdAsync();
-        await _auditService.RecordAuditAsync(new AuditRecord(
-            "UserManagement",
-            AuditEventTypes.UserCreated,
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["TargetUserId"] = user.Id,
-                ["AuthRealm"] = realm.Name,
-                ["IsAdmin"] = isAdmin
-            }),
-            cancellationToken);
 
         return generatedPassword is null
             ? UserManagementResult.Created(user)
@@ -295,6 +392,11 @@ public sealed class AdminUserManagementService : IUserManagementService
 
     private async Task<UserManagementResult?> AuthorizeAsync(CancellationToken cancellationToken)
     {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            "UserManagement", requireAdmin: true, requireMfaFresh: true, cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return UserManagementResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
         var authorization = await _authorizationService.GetCurrentAsync();
         if (!authorization.IsAdmin ||
             !authorization.IsMfaAuthenticated ||
@@ -305,7 +407,7 @@ public sealed class AdminUserManagementService : IUserManagementService
         }
 
         var isCurrentAdmin = await _db.Users.AsNoTracking().AnyAsync(
-            user => user.Id == adminUserId && user.Enabled && user.IsAdmin,
+            user => user.Id == adminUserId && user.Enabled && user.IsAdmin && user.DeletedAt == null,
             cancellationToken);
 
         return isCurrentAdmin
@@ -317,6 +419,27 @@ public sealed class AdminUserManagementService : IUserManagementService
         Guid targetUserId,
         CancellationToken cancellationToken) =>
         _db.Users.AsNoTracking().AnyAsync(
-            user => user.Id != targetUserId && user.Enabled && user.IsAdmin,
+            user => user.Id != targetUserId && user.Enabled && user.IsAdmin && user.DeletedAt == null,
             cancellationToken);
+
+    private async Task SaveAuditedChangeAsync(AuditRecord record, CancellationToken cancellationToken)
+    {
+        await using var transaction = _db.Database.IsRelational()
+            ? await _db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+            await _auditService.RecordAuditAsync(record, cancellationToken);
+            if (transaction != null)
+                await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            if (transaction != null)
+                await transaction.RollbackAsync(CancellationToken.None);
+            _db.ChangeTracker.Clear();
+            throw;
+        }
+    }
 }

@@ -49,6 +49,7 @@ public sealed class SigningPermissionAuthorizationTests
     [InlineData("revoke")]
     [InlineData("regrant")]
     [InlineData("principal")]
+    [InlineData("delete")]
     [InlineData("token")]
     public async Task PendingJob_IsDeniedWhenAuthorizationChanges(string mutation)
     {
@@ -65,6 +66,7 @@ public sealed class SigningPermissionAuthorizationTests
         switch (mutation)
         {
             case "principal": user.Disable(); break;
+            case "delete": user.Delete(); break;
             case "token": token.Retire(); break;
             default:
                 permission.Configure(permission.Name, user.Id, null, cert.Id, false);

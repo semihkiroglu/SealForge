@@ -25,6 +25,93 @@ public sealed class UserActionLockTests
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public async Task OwnDetails_BlockDestructiveActionsEvenThroughHandlers()
+    {
+        await using var page = await PageFixture.CreateAsync(openDetails: false);
+        await page.Cut.FindAll("tr")
+            .Single(row => row.TextContent.Contains("Admin User", StringComparison.Ordinal))
+            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+
+        foreach (var text in new[] { "Disable User", "Revoke Admin", "Delete User" })
+        {
+            Assert.True(page.Button(text).HasAttribute("disabled"));
+            await page.Cut.InvokeAsync(() => page.Cut.FindComponents<MudButton>()
+                .Single(button => button.Find(".mud-button-label").TextContent.Trim() == text)
+                .Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+        }
+
+        Assert.Equal(0, page.Users.SetEnabledCalls);
+        Assert.Equal(0, page.Users.SetAdminCalls);
+        Assert.Equal(0, page.Users.DeleteCalls);
+        Assert.Empty(page.Cut.FindAll("[data-testid='user-delete-confirm']"));
+    }
+
+    [Fact]
+    public async Task DirectoryMfa_ResetActionsAreAvailableAndWork()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
+        await page.OpenMfaTabAsync();
+        Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
+        Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+
+        await page.Button("Reset Codes").ClickAsync(new MouseEventArgs());
+        await page.Button("Confirm").ClickAsync(new MouseEventArgs());
+        Assert.Contains("Recovery codes were invalidated.", page.Cut.Markup);
+        await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
+        await page.Button("Confirm").ClickAsync(new MouseEventArgs());
+
+        Assert.False(await page.IsMfaEnrolledAsync());
+        Assert.Contains("MFA was reset successfully", page.Cut.Markup);
+    }
+
+    [Fact]
+    public async Task DeleteUser_ConfirmsAndResumesOnceAfterFreshMfa()
+    {
+        await using var page = await PageFixture.CreateAsync(freshMfa: false);
+        await page.Button("Delete User").ClickAsync(new MouseEventArgs());
+        Assert.Equal(0, page.Users.DeleteCalls);
+        await page.Cut.Find("[data-testid='user-delete-confirm']").ClickAsync(new MouseEventArgs());
+        Assert.True(page.CloseButton.HasAttribute("disabled"));
+        Assert.True(page.Button("Delete User").HasAttribute("disabled"));
+        var modal = page.Cut.FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>();
+        var verified = modal.Instance.OnVerified;
+
+        page.AdminAuth.Current = PageFixture.FreshAuthorization(page.AdminId);
+        await page.Cut.InvokeAsync(() => verified.InvokeAsync());
+        await page.Cut.InvokeAsync(() => verified.InvokeAsync());
+
+        Assert.Equal(1, page.Users.DeleteCalls);
+        Assert.Contains("User deleted successfully.", page.Cut.Markup);
+        Assert.DoesNotContain("Target User", page.Cut.Markup);
+        await using var db = new SealForgeDbContext(page.DbOptions);
+        Assert.NotNull((await db.Users.SingleAsync(user => user.Id == page.TargetId)).DeletedAt);
+    }
+
+    [Fact]
+    public async Task DeleteUser_CancelDoesNotMutate()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.Button("Delete User").ClickAsync(new MouseEventArgs());
+        await page.Button("Cancel").ClickAsync(new MouseEventArgs());
+
+        Assert.Equal(0, page.Users.DeleteCalls);
+        Assert.Empty(page.Cut.FindAll("[data-testid='user-delete-confirm']"));
+        Assert.False(page.Button("Delete User").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task ResetMfa_AlsoWorksWhenEnrollmentIsIncomplete()
+    {
+        await using var page = await PageFixture.CreateAsync(enrolled: false, seedLocalIdentity: false);
+        await page.OpenMfaTabAsync();
+        Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
+        await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
+        await page.Button("Confirm").ClickAsync(new MouseEventArgs());
+        Assert.Contains("MFA was reset successfully", page.Cut.Markup);
+    }
+
+    [Fact]
     public async Task ToggleEnable_LocksBeforeAuthAwaitAndReleasesAfterRefresh()
     {
         await using var page = await PageFixture.CreateAsync();
@@ -544,6 +631,12 @@ public sealed class UserActionLockTests
                     db.AuthRealms.Add(realm);
                     target.AddIdentity(new UserIdentity("target-user", realm, "password-hash"));
                 }
+                else
+                {
+                    var realm = new AuthRealm("CORP", "Directory", isBuiltIn: false);
+                    db.AuthRealms.Add(realm);
+                    target.AddIdentity(new UserIdentity("target-user", realm, "CN=Target,DC=corp,DC=test", isLdap: true));
+                }
 
                 db.Users.Add(admin);
                 db.Users.Add(target);
@@ -566,6 +659,19 @@ public sealed class UserActionLockTests
                 };
             fixture.Users.SetEnabledEffect = (id, enabled) => fixture.SetEnabledAsync(id, enabled);
             fixture.Users.SetAdminEffect = (id, isAdmin) => fixture.SetAdminAsync(id, isAdmin);
+            fixture.Users.DeleteEffect = async id =>
+            {
+                await using var db = new SealForgeDbContext(fixture.DbOptions);
+                return await fixture.ManagementService(db).DeleteAsync(id);
+            };
+            fixture.Users.ResetMfaEffect = async (id, recoveryOnly) =>
+            {
+                await using var db = new SealForgeDbContext(fixture.DbOptions);
+                var service = fixture.ManagementService(db);
+                return recoveryOnly
+                    ? await service.ResetRecoveryCodesAsync(id)
+                    : await service.ResetMfaAsync(id);
+            };
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(fixture.AdminAuth));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IUserManagementService>(fixture.Users));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(fixture.Audit));
@@ -577,8 +683,13 @@ public sealed class UserActionLockTests
             if (openDetails)
                 await fixture.OpenTargetDetailsAsync();
 
+            fixture.AdminAuth.ResetCallCount();
             return fixture;
         }
+
+        private AdminUserManagementService ManagementService(SealForgeDbContext db) =>
+            new(db, new StubAdminActionAuthorizationService(AdminAuth.Current),
+                new StubSessionAuthorizationGuard(), Audit, new StubSessionActivityStore());
 
         public static AdminActionAuthorization FreshAuthorization(Guid adminId) => new()
         {
@@ -692,6 +803,7 @@ public sealed class UserActionLockTests
             PageFixture.FreshAuthorization(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
 
         public int CallCount => Volatile.Read(ref _callCount);
+        public void ResetCallCount() => Volatile.Write(ref _callCount, 0);
 
         public TaskCompletionSource GateNextCall()
         {
@@ -722,6 +834,21 @@ public sealed class UserActionLockTests
         private int _setEnabledCalls;
         private int _setAdminCalls;
         private int _createUserCalls;
+        public int DeleteCalls { get; private set; }
+        public Func<Guid, Task<UserManagementResult>> DeleteEffect { get; set; } = null!;
+        public Func<Guid, bool, Task<UserManagementResult>> ResetMfaEffect { get; set; } = null!;
+
+        public Task<UserManagementResult> DeleteAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        {
+            DeleteCalls++;
+            return DeleteEffect(targetUserId);
+        }
+
+        public Task<UserManagementResult> ResetMfaAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+            => ResetMfaEffect(targetUserId, false);
+
+        public Task<UserManagementResult> ResetRecoveryCodesAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+            => ResetMfaEffect(targetUserId, true);
 
         public TaskCompletionSource? SetEnabledGate { get; set; }
         public TaskCompletionSource? SetAdminGate { get; set; }

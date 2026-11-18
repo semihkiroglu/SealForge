@@ -93,6 +93,7 @@ public static class AuditEventTypes
     public const string UserEnabled = "UserEnabled";
     public const string UserDisabled = "UserDisabled";
     public const string UserCreated = "UserCreated";
+    public const string UserDeleted = "UserDeleted";
     public const string UserAdminRoleGranted = "UserAdminRoleGranted";
     public const string UserAdminRoleRevoked = "UserAdminRoleRevoked";
     public const string SigningAssignmentCreated = "SigningAssignmentCreated";

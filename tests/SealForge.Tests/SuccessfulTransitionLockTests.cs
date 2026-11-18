@@ -22,14 +22,16 @@ public sealed class SuccessfulTransitionLockTests
     [InlineData("totp", "/dashboard")]
     [InlineData("recovery", "/mfa-reenroll")]
     [InlineData("enrollment", "/mfa-reenroll")]
+    [InlineData("reset", "/mfa-reenroll")]
+    [InlineData("recovery-reset", "/mfa-reenroll")]
     public async Task Login_SuccessKeepsSourceLockedWhileNavigationIsPending(string flow, string destination)
     {
-        await using var fixture = new LoginFixture(enrolled: flow != "enrollment");
+        await using var fixture = new LoginFixture(enrolled: flow != "enrollment", reset: flow);
         var cut = fixture.Render();
         var passwordSubmit = Button(cut, "Sign In");
         await Click(cut, passwordSubmit);
 
-        if (flow != "enrollment")
+        if (flow is not ("enrollment" or "reset"))
         {
             if (flow == "recovery")
             {
@@ -175,7 +177,7 @@ public sealed class SuccessfulTransitionLockTests
         public UiAuditService Audit { get; } = new();
         private readonly Guid _realmId;
 
-        public LoginFixture(bool enrolled = true, bool withCache = true)
+        public LoginFixture(bool enrolled = true, bool withCache = true, string? reset = null)
         {
             var options = UiRenderTestHelpers.AddDatabase(_context);
             using (var db = new SealForgeDbContext(options))
@@ -192,6 +194,10 @@ public sealed class SuccessfulTransitionLockTests
                 var mfa = new MfaState(user.Id);
                 if (enrolled)
                     mfa.MarkEnrolled(new TestSecretProtector().Protect("JBSWY3DPEHPK3PXP"));
+                if (reset == "reset")
+                    mfa.MarkResetRequired();
+                else if (reset == "recovery-reset")
+                    mfa.MarkRecoveryCodeReenrollRequired();
                 db.MfaStates.Add(mfa);
                 db.RecoveryCodes.Add(new RecoveryCode(user.Id, hasher.HashPassword(user, Recovery)));
                 db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "true"));

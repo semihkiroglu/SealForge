@@ -52,12 +52,12 @@ public class AdminPasswordResetService
     {
         // Verify admin exists
         var admin = await _db.Users.FindAsync(adminUserId);
-        if (admin == null)
+        if (admin == null || admin.DeletedAt.HasValue)
             throw new InvalidOperationException("Admin user not found");
 
         // Verify target user exists and has a local identity
         var targetUser = await _db.Users.FindAsync(targetUserId);
-        if (targetUser == null)
+        if (targetUser == null || targetUser.DeletedAt.HasValue)
             throw new InvalidOperationException("Target user not found");
 
         // Check for local identity
@@ -69,6 +69,7 @@ public class AdminPasswordResetService
         var localIdentity = await _db.UserIdentities
             .FirstOrDefaultAsync(ui =>
                 ui.UserId == targetUserId &&
+                ui.DeletedAt == null &&
                 ui.AuthRealmId == localRealm.Id);
 
         if (localIdentity == null)
@@ -145,7 +146,7 @@ public class AdminPasswordResetService
         {
             // We need the user to verify the hash (PasswordHasher is per-user)
             var user = await _db.Users.FindAsync(candidate.UserId);
-            if (user == null) continue;
+            if (user == null || user.DeletedAt.HasValue) continue;
 
             var result = _passwordHasher.VerifyHashedPassword(user, candidate.CodeHash, code);
             if (result != PasswordVerificationResult.Failed)
@@ -176,6 +177,7 @@ public class AdminPasswordResetService
         var identity = await _db.UserIdentities
             .FirstOrDefaultAsync(ui =>
                 ui.UserId == targetUser.Id &&
+                ui.DeletedAt == null &&
                 ui.AuthRealmId == localRealm.Id);
 
         if (identity == null)

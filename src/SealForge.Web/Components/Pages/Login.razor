@@ -559,6 +559,9 @@
             return false;
         }
 
+        if (!result.Principal.HasClaim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue))
+            destination = "/mfa-reenroll";
+
         var cache = HttpContextAccessor.HttpContext?.RequestServices
             .GetService<LoginResultCache>();
         if (cache is null)

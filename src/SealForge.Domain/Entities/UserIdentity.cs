@@ -18,6 +18,7 @@ public class UserIdentity
     public string? DistinguishedName { get; private set; } // Non-null only for LDAP users
     public bool Enabled { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
 
     /// <summary>Whether this identity is backed by an LDAP realm.</summary>
     [NotMapped]
@@ -82,7 +83,18 @@ public class UserIdentity
         CreatedAt = DateTimeOffset.UtcNow;
     }
 
-    public void SetEnabled(bool enabled) => Enabled = enabled;
+    public void SetEnabled(bool enabled)
+    {
+        if (!DeletedAt.HasValue)
+            Enabled = enabled;
+    }
+
+    public void Delete()
+    {
+        DeletedAt ??= DateTimeOffset.UtcNow;
+        Enabled = false;
+        PasswordHash = null;
+    }
 
     /// <summary>
     /// Replaces the hash for a local password identity.

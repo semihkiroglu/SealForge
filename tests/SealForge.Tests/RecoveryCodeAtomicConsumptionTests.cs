@@ -158,6 +158,7 @@ public sealed class RecoveryCodeAtomicConsumptionTests : IAsyncLifetime
                 .AsNoTracking()
                 .SingleAsync(state => state.UserId == account.UserId);
             Assert.True(mfaState.RecoveryCodeReenrollRequired);
+            Assert.Null(mfaState.MfaProtectedData);
 
             var oldTotpLogin = await CreateService(policyDb).LoginWithPasswordAsync(
                 account.RealmId,

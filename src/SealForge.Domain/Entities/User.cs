@@ -19,6 +19,7 @@ public class User
     public bool IsAdmin { get; private set; }
     public bool MfaEnrolled { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
 
     /// <summary>
     /// A high-entropy per-user token embedded in cookie claims and checked on
@@ -70,6 +71,9 @@ public class User
 
     public void Enable()
     {
+        if (DeletedAt.HasValue)
+            return;
+
         SetEnabled(true);
     }
 
@@ -89,10 +93,25 @@ public class User
 
     public void SetIsAdmin(bool isAdmin)
     {
+        if (DeletedAt.HasValue)
+            return;
+
         if (IsAdmin == isAdmin)
             return;
 
         IsAdmin = isAdmin;
         RotateSecurityStamp();
+    }
+
+    public void Delete()
+    {
+        if (DeletedAt.HasValue)
+            return;
+
+        DeletedAt = DateTimeOffset.UtcNow;
+        Enabled = false;
+        RotateSecurityStamp();
+        foreach (var identity in _identities)
+            identity.Delete();
     }
 }

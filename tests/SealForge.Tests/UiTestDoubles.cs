@@ -110,6 +110,15 @@ internal sealed class UiRuntimeConfigurationService : IRuntimeConfigurationServi
 
 internal sealed class UiUserManagementService : IUserManagementService
 {
+    public Task<UserManagementResult> DeleteAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));
+
+    public Task<UserManagementResult> ResetMfaAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));
+
+    public Task<UserManagementResult> ResetRecoveryCodesAsync(Guid targetUserId, CancellationToken cancellationToken = default)
+        => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));
+
     public Task<UserManagementResult> SetEnabledAsync(
         Guid targetUserId,
         bool enabled,

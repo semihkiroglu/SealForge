@@ -208,6 +208,106 @@ public sealed class RealmAuthContractTests
 
     private const string TestTotpSecret = "JBSWY3DPEHPK3PXP";
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LdapLogin_NullUsernameIsRejectedBeforeDirectoryBind(bool recovery)
+    {
+        await using var db = CreateDbContext();
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        const string dn = "CN=John Doe,DC=corp,DC=com";
+        AddUserWithLdapIdentity(db, realm, "jdoe", dn);
+        var authenticator = new RecordingLdapAuthenticator(LdapAuthenticationResult.Success(dn));
+        var service = CreateService(db, authenticator);
+
+        var result = recovery
+            ? await service.LoginWithRecoveryCodeAsync(realm.Id, null!, "directory-password", "recovery-code")
+            : await service.LoginWithPasswordAsync(realm.Id, null!, "directory-password", ComputeTotpCode());
+
+        Assert.False(result.Success);
+        Assert.Null(result.Principal);
+        Assert.Equal(0, authenticator.Calls);
+    }
+
+    [Theory]
+    [InlineData("success")]
+    [InlineData("invalid-password")]
+    [InlineData("unavailable")]
+    [InlineData("wrong-dn")]
+    public async Task LdapRecovery_RequiresDirectoryAuthenticationBeforeConsumingCode(string outcome)
+    {
+        await using var db = CreateDbContext();
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        const string dn = "CN=John Doe,DC=corp,DC=com";
+        var user = AddUserWithLdapIdentity(db, realm, "jdoe", dn);
+        var state = new MfaState(user.Id);
+        state.MarkEnrolled("protected-totp");
+        db.MfaStates.Add(state);
+        var code = new RecoveryCode(user.Id, new PasswordHasher<User>().HashPassword(user, "recovery-code"));
+        db.RecoveryCodes.Add(code);
+        await db.SaveChangesAsync();
+        var authenticator = new RecordingLdapAuthenticator(outcome switch
+        {
+            "success" => LdapAuthenticationResult.Success(dn),
+            "wrong-dn" => LdapAuthenticationResult.Success("CN=Other,DC=corp,DC=com"),
+            "unavailable" => LdapAuthenticationResult.Unavailable(),
+            _ => LdapAuthenticationResult.Failure("Invalid username or password")
+        });
+        var service = CreateService(db, authenticator);
+
+        var result = await service.LoginWithRecoveryCodeAsync(realm.Id, "jdoe", "directory-password", "recovery-code");
+
+        Assert.Equal(1, authenticator.Calls);
+        Assert.Equal(outcome == "success", result.Success);
+        Assert.Equal(outcome == "success", (await db.RecoveryCodes.AsNoTracking().SingleAsync()).UsedAt.HasValue);
+        if (outcome != "success")
+        {
+            Assert.Null(result.Principal);
+            return;
+        }
+
+        Assert.NotNull(result.Principal);
+        Assert.Equal(realm.Id.ToString(), result.Principal.FindFirst(AuthConstants.AuthRealmIdClaim)?.Value);
+        Assert.False(result.Principal.HasClaim(claim => claim.Type == AuthConstants.MfaAuthenticatedClaim));
+        Assert.False(result.Principal.HasClaim(claim => claim.Type == AuthConstants.AdminRoleClaim));
+        Assert.True(state.RecoveryCodeReenrollRequired);
+        Assert.Null(state.MfaProtectedData);
+        Assert.False((await service.LoginWithRecoveryCodeAsync(
+            realm.Id, "jdoe", "directory-password", "recovery-code")).Success);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LdapAdminReset_AllowsLimitedReenrollmentButRecoveryResetStillRequiresTotp(bool recoveryOnly)
+    {
+        await using var db = CreateDbContext();
+        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        const string dn = "CN=John Doe,DC=corp,DC=com";
+        var user = AddUserWithLdapIdentity(db, realm, "jdoe", dn);
+        var state = new MfaState(user.Id);
+        state.MarkEnrolled(new TestSecretProtector().Protect(TestTotpSecret));
+        if (recoveryOnly)
+            state.MarkRecoveryCodeReenrollRequired();
+        else
+            state.MarkResetRequired();
+        db.MfaStates.Add(state);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new RecordingLdapAuthenticator(LdapAuthenticationResult.Success(dn)));
+
+        var validation = await service.ValidateCredentialsAsync(realm.Id, "jdoe", "directory-password");
+        Assert.Equal(!recoveryOnly, validation.RequiresMfaEnrollment);
+        if (recoveryOnly)
+            Assert.False((await service.LoginWithPasswordAsync(realm.Id, "jdoe", "directory-password")).Success);
+        var login = await service.LoginWithPasswordAsync(
+            realm.Id, "jdoe", "directory-password", recoveryOnly ? ComputeTotpCode() : null);
+
+        Assert.True(login.Success);
+        Assert.NotNull(login.Principal);
+        Assert.False(login.Principal.HasClaim(claim => claim.Type == AuthConstants.MfaAuthenticatedClaim));
+        Assert.False(login.Principal.HasClaim(claim => claim.Type == AuthConstants.AdminRoleClaim));
+    }
+
     private static SealForgeDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()

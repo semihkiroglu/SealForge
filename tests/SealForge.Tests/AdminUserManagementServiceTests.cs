@@ -10,6 +10,188 @@ namespace SealForge.Tests;
 
 public sealed class AdminUserManagementServiceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Administrator_CannotDisableOrDemoteSelfEvenWithAnotherAdmin(bool demote)
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        db.Users.AddRange(admin, new User("Other Admin", isAdmin: true));
+        await db.SaveChangesAsync();
+        var stamp = admin.SecurityStamp;
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = demote
+            ? await service.SetAdminRoleAsync(admin.Id, false)
+            : await service.SetEnabledAsync(admin.Id, false);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("own", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.True(admin.Enabled);
+        Assert.True(admin.IsAdmin);
+        Assert.Equal(stamp, admin.SecurityStamp);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_CannotDeleteSelf()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        db.Users.AddRange(admin, new User("Other Admin", isAdmin: true));
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+
+        var result = await CreateService(db, FreshAdmin(admin.Id), audit).DeleteAsync(admin.Id);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(admin.DeletedAt);
+        Assert.True(admin.Enabled);
+        Assert.Empty(audit.Records);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteAsync_PreservesRecordsAndAllowsFreshRegistration(bool ldap)
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var realm = ldap ? CreateLdapRealm() : new AuthRealm("local", "Local", isBuiltIn: true);
+        db.Users.Add(admin);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+        var created = await service.CreateUserAsync("Old User", "same.user", null, true, realm.Name,
+            ldap ? "CN=Same User,DC=corp,DC=test" : null);
+        var oldUser = Assert.IsType<User>(created.User);
+        var stamp = oldUser.SecurityStamp;
+        var oldMfa = await db.MfaStates.SingleAsync(state => state.UserId == oldUser.Id);
+        oldMfa.MarkEnrolled("protected-totp");
+        db.RecoveryCodes.Add(new RecoveryCode(oldUser.Id, "old-recovery-hash"));
+        var resetCode = new PasswordResetCode(oldUser.Id, "old-reset-hash", admin.Id, TimeSpan.FromMinutes(30));
+        db.PasswordResetCodes.Add(resetCode);
+        var client = new ApiClient("Owned Client", "prefix", "key-hash");
+        client.AssignOwner(oldUser.Id);
+        db.ApiClients.Add(client);
+        await db.SaveChangesAsync();
+
+        var deleted = await service.DeleteAsync(oldUser.Id);
+        var recreated = await service.CreateUserAsync("New User", "SAME.USER", null, false, realm.Name,
+            ldap ? "CN=Same User,DC=corp,DC=test" : null);
+
+        Assert.True(deleted.Succeeded);
+        Assert.NotNull(oldUser.DeletedAt);
+        Assert.False(oldUser.Enabled);
+        Assert.NotEqual(stamp, oldUser.SecurityStamp);
+        var oldIdentity = await db.UserIdentities.SingleAsync(identity => identity.UserId == oldUser.Id);
+        Assert.NotNull(oldIdentity.DeletedAt);
+        Assert.False(oldIdentity.Enabled);
+        Assert.Equal("same.user", oldIdentity.Username);
+        Assert.Null(oldMfa.MfaProtectedData);
+        Assert.Empty(await db.RecoveryCodes.Where(code => code.UserId == oldUser.Id).ToListAsync());
+        Assert.True(resetCode.IsUsed);
+        Assert.True(recreated.Succeeded);
+        var newUser = Assert.IsType<User>(recreated.User);
+        Assert.NotEqual(oldUser.Id, newUser.Id);
+        Assert.False(newUser.IsAdmin);
+        Assert.False((await db.MfaStates.SingleAsync(state => state.UserId == newUser.Id)).Enrolled);
+        Assert.True(client.Enabled);
+        Assert.Equal(oldUser.Id, client.OwnerUserId);
+        Assert.False((await service.SetEnabledAsync(oldUser.Id, true)).Succeeded);
+        Assert.False((await service.SetAdminRoleAsync(oldUser.Id, true)).Succeeded);
+        Assert.Contains(audit.Records, record => record.EventType == AuditEventTypes.UserDeleted);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task MfaReset_WorksForBothRealmsAndInvalidatesSessions(bool ldap, bool recoveryOnly)
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var realm = ldap ? CreateLdapRealm() : new AuthRealm("local", "Local", isBuiltIn: true);
+        target.AddIdentity(ldap
+            ? new UserIdentity("target", realm, "CN=Target,DC=corp,DC=test", isLdap: true)
+            : new UserIdentity("target", realm, "password-hash"));
+        var state = new MfaState(target.Id);
+        state.MarkEnrolled("protected-totp");
+        db.Users.AddRange(admin, target);
+        db.MfaStates.Add(state);
+        db.RecoveryCodes.Add(new RecoveryCode(target.Id, "old-code-hash"));
+        await db.SaveChangesAsync();
+        var stamp = target.SecurityStamp;
+        var audit = new StubAuditService();
+        var service = CreateService(db, FreshAdmin(admin.Id), audit);
+
+        var result = recoveryOnly
+            ? await service.ResetRecoveryCodesAsync(target.Id)
+            : await service.ResetMfaAsync(target.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.NotEqual(stamp, target.SecurityStamp);
+        Assert.Equal(recoveryOnly, state.Enrolled);
+        Assert.Equal(!recoveryOnly, state.ResetRequired);
+        Assert.Equal(recoveryOnly, state.RecoveryCodeReenrollRequired);
+        Assert.Empty(await db.RecoveryCodes.ToListAsync());
+        Assert.Single(audit.Records);
+    }
+
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("mfa")]
+    [InlineData("recovery")]
+    public async Task LifecycleMutations_RejectStaleMfa(string action)
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var target = new User("Target");
+        var state = new MfaState(target.Id);
+        state.MarkEnrolled("protected-totp");
+        db.Users.AddRange(admin, target);
+        db.MfaStates.Add(state);
+        await db.SaveChangesAsync();
+        var audit = new StubAuditService();
+        var service = CreateService(db, StaleAdmin(admin.Id), audit);
+
+        var result = action switch
+        {
+            "delete" => await service.DeleteAsync(target.Id),
+            "mfa" => await service.ResetMfaAsync(target.Id),
+            _ => await service.ResetRecoveryCodesAsync(target.Id)
+        };
+
+        Assert.False(result.Succeeded);
+        Assert.Null(target.DeletedAt);
+        Assert.True(state.Enrolled);
+        Assert.False(state.RecoveryCodeReenrollRequired);
+        Assert.Empty(audit.Records);
+    }
+
+    [Fact]
+    public async Task ResetMfaAsync_InitializesMissingStateForExplicitReenrollment()
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", true);
+        var target = new User("Target");
+        db.Users.AddRange(admin, target);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
+
+        Assert.True((await service.ResetMfaAsync(target.Id)).Succeeded);
+
+        var state = await db.MfaStates.SingleAsync();
+        Assert.Equal(target.Id, state.UserId);
+        Assert.True(state.ResetRequired);
+        Assert.False(state.Enrolled);
+    }
+
     [Fact]
     public async Task SetEnabledAsync_DisablesUserAndPersistsSessionInvalidation()
     {
@@ -452,6 +634,7 @@ internal sealed class StubAuditService : IAuditService
 
 internal sealed class StubSessionActivityStore : ISessionActivityStore
 {
+    public List<(Guid UserId, string Reason)> Revocations { get; } = new();
     public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc) { }
     public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
         => SessionValidationOutcome.EntryNotFound;
@@ -464,7 +647,11 @@ internal sealed class StubSessionActivityStore : ISessionActivityStore
     public DateTimeOffset GetEffectiveDeadline(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit) => now;
     public bool MarkAudited(string sid) => true;
     public SessionActivityEntry? GetEntry(string sid) => null;
-    public int RevokeAllForUser(Guid userId, string reason) => 0;
+    public int RevokeAllForUser(Guid userId, string reason)
+    {
+        Revocations.Add((userId, reason));
+        return 0;
+    }
 }
 
 internal sealed class StubSessionAuthorizationGuard : ISessionAuthorizationGuard

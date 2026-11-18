@@ -324,7 +324,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
             CancellationToken.None,
             clientIp: "10.20.30.40");
 
-        // Assert — LDAP recovery is rejected but counters still increment
+        // Assert — a missing directory identity is rejected and counters increment
         Assert.Contains("10.20.30.40", limiter.IncrementedIps);
         Assert.Contains("bob", limiter.IncrementedUsernames);
     }

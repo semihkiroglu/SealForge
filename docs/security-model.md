@@ -246,9 +246,23 @@ exists.
   are never merged by username or e-mail. LDAP group membership is not
   converted to SealForge roles; authorization stays in the local `User`
   record.
-- Password login for every realm requires a registered and valid TOTP code.
-  LDAP recovery-code login is rejected in V1, so recovery cannot bypass LDAP
-  availability checks.
+- Normal access in every realm requires a registered and valid TOTP code.
+  Recovery-code login is available for Local and LDAP users, after verifying
+  the password through the selected realm. LDAP recovery never bypasses a
+  failed or unavailable directory bind. Recovery grants only an MFA
+  re-enrollment session, without MFA or administrator claims, and invalidates
+  the previous TOTP credential.
+- Administrators manage SealForge TOTP and recovery codes independently of the
+  user's realm; LDAP passwords remain directory-managed. An MFA reset revokes
+  sessions and permits only re-enrollment after password validation. A
+  recovery-code reset still requires the existing TOTP before re-enrollment.
+- Administrators cannot disable, delete, or revoke their own administrator role.
+  User deletion is soft: the user and identities are disabled and archived,
+  sessions and recovery/reset credentials are invalidated, and the username
+  becomes reusable in that realm. Re-adding it creates a new user ID with fresh
+  MFA enrollment and no inherited permissions, jobs, or client ownership.
+  Audit, permission, and job history stays attached to the deleted account.
+  Owned clients are independent principals and remain unchanged.
 - The realm ID and name are included in successful interactive session
   claims and audit metadata. LDAP bind settings/secrets are never sent to the
   login UI.
@@ -306,8 +320,7 @@ exists.
 ## Web / Admin UI security
 
 - Mandatory MFA for all interactive users: password plus TOTP; a one-time
-  recovery-code fallback for eligible local users. LDAP recovery-code login
-  is rejected in V1.
+  recovery-code fallback for Local and LDAP users grants only re-enrollment.
 - High-risk operations (token/key re-enable, signing permission
   create/update) have **MFA freshness enforcement**: the admin must have
   completed MFA verification within the last 5 minutes

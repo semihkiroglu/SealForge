@@ -11,6 +11,50 @@ namespace SealForge.Tests;
 
 public sealed class InteractiveLoginTwoStepTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdminReset_ReturnsOnlyReenrollmentAccess(bool recoveryOnly)
+    {
+        await using var db = CreateSeededDbContextWithMfa();
+        var state = await db.MfaStates.SingleAsync();
+        if (recoveryOnly)
+            state.MarkRecoveryCodeReenrollRequired();
+        else
+            state.MarkResetRequired();
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new RecordingAuditService());
+        var realm = await db.AuthRealms.SingleAsync();
+
+        var validation = await service.ValidateCredentialsAsync(realm.Id, "admin", "admin-password");
+        Assert.Equal(!recoveryOnly, validation.RequiresMfaEnrollment);
+        if (recoveryOnly)
+            Assert.False((await service.LoginWithPasswordAsync(realm.Id, "admin", "admin-password")).Success);
+        var result = await service.LoginWithPasswordAsync(
+            realm.Id, "admin", "admin-password", recoveryOnly ? ComputeTotpCode() : null);
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Principal);
+        Assert.False(result.Principal.HasClaim(claim => claim.Type == AuthConstants.MfaAuthenticatedClaim));
+        Assert.False(result.Principal.HasClaim(claim => claim.Type == AuthConstants.AdminRoleClaim));
+    }
+
+    [Fact]
+    public async Task DeletedAccount_CannotAuthenticateWithPasswordOrRecoveryCode()
+    {
+        await using var db = CreateSeededDbContextWithMfa();
+        var user = await db.Users.Include(user => user.Identities).SingleAsync();
+        db.RecoveryCodes.Add(new RecoveryCode(user.Id, new PasswordHasher<User>().HashPassword(user, "old-code")));
+        user.Delete();
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new RecordingAuditService());
+        var realm = await db.AuthRealms.SingleAsync();
+
+        Assert.False((await service.LoginWithPasswordAsync(realm.Id, "admin", "admin-password", ComputeTotpCode())).Success);
+        Assert.False((await service.LoginWithRecoveryCodeAsync(realm.Id, "admin", "admin-password", "old-code")).Success);
+        Assert.Null((await db.RecoveryCodes.SingleAsync()).UsedAt);
+    }
+
     [Fact]
     public async Task ValidateCredentialsAsync_ValidPassword_SucceedsWithoutMfaOrPrincipal()
     {

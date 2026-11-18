@@ -733,6 +733,9 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -757,6 +760,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DeletedAt");
+
                     b.ToTable("users", (string)null);
                 });
 
@@ -772,12 +777,21 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("DistinguishedName")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("NormalizedUsername")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasComputedColumnSql("lower(\"Username\")", true);
 
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(500)
@@ -796,6 +810,10 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.HasIndex("AuthRealmId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("AuthRealmId", "NormalizedUsername")
+                        .IsUnique()
+                        .HasFilter("\"DeletedAt\" IS NULL");
 
                     b.ToTable("user_identities", (string)null);
                 });

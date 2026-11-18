@@ -29,6 +29,18 @@ public sealed record UserManagementResult(bool Succeeded, bool Changed, string? 
 
 public interface IUserManagementService
 {
+    Task<UserManagementResult> DeleteAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<UserManagementResult> ResetMfaAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<UserManagementResult> ResetRecoveryCodesAsync(
+        Guid targetUserId,
+        CancellationToken cancellationToken = default);
+
     Task<UserManagementResult> SetEnabledAsync(
         Guid targetUserId,
         bool enabled,

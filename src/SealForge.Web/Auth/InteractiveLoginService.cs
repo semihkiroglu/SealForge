@@ -224,9 +224,7 @@ public class InteractiveLoginService
                 state => state.UserId == validatedUser.Id,
                 cancellationToken);
         var requiresMfaEnrollment = mfaState is not null &&
-            !mfaState.Enrolled &&
-            !mfaState.ResetRequired &&
-            !mfaState.RecoveryCodeReenrollRequired;
+            (mfaState.ResetRequired || (!mfaState.Enrolled && !mfaState.RecoveryCodeReenrollRequired));
 
         return new InteractiveCredentialValidationResult(
             validation.Success,
@@ -278,7 +276,8 @@ public class InteractiveLoginService
         string username,
         string password,
         string? clientIp,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool recoveryLogin = false)
     {
         var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, cancellationToken);
         if (rateLimitFailure != null)
@@ -295,13 +294,13 @@ public class InteractiveLoginService
                 null,
                 "RealmUnavailable",
                 "Selected authentication realm is unavailable",
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         return realm.IsLocal
-            ? await ValidateLocalCredentialsAsync(realm, username, password, clientIp, cancellationToken)
-            : await ValidateLdapCredentialsAsync(realm, username, password, clientIp, cancellationToken);
+            ? await ValidateLocalCredentialsAsync(realm, username, password, clientIp, cancellationToken, recoveryLogin)
+            : await ValidateLdapCredentialsAsync(realm, username, password, clientIp, cancellationToken, recoveryLogin);
     }
 
     private async Task<CredentialValidation> ValidateLocalCredentialsAsync(
@@ -309,14 +308,16 @@ public class InteractiveLoginService
         string username,
         string password,
         string? clientIp,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool recoveryLogin = false)
     {
+        var usernameLookup = username?.Trim().ToLowerInvariant();
         var identity = await _db.UserIdentities
             .Include(ui => ui.AuthRealm)
             .FirstOrDefaultAsync(ui =>
                 ui.AuthRealmId == realm.Id &&
-                ui.Username == username &&
-                ui.Enabled,
+                ui.Username.ToLower() == usernameLookup &&
+                ui.Enabled && ui.DeletedAt == null,
                 cancellationToken);
 
         if (identity == null || string.IsNullOrWhiteSpace(identity.PasswordHash))
@@ -327,13 +328,13 @@ public class InteractiveLoginService
                 null,
                 "UserNotFoundOrDisabled",
                 "Invalid username or password",
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
-        if (user == null || !user.Enabled)
+        if (user == null || !user.Enabled || user.DeletedAt.HasValue)
         {
             var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
@@ -341,7 +342,7 @@ public class InteractiveLoginService
                 identity.UserId,
                 "UserDisabled",
                 "User account is disabled",
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
@@ -354,7 +355,7 @@ public class InteractiveLoginService
                 user.Id,
                 "InvalidPassword",
                 "Invalid username or password",
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
@@ -366,16 +367,18 @@ public class InteractiveLoginService
         string username,
         string password,
         string? clientIp,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool recoveryLogin = false)
     {
+        var usernameLookup = username?.Trim().ToLowerInvariant();
         // Lookup is intentionally constrained to the selected realm and an
         // existing identity. There is no LDAP auto-provision or username merge.
         var identity = await _db.UserIdentities
             .Include(ui => ui.AuthRealm)
             .FirstOrDefaultAsync(ui =>
                 ui.AuthRealmId == realm.Id &&
-                ui.Username == username &&
-                ui.Enabled,
+                ui.Username.ToLower() == usernameLookup &&
+                ui.Enabled && ui.DeletedAt == null,
                 cancellationToken);
 
         if (identity == null)
@@ -386,14 +389,14 @@ public class InteractiveLoginService
                 null,
                 "LdapIdentityNotFound",
                 "Invalid username or password",
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
         var policyResult = _ldapLoginPolicy.CanLogin(user, identity);
-        if (!policyResult.Allowed || user == null)
+        if (!policyResult.Allowed || user == null || user.DeletedAt.HasValue)
         {
             var failure = await RecordLoginFailureAndReturnAsync(
                 clientIp,
@@ -401,7 +404,7 @@ public class InteractiveLoginService
                 user?.Id,
                 "LdapIdentityDenied",
                 policyResult.Reason,
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
@@ -421,7 +424,7 @@ public class InteractiveLoginService
                 user.Id,
                 "LdapAuthenticationFailed",
                 failureMessage,
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
@@ -439,7 +442,7 @@ public class InteractiveLoginService
                 user.Id,
                 "LdapIdentityMismatch",
                 "LDAP identity does not match the linked SealForge identity",
-                cancellationToken);
+                cancellationToken, recoveryLogin);
             return new CredentialValidation(false, failure.FailureReason, null, null);
         }
 
@@ -470,9 +473,8 @@ public class InteractiveLoginService
                 cancellationToken);
         }
 
-        if (!mfaState.Enrolled &&
-            !mfaState.ResetRequired &&
-            !mfaState.RecoveryCodeReenrollRequired)
+        if (mfaState.ResetRequired ||
+            (!mfaState.Enrolled && !mfaState.RecoveryCodeReenrollRequired))
         {
             return await CreateMfaEnrollmentSessionAsync(
                 user,
@@ -484,7 +486,9 @@ public class InteractiveLoginService
         }
 
         var mfaResult = _mfaPolicy.CanProceed(mfaState);
-        if (!mfaResult.Allowed || !mfaState.Enrolled)
+        var canReenrollWithTotp = mfaState.RecoveryCodeReenrollRequired &&
+            mfaState.Enrolled && !string.IsNullOrWhiteSpace(mfaState.MfaProtectedData);
+        if ((!mfaResult.Allowed && !canReenrollWithTotp) || !mfaState.Enrolled)
         {
             var reason = mfaResult.Allowed
                 ? "MFA enrollment is required"
@@ -523,6 +527,10 @@ public class InteractiveLoginService
                 "Invalid TOTP code",
                 cancellationToken);
         }
+
+        if (mfaState.RecoveryCodeReenrollRequired)
+            return await CreateMfaEnrollmentSessionAsync(
+                user, realm, mfaState, username, clientIp, cancellationToken);
 
         var isMfaEnrolledAndValid = true;
         var now = DateTimeOffset.UtcNow;
@@ -672,8 +680,8 @@ public class InteractiveLoginService
     }
 
     /// <summary>
-    /// Handles recovery login for the selected realm. LDAP recovery is deliberately
-    /// rejected in V1 so a recovery code cannot bypass LDAP availability checks.
+    /// Handles recovery login after validating the selected realm's credentials.
+    /// LDAP passwords are always verified by the directory, never locally.
     /// </summary>
     public async Task<InteractiveLoginResult> LoginWithRecoveryCodeAsync(
         Guid realmId,
@@ -683,90 +691,13 @@ public class InteractiveLoginService
         CancellationToken cancellationToken = default,
         string? clientIp = null)
     {
-        var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, cancellationToken);
-        if (rateLimitFailure != null)
-        {
-            return rateLimitFailure;
-        }
+        var validation = await ValidateCredentialsCoreAsync(
+            realmId, username, password, clientIp, cancellationToken, recoveryLogin: true);
+        if (!validation.Success || validation.User is null || validation.Realm is null)
+            return Failure(validation.FailureReason ?? "Invalid username or password");
 
-        var realm = await FindLoginRealmAsync(realmId, cancellationToken);
-        if (realm == null)
-        {
-            return await RecordRecoveryFailureAndReturnAsync(
-                clientIp,
-                username,
-                null,
-                "RealmUnavailable",
-                "Selected authentication realm is unavailable",
-                cancellationToken);
-        }
-
-        if (realm.IsLdap)
-        {
-            return await RecordRecoveryFailureAndReturnAsync(
-                clientIp,
-                username,
-                null,
-                "LdapRecoveryNotSupported",
-                "LDAP authentication is unavailable for recovery login",
-                cancellationToken);
-        }
-
-        var identity = await _db.UserIdentities
-            .Include(ui => ui.AuthRealm)
-            .FirstOrDefaultAsync(ui =>
-                ui.AuthRealmId == realm.Id &&
-                ui.Username == username &&
-                ui.Enabled,
-                cancellationToken);
-
-        if (identity == null)
-        {
-            return await RecordRecoveryFailureAndReturnAsync(
-                clientIp,
-                username,
-                null,
-                "IdentityNotFoundOrDisabled",
-                "Invalid username or recovery code",
-                cancellationToken);
-        }
-
-        var user = await _db.Users
-            .FirstOrDefaultAsync(u => u.Id == identity.UserId, cancellationToken);
-        if (user == null || !user.Enabled)
-        {
-            return await RecordRecoveryFailureAndReturnAsync(
-                clientIp,
-                username,
-                user?.Id,
-                "UserDisabled",
-                "User account is disabled",
-                cancellationToken);
-        }
-
-        // Verify password before accepting recovery code
-        if (string.IsNullOrWhiteSpace(identity.PasswordHash))
-        {
-            return await RecordRecoveryFailureAndReturnAsync(
-                clientIp,
-                username,
-                user.Id,
-                "NoPasswordSet",
-                "Password authentication is not configured for this account",
-                cancellationToken);
-        }
-
-        var passwordResult = _passwordHasher.VerifyHashedPassword(user, identity.PasswordHash, password);
-        if (passwordResult == PasswordVerificationResult.Failed)
-        {
-            return await RecordRecoveryFailureAndReturnAsync(
-                clientIp,
-                username,
-                user.Id,
-                "InvalidPassword",
-                "Invalid username or password",
-                cancellationToken);
-        }
+        var user = validation.User;
+        var realm = validation.Realm;
 
         if (string.IsNullOrWhiteSpace(recoveryCode))
         {
@@ -965,6 +896,7 @@ public class InteractiveLoginService
             _db.MfaStates.Add(mfaState);
         }
 
+        mfaState.ClearProtectedTotpData();
         mfaState.MarkRecoveryCodeReenrollRequired();
         user.RotateSecurityStamp();
     }
@@ -1055,9 +987,13 @@ public class InteractiveLoginService
         Guid? userId,
         string reason,
         string failureMessage,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool recoveryLogin = false)
     {
-        await AuditLoginFailure(userId, reason, failureMessage, cancellationToken);
+        if (recoveryLogin)
+            await RecordRecoveryFailureAsync(userId, reason, cancellationToken);
+        else
+            await AuditLoginFailure(userId, reason, failureMessage, cancellationToken);
         return await RegisterLoginFailureAsync(clientIp, username, cancellationToken)
             ?? Failure(failureMessage);
     }

@@ -10,7 +10,6 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject SealForgeDbContext Db
-@inject IAuditService AuditService
 @inject IUserManagementService UserManagementService
 @inject AdminPasswordResetService PasswordResetService
 @inject IAdminActionAuthorizationService AdminAuth
@@ -329,7 +328,7 @@ else
                         <DetailField Label="Account" Value="@(_selectedUser.Enabled ? "Enabled" : "Disabled")" />
                         <DetailField Label="Role" Value="@(_selectedUser.IsAdmin ? "Administrator" : "User")" />
                         <DetailField Label="Last activity / updated" Value="@GetLastActivityDisplay()" />
-                        <DetailField Label="Password" Value="@(_selectedHasLocalIdentity ? "Resettable here" : "Managed by the directory for this realm.")" />
+                        <DetailField Label="Password Management" Value="@(_selectedHasLocalIdentity ? "Managed by SealForge." : "Managed by the directory for this realm.")" />
                         <DetailField Label="User ID" Value="@_selectedUser.Id.ToString()" Code="true" Full="true" />
                         @if (_selectedDistinguishedName is not null)
                         {
@@ -450,13 +449,13 @@ else
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedUser.Enabled ? Color.Error : Color.Success)"
                                    StartIcon="@(_selectedUser.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
-                                   Disabled="@_userActionBusy"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="@(() => ToggleEnable(_selectedUser.Id, !_selectedUser.Enabled))">
                             @(_selectedUser.Enabled ? "Disable User" : "Enable User")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.AdminPanelSettings"
-                                   Disabled="@_userActionBusy"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf)"
                                    OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
                             @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
                         </MudButton>
@@ -470,18 +469,25 @@ else
                                 Reset Password
                             </MudButton>
                         }
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
+                                   StartIcon="@Icons.Material.Filled.Delete"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf)"
+                                   OnClick="BeginDeleteUser"
+                                   data-testid="user-delete">
+                            Delete User
+                        </MudButton>
                     }
-                    else if (_userDetailsTabIndex == 1 && _selectedMfaState is not null)
+                    else if (_userDetailsTabIndex == 1)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
-                                   Disabled="@IsMfaActionDisabled(MfaAction.ResetMfa)"
+                                   Disabled="@IsMfaActionDisabled()"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
                             Reset MFA
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Refresh"
-                                   Disabled="@IsMfaActionDisabled(MfaAction.ResetRecoveryCodes)"
+                                   Disabled="@IsMfaActionDisabled()"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
                             Reset Codes
                         </MudButton>
@@ -507,6 +513,33 @@ else
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
                                Disabled="@_userActionBusy" OnClick="CloseDetail">Close</MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (showDeleteUserConfirmationDialog && _selectedUser is not null)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Delete User</MudText>
+            </div>
+            <div class="sf-modal__body">
+                <MudText>Delete <strong>@_selectedUser.DisplayName</strong>?</MudText>
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                    Access and existing sessions will be revoked. Audit and signing history will be preserved.
+                    The username can be added again as a new account with no previous permissions or MFA enrollment.
+                    Owned clients will not be revoked or transferred to the new account.
+                </MudAlert>
+            </div>
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Disabled="@_userActionBusy"
+                               OnClick="@(() => showDeleteUserConfirmationDialog = false)">Cancel</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@_userActionBusy"
+                               OnClick="ConfirmDeleteUserAsync" data-testid="user-delete-confirm">Delete</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -655,6 +688,7 @@ else
     private string? generatedPasswordUsername;
     private Guid resetCodeTargetUserId;
     private User? _selectedUser;
+    private Guid? _currentAdminUserId;
     private string realmFilter = string.Empty;
     private string? _selectedUsername;
     private string? _selectedRealm;
@@ -665,6 +699,7 @@ else
     private Dictionary<Guid, int> _selectedOwnedClientPermissionCounts = new();
     private List<SigningAssignment> _selectedUserPermissions = new();
     private bool showDetailDialog;
+    private bool showDeleteUserConfirmationDialog;
     private bool showMfaConfirmationDialog;
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "this action";
@@ -733,6 +768,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        _currentAdminUserId = await GetAdminUserIdAsync();
         users = await LoadUsersAsync();
         await LoadCreateRealmsAsync();
     }
@@ -759,6 +795,7 @@ else
     {
         return await Db.Users
             .AsNoTracking()
+            .Where(user => user.DeletedAt == null)
             .OrderBy(user => user.DisplayName)
             .Select(user => new UserRow
             {
@@ -1006,7 +1043,7 @@ else
 
     private async Task ToggleEnable(Guid userId, bool enable)
     {
-        if (_userActionBusy)
+        if (_userActionBusy || (!enable && userId == _currentAdminUserId))
             return;
 
         _userActionBusy = true;
@@ -1048,7 +1085,7 @@ else
 
     private async Task ToggleAdmin(Guid userId, bool makeAdmin)
     {
-        if (_userActionBusy)
+        if (_userActionBusy || (!makeAdmin && userId == _currentAdminUserId))
             return;
 
         _userActionBusy = true;
@@ -1106,6 +1143,57 @@ else
         finally
         {
             ReleaseUserActionLock();
+        }
+    }
+
+    private bool IsSelectedUserSelf => _selectedUser?.Id == _currentAdminUserId;
+
+    private void BeginDeleteUser()
+    {
+        if (_userActionBusy || _selectedUser is null || IsSelectedUserSelf)
+            return;
+
+        showDeleteUserConfirmationDialog = true;
+    }
+
+    private async Task ConfirmDeleteUserAsync()
+    {
+        if (_userActionBusy || !showDeleteUserConfirmationDialog || _selectedUser is null || IsSelectedUserSelf)
+            return;
+
+        var targetUserId = _selectedUser.Id;
+        showDeleteUserConfirmationDialog = false;
+        _userActionBusy = true;
+        try
+        {
+            if (await EnsureFreshMfaAsync(() => DeleteUserCoreAsync(targetUserId), "deleting this user"))
+                await DeleteUserCoreAsync(targetUserId);
+        }
+        finally
+        {
+            ReleaseUserActionLock();
+        }
+    }
+
+    private async Task DeleteUserCoreAsync(Guid targetUserId)
+    {
+        try
+        {
+            var result = await UserManagementService.DeleteAsync(targetUserId);
+            if (!result.Succeeded)
+            {
+                SetStatus(result.Error ?? "The user could not be deleted.", true);
+                return;
+            }
+
+            showDetailDialog = false;
+            _selectedUser = null;
+            await RefreshUsers();
+            SetStatus("User deleted successfully.", false);
+        }
+        catch (Exception)
+        {
+            SetStatus("The user could not be deleted.", true);
         }
     }
 
@@ -1229,7 +1317,7 @@ else
         StatusMessage = null;
         var selectedUser = await Db.Users
             .AsNoTracking()
-            .SingleOrDefaultAsync(user => user.Id == row.Id);
+            .SingleOrDefaultAsync(user => user.Id == row.Id && user.DeletedAt == null);
 
         if (_userActionBusy)
             return;
@@ -1289,6 +1377,7 @@ else
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
         showMfaConfirmationDialog = false;
+        showDeleteUserConfirmationDialog = false;
         _userDetailsTabIndex = 0;
         showDetailDialog = true;
     }
@@ -1303,6 +1392,7 @@ else
         // on the page once the overlay is gone.
         StatusMessage = null;
         showMfaConfirmationDialog = false;
+        showDeleteUserConfirmationDialog = false;
         _showMfaReVerification = false;
         _pendingMfaAction = MfaAction.None;
         ClearPendingReVerification();
@@ -1340,7 +1430,7 @@ else
 
     private void BeginMfaAction(MfaAction action)
     {
-        if (IsMfaActionDisabled(action))
+        if (IsMfaActionDisabled())
             return;
 
         _pendingMfaAction = action;
@@ -1398,20 +1488,26 @@ else
 
         try
         {
-            if (!Guid.TryParse(authorization.AdminUserId, out var adminUserId))
+            if (!Guid.TryParse(authorization.AdminUserId, out _))
             {
                 SetStatus("Could not determine your admin identity.", true);
                 return;
             }
 
-            if (action == MfaAction.ResetMfa)
+            var result = action == MfaAction.ResetMfa
+                ? await UserManagementService.ResetMfaAsync(targetUserId)
+                : await UserManagementService.ResetRecoveryCodesAsync(targetUserId);
+            if (!result.Succeeded)
             {
-                await ResetMfaAsync(adminUserId, targetUserId);
+                SetStatus(result.Error ?? "The MFA management operation could not be completed.", true);
+                return;
             }
-            else if (action == MfaAction.ResetRecoveryCodes)
-            {
-                await ResetRecoveryCodesAsync(adminUserId, targetUserId);
-            }
+
+            await RefreshUsers();
+            await RefreshSelectedDetailsAsync(targetUserId);
+            SetStatus(action == MfaAction.ResetMfa
+                ? "MFA was reset successfully. The user must re-enroll TOTP before normal access."
+                : "Recovery codes were invalidated. The user must re-enroll recovery codes.", false);
         }
         catch (Exception)
         {
@@ -1419,95 +1515,11 @@ else
         }
     }
 
-    private async Task ResetMfaAsync(Guid adminUserId, Guid targetUserId)
-    {
-        var targetMfaState = await Db.MfaStates
-            .FirstOrDefaultAsync(state => state.UserId == targetUserId);
-        if (targetMfaState is null)
-        {
-            SetStatus("Target user's MFA state was not found.", true);
-            return;
-        }
-
-        if (!targetMfaState.Enrolled)
-        {
-            SetStatus("Target user is not currently enrolled in MFA.", false);
-            return;
-        }
-
-        targetMfaState.MarkResetRequired();
-        targetMfaState.ClearRecoveryCodeReenrollRequired();
-
-        var recoveryCodes = await Db.RecoveryCodes
-            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
-            .ToListAsync();
-        Db.RecoveryCodes.RemoveRange(recoveryCodes);
-
-        var targetUser = await Db.Users.FirstOrDefaultAsync(user => user.Id == targetUserId);
-        targetUser?.RotateSecurityStamp();
-
-        await AuditService.RecordAuditAsync(new AuditRecord(
-            "MfaReset",
-            AuditEventTypes.MfaResetSucceeded,
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["TargetUserId"] = targetUserId,
-                ["InvalidatedRecoveryCodeCount"] = recoveryCodes.Count
-            }),
-            CancellationToken.None);
-
-        await Db.SaveChangesAsync();
-        await RefreshUsers();
-        await RefreshSelectedDetailsAsync(targetUserId);
-        SetStatus("MFA was reset successfully. The user must re-enroll TOTP before normal access.", false);
-    }
-
-    private async Task ResetRecoveryCodesAsync(Guid adminUserId, Guid targetUserId)
-    {
-        var targetMfaState = await Db.MfaStates
-            .FirstOrDefaultAsync(state => state.UserId == targetUserId);
-        if (targetMfaState is null)
-        {
-            SetStatus("Target user's MFA state was not found.", true);
-            return;
-        }
-
-        targetMfaState.MarkRecoveryCodeReenrollRequired();
-        var recoveryCodes = await Db.RecoveryCodes
-            .Where(code => code.UserId == targetUserId && code.UsedAt == null)
-            .ToListAsync();
-        Db.RecoveryCodes.RemoveRange(recoveryCodes);
-
-        var targetUser = await Db.Users.FirstOrDefaultAsync(user => user.Id == targetUserId);
-        targetUser?.RotateSecurityStamp();
-
-        await AuditService.RecordAuditAsync(new AuditRecord(
-            "MfaRecovery",
-            "RecoveryCodeReenrollRequested",
-            AuditOutcomes.Success,
-            AuditActorTypes.AdminUser,
-            ActorUserId: adminUserId,
-            Metadata: new Dictionary<string, object?>
-            {
-                ["TargetUserId"] = targetUserId,
-                ["InvalidatedRecoveryCodeCount"] = recoveryCodes.Count
-            }),
-            CancellationToken.None);
-
-        await Db.SaveChangesAsync();
-        await RefreshUsers();
-        await RefreshSelectedDetailsAsync(targetUserId);
-        SetStatus("Recovery codes were invalidated. The user must re-enroll recovery codes.", false);
-    }
-
     private async Task RefreshSelectedDetailsAsync(Guid userId)
     {
         _selectedUser = await Db.Users
             .AsNoTracking()
-            .SingleOrDefaultAsync(user => user.Id == userId);
+            .SingleOrDefaultAsync(user => user.Id == userId && user.DeletedAt == null);
         _selectedMfaState = await Db.MfaStates
             .AsNoTracking()
             .SingleOrDefaultAsync(state => state.UserId == userId);
@@ -1520,12 +1532,9 @@ else
         _ => "MFA action"
     };
 
-    private bool IsMfaActionDisabled(MfaAction action)
+    private bool IsMfaActionDisabled()
     {
-        if (_userActionBusy || _selectedMfaState is null)
-            return true;
-
-        return action == MfaAction.ResetMfa && !_selectedMfaState.Enrolled;
+        return _userActionBusy || _selectedUser is null;
     }
 
     private static string GetYesNo(bool? value) => value switch

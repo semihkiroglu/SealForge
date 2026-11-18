@@ -410,7 +410,8 @@
             if (localRealm != null)
             {
                 var existingUser = await Db.UserIdentities
-                    .AnyAsync(ui => ui.AuthRealmId == localRealm.Id && ui.Username == AdminUsername);
+                    .AnyAsync(ui => ui.AuthRealmId == localRealm.Id && ui.DeletedAt == null &&
+                        ui.Username.ToLower() == AdminUsername.ToLower());
                 if (existingUser)
                 {
                     ErrorMessage = "Username is already taken.";
