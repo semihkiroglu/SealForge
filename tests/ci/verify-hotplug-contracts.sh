@@ -1123,7 +1123,9 @@ DOCKER_OBSERVER_EOF
             > "$REAL_HELPER"
         chmod +x "$REAL_HELPER"
         real_started=false
-        if docker run -d --rm \
+        # A restart needs a persistent container identity; cleanup below
+        # removes this test-only target explicitly after verification.
+        if docker run -d \
             --name "$REAL_TARGET_NAME" \
             --label "com.docker.compose.project=$REAL_PROJECT" \
             --label "com.docker.compose.service=sealforge-pcscd" \
