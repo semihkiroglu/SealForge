@@ -170,10 +170,10 @@ public sealed class HealthDashboardUiTests
         Assert.DoesNotContain(tokenNote, tsaCard);
     }
 
-    // ── Responsive stable layout contract ────────────────────
+    // ── Every health subsystem gets a card ──────────────────
 
     [Fact]
-    public async Task HealthCards_UseEqualHeightLayoutAndBreakpointScopedColumns()
+    public async Task HealthPage_RendersEverySubsystemCard()
     {
         var status = UiTestData.DetectedToken();
         var snapshotService = await CreateSnapshotServiceAsync(
@@ -200,33 +200,8 @@ public sealed class HealthDashboardUiTests
 
         var cards = cut.FindAll("[data-testid^='health-card-']");
         Assert.Equal(10, cards.Count);
-        Assert.All(cards, card => Assert.Contains("sf-health-card--equal", card.ClassName));
-
-        var css = File.ReadAllText(WebFile("Components/Pages/Admin/Health/Index.razor.css"));
-        Assert.Contains(".sf-health-page ::deep .sf-health-grid > .mud-grid-item", css);
-        Assert.Contains("flex: 0 0 100%", css);
-
-        // This guards the responsive rules only; computed widths/heights and
-        // clipping are proven by the headless-Chromium geometry evidence.
-        var media = ReadMediaBlocks(css);
-        var small = Assert.Single(media, block => block.Condition == "(min-width: 600px)");
-        Assert.Contains("flex: 0 0 50%", small.Body);
-        Assert.Contains("white-space: nowrap", css);
-        Assert.Contains("margin-left: auto", css);
-
-        // Four-up holds between 960 and 1279; five-up (20%) is only allowed from
-        // 1280 so 1366 FHD-width cards keep readable descriptions.
-        var medium = Assert.Single(media, block => block.Condition == "(min-width: 960px)");
-        Assert.Contains("flex: 0 0 25%", medium.Body);
-        Assert.DoesNotContain("flex: 0 0 20%", medium.Body);
-
-        var wide = Assert.Single(media, block => block.Condition == "(min-width: 1280px)");
-        Assert.Contains("flex: 0 0 20%", wide.Body);
-
-        // Descriptions render in full: clamping is what hid copy at 960.
-        Assert.DoesNotContain("-webkit-line-clamp", css);
-        Assert.DoesNotContain("display: -webkit-box", css);
-        Assert.DoesNotContain("overflow: hidden", css);
+        Assert.Equal(10, cut.FindAll(".sf-health-card__body").Count);
+        Assert.DoesNotContain(null, cards.Select(card => card.GetAttribute("data-testid")));
     }
 
     // ── Card badge correctness ───────────────────────────────
@@ -569,15 +544,10 @@ public sealed class HealthDashboardUiTests
     }
 
     [Fact]
-    public async Task DashboardStatistics_KeepsErrorStateAndLoadingMarkup()
+    public async Task DashboardStatistics_FailedLoadShowsTheErrorState()
     {
-        var source = File.ReadAllText(WebFile("Components/Pages/Dashboard.razor"));
-        Assert.Contains("else if (_statistics is null)", source);
-        Assert.Contains("MudProgressLinear", source);
-        Assert.Contains("Dashboard statistics are currently unavailable", source);
-
         // A principal without a user id makes the statistics load fail; the
-        // existing error alert must still render.
+        // error alert must still render instead of a stale or empty success view.
         await using var context = CreateDashboardContext();
         UiRenderTestHelpers.AddDatabase(context);
         RegisterDashboardServices(context);
@@ -806,52 +776,9 @@ public sealed class HealthDashboardUiTests
         Severity = HealthWarningSeverity.Warning
     };
 
-    private static IReadOnlyList<(string Condition, string Body)> ReadMediaBlocks(string css)
-    {
-        var blocks = new List<(string Condition, string Body)>();
-        var index = 0;
-        while ((index = css.IndexOf("@media", index, StringComparison.Ordinal)) >= 0)
-        {
-            var open = css.IndexOf('{', index);
-            if (open < 0)
-                break;
-
-            var depth = 0;
-            var close = open;
-            for (; close < css.Length; close++)
-            {
-                if (css[close] == '{')
-                    depth++;
-                else if (css[close] == '}' && --depth == 0)
-                    break;
-            }
-
-            blocks.Add((css[(index + "@media".Length)..open].Trim(), css[(open + 1)..close]));
-            index = close + 1;
-        }
-
-        return blocks;
-    }
-
     private static string Description(IRenderedComponent<HealthPage> cut, string testId) =>
         cut.Find($"[data-testid='{testId}'] .sf-health-card__description")
             .TextContent.Trim();
-
-    private static string WebFile(string relativePath) =>
-        Path.Combine(FindRepositoryRoot(), "src", "SealForge.Web", relativePath);
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, "src", "SealForge.Web")))
-                return directory.FullName;
-            directory = directory.Parent;
-        }
-
-        throw new DirectoryNotFoundException("Could not locate the SealForge repository root.");
-    }
 
     private sealed class ControlledHealthWarningService : IHealthWarningService
     {

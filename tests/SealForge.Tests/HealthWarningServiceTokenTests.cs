@@ -192,8 +192,8 @@ public sealed class HealthWarningServiceTokenTests
 
         var warnings = await service.GetWarningsAsync();
 
-        // Static fake token warnings were removed: with no provider the only
-        // truthful statement is that token status could not be determined.
+        // With no provider the only truthful statement is that token status
+        // could not be determined.
         Assert.Contains(warnings, w =>
             w.Code == "TOKEN_STATUS_UNAVAILABLE"
             && w.Severity == HealthWarningSeverity.Warning);
@@ -446,7 +446,7 @@ public sealed class HealthWarningServiceTokenTests
             || w.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
     }
 
-    // ── Certificate selection contract removed ─────────────────
+    // ── Certificate warnings ──────────────────────────────────
 
     [Fact]
     public async Task GetWarningsAsync_HealthWarningsNeverClaimCertificateProblems()

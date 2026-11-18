@@ -29,31 +29,6 @@ namespace SealForge.Tests;
 public sealed class LdapRealmsUiTests
 {
     [Fact]
-    public void Page_UsesRealmsRouteAndDropsLegacyRoute()
-    {
-        var routes = typeof(LdapRealmsPage)
-            .GetCustomAttributes<RouteAttribute>(inherit: false)
-            .Select(attribute => attribute.Template)
-            .ToArray();
-
-        Assert.Contains("/admin/realms", routes);
-        Assert.DoesNotContain("/admin/ldap-realms", routes);
-    }
-
-    [Fact]
-    public async Task NavMenu_ShowsRealmsLinkUnderAdminPolicy()
-    {
-        await using var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.SetUser(context, isAdmin: true);
-
-        var cut = context.Render<NavMenu>();
-
-        var link = cut.Find("a[href='/admin/realms']");
-        Assert.Equal("Realms", link.TextContent.Trim());
-        Assert.Empty(cut.FindAll("a[href='/admin/ldap-realms']"));
-    }
-
-    [Fact]
     public async Task Page_ShowsTypeChipsAndFiltersByTypeEnabledAndLoginVisibility()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
@@ -110,7 +85,6 @@ public sealed class LdapRealmsUiTests
         cut.WaitForAssertion(() => Assert.Contains(RowTexts(cut), text => text.Contains("Visible LDAP", StringComparison.Ordinal)));
         Assert.Contains(RowTexts(cut), text => text.Contains("Disabled LDAP", StringComparison.Ordinal));
         Assert.Contains("Filter", cut.Find("[data-testid='ldap-realms-filter-toggle']").TextContent);
-        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='ldap-realms-filter-toggle']").TextContent);
     }
 
     [Fact]

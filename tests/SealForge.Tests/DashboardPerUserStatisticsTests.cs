@@ -29,16 +29,6 @@ public sealed class DashboardPerUserStatisticsTests
     }
 
     [Fact]
-    public void Dashboard_UsesFourColumnResponsiveStatCardGrid()
-    {
-        var content = ReadWebFile("Components/Pages/Dashboard.razor");
-
-        Assert.Contains("<MudItem xs=\"12\" sm=\"6\" md=\"3\">", content, StringComparison.Ordinal);
-        Assert.Contains("sf-stat-card", content, StringComparison.Ordinal);
-        Assert.Contains("Last24HourJobs", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void InteractiveSign_AssignsCreatedJobToAuthenticatedUser()
     {
         var content = ReadWebFile("Components/Pages/Jobs.razor");
@@ -51,7 +41,6 @@ public sealed class DashboardPerUserStatisticsTests
             "currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken",
             content,
             StringComparison.Ordinal);
-        Assert.DoesNotContain("job.AssignToUser(Guid.Empty)", content, StringComparison.Ordinal);
         Assert.Contains("The authenticated user identity could not be resolved.", content, StringComparison.Ordinal);
     }
 

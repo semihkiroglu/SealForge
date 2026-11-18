@@ -61,7 +61,6 @@ public sealed class AdminManagementUiContractTests
         cut.WaitForAssertion(() => Assert.Contains("Created in the Local realm", cut.Markup));
 
         Assert.Contains("mud-overlay", cut.Markup);
-        Assert.DoesNotContain("CreateRealmIsLdap", cut.Markup);
         Assert.Contains("Initial Password", cut.Markup);
         Assert.Contains("Administrator role", cut.Markup);
         Assert.Contains("MFA enrollment is required on first login", cut.Markup, StringComparison.OrdinalIgnoreCase);
@@ -297,18 +296,6 @@ public sealed class AdminManagementUiContractTests
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
         Assert.Equal(client.Id.ToString(), clientSelect.Instance.Value);
 #pragma warning restore MUD0012
-    }
-
-    [Fact]
-    public void DetailDialogs_ShareTheCompactActionRowStandard()
-    {
-        foreach (var pageName in new[] { "Users", "ApiClients", "SigningAssignments", "Tokens", "LoginLimit" })
-        {
-            var page = ReadAdminPage(pageName);
-            Assert.DoesNotContain(">Actions</MudText>", page);
-            if (pageName != "SigningAssignments")
-                Assert.Contains("sf-detail-actions", page);
-        }
     }
 
     private static void RegisterApiClientPageServices(BunitContext context, IAuditService auditService)

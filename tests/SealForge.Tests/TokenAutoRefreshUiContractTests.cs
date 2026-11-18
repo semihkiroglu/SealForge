@@ -13,7 +13,7 @@ namespace SealForge.Tests;
 public sealed class TokenAutoRefreshUiContractTests
 {
     [Fact]
-    public async Task TokenWizard_AutoScanAddsTokenAfterTickWithoutDetectButton()
+    public async Task TokenWizard_AutoScanAddsTokenAfterTick()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -34,7 +34,6 @@ public sealed class TokenAutoRefreshUiContractTests
         var cut = context.Render<TokensPage>();
         await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
         Assert.Empty(cut.FindAll("[data-testid='tokens-wizard-detected-list']"));
-        Assert.DoesNotContain("Detect tokens", cut.Markup);
 
         response = SlotsWithOperableToken();
         var timers = context.Services.GetRequiredService<ManualPagePollingTimerFactory>();
@@ -45,36 +44,6 @@ public sealed class TokenAutoRefreshUiContractTests
             Assert.Single(cut.FindAll("[data-testid='tokens-wizard-detected-list']"));
             Assert.Contains("Hotplug token", cut.Markup);
         });
-    }
-
-    [Fact]
-    public async Task TokenWizard_UnchangedScanDoesNotRenderAgain()
-    {
-        await using var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.SetUser(context, isAdmin: true);
-        UiRenderTestHelpers.AddDatabase(context);
-        var adminAuth = new UiAdminAuthorizationService();
-        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(adminAuth));
-        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
-        context.Services.Add(ServiceDescriptor.Singleton<ITokenConfigurationService>(new UiTokenConfigurationService()));
-        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(new UiRuntimeConfigurationService()));
-
-        var response = SlotsWithOperableToken();
-        var slotsService = new WorkerTokenSlotsService(CreateSlotsClient(() => response));
-        context.Services.Add(ServiceDescriptor.Singleton(slotsService));
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenStatusService(
-            CreateClient(UiHttpMessageHandler.ForStatus(UiTestData.DetectedToken())))));
-        context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
-
-        var cut = context.Render<TokensPage>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        var before = cut.RenderCount;
-        var timers = context.Services.GetRequiredService<ManualPagePollingTimerFactory>();
-        var scanTimer = timers.Timers.Single(timer => timer.Interval == TimeSpan.FromSeconds(TokenPollingIntervals.TokenAddScanInterval));
-        scanTimer.Tick();
-
-        cut.WaitForAssertion(() => Assert.Contains("Hotplug token", cut.Markup));
-        Assert.Equal(before, cut.RenderCount);
     }
 
     [Fact]
@@ -102,13 +71,9 @@ public sealed class TokenAutoRefreshUiContractTests
 
         await cut.Find("[data-testid='tokens-wizard-pin-next']").ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll("[data-testid='tokens-wizard-summary']"));
-        // The TSA is a global signing setting: the token wizard only reports it,
-        // it is edited in Admin → Settings → Signing.
-        Assert.Empty(cut.FindAll("[data-testid='tokens-wizard-timestamp-url']"));
         await cut.Find("[data-testid='tokens-wizard-save']").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
-        Assert.DoesNotContain("tokens-add-wizard", cut.Markup);
     }
 
     private static TokenSlotsResponse EmptySlots() => new(

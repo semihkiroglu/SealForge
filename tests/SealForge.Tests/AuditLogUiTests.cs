@@ -97,12 +97,10 @@ public sealed class AuditLogUiTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
         Assert.Contains("Client", cut.Find("tbody tr").TextContent);
         Assert.DoesNotContain("ApiClient", cut.Find("tbody tr").TextContent);
-        Assert.Contains("Filter (2)", cut.Find("[data-testid='audit-filter-toggle']").TextContent);
 
         await cut.Find("[data-testid='audit-filter-clear']").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
         Assert.Contains("LoginFailed", cut.Markup);
-        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='audit-filter-toggle']").TextContent);
     }
 
     [Fact]

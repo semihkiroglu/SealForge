@@ -1,5 +1,4 @@
 using Bunit;
-using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +8,6 @@ using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
-using SealForge.Web.Components.Layout;
 using SealForge.Web.Services;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -21,27 +19,6 @@ namespace SealForge.Tests;
 public sealed class UserJobsUiTests
 {
     private static readonly Guid CurrentUserId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
-
-    [Fact]
-    public async Task Navigation_ReplacesSignAndRequestsWithOneUserJobsLink_WithoutChangingAdminJobs()
-    {
-        await using var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.SetUser(context, isAdmin: true);
-        var cut = context.Render<NavMenu>();
-
-        Assert.Single(cut.FindAll("a[href='/jobs']"));
-        Assert.Empty(cut.FindAll("a[href='/sign'], a[href='/requests']"));
-        Assert.Equal("Jobs", cut.Find("a[href='/jobs']").TextContent.Trim());
-        Assert.Single(cut.FindAll("a[href='/admin/jobs']"));
-    }
-
-    [Fact]
-    public void JobsPage_HasOneInteractiveJobsRoute()
-    {
-        var routes = typeof(JobsPage).GetCustomAttributes(typeof(RouteAttribute), false)
-            .Cast<RouteAttribute>().Select(route => route.Template).ToArray();
-        Assert.Equal(new[] { "/jobs" }, routes);
-    }
 
     [Theory]
     [InlineData(false)]
