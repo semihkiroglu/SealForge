@@ -182,7 +182,6 @@ public class SigningJobStatusEnumTests
         Assert.Contains("AwaitingAdminApproval", names);
     }
 
-    // SigningJobStatus_SignedAndVerifiedAreNotEnumValues — DELETED (archaeology, Phase 1 cleanup)
 }
 
 // ──────────────────────────────────────────────────────────────

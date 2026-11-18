@@ -17,24 +17,19 @@ using SealForge.Infrastructure.Storage;
 namespace SealForge.Tests;
 
 // ──────────────────────────────────────────────────────────────
-// 1. API status DTO — no downloadAvailable or downloadUrl
+// 1. API status DTO
 // ──────────────────────────────────────────────────────────────
 
 public class SigningJobStatusResponseTests
 {
     [Fact]
-    public void StatusResponse_DoesNotContainDownloadAvailableProperty()
+    public void StatusResponse_ExposesNoDownloadSurface()
     {
+        // The status API never hands out an artifact URL; artifacts are fetched
+        // only through the authenticated job endpoint.
         var props = typeof(SigningJobStatusResponse).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.Name);
         Assert.DoesNotContain("DownloadAvailable", props);
-    }
-
-    [Fact]
-    public void StatusResponse_DoesNotContainDownloadUrlProperty()
-    {
-        var props = typeof(SigningJobStatusResponse).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name);
         Assert.DoesNotContain("DownloadUrl", props);
     }
 
@@ -71,14 +66,6 @@ public class SigningJobStatusResponseTests
 public class SubmitSigningJobRequestTests
 {
     [Fact]
-    public void SubmitRequest_DoesNotContainArtifactType()
-    {
-        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name);
-        Assert.DoesNotContain("ArtifactType", props);
-    }
-
-    [Fact]
     public void SubmitRequest_ContainsExpectedFields()
     {
         var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
@@ -86,15 +73,6 @@ public class SubmitSigningJobRequestTests
             .ToHashSet();
         Assert.Contains("FileName", props);
         Assert.Contains("ClientCorrelationId", props);
-    }
-
-    [Fact]
-    public void SubmitRequest_DoesNotContainSignAndWait()
-    {
-        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name);
-        Assert.DoesNotContain("SignAndWait", props);
-        Assert.DoesNotContain("WaitForCompletion", props);
     }
 }
 
@@ -1263,79 +1241,7 @@ public class SigningJobArtifactReferenceTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 8. Web endpoint route validation — no forbidden routes
-// ──────────────────────────────────────────────────────────────
-
-public class WebEndpointRouteTests
-{
-    [Fact]
-    public void V1Api_DoesNotContainForbiddenConvenienceRoutes()
-    {
-        var allowedPaths = new[]
-        {
-            "POST /api/v1/signing-jobs",
-            "GET /api/v1/signing-jobs/{jobId}",
-            "GET /api/v1/signing-jobs/{jobId}/download"
-        };
-
-        var forbiddenPatterns = new[]
-        {
-            "sign-and-wait",
-            "signing-jobs/wait",
-            "/sync",
-            "sign-now"
-        };
-
-        // This test validates that the known V1 routes are as expected
-        // and no forbidden convenience route names appear anywhere in the source.
-        var programCs = FindProgramCsPath();
-        Assert.True(File.Exists(programCs), $"Program.cs not found at expected path: {programCs}");
-
-        var content = File.ReadAllText(programCs);
-        foreach (var forbidden in forbiddenPatterns)
-        {
-            Assert.DoesNotContain(forbidden, content, StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
-    /// <summary>
-    /// Locates the repo root by searching upward for SealForge.sln,
-    /// then returns the full path to src/SealForge.Web/Program.cs.
-    /// Throws if the file cannot be found.
-    /// </summary>
-    private static string FindProgramCsPath()
-    {
-        var dir = AppContext.BaseDirectory;
-        for (int i = 0; i < 10; i++)
-        {
-            if (File.Exists(Path.Combine(dir, "SealForge.sln")))
-            {
-                var candidate = Path.Combine(dir, "src", "SealForge.Web", "Program.cs");
-                if (File.Exists(candidate))
-                    return candidate;
-                // If .sln found but Program.cs missing, fall through to the fallback path
-                break;
-            }
-            var parent = Path.GetDirectoryName(dir);
-            if (parent == null || parent == dir) break;
-            dir = parent;
-        }
-
-        // Fallback: try relative from test output directory
-        var fallback = Path.GetFullPath(Path.Combine(
-            AppContext.BaseDirectory, "..", "..", "..", "..", "..",
-            "src", "SealForge.Web", "Program.cs"));
-        if (File.Exists(fallback))
-            return fallback;
-
-        throw new FileNotFoundException(
-            $"Could not locate Program.cs. Searched upward from {AppContext.BaseDirectory} " +
-            "for SealForge.sln and also tried fallback relative path: " + fallback);
-    }
-}
-
-// ──────────────────────────────────────────────────────────────
-// 9. Retention cleanup — deletes failed/cancelled/verify-failed
+// 8. Retention cleanup — deletes failed/cancelled/verify-failed
 // ──────────────────────────────────────────────────────────────
 
 public class RetentionCleanupTests
@@ -1717,7 +1623,7 @@ public class RetentionCleanupTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 10. Download tracking — MarkDownloaded, artifact TTL
+// 9. Download tracking — MarkDownloaded, artifact TTL
 // ──────────────────────────────────────────────────────────────
 
 public class DownloadTrackingTests

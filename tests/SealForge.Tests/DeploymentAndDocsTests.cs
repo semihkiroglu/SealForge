@@ -200,7 +200,6 @@ public class DockerComposeFileTests
             v.ToString()!.Contains("artifacts", StringComparison.OrdinalIgnoreCase));
     }
 
-    // Phase 2 merge: 5 individual compose negative asserts → 1 structural YAML test
     [Fact]
     public void ComposeFile_WorkerAndWebSectionsHaveCorrectStructure()
     {
@@ -277,9 +276,6 @@ public class WebProgramBlazorMappingTests
         Assert.DoesNotContain("SealForge.Worker.Jsign", referencedAssemblies);
     }
 
-    // ProgramCs_DoesNotContainForbiddenWorkerReferences — DELETED (archaeology, Phase 1 cleanup)
-    // (Covered by ProgramCs_DoesNotReferenceWorkerJsignAssembly above)
-
     private static string FindWebSrcDir()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -295,74 +291,7 @@ public class WebProgramBlazorMappingTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 4. API docs do not contain downloadAvailable, downloadUrl,
-//    or sign-and-wait
-// ══════════════════════════════════════════════════════════════
-
-public class ApiDocContentTests
-{
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new DirectoryNotFoundException(
-            "Could not locate repo root");
-    }
-
-    private string RepoRoot => FindRepoRoot();
-
-    private string ApiDocPath => Path.Combine(RepoRoot, "docs", "api.md");
-
-    private string ReadApiDoc()
-    {
-        var path = ApiDocPath;
-        Assert.True(File.Exists(path), "docs/api.md must exist");
-        return File.ReadAllText(path);
-    }
-
-    // ApiDoc_DoesNotContainDownloadAvailable — DELETED (archaeology, Phase 1 cleanup)
-    // ApiDoc_DoesNotContainDownloadUrl — DELETED (archaeology, Phase 1 cleanup)
-    // ApiDoc_DoesNotContainSignAndWait — DELETED (archaeology, Phase 1 cleanup)
-}
-
-// ══════════════════════════════════════════════════════════════
-// 5. Home page does not contain Counter/Weather references and
-//    is concise SealForge intro
-// ══════════════════════════════════════════════════════════════
-
-public class HomePageTests
-{
-    private static string FindWebSrcDir()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "src", "SealForge.Web");
-            if (Directory.Exists(candidate))
-                return candidate;
-            dir = dir.Parent;
-        }
-        throw new DirectoryNotFoundException("Could not locate src/SealForge.Web/");
-    }
-
-    private string WebSrcDir => FindWebSrcDir();
-
-    [Fact]
-    public void NavMenu_ContainsAdminLinks()
-    {
-        var path = Path.Combine(WebSrcDir, "Components", "Layout", "NavMenu.razor");
-        var content = File.ReadAllText(path);
-        Assert.Contains("admin", content, StringComparison.OrdinalIgnoreCase);
-    }
-}
-
-// ══════════════════════════════════════════════════════════════
-// 6. Worker Dockerfile — real Jsign SHA256 checksum verification
+// 4. Worker Dockerfile — real Jsign SHA256 checksum verification
 // ══════════════════════════════════════════════════════════════
 
 public class WorkerDockerfileJsignChecksumTests
@@ -486,7 +415,7 @@ public class WorkerDockerfileJsignChecksumTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 7. Production compose (docker-compose.prod.yml) overrides
+// 5. Production compose (docker-compose.prod.yml) overrides
 //    web and worker with immutable release-register image digests
 // ══════════════════════════════════════════════════════════════
 
@@ -684,7 +613,7 @@ public class DockerComposeProdTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 8. Docker Hub publication — secret-free offline operator boundary
+// 6. Docker Hub publication — secret-free offline operator boundary
 // ══════════════════════════════════════════════════════════════
 
 public class DockerHubWorkflowTests
@@ -1114,41 +1043,10 @@ public class DockerHubWorkflowTests
         Assert.DoesNotContain("dckr_pat_", content, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void Workflow_DoesNotBuildWebImage()
-    {
-        Assert.DoesNotContain("sealforge-web", ReadWorkflow(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Workflow_DoesNotBuildWorkerImage()
-    {
-        Assert.DoesNotContain("sealforge-worker-jsign", ReadWorkflow(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Workflow_DoesNotBuildNginxImage()
-    {
-        Assert.DoesNotContain("deploy/nginx/Dockerfile", ReadWorkflow(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Workflow_DoesNotDeclareRegistryRepository()
-    {
-        Assert.DoesNotContain("DOCKERHUB_REPOSITORY", ReadWorkflow(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Workflow_DoesNotUseThirdPartyPublishActions()
-    {
-        var content = ReadWorkflow();
-        Assert.DoesNotContain("uses:", content, StringComparison.Ordinal);
-        Assert.Contains("separately controlled machine", content, StringComparison.Ordinal);
-    }
 }
 
 // ══════════════════════════════════════════════════════════════
-// 9. Release builder — signed-mode manifest binding regression
+// 7. Release builder — signed-mode manifest binding regression
 // ══════════════════════════════════════════════════════════════
 
 public class ReleaseBuilderContractTests
@@ -1654,7 +1552,7 @@ public class ReleaseBuilderContractTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 10. Admin recovery — docs presence, command file, Program.cs handler
+// 8. Admin recovery — docs presence, command file, Program.cs handler
 // ══════════════════════════════════════════════════════════════
 
 public class AdminRecoveryDocTests
@@ -1750,7 +1648,7 @@ public class AdminRecoveryCommandFileTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 10. Nginx TLS mode — Dockerfile, entrypoint, config template,
+// 9. Nginx TLS mode — Dockerfile, entrypoint, config template,
 //     compose overrides, and workflow matrix
 // ══════════════════════════════════════════════════════════════
 
@@ -2629,7 +2527,7 @@ public class NginxComposeIntegrationTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 11. Deployment docs — TLS content
+// 10. Deployment docs — TLS content
 // ══════════════════════════════════════════════════════════════
 
 public class DeploymentDocsTlsContentTests

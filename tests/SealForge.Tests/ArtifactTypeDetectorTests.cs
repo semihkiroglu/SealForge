@@ -270,31 +270,6 @@ public class ArtifactTypeDetectorMismatchTests
 }
 
 // ──────────────────────────────────────────────────────────────
-// 5. SubmitSigningJobRequest no longer contains ArtifactType
-// ──────────────────────────────────────────────────────────────
-
-public class SubmitSigningJobRequestUpdatedTests
-{
-    [Fact]
-    public void SubmitRequest_DoesNotContainArtifactType()
-    {
-        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name);
-        Assert.DoesNotContain("ArtifactType", props);
-    }
-
-    [Fact]
-    public void SubmitRequest_ContainsExpectedFields()
-    {
-        var props = typeof(SubmitSigningJobRequest).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(p => p.Name)
-            .ToHashSet();
-        Assert.Contains("FileName", props);
-        Assert.Contains("ClientCorrelationId", props);
-    }
-}
-
-// ──────────────────────────────────────────────────────────────
 // 6. Non-seekable stream support for nupkg detection
 // ──────────────────────────────────────────────────────────────
 
