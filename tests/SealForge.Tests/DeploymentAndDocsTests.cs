@@ -1009,7 +1009,8 @@ public class DockerHubWorkflowTests
         var content = File.ReadAllText(path);
         Assert.Contains("build-release.sh --version \"$VERSION\" --check", content, StringComparison.Ordinal);
         Assert.Contains("sealforge-${VERSION}.tar.gz", content, StringComparison.Ordinal);
-        Assert.Contains("release_tag=\"$VERSION\"", content, StringComparison.Ordinal);
+        Assert.Contains("bootstrap.sh", content, StringComparison.Ordinal);
+        Assert.Contains("bootstrap.sh.sha256", content, StringComparison.Ordinal);
         Assert.DoesNotContain("v1.0.0-beta.5", content, StringComparison.Ordinal);
     }
 
