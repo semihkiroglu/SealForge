@@ -169,13 +169,18 @@ if [[ -f "$UNIT_FILE" ]]; then
             'is not executable: No such file or directory'
             'Permission denied'
             'marked executable'
+            # Ubuntu 26.04 systemd-analyze emits this from unrelated XFS units.
+            # Match the exact files and warning; do not suppress our own unit errors.
+            '^/(usr/lib|lib)/systemd/system/(xfs_scrub_all\.service|system-xfs_scrub\.slice):[0-9]+: Support for option CPUAccounting= has been removed and it is ignored$'
         )
         filtered="$(printf '%s\n' "$verify_output" | grep -vE "$(
             IFS='|'
             echo "${benign_patterns[*]}"
         )" || true)"
-        if echo "$filtered" | grep -qi 'Unknown key'; then
-            fail "systemd-analyze verify found Unknown-key warnings in $UNIT_FILE"
+        # Check unfiltered output, so even a warning on an otherwise exempt
+        # line can never hide an unknown directive.
+        if echo "$verify_output" | grep -qiE 'Unknown key|Unknown lvalue'; then
+            fail "systemd-analyze verify found Unknown-key/lvalue warnings in $UNIT_FILE"
         elif [[ -z "${filtered//[$' \t\n']/}" ]]; then
             pass "systemd-analyze verify $UNIT_FILE (known benign warnings filtered)"
         else
@@ -1088,9 +1093,11 @@ while True:
         fi
 
         # Real-image stale-socket proof: the socket inode exists, but no listener
-        # owns it. The helper must report failed, never verified.
+        # owns it. The helper must reach the real active probe and fail closed.
+        # Immediate connection failure or bounded timeout is acceptable; a
+        # restart timeout without an actual probe is NOT sufficient.
         echo ""
-        echo "--- Scenario: real image + stale PC/SC socket → failed, never verified ---"
+        echo "--- Scenario: real image + stale PC/SC socket → non-verified active probe ---"
         STALE_SOCKET_PATH="$PROBE_TMP/stale-pcscd.comm"
         python3 -c "import socket; p='$STALE_SOCKET_PATH'; s=socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.bind(p); s.close()"
         REAL_PROJECT="sealforge-r5a-${BASHPID}"
@@ -1098,21 +1105,34 @@ while True:
         REAL_HELPER="$PROBE_TMP/pcscd-hotplug-rescan-real"
         REAL_LOCK_DIR="$PROBE_TMP/real-lock"
         mkdir -p "$REAL_LOCK_DIR"
-        sed "s|readonly lock=/run/sealforge-hotplug/pcscd.lock|readonly lock=$REAL_LOCK_DIR/pcscd.lock|" \
+        REAL_DOCKER_WRAPPER="$PROBE_TMP/docker-observer"
+        REAL_DOCKER_CALLS="$PROBE_TMP/docker-observer-calls"
+        # A test-only Docker pass-through logs exec invocations so a restart
+        # timeout cannot masquerade as an actual PC/SC reachability probe.
+        cat > "$REAL_DOCKER_WRAPPER" <<'DOCKER_OBSERVER_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SEALFORGE_TEST_DOCKER_CALLS"
+exec /usr/bin/docker "$@"
+DOCKER_OBSERVER_EOF
+        chmod +x "$REAL_DOCKER_WRAPPER"
+        sed "s|readonly docker=/usr/bin/docker|readonly docker=$REAL_DOCKER_WRAPPER|" \
             "$HELPER" | \
+            sed "s|readonly lock=/run/sealforge-hotplug/pcscd.lock|readonly lock=$REAL_LOCK_DIR/pcscd.lock|" | \
             sed "s|readonly project_file=/etc/sealforge/pcscd-project|readonly project_file=$PROBE_TMP/nonexistent-project/pcscd-project|" | \
             sed "s|readonly default_project=sealforge|readonly default_project=$REAL_PROJECT|" \
             > "$REAL_HELPER"
         chmod +x "$REAL_HELPER"
         real_started=false
-        if docker run -d --rm \
+        # A restart needs a persistent container identity; cleanup below
+        # removes this test-only target explicitly after verification.
+        if docker run -d \
             --name "$REAL_TARGET_NAME" \
             --label "com.docker.compose.project=$REAL_PROJECT" \
             --label "com.docker.compose.service=sealforge-pcscd" \
             -v "$STALE_SOCKET_PATH:/run/pcscd/pcscd.comm:ro" \
             --entrypoint /bin/sh \
             "$DOCKER_IMAGE" \
-            -c 'trap ":" USR1; while :; do sleep 1; done' >/dev/null 2>&1; then
+            -c 'trap "exit 0" TERM INT; while :; do sleep 0.1; done' >/dev/null 2>&1; then
             for _ in $(seq 1 20); do
                 if [[ "$(docker inspect -f '{{.State.Running}}' "$REAL_TARGET_NAME" 2>/dev/null || true)" == "true" ]]; then
                     real_started=true
@@ -1125,19 +1145,20 @@ while True:
         if $real_started; then
             REAL_PROBE_COMMAND="docker exec $REAL_TARGET_NAME /app/SealForge.Worker.Jsign --pcsc-reachability-child /run/pcscd/pcscd.comm"
             REAL_HELPER_OUTPUT=""
-            if REAL_HELPER_OUTPUT="$("$REAL_HELPER" 2>/dev/null)"; then
+            if REAL_HELPER_OUTPUT="$(SEALFORGE_TEST_DOCKER_CALLS="$REAL_DOCKER_CALLS" "$REAL_HELPER" 2>/dev/null)"; then
                 REAL_HELPER_RC=0
             else
                 REAL_HELPER_RC=$?
             fi
+            REAL_PROBE_CALLS="$(grep -c -- '--pcsc-reachability-child' "$REAL_DOCKER_CALLS" 2>/dev/null || true)"
             echo "  real-image command: $REAL_PROBE_COMMAND"
-            echo "  real-image helper output: ${REAL_HELPER_OUTPUT:-<empty>} (exit $REAL_HELPER_RC)"
-            if (( REAL_HELPER_RC != 0 )) && \
-               [[ "$REAL_HELPER_OUTPUT" == "SEALFORGE_HOTPLUG_RESULT=failed" ]] && \
-               [[ "$REAL_HELPER_OUTPUT" != *"verified"* ]]; then
-                pass "real-image stale socket: active probe failed closed and never emitted verified"
+            echo "  real-image helper output: ${REAL_HELPER_OUTPUT:-<empty>} (exit $REAL_HELPER_RC; active probes $REAL_PROBE_CALLS)"
+            if (( REAL_HELPER_RC != 0 && REAL_PROBE_CALLS >= 1 && REAL_PROBE_CALLS <= 2 )) && \
+               [[ "$REAL_HELPER_OUTPUT" == "SEALFORGE_HOTPLUG_RESULT=failed" || \
+                  "$REAL_HELPER_OUTPUT" == "SEALFORGE_HOTPLUG_RESULT=timeout" ]]; then
+                pass "real-image stale socket: active probe ran and failed closed without verified"
             else
-                fail "real-image stale socket: expected failed without verified (output=$REAL_HELPER_OUTPUT, exit=$REAL_HELPER_RC)"
+                fail "real-image stale socket: expected non-verified after actual probe (output=$REAL_HELPER_OUTPUT, exit=$REAL_HELPER_RC, probes=$REAL_PROBE_CALLS)"
             fi
         else
             fail "real-image stale socket: could not start labeled target container"
