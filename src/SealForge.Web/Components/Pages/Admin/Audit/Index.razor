@@ -143,26 +143,56 @@ else
 @if (_selectedEvent is not null)
 {
     <MudOverlay Visible="true" Class="sf-audit-details-overlay">
-        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-lg" data-testid="audit-details-modal" role="dialog" aria-modal="true">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card-xl" data-testid="audit-details-modal" role="dialog" aria-modal="true">
             <div class="sf-modal__header">
-                <div>
-                    <MudText Typo="Typo.h5">Audit event details</MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                        @(_selectedEvent.EventType ?? _selectedEvent.Category) · @_selectedEvent.Outcome · @ActorLabel(_selectedEvent)
-                    </MudText>
-                </div>
+                <MudText Typo="Typo.h5">Audit event details</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@(() => _selectedEvent = null)"
                                aria-label="Close event details"
                                data-testid="audit-details-close" />
             </div>
             <div class="sf-modal__body">
-            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">
-                @_selectedEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)
-            </MudText>
-            <MudPaper Outlined="true" Class="pa-3">
-                <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@_selectedEvent.SanitizedData</code></pre>
-            </MudPaper>
+                <div class="sf-detail-grid">
+                    <DetailField Label="Event type" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
+                    <DetailField Label="Category" Value="@_selectedEvent.Category" />
+                    <DetailField Label="Outcome" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
+                    <DetailField Label="Time (UTC)" Value="@_selectedEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)" />
+                    <DetailField Label="Actor" Value="@ActorLabel(_selectedEvent)" />
+                    <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
+                    @if (_selectedEvent.ActorUserId is { } actorUserId)
+                    {
+                        <DetailField Label="User ID" Value="@actorUserId.ToString()" Code="true" Full="true" />
+                    }
+                    @if (_selectedEvent.ActorApiClientId is { } actorClientId)
+                    {
+                        <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" Full="true" />
+                    }
+                    <DetailField Label="Source IP" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
+                    <DetailField Label="HTTP method" Value="@DisplayOrDash(_selectedEvent.HttpMethod)" />
+                    <DetailField Label="HTTP status" Value="@(_selectedEvent.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "—")" />
+                    @if (!string.IsNullOrWhiteSpace(_selectedEvent.Endpoint))
+                    {
+                        <DetailField Label="Endpoint" Value="@_selectedEvent.Endpoint" Code="true" Full="true" />
+                    }
+                    @if (_selectedEvent.JobId is { } jobId)
+                    {
+                        <DetailField Label="Job ID" Value="@jobId.ToString()" Code="true" Full="true" />
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_selectedEvent.ClientCorrelationId))
+                    {
+                        <DetailField Label="Correlation ID" Value="@_selectedEvent.ClientCorrelationId" Code="true" Full="true" />
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_selectedEvent.RequestId))
+                    {
+                        <DetailField Label="Request ID" Value="@_selectedEvent.RequestId" Code="true" Full="true" />
+                    }
+                    <DetailField Label="Event ID" Value="@_selectedEvent.Id.ToString()" Code="true" Full="true" />
+                </div>
+
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-4 mb-2">Event data</MudText>
+                <MudPaper Outlined="true" Class="pa-3">
+                    <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@_selectedEvent.SanitizedData</code></pre>
+                </MudPaper>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
@@ -306,6 +336,9 @@ else
 
     private static string DisplayActorType(string? actorType) =>
         actorType == AuditActorTypes.ApiClient ? "Client" : actorType ?? "—";
+
+    private static string DisplayOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "—" : value;
 
     private bool TryGetDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
     {

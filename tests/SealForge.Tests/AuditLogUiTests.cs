@@ -179,6 +179,9 @@ public sealed class AuditLogUiTests
         var modal = cut.Find("[data-testid='audit-details-modal']");
         Assert.Contains("audit-payload-sentinel", modal.TextContent);
         Assert.Single(modal.QuerySelectorAll("pre code"));
+        Assert.Contains("Event ID", modal.TextContent);
+        Assert.Contains("Actor type", modal.TextContent);
+        Assert.Contains("LoginSucceeded", modal.TextContent);
         Assert.DoesNotContain("audit-payload-sentinel", cut.Find("tbody").TextContent);
 
         await cut.Find("[data-testid='audit-details-close']").ClickAsync(new MouseEventArgs());
