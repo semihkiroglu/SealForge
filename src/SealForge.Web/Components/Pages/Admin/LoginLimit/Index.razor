@@ -67,18 +67,12 @@ else
             <MudTable Items="@FilteredLoginEntries" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Key</MudTh>
-                    <MudTh>Type</MudTh>
                     <MudTh>Failures</MudTh>
                     <MudTh>Blocked Until</MudTh>
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="entry">
                     <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
-                    <MudTd DataLabel="Type">
-                        <MudChip T="string" Color="@(entry.Type == BlockedEntryType.Ip ? Color.Primary : Color.Secondary)" Size="Size.Small">
-                            @entry.Type
-                        </MudChip>
-                    </MudTd>
                     <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
@@ -166,11 +160,7 @@ else
                                   Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedEntry.TypeLabel" Label="Type"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedEntry.FailureCount.ToString()" Label="Failures / requests"
+                    <MudTextField T="string" Value="@_selectedEntry.FailureCount.ToString()" Label="Failures"
                                   Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
@@ -223,7 +213,7 @@ else
         _selectedLoginEntry = entry;
         _selectedPasswordResetEntry = null;
         _selectedEntry = new BlockedEntryView(
-            "Login rate limit entry", entry.Key, "Key", entry.Type.ToString(), entry.FailureCount, entry.BlockedUntil);
+            "Login rate limit entry", entry.Key, "Key", entry.FailureCount, entry.BlockedUntil);
         showEntryDialog = true;
     }
 
@@ -233,7 +223,7 @@ else
         _selectedLoginEntry = null;
         _selectedPasswordResetEntry = entry;
         _selectedEntry = new BlockedEntryView(
-            "Password reset rate limit entry", entry.Ip, "IP", entry.Type.ToString(), entry.FailureCount, entry.BlockedUntil);
+            "Password reset rate limit entry", entry.Ip, "IP", entry.FailureCount, entry.BlockedUntil);
         showEntryDialog = true;
     }
 
@@ -325,7 +315,6 @@ else
         string Title,
         string Key,
         string KeyLabel,
-        string TypeLabel,
         int FailureCount,
         DateTimeOffset BlockedUntil);
 }
