@@ -1595,18 +1595,26 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     text-decoration: none !important;
     color: inherit !important;
     padding: .625rem 1rem;
+    min-height: 52px;
+    line-height: 1.4;
 }
 .sf-account-popover .mud-menu-item:hover {
     background: var(--mud-palette-action-default-hover);
 }
-.sf-account-popover .mud-menu-item .mud-icon-size-small {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    vertical-align: middle;
-}
 .sf-account-username {
-    max-width: 220px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    max-width: 260px;
+    min-width: 0;
+    padding: .625rem 1rem;
+    color: var(--mud-palette-text-primary);
+    font-weight: 600;
+    line-height: 1.4;
+}
+.sf-account-username__text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

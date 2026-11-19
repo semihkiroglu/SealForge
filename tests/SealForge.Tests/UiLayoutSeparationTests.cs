@@ -237,6 +237,8 @@ public class UiLayoutSeparationTests
         await cut.Find("button[title='Account']").ClickAsync(new MouseEventArgs());
         Assert.Contains("/profile", cut.Markup);
         Assert.Contains("/auth/signout", cut.Markup);
+        Assert.DoesNotContain("mud-text-secondary", cut.Find(".sf-account-username").ClassList);
+        Assert.Equal(2, cut.FindAll(".sf-account-popover .mud-menu-item-icon").Count);
     }
 
     [Fact]
