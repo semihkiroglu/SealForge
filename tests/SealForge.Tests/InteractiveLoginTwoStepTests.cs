@@ -11,27 +11,19 @@ namespace SealForge.Tests;
 
 public sealed class InteractiveLoginTwoStepTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AdminReset_ReturnsOnlyReenrollmentAccess(bool recoveryOnly)
+    [Fact]
+    public async Task AdminReset_ReturnsOnlyReenrollmentAccess()
     {
         await using var db = CreateSeededDbContextWithMfa();
         var state = await db.MfaStates.SingleAsync();
-        if (recoveryOnly)
-            state.MarkRecoveryCodeReenrollRequired();
-        else
-            state.MarkResetRequired();
+        state.MarkResetRequired();
         await db.SaveChangesAsync();
         var service = CreateService(db, new RecordingAuditService());
         var realm = await db.AuthRealms.SingleAsync();
 
         var validation = await service.ValidateCredentialsAsync(realm.Id, "admin", "admin-password");
-        Assert.Equal(!recoveryOnly, validation.RequiresMfaEnrollment);
-        if (recoveryOnly)
-            Assert.False((await service.LoginWithPasswordAsync(realm.Id, "admin", "admin-password")).Success);
-        var result = await service.LoginWithPasswordAsync(
-            realm.Id, "admin", "admin-password", recoveryOnly ? ComputeTotpCode() : null);
+        Assert.True(validation.RequiresMfaEnrollment);
+        var result = await service.LoginWithPasswordAsync(realm.Id, "admin", "admin-password");
 
         Assert.True(result.Success);
         Assert.NotNull(result.Principal);

@@ -485,12 +485,6 @@ else
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
                             Reset MFA
                         </MudButton>
-                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Refresh"
-                                   Disabled="@(_userActionBusy || _selectedUser is null)"
-                                   OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
-                            Reset Recovery Codes
-                        </MudButton>
                     }
                     else if (_userDetailsTabIndex == 2)
                     {
@@ -1480,7 +1474,6 @@ else
             return;
         }
 
-        var action = _pendingMfaAction;
         var targetUserId = _selectedUser.Id;
         var actionDescription = GetPendingMfaActionDescription().ToLowerInvariant();
         _pendingMfaAction = MfaAction.None;
@@ -1489,10 +1482,10 @@ else
         try
         {
             if (await EnsureFreshMfaAsync(
-                    () => ExecuteMfaActionAsync(action, targetUserId),
+                    () => ExecuteMfaActionAsync(targetUserId),
                     actionDescription))
             {
-                await ExecuteMfaActionAsync(action, targetUserId);
+                await ExecuteMfaActionAsync(targetUserId);
             }
         }
         finally
@@ -1501,7 +1494,7 @@ else
         }
     }
 
-    private async Task ExecuteMfaActionAsync(MfaAction action, Guid targetUserId)
+    private async Task ExecuteMfaActionAsync(Guid targetUserId)
     {
         var authorization = await AdminAuth.GetCurrentAsync();
         if (!authorization.IsAdmin ||
@@ -1520,9 +1513,7 @@ else
                 return;
             }
 
-            var result = action == MfaAction.ResetMfa
-                ? await UserManagementService.ResetMfaAsync(targetUserId)
-                : await UserManagementService.ResetRecoveryCodesAsync(targetUserId);
+            var result = await UserManagementService.ResetMfaAsync(targetUserId);
             if (!result.Succeeded)
             {
                 SetStatus(result.Error ?? "The MFA management operation could not be completed.", true);
@@ -1539,9 +1530,9 @@ else
 
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(targetUserId);
-            SetStatus(action == MfaAction.ResetMfa
-                ? "MFA was reset successfully. The user must re-enroll TOTP and recovery codes after signing in with their password."
-                : "Recovery codes were invalidated. The user must verify the current TOTP, then re-enroll TOTP and recovery codes.", false);
+            SetStatus(
+                "MFA was reset successfully. The user must re-enroll TOTP and receive new recovery codes after signing in with their password.",
+                false);
         }
         catch (Exception)
         {
@@ -1562,16 +1553,13 @@ else
     private string GetPendingMfaActionDescription() => _pendingMfaAction switch
     {
         MfaAction.ResetMfa => "Reset MFA",
-        MfaAction.ResetRecoveryCodes => "Reset Recovery Codes",
         _ => "MFA action"
     };
 
     private string GetPendingMfaActionImpact() => _pendingMfaAction switch
     {
         MfaAction.ResetMfa =>
-            "This deletes the TOTP secret and all recovery codes. The user must re-enroll MFA after signing in with their password.",
-        MfaAction.ResetRecoveryCodes =>
-            "This invalidates all recovery codes. The user must verify the current TOTP, then re-enroll TOTP and recovery codes.",
+            "This deletes the TOTP secret and all recovery codes. The user must re-enroll TOTP and receive new recovery codes after signing in with their password.",
         _ => string.Empty
     };
 
@@ -1640,8 +1628,7 @@ else
     private enum MfaAction
     {
         None,
-        ResetMfa,
-        ResetRecoveryCodes
+        ResetMfa
     }
 
     private enum UserFlagFilter

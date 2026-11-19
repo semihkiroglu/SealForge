@@ -48,14 +48,13 @@ public sealed class UserActionLockTests
     }
 
     [Fact]
-    public async Task OwnMfa_ResetActionsAreEnabledAndSignOut()
+    public async Task OwnMfa_ResetActionIsEnabledAndSignsOut()
     {
         await using var page = await PageFixture.CreateAsync();
         await page.OpenOwnDetailsAsync();
         await page.OpenMfaTabAsync();
 
         Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-        Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
 
         await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
@@ -73,17 +72,12 @@ public sealed class UserActionLockTests
     }
 
     [Fact]
-    public async Task DirectoryMfa_ResetActionsAreAvailableAndWork()
+    public async Task DirectoryMfa_ResetActionIsAvailableAndWorks()
     {
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
         await page.OpenMfaTabAsync();
         Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-        Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
 
-        await page.Button("Reset Recovery Codes").ClickAsync(new MouseEventArgs());
-        Assert.Contains("verify the current TOTP", page.Cut.Markup);
-        await page.Button("Confirm").ClickAsync(new MouseEventArgs());
-        Assert.Contains("Recovery codes were invalidated.", page.Cut.Markup);
         await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
         Assert.Contains("deletes the TOTP secret and all recovery codes", page.Cut.Markup);
         await page.Button("Confirm").ClickAsync(new MouseEventArgs());
@@ -424,7 +418,6 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.True(page.Button("Reset MFA").HasAttribute("disabled"));
-            Assert.True(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
@@ -443,7 +436,6 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("MFA was reset successfully", page.Cut.Markup);
-            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Single(page.Audit.AuditRecords,
@@ -491,7 +483,6 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("MFA was reset successfully", page.Cut.Markup);
-            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Single(page.Audit.AuditRecords,
@@ -519,7 +510,6 @@ public sealed class UserActionLockTests
         {
             Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
             Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Empty(page.Audit.AuditRecords);
@@ -692,13 +682,10 @@ public sealed class UserActionLockTests
                 await using var db = new SealForgeDbContext(fixture.DbOptions);
                 return await fixture.ManagementService(db).DeleteAsync(id);
             };
-            fixture.Users.ResetMfaEffect = async (id, recoveryOnly) =>
+            fixture.Users.ResetMfaEffect = async id =>
             {
                 await using var db = new SealForgeDbContext(fixture.DbOptions);
-                var service = fixture.ManagementService(db);
-                return recoveryOnly
-                    ? await service.ResetRecoveryCodesAsync(id)
-                    : await service.ResetMfaAsync(id);
+                return await fixture.ManagementService(db).ResetMfaAsync(id);
             };
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(fixture.AdminAuth));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IUserManagementService>(fixture.Users));
@@ -890,7 +877,7 @@ public sealed class UserActionLockTests
         private int _createUserCalls;
         public int DeleteCalls { get; private set; }
         public Func<Guid, Task<UserManagementResult>> DeleteEffect { get; set; } = null!;
-        public Func<Guid, bool, Task<UserManagementResult>> ResetMfaEffect { get; set; } = null!;
+        public Func<Guid, Task<UserManagementResult>> ResetMfaEffect { get; set; } = null!;
 
         public Task<UserManagementResult> DeleteAsync(Guid targetUserId, CancellationToken cancellationToken = default)
         {
@@ -899,10 +886,7 @@ public sealed class UserActionLockTests
         }
 
         public Task<UserManagementResult> ResetMfaAsync(Guid targetUserId, CancellationToken cancellationToken = default)
-            => ResetMfaEffect(targetUserId, false);
-
-        public Task<UserManagementResult> ResetRecoveryCodesAsync(Guid targetUserId, CancellationToken cancellationToken = default)
-            => ResetMfaEffect(targetUserId, true);
+            => ResetMfaEffect(targetUserId);
 
         public TaskCompletionSource? SetEnabledGate { get; set; }
         public TaskCompletionSource? SetAdminGate { get; set; }

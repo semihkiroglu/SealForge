@@ -178,20 +178,9 @@ public sealed class AdminUserManagementService : IUserManagementService
         return UserManagementResult.Success(changed: true);
     }
 
-    public Task<UserManagementResult> ResetMfaAsync(
+    public async Task<UserManagementResult> ResetMfaAsync(
         Guid targetUserId,
-        CancellationToken cancellationToken = default) =>
-        ResetMfaCoreAsync(targetUserId, recoveryOnly: false, cancellationToken);
-
-    public Task<UserManagementResult> ResetRecoveryCodesAsync(
-        Guid targetUserId,
-        CancellationToken cancellationToken = default) =>
-        ResetMfaCoreAsync(targetUserId, recoveryOnly: true, cancellationToken);
-
-    private async Task<UserManagementResult> ResetMfaCoreAsync(
-        Guid targetUserId,
-        bool recoveryOnly,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
         var authorizationFailure = await AuthorizeAsync(cancellationToken);
         if (authorizationFailure != null)
@@ -210,17 +199,8 @@ public sealed class AdminUserManagementService : IUserManagementService
             _db.MfaStates.Add(state);
         }
 
-        if (recoveryOnly)
-        {
-            if (!state.Enrolled)
-                state.MarkResetRequired();
-            state.MarkRecoveryCodeReenrollRequired();
-        }
-        else
-        {
-            state.MarkResetRequired();
-            state.ClearRecoveryCodeReenrollRequired();
-        }
+        state.MarkResetRequired();
+        state.ClearRecoveryCodeReenrollRequired();
 
         var codes = await _db.RecoveryCodes
             .Where(code => code.UserId == targetUserId && code.UsedAt == null)
@@ -228,8 +208,8 @@ public sealed class AdminUserManagementService : IUserManagementService
         _db.RecoveryCodes.RemoveRange(codes);
         target.RotateSecurityStamp();
         await SaveAuditedChangeAsync(new AuditRecord(
-            recoveryOnly ? "MfaRecovery" : "MfaReset",
-            recoveryOnly ? "RecoveryCodeReenrollRequested" : AuditEventTypes.MfaResetSucceeded,
+            "MfaReset",
+            AuditEventTypes.MfaResetSucceeded,
             AuditOutcomes.Success,
             AuditActorTypes.AdminUser,
             ActorUserId: await GetAdminUserIdAsync(),

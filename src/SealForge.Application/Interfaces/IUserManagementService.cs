@@ -37,10 +37,6 @@ public interface IUserManagementService
         Guid targetUserId,
         CancellationToken cancellationToken = default);
 
-    Task<UserManagementResult> ResetRecoveryCodesAsync(
-        Guid targetUserId,
-        CancellationToken cancellationToken = default);
-
     Task<UserManagementResult> SetEnabledAsync(
         Guid targetUserId,
         bool enabled,

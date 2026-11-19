@@ -107,11 +107,9 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task MfaReset_WorksForBothRealmsAndInvalidatesSessions(bool ldap, bool recoveryOnly)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MfaReset_WorksForBothRealmsAndInvalidatesSessions(bool ldap)
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
@@ -130,23 +128,19 @@ public sealed class AdminUserManagementServiceTests
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit);
 
-        var result = recoveryOnly
-            ? await service.ResetRecoveryCodesAsync(target.Id)
-            : await service.ResetMfaAsync(target.Id);
+        var result = await service.ResetMfaAsync(target.Id);
 
         Assert.True(result.Succeeded);
         Assert.NotEqual(stamp, target.SecurityStamp);
-        Assert.Equal(recoveryOnly, state.Enrolled);
-        Assert.Equal(!recoveryOnly, state.ResetRequired);
-        Assert.Equal(recoveryOnly, state.RecoveryCodeReenrollRequired);
+        Assert.False(state.Enrolled);
+        Assert.True(state.ResetRequired);
+        Assert.False(state.RecoveryCodeReenrollRequired);
         Assert.Empty(await db.RecoveryCodes.ToListAsync());
         Assert.Single(audit.Records);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MfaReset_AllowsSelfAndRevokesOwnSessions(bool recoveryOnly)
+    [Fact]
+    public async Task MfaReset_AllowsSelfAndRevokesOwnSessions()
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
@@ -166,9 +160,7 @@ public sealed class AdminUserManagementServiceTests
             audit,
             sessionStore);
 
-        var result = recoveryOnly
-            ? await service.ResetRecoveryCodesAsync(admin.Id)
-            : await service.ResetMfaAsync(admin.Id);
+        var result = await service.ResetMfaAsync(admin.Id);
 
         Assert.True(result.Succeeded);
         Assert.NotEqual(stamp, admin.SecurityStamp);
@@ -180,7 +172,6 @@ public sealed class AdminUserManagementServiceTests
     [Theory]
     [InlineData("delete")]
     [InlineData("mfa")]
-    [InlineData("recovery")]
     public async Task LifecycleMutations_RejectStaleMfa(string action)
     {
         await using var db = CreateDbContext();
@@ -194,12 +185,9 @@ public sealed class AdminUserManagementServiceTests
         var audit = new StubAuditService();
         var service = CreateService(db, StaleAdmin(admin.Id), audit);
 
-        var result = action switch
-        {
-            "delete" => await service.DeleteAsync(target.Id),
-            "mfa" => await service.ResetMfaAsync(target.Id),
-            _ => await service.ResetRecoveryCodesAsync(target.Id)
-        };
+        var result = action == "delete"
+            ? await service.DeleteAsync(target.Id)
+            : await service.ResetMfaAsync(target.Id);
 
         Assert.False(result.Succeeded);
         Assert.Null(target.DeletedAt);

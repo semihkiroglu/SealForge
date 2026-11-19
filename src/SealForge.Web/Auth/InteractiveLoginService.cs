@@ -486,9 +486,7 @@ public class InteractiveLoginService
         }
 
         var mfaResult = _mfaPolicy.CanProceed(mfaState);
-        var canReenrollWithTotp = mfaState.RecoveryCodeReenrollRequired &&
-            mfaState.Enrolled && !string.IsNullOrWhiteSpace(mfaState.MfaProtectedData);
-        if ((!mfaResult.Allowed && !canReenrollWithTotp) || !mfaState.Enrolled)
+        if (!mfaResult.Allowed || !mfaState.Enrolled)
         {
             var reason = mfaResult.Allowed
                 ? "MFA enrollment is required"
@@ -527,10 +525,6 @@ public class InteractiveLoginService
                 "Invalid TOTP code",
                 cancellationToken);
         }
-
-        if (mfaState.RecoveryCodeReenrollRequired)
-            return await CreateMfaEnrollmentSessionAsync(
-                user, realm, mfaState, username, clientIp, cancellationToken);
 
         var isMfaEnrolledAndValid = true;
         var now = DateTimeOffset.UtcNow;
