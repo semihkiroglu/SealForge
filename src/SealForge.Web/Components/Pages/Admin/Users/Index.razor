@@ -477,17 +477,17 @@ else
                             Delete User
                         </MudButton>
                     }
-                    else if (_userDetailsTabIndex == 1 && !IsSelectedUserSelf)
+                    else if (_userDetailsTabIndex == 1)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
-                                   Disabled="@IsMfaActionDisabled()"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
                             Reset MFA
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Refresh"
-                                   Disabled="@IsMfaActionDisabled()"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
                             Reset Codes
                         </MudButton>
@@ -496,14 +496,14 @@ else
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser.Enabled != true)"
                                    OnClick="CreateApiClientForUser"
                                    data-testid="user-create-client">
                             Create Client
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
+                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser.Enabled != true)"
                                    OnClick="AddSigningPermission"
                                    data-testid="user-add-signing-permission">
                             Add Permission
@@ -1534,7 +1534,7 @@ else
 
     private bool IsMfaActionDisabled()
     {
-        return _userActionBusy || _selectedUser is null;
+        return _userActionBusy || IsSelectedUserSelf || _selectedUser is null;
     }
 
     private static string GetYesNo(bool? value) => value switch
