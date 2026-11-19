@@ -76,11 +76,11 @@ else
                     <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => OpenEntryDialog(entry))"
-                                   data-testid="login-limit-details">
-                            Details
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.LockOpen"
+                                   OnClick="@(() => UnlockLoginEntryAsync(entry.Type, entry.Key))"
+                                   data-testid="login-limit-unlock">
+                            Unlock
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
@@ -127,11 +127,11 @@ else
                     <MudTd DataLabel="Failures/Requests">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => OpenPasswordResetEntryDialog(entry))"
-                                   data-testid="password-reset-limit-details">
-                            Details
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.LockOpen"
+                                   OnClick="@(() => UnlockPasswordResetEntryAsync(entry.Type, entry.Ip))"
+                                   data-testid="password-reset-limit-unlock">
+                            Unlock
                         </MudButton>
                     </MudTd>
                 </RowTemplate>
@@ -143,49 +143,6 @@ else
     </MudPaper>
 }
 
-@if (showEntryDialog && _selectedEntry is not null)
-{
-    <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" data-testid="blocked-entry-dialog">
-            <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">@_selectedEntry.Title</MudText>
-                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               OnClick="@CloseEntryDialog" aria-label="Close blocked entry details" />
-            </div>
-
-            <div class="sf-modal__body">
-            <MudGrid Spacing="3">
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedEntry.Key" Label="@_selectedEntry.KeyLabel"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedEntry.FailureCount.ToString()" Label="Failures"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedEntry.BlockedUntil.ToString("g")" Label="Blocked until"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-            </MudGrid>
-            </div>
-            <div class="sf-modal__footer">
-                <div class="sf-modal__secondary-actions sf-detail-actions">
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
-                           StartIcon="@Icons.Material.Filled.LockOpen"
-                           OnClick="@UnlockSelectedEntryAsync"
-                           data-testid="blocked-entry-unlock">
-                    Unlock
-                </MudButton>
-                </div>
-                <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseEntryDialog">Close</MudButton>
-                </div>
-            </div>
-        </MudPaper>
-    </MudOverlay>
-}
-
 @code {
     private List<BlockedEntry>? loginEntries;
     private List<PasswordResetBlockedEntry>? passwordResetEntries;
@@ -194,62 +151,11 @@ else
     private string? StatusMessage;
     private bool StatusMessageIsError;
 
-    // Row details dialog state
-    private bool showEntryDialog;
-    private BlockedEntryKind _selectedEntryKind;
-    private BlockedEntry? _selectedLoginEntry;
-    private PasswordResetBlockedEntry? _selectedPasswordResetEntry;
-    private BlockedEntryView? _selectedEntry;
-
     private int ActiveFilterCount => string.IsNullOrWhiteSpace(entryFilter) ? 0 : 1;
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
 
     private void ClearFilters() => entryFilter = string.Empty;
-
-    private void OpenEntryDialog(BlockedEntry entry)
-    {
-        _selectedEntryKind = BlockedEntryKind.Login;
-        _selectedLoginEntry = entry;
-        _selectedPasswordResetEntry = null;
-        _selectedEntry = new BlockedEntryView(
-            "Login rate limit entry", entry.Key, "Key", entry.FailureCount, entry.BlockedUntil);
-        showEntryDialog = true;
-    }
-
-    private void OpenPasswordResetEntryDialog(PasswordResetBlockedEntry entry)
-    {
-        _selectedEntryKind = BlockedEntryKind.PasswordReset;
-        _selectedLoginEntry = null;
-        _selectedPasswordResetEntry = entry;
-        _selectedEntry = new BlockedEntryView(
-            "Password reset rate limit entry", entry.Ip, "IP", entry.FailureCount, entry.BlockedUntil);
-        showEntryDialog = true;
-    }
-
-    private void CloseEntryDialog()
-    {
-        showEntryDialog = false;
-        _selectedEntry = null;
-        _selectedLoginEntry = null;
-        _selectedPasswordResetEntry = null;
-    }
-
-    private async Task UnlockSelectedEntryAsync()
-    {
-        if (_selectedEntryKind == BlockedEntryKind.Login && _selectedLoginEntry is not null)
-        {
-            var entry = _selectedLoginEntry;
-            CloseEntryDialog();
-            await UnlockLoginEntry(entry.Type, entry.Key);
-        }
-        else if (_selectedEntryKind == BlockedEntryKind.PasswordReset && _selectedPasswordResetEntry is not null)
-        {
-            var entry = _selectedPasswordResetEntry;
-            CloseEntryDialog();
-            await UnlockPasswordResetEntry(entry.Type, entry.Ip);
-        }
-    }
 
     private IEnumerable<BlockedEntry> FilteredLoginEntries
         => loginEntries is null || string.IsNullOrWhiteSpace(entryFilter)
@@ -277,24 +183,20 @@ else
             .ToList();
     }
 
-    private async Task UnlockLoginEntry(BlockedEntryType type, string key)
+    private async Task UnlockLoginEntryAsync(BlockedEntryType type, string key)
     {
         StatusMessage = null;
-
         RateLimiter.Unlock(key, type);
         await RefreshAsync();
-
         StatusMessage = $"Unlocked {type}: {key}";
         StatusMessageIsError = false;
     }
 
-    private async Task UnlockPasswordResetEntry(PasswordResetLimitType type, string ip)
+    private async Task UnlockPasswordResetEntryAsync(PasswordResetLimitType type, string ip)
     {
         StatusMessage = null;
-
         PasswordResetRateLimiter.Unlock(ip, type);
         await RefreshAsync();
-
         StatusMessage = $"Unlocked password reset {type}: {ip}";
         StatusMessageIsError = false;
     }
@@ -304,17 +206,4 @@ else
         LoadEntries();
         await Task.CompletedTask;
     }
-
-    private enum BlockedEntryKind
-    {
-        Login,
-        PasswordReset
-    }
-
-    private sealed record BlockedEntryView(
-        string Title,
-        string Key,
-        string KeyLabel,
-        int FailureCount,
-        DateTimeOffset BlockedUntil);
 }
