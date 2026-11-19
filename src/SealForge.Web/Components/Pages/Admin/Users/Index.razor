@@ -459,7 +459,7 @@ else
                                    OnClick="@(() => ToggleAdmin(_selectedUser.Id, !_selectedUser.IsAdmin))">
                             @(_selectedUser.IsAdmin ? "Revoke Admin" : "Make Admin")
                         </MudButton>
-                        @if (_selectedHasLocalIdentity)
+                        @if (_selectedHasLocalIdentity && !IsSelectedUserSelf)
                         {
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Key"
@@ -477,7 +477,7 @@ else
                             Delete User
                         </MudButton>
                     }
-                    else if (_userDetailsTabIndex == 1)
+                    else if (_userDetailsTabIndex == 1 && !IsSelectedUserSelf)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
