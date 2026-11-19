@@ -202,6 +202,10 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (target == null)
             return UserManagementResult.Failure("Target user was not found.");
 
+        var adminUserId = await GetAdminUserIdAsync();
+        if (adminUserId.HasValue && targetUserId == adminUserId.Value)
+            return UserManagementResult.Failure("You cannot perform this action on your own account.");
+
         var state = await _db.MfaStates
             .SingleOrDefaultAsync(state => state.UserId == targetUserId, cancellationToken);
         if (state == null)
