@@ -113,19 +113,29 @@
 </MudPaper>
 
 <MudOverlay Visible="@ShowRestoreConfirmation" OnClick="@CancelRestore">
-    <MudPaper Class="pa-6 sf-dialog-card sf-dialog-card--wide">
-        <MudText Typo="Typo.h5" GutterBottom="true">Confirm PostgreSQL Restore</MudText>
-        <MudText Class="mb-0"><strong>All data will be deleted, are you sure?</strong></MudText>
-        <MudText Class="mud-text-error mt-2 mb-0">
-            <strong>This action cannot be undone.</strong> All current data will be replaced
-            with the contents of the uploaded backup.
-        </MudText>
-        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 mb-0">
-            The application will remain in maintenance mode while the restore runs.
-        </MudText>
-        <div class="d-flex justify-end gap-2 mt-4">
-            <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@IsBusy" OnClick="@CancelRestore">Cancel</MudButton>
-            <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@IsBusy" OnClick="@ConfirmRestoreAsync">Confirm Restore</MudButton>
+    <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--wide">
+        <div class="sf-modal__header">
+            <MudText Typo="Typo.h5">Confirm PostgreSQL Restore</MudText>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                           Disabled="@IsBusy"
+                           OnClick="@CancelRestore"
+                           aria-label="Close restore confirmation dialog" />
+        </div>
+        <div class="sf-modal__body">
+            <MudText Class="mb-0"><strong>All data will be deleted, are you sure?</strong></MudText>
+            <MudText Class="mud-text-error mt-2 mb-0">
+                <strong>This action cannot be undone.</strong> All current data will be replaced
+                with the contents of the uploaded backup.
+            </MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2 mb-0">
+                The application will remain in maintenance mode while the restore runs.
+            </MudText>
+        </div>
+        <div class="sf-modal__footer">
+            <div class="sf-modal__primary-actions">
+                <MudButton Variant="Variant.Text" Color="Color.Default" Disabled="@IsBusy" OnClick="@CancelRestore">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@IsBusy" OnClick="@ConfirmRestoreAsync">Confirm Restore</MudButton>
+            </div>
         </div>
     </MudPaper>
 </MudOverlay>

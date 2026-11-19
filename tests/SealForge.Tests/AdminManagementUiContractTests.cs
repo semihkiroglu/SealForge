@@ -98,7 +98,7 @@ public sealed class AdminManagementUiContractTests
 
         await cut.Find("[data-testid='signing-permission-save']")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Fresh MFA verification required", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("MFA verification", cut.Markup));
     }
 
     [Fact]

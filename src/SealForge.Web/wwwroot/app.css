@@ -1179,6 +1179,29 @@ html[data-theme-mode="light"] {
     }
 }
 
+/* Tabbed modals: the tab bar spans the dialog, the tab panels own the content
+   padding, and anything above the tabs keeps the default inset. */
+.sf-modal__body--tabs {
+    padding: 0;
+}
+.sf-modal__body--tabs > :not(.mud-tabs) {
+    margin: 1rem 1.5rem;
+}
+.sf-modal__body--tabs .mud-tabs-panels {
+    padding: 1.5rem;
+}
+@media (max-width: 600px) {
+    .sf-modal__body--tabs {
+        padding: 0;
+    }
+    .sf-modal__body--tabs > :not(.mud-tabs) {
+        margin: 1rem;
+    }
+    .sf-modal__body--tabs .mud-tabs-panels {
+        padding: 1rem;
+    }
+}
+
 /* Modal tabs stay flat, with readable labels and a distinct selected state. */
 .sf-modal .mud-tabs {
     border-radius: 0;
@@ -1223,11 +1246,6 @@ html[data-theme-mode="light"] {
                       rendered inside the appbar collapses to the appbar box */
 }
 
-/* User Details modal — separate the tab header from the tab content. */
-.sf-user-details-tabs .mud-tabs-panels {
-    padding-top: 1.25rem;
-}
-
 /* User details modal: fixed width so the paper never follows its content;
    height stays content-driven. */
 .sf-user-details-dialog {
@@ -1245,9 +1263,6 @@ html[data-theme-mode="light"] {
     max-height: calc(100vh - 64px);
     margin: 0;
     overflow: hidden;
-}
-.sf-token-details-tabs .mud-tabs-panels {
-    padding-top: 1.25rem;
 }
 .sf-token-code {
     overflow-wrap: anywhere;

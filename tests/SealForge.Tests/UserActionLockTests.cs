@@ -55,7 +55,7 @@ public sealed class UserActionLockTests
         await page.OpenMfaTabAsync();
 
         Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-        Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+        Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
 
         await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
@@ -78,12 +78,14 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
         await page.OpenMfaTabAsync();
         Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-        Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+        Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
 
-        await page.Button("Reset Codes").ClickAsync(new MouseEventArgs());
+        await page.Button("Reset Recovery Codes").ClickAsync(new MouseEventArgs());
+        Assert.Contains("verify the current TOTP", page.Cut.Markup);
         await page.Button("Confirm").ClickAsync(new MouseEventArgs());
         Assert.Contains("Recovery codes were invalidated.", page.Cut.Markup);
         await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
+        Assert.Contains("deletes the TOTP secret and all recovery codes", page.Cut.Markup);
         await page.Button("Confirm").ClickAsync(new MouseEventArgs());
 
         Assert.False(await page.IsMfaEnrolledAsync());
@@ -422,7 +424,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.True(page.Button("Reset MFA").HasAttribute("disabled"));
-            Assert.True(page.Button("Reset Codes").HasAttribute("disabled"));
+            Assert.True(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.True(page.CloseButton.HasAttribute("disabled"));
         });
 
@@ -441,7 +443,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("MFA was reset successfully", page.Cut.Markup);
-            Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Single(page.Audit.AuditRecords,
@@ -489,7 +491,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.Contains("MFA was reset successfully", page.Cut.Markup);
-            Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Single(page.Audit.AuditRecords,
@@ -517,7 +519,7 @@ public sealed class UserActionLockTests
         {
             Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
             Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
-            Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+            Assert.False(page.Button("Reset Recovery Codes").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
         Assert.Empty(page.Audit.AuditRecords);

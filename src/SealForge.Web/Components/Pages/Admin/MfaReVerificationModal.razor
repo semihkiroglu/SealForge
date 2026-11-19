@@ -12,7 +12,12 @@
     <MudOverlay Visible="true" Class="sf-mfa-overlay">
         <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-mfa-modal" data-testid="mfa-reverification-modal">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Fresh MFA verification required</MudText>
+                <MudText Typo="Typo.h5">MFA verification</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close"
+                               Color="Color.Default"
+                               Disabled="@IsVerifying"
+                               OnClick="CancelAsync"
+                               aria-label="Close MFA verification dialog" />
             </div>
             <div class="sf-modal__body">
             <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">

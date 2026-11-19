@@ -309,7 +309,7 @@ else
                                OnClick="CloseDetail" aria-label="Close user details" />
             </div>
 
-            <div class="sf-modal__body">
+            <div class="sf-modal__body sf-modal__body--tabs">
             @* Actions taken inside this modal report here, not on the page behind it. *@
             @if (!string.IsNullOrEmpty(StatusMessage))
             {
@@ -489,7 +489,7 @@ else
                                    StartIcon="@Icons.Material.Filled.Refresh"
                                    Disabled="@(_userActionBusy || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
-                            Reset Codes
+                            Reset Recovery Codes
                         </MudButton>
                     }
                     else if (_userDetailsTabIndex == 2)
@@ -525,6 +525,10 @@ else
         <MudPaper Class="sf-modal sf-dialog-card">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Delete User</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_userActionBusy"
+                               OnClick="@(() => showDeleteUserConfirmationDialog = false)"
+                               aria-label="Close delete user dialog" />
             </div>
             <div class="sf-modal__body">
                 <MudText>Delete <strong>@_selectedUser.DisplayName</strong>?</MudText>
@@ -552,11 +556,18 @@ else
         <MudPaper Class="sf-modal sf-dialog-card">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               Disabled="@_userActionBusy"
+                               OnClick="CancelMfaConfirmation"
+                               aria-label="Close confirmation dialog" />
             </div>
             <div class="sf-modal__body">
             <MudText Typo="Typo.body1" Class="mt-3">
                 Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
                 <strong>@_selectedUser.DisplayName</strong>?
+            </MudText>
+            <MudText Typo="Typo.body2" Class="mt-2">
+                @GetPendingMfaActionImpact()
             </MudText>
             @if (IsSelectedUserSelf)
             {
@@ -598,6 +609,9 @@ else
         <MudPaper Class="sf-modal sf-dialog-card">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="DismissResetCodeDialog"
+                               aria-label="Close reset code dialog" />
             </div>
             <div class="sf-modal__body">
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
@@ -633,6 +647,9 @@ else
         <MudPaper Class="sf-modal sf-dialog-card">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">User Created</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                               OnClick="DismissGeneratedPasswordDialog"
+                               aria-label="Close generated password dialog" />
             </div>
             <div class="sf-modal__body">
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
@@ -1523,8 +1540,8 @@ else
             await RefreshUsers();
             await RefreshSelectedDetailsAsync(targetUserId);
             SetStatus(action == MfaAction.ResetMfa
-                ? "MFA was reset successfully. The user must re-enroll TOTP before normal access."
-                : "Recovery codes were invalidated. The user must re-enroll recovery codes.", false);
+                ? "MFA was reset successfully. The user must re-enroll TOTP and recovery codes after signing in with their password."
+                : "Recovery codes were invalidated. The user must verify the current TOTP, then re-enroll TOTP and recovery codes.", false);
         }
         catch (Exception)
         {
@@ -1547,6 +1564,15 @@ else
         MfaAction.ResetMfa => "Reset MFA",
         MfaAction.ResetRecoveryCodes => "Reset Recovery Codes",
         _ => "MFA action"
+    };
+
+    private string GetPendingMfaActionImpact() => _pendingMfaAction switch
+    {
+        MfaAction.ResetMfa =>
+            "This deletes the TOTP secret and all recovery codes. The user must re-enroll MFA after signing in with their password.",
+        MfaAction.ResetRecoveryCodes =>
+            "This invalidates all recovery codes. The user must verify the current TOTP, then re-enroll TOTP and recovery codes.",
+        _ => string.Empty
     };
 
     private bool IsMfaActionDisabled()

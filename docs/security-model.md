@@ -255,7 +255,8 @@ exists.
 - Administrators manage SealForge TOTP and recovery codes independently of the
   user's realm; LDAP passwords remain directory-managed. An MFA reset revokes
   sessions and permits only re-enrollment after password validation. A
-  recovery-code reset still requires the existing TOTP before re-enrollment.
+  recovery-code reset still requires the existing TOTP before re-enrollment;
+  re-enrollment then issues a new TOTP secret and new recovery codes.
 - Administrators cannot disable, delete, or revoke their own administrator role.
   User deletion is soft: the user and identities are disabled and archived,
   sessions and recovery/reset credentials are invalidated, and the username
