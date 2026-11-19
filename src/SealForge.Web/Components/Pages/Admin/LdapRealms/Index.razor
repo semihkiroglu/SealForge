@@ -114,18 +114,12 @@ else
                     </MudTd>
                     <MudTd DataLabel="Enabled">
                         <MudTooltip Text="Disabled realms cannot sign anyone in. The local realm cannot be disabled." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudSwitch T="bool" Value="@realm.Enabled" Color="Color.Primary"
-                                       Disabled="@(_realmStateBusy || realm.IsLocal)"
-                                       ValueChanged="@(value => SetRealmStateAsync(realm, value, realm.LoginEnabled))"
-                                       data-testid="ldap-realm-enabled-switch" />
+                            @if (realm.Enabled) { <span style="color:var(--mud-primary-color)">Yes</span> } else { <span>No</span> }
                         </MudTooltip>
                     </MudTd>
                     <MudTd DataLabel="Login">
                         <MudTooltip Text="Controls whether the realm appears in the login realm list. The local realm is always listed." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudSwitch T="bool" Value="@realm.LoginEnabled" Color="Color.Primary"
-                                       Disabled="@(_realmStateBusy || realm.IsLocal)"
-                                       ValueChanged="@(value => SetRealmStateAsync(realm, realm.Enabled, value))"
-                                       data-testid="ldap-realm-login-switch" />
+                            @if (realm.LoginEnabled) { <span style="color:var(--mud-primary-color)">Yes</span> } else { <span>No</span> }
                         </MudTooltip>
                     </MudTd>
                     <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
@@ -365,6 +359,28 @@ else
             </MudGrid>
             </div>
             <div class="sf-modal__footer">
+                <div class="sf-modal__secondary-actions sf-detail-actions" @key="_selectedRealm.Id">
+                    @if (!_selectedRealm.IsLocal)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
+                                   StartIcon="@(_selectedRealm.Enabled ? Icons.Material.Filled.Block : Icons.Material.Filled.CheckCircle)"
+                                   Disabled="@(_realmStateBusy || _createBusy)"
+                                   OnClick="@(() => ToggleRealmEnabledAsync())">
+                            @(_selectedRealm.Enabled ? "Disable" : "Enable")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                   Color="@(Color.Primary)"
+                                   Disabled="@(_realmStateBusy || _createBusy)"
+                                   OnClick="@(() => ToggleRealmLoginAsync())">
+                            @_selectedRealm.LoginEnabled ? "Hide from login" : "Show on login"
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Built-in realm — availability cannot be changed.</MudText>
+                    }
+                </div>
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDetailsDialog">Close</MudButton>
                 </div>
@@ -731,6 +747,18 @@ else
             if (!_showMfaReVerification)
                 _realmStateBusy = false;
         }
+    }
+
+    private async Task ToggleRealmEnabledAsync()
+    {
+        if (_realmStateBusy || _selectedRealm is null) return;
+        await ApplyRealmStateAsync(_selectedRealm.Id, !_selectedRealm.Enabled, _selectedRealm.LoginEnabled);
+    }
+
+    private async Task ToggleRealmLoginAsync()
+    {
+        if (_realmStateBusy || _selectedRealm is null) return;
+        await ApplyRealmStateAsync(_selectedRealm.Id, _selectedRealm.Enabled, !_selectedRealm.LoginEnabled);
     }
 
     private async Task ApplyRealmStateAsync(Guid realmId, bool enabled, bool loginEnabled)

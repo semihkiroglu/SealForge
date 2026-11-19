@@ -48,6 +48,31 @@ public sealed class UserActionLockTests
     }
 
     [Fact]
+    public async Task OwnMfa_ResetActionsAreEnabledAndSignOut()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenOwnDetailsAsync();
+        await page.OpenMfaTabAsync();
+
+        Assert.False(page.Button("Reset MFA").HasAttribute("disabled"));
+        Assert.False(page.Button("Reset Codes").HasAttribute("disabled"));
+
+        await page.Button("Reset MFA").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("signed out immediately", page.Cut.Markup));
+        await page.Button("Confirm").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("/auth/signout", page.Navigation.Requests);
+            Assert.DoesNotContain("MFA was reset successfully", page.Cut.Markup);
+        });
+        Assert.False(await page.IsAdminMfaEnrolledAsync());
+        Assert.Contains(page.Audit.AuditRecords,
+            record => record.EventType == AuditEventTypes.MfaResetSucceeded);
+    }
+
+    [Fact]
     public async Task DirectoryMfa_ResetActionsAreAvailableAndWork()
     {
         await using var page = await PageFixture.CreateAsync(seedLocalIdentity: false);
@@ -593,6 +618,7 @@ public sealed class UserActionLockTests
         public GatedAdminAuthorizationService AdminAuth { get; } = new();
         public GatedUserManagementService Users { get; } = new();
         public UiAuditService Audit { get; } = new();
+        public RecordingNavigation Navigation { get; } = new();
         public Guid AdminId { get; private set; }
         public Guid TargetId { get; private set; }
         public IRenderedComponent<UsersPage> Cut { get; private set; } = null!;
@@ -675,6 +701,7 @@ public sealed class UserActionLockTests
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(fixture.AdminAuth));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IUserManagementService>(fixture.Users));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(fixture.Audit));
+            fixture.Context.Services.Add(ServiceDescriptor.Singleton<NavigationManager>(fixture.Navigation));
             fixture.Context.Services.Add(ServiceDescriptor.Scoped<AdminPasswordResetService, AdminPasswordResetService>());
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
 
@@ -727,6 +754,16 @@ public sealed class UserActionLockTests
             Cut.WaitForAssertion(() => Assert.Contains("Reset MFA", Cut.Markup));
         }
 
+        public async Task OpenOwnDetailsAsync()
+        {
+            var ownRow = Cut.FindAll("tr")
+                .Single(row => row.TextContent.Contains("Admin User", StringComparison.Ordinal));
+            await ownRow.QuerySelectorAll("button")
+                .Single(button => button.TextContent.Trim() == "Details")
+                .ClickAsync(new MouseEventArgs());
+            Cut.WaitForAssertion(() => Assert.Contains("User Info", Cut.Markup));
+        }
+
         public async Task<int> CountResetCodesAsync()
         {
             await using var db = new SealForgeDbContext(DbOptions);
@@ -737,6 +774,12 @@ public sealed class UserActionLockTests
         {
             await using var db = new SealForgeDbContext(DbOptions);
             return (await db.MfaStates.SingleAsync(state => state.UserId == TargetId)).Enrolled;
+        }
+
+        public async Task<bool> IsAdminMfaEnrolledAsync()
+        {
+            await using var db = new SealForgeDbContext(DbOptions);
+            return (await db.MfaStates.SingleAsync(state => state.UserId == AdminId)).Enrolled;
         }
 
         public async Task<string> TargetSecurityStampAsync()
@@ -791,6 +834,15 @@ public sealed class UserActionLockTests
             await details[^1].ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() => Assert.Contains("User Info", Cut.Markup));
         }
+    }
+
+    private sealed class RecordingNavigation : NavigationManager
+    {
+        public List<string> Requests { get; } = [];
+
+        public RecordingNavigation() => Initialize("http://localhost/", "http://localhost/admin/users");
+
+        protected override void NavigateToCore(string uri, bool forceLoad) => Requests.Add(uri);
     }
 
     private sealed class GatedAdminAuthorizationService : IAdminActionAuthorizationService

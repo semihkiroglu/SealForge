@@ -144,6 +144,40 @@ public sealed class AdminUserManagementServiceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MfaReset_AllowsSelfAndRevokesOwnSessions(bool recoveryOnly)
+    {
+        await using var db = CreateDbContext();
+        var admin = new User("Admin", isAdmin: true);
+        var state = new MfaState(admin.Id);
+        state.MarkEnrolled("protected-totp");
+        db.Users.Add(admin);
+        db.MfaStates.Add(state);
+        db.RecoveryCodes.Add(new RecoveryCode(admin.Id, "old-code-hash"));
+        await db.SaveChangesAsync();
+        var stamp = admin.SecurityStamp;
+        var audit = new StubAuditService();
+        var sessionStore = new StubSessionActivityStore();
+        var service = new AdminUserManagementService(
+            db,
+            new StubAdminActionAuthorizationService(FreshAdmin(admin.Id)),
+            new StubSessionAuthorizationGuard(),
+            audit,
+            sessionStore);
+
+        var result = recoveryOnly
+            ? await service.ResetRecoveryCodesAsync(admin.Id)
+            : await service.ResetMfaAsync(admin.Id);
+
+        Assert.True(result.Succeeded);
+        Assert.NotEqual(stamp, admin.SecurityStamp);
+        Assert.Contains(sessionStore.Revocations, entry => entry.UserId == admin.Id);
+        Assert.Single(audit.Records);
+        Assert.Equal(admin.Id, audit.Records[0].ActorUserId);
+    }
+
+    [Theory]
     [InlineData("delete")]
     [InlineData("mfa")]
     [InlineData("recovery")]

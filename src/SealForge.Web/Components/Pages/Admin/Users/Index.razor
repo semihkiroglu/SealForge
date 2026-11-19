@@ -277,9 +277,9 @@ else
                     <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
                     <MudTd DataLabel="Username">@context.Username</MudTd>
                     <MudTd DataLabel="Realm">@context.Realm</MudTd>
-                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Enabled" : "Disabled")</MudTd>
-                    <MudTd DataLabel="Admin">@(context.IsAdmin ? "Admin" : "User")</MudTd>
-                    <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Enrolled" : "Not enrolled")</MudTd>
+                    <MudTd DataLabel="Enabled">@(context.Enabled ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
+                    <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
@@ -481,13 +481,13 @@ else
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.SecurityUpdateWarning"
-                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser is null)"
+                                   Disabled="@(_userActionBusy || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetMfa))">
                             Reset MFA
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Refresh"
-                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser is null)"
+                                   Disabled="@(_userActionBusy || _selectedUser is null)"
                                    OnClick="@(() => BeginMfaAction(MfaAction.ResetRecoveryCodes))">
                             Reset Codes
                         </MudButton>
@@ -496,14 +496,14 @@ else
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser.Enabled != true)"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
                                    OnClick="CreateApiClientForUser"
                                    data-testid="user-create-client">
                             Create Client
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
-                                   Disabled="@(_userActionBusy || IsSelectedUserSelf || _selectedUser.Enabled != true)"
+                                   Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
                                    OnClick="AddSigningPermission"
                                    data-testid="user-add-signing-permission">
                             Add Permission
@@ -558,9 +558,18 @@ else
                 Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
                 <strong>@_selectedUser.DisplayName</strong>?
             </MudText>
-            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                This is a high-risk administrator action. Fresh MFA verification may be required before it is executed.
-            </MudAlert>
+            @if (IsSelectedUserSelf)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                    This action applies to your own administrator account. You will be signed out immediately after it completes and must sign in again.
+                </MudAlert>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
+                    This is a high-risk administrator action. Fresh MFA verification may be required before it is executed.
+                </MudAlert>
+            }
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
@@ -1488,7 +1497,7 @@ else
 
         try
         {
-            if (!Guid.TryParse(authorization.AdminUserId, out _))
+            if (!Guid.TryParse(authorization.AdminUserId, out var adminUserId))
             {
                 SetStatus("Could not determine your admin identity.", true);
                 return;
@@ -1500,6 +1509,14 @@ else
             if (!result.Succeeded)
             {
                 SetStatus(result.Error ?? "The MFA management operation could not be completed.", true);
+                return;
+            }
+
+            if (targetUserId == adminUserId)
+            {
+                // The reset already revoked this session; leave through the
+                // full-load sign-out endpoint so the cookie is cleared too.
+                Navigation.NavigateTo("/auth/signout", forceLoad: true);
                 return;
             }
 
@@ -1534,7 +1551,7 @@ else
 
     private bool IsMfaActionDisabled()
     {
-        return _userActionBusy || IsSelectedUserSelf || _selectedUser is null;
+        return _userActionBusy || _selectedUser is null;
     }
 
     private static string GetYesNo(bool? value) => value switch
