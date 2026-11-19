@@ -188,7 +188,7 @@
                             }
                         </div>
 
-                        @if (_wizardMessage is not null)
+                        @if (_wizardScanning && _wizardMessage is not null)
                         {
                             <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Warning)"
                                       Dense="true"
@@ -197,7 +197,7 @@
                                 @_wizardMessage
                             </MudAlert>
                         }
-                        @if (_response is null)
+                        else if (_response is null)
                         {
                             <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
                                 Waiting for the first token scan.
