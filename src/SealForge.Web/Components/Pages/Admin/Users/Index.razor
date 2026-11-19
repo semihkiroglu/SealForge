@@ -222,20 +222,20 @@
             <MudSelect T="UserFlagFilter" @bind-Value="enabledFilter" Label="Enabled"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enabled only</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Disabled only</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Yes</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">No</MudSelectItem>
             </MudSelect>
             <MudSelect T="UserFlagFilter" @bind-Value="adminFilter" Label="Admin"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Admin only</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Non-admin only</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Yes</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">No</MudSelectItem>
             </MudSelect>
-            <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="MFA"
+            <MudSelect T="UserFlagFilter" @bind-Value="mfaFilter" Label="MFA Enrolled"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.All">All</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Enrolled</MudSelectItem>
-                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">Not enrolled</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.EnabledOnly">Yes</MudSelectItem>
+                <MudSelectItem T="UserFlagFilter" Value="@UserFlagFilter.DisabledOnly">No</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
