@@ -128,6 +128,10 @@ builder.Services.AddHealthChecks()
     .AddCheck<TrustBundleHealthCheck>("trust-bundle", failureStatus: HealthStatus.Degraded);
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
+// Audit rows inherit the request's client IP when a writer omits SourceIp.
+// Singleton: IHttpContextAccessor is itself singleton and reads the ambient
+// request, so this is safe from either a scoped or the root provider.
+builder.Services.AddSingleton<IClientIpAccessor, HttpContextClientIpAccessor>();
 builder.Services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
 builder.Services.AddScoped<DownloadGate>();
 builder.Services.AddScoped<ISigningPermissionAuthorizationService, SigningPermissionAuthorizationService>();

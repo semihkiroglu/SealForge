@@ -81,6 +81,16 @@ public partial class AuditEvent
     }
 
     /// <summary>
+    /// Fills the source IP when the writer did not supply one, so every
+    /// request-originated audit event carries the client address.
+    /// </summary>
+    public void AssignSourceIpIfMissing(string? sourceIp)
+    {
+        if (string.IsNullOrWhiteSpace(SourceIp))
+            SourceIp = SensitiveDataSanitizer.SanitizeNullable(sourceIp);
+    }
+
+    /// <summary>
     /// Static helper to sanitize a dictionary of fields, removing any that match
     /// prohibited patterns.
     /// </summary>

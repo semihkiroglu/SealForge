@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.ValueObjects;
 using SealForge.Infrastructure.Persistence.Configurations;
@@ -34,6 +35,67 @@ public class SealForgeDbContext : DbContext
     {
     }
 
+    public override int SaveChanges()
+    {
+        StampAuditSourceIp();
+        return base.SaveChanges();
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampAuditSourceIp();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        StampAuditSourceIp();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        StampAuditSourceIp();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>
+    /// Audit writers may omit the client IP. Stamp it here once so every
+    /// audit event stored during a web request records the real client
+    /// address, including writers that only use the short AuditEvent ctor.
+    /// Hosts without IClientIpAccessor (worker, CLI) leave it empty.
+    /// </summary>
+    private void StampAuditSourceIp()
+    {
+        var accessor = ResolveApplicationService<IClientIpAccessor>();
+        if (accessor?.ClientIp is not { Length: > 0 } clientIp)
+            return;
+
+        foreach (var entry in ChangeTracker.Entries<AuditEvent>())
+        {
+            if (entry.State == EntityState.Added)
+                entry.Entity.AssignSourceIpIfMissing(clientIp);
+        }
+    }
+
+    private TService? ResolveApplicationService<TService>() where TService : class
+    {
+        try
+        {
+            var efServices = ((IInfrastructure<IServiceProvider>)this).Instance;
+            var contextOptions = efServices.GetService(typeof(IDbContextOptions)) as IDbContextOptions;
+            var applicationServices = contextOptions
+                ?.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
+            return (applicationServices ?? efServices).GetService(typeof(TService)) as TService;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -43,20 +105,7 @@ public class SealForgeDbContext : DbContext
         // The application service provider carries ISecretProtector when the
         // context is activated through DI; direct construction without one falls
         // back to a no-op conversion (development mode).
-        ISecretProtector? protector = null;
-        try
-        {
-            var efServices = ((IInfrastructure<IServiceProvider>)this).Instance;
-            var contextOptions = efServices.GetService(typeof(IDbContextOptions)) as IDbContextOptions;
-            var applicationServices = contextOptions
-                ?.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
-            protector = (applicationServices ?? efServices)
-                .GetService(typeof(ISecretProtector)) as ISecretProtector;
-        }
-        catch
-        {
-            // Ignore resolution failures — will use default (no encryption)
-        }
+        var protector = ResolveApplicationService<ISecretProtector>();
 
         if (protector != null)
         {
