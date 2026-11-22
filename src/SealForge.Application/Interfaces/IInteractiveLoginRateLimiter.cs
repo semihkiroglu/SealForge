@@ -49,6 +49,28 @@ public interface IInteractiveLoginRateLimiter
     IReadOnlyList<BlockedEntry> GetAllBlockedEntries();
 }
 
+/// <summary>
+/// Common interface for rate limit entries returned by any rate limiter.
+/// Enables unified admin listing across login and password-reset rate limiters.
+/// </summary>
+public interface IRateLimitEntry
+{
+    /// <summary>The IP address or username that is blocked.</summary>
+    string Key { get; }
+
+    /// <summary>When the block expires.</summary>
+    DateTimeOffset BlockedUntil { get; }
+
+    /// <summary>Number of failures recorded at the time of the snapshot.</summary>
+    int FailureCount { get; }
+
+    /// <summary>Describes which rate limit kind this entry belongs to.</summary>
+    RateLimitKind Kind { get; }
+}
+
+/// <summary>Describes the kind of rate limit entry for unified admin listing.</summary>
+public enum RateLimitKind { LoginIp, LoginUsername, PasswordResetConsume, PasswordResetGenerate }
+
 /// <summary>Type of blocked entry.</summary>
 public enum BlockedEntryType { Ip, Username }
 
@@ -57,4 +79,4 @@ public record BlockedEntry(
     string Key,
     BlockedEntryType Type,
     DateTimeOffset BlockedUntil,
-    int FailureCount);
+    int FailureCount) : IRateLimitEntry;

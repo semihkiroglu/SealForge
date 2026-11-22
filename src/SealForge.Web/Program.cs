@@ -1325,6 +1325,7 @@ app.MapPost("/admin/rate-limits/unlock", async (
     HttpRequest request,
     HttpContext httpContext,
     IInteractiveLoginRateLimiter rateLimiter,
+    IPasswordResetRateLimiter passwordResetRateLimiter,
     ILoginRateLimitAuditPublisher auditPublisher) =>
 {
     UnlockRequest? body;
@@ -1334,26 +1335,34 @@ app.MapPost("/admin/rate-limits/unlock", async (
     }
     catch
     {
-        return Results.BadRequest(new { error = "Invalid JSON body. Expected {\"type\": \"ip\"|\"username\", \"value\": \"...\"}." });
+        return Results.BadRequest(new { error = "Invalid JSON body. Expected {\"type\": \"ip\"|\"username\"|\"consume\"|\"generate\", \"value\": \"...\"}." });
     }
 
     if (body is null || string.IsNullOrWhiteSpace(body.Value))
         return Results.BadRequest(new { error = "Both 'type' and 'value' are required." });
 
-    if (!Enum.TryParse<BlockedEntryType>(body.Type, ignoreCase: true, out var entryType))
-        return Results.BadRequest(new { error = "Type must be 'ip' or 'username'." });
+    if (!Enum.TryParse<BlockedEntryType>(body.Type, ignoreCase: true, out var entryType) &&
+        !Enum.TryParse<PasswordResetLimitType>(body.Type, ignoreCase: true, out var resetType))
+        return Results.BadRequest(new { error = "Type must be 'ip', 'username', 'consume', or 'generate'." });
 
-    rateLimiter.Unlock(body.Value, entryType);
+    if (entryType is not null)
+    {
+        rateLimiter.Unlock(body.Value, entryType);
 
-    // Publish audit event for manual admin unlock
-    var adminUserId = GetInteractiveAdminUserId(httpContext.User)?.ToString();
-    var sourceIp = ResolveSourceIp(httpContext);
-    _ = auditPublisher.PublishAsync(new LoginRateLimitUnlocked(
-        AdminUserId: adminUserId,
-        UnlockedKey: body.Value,
-        EntryType: body.Type.ToLowerInvariant(),
-        SourceIp: sourceIp,
-        Timestamp: DateTimeOffset.UtcNow));
+        // Publish audit event for manual admin unlock
+        var adminUserId = GetInteractiveAdminUserId(httpContext.User)?.ToString();
+        var sourceIp = ResolveSourceIp(httpContext);
+        _ = auditPublisher.PublishAsync(new LoginRateLimitUnlocked(
+            AdminUserId: adminUserId,
+            UnlockedKey: body.Value,
+            EntryType: body.Type.ToLowerInvariant(),
+            SourceIp: sourceIp,
+            Timestamp: DateTimeOffset.UtcNow));
+    }
+    else
+    {
+        passwordResetLimiter.Unlock(body.Value, resetType!);
+    }
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
 })

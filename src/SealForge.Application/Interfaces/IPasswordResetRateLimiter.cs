@@ -55,7 +55,15 @@ public sealed record PasswordResetBlockedEntry(
     string Ip,
     PasswordResetLimitType Type,
     DateTimeOffset BlockedUntil,
-    int FailureCount);
+    int FailureCount) : IRateLimitEntry
+{
+    string IRateLimitEntry.Key => Ip;
+    RateLimitKind IRateLimitEntry.Kind => Type switch
+    {
+        PasswordResetLimitType.Consume => RateLimitKind.PasswordResetConsume,
+        PasswordResetLimitType.Generate => RateLimitKind.PasswordResetGenerate,
+    };
+}
 
 /// <summary>Status returned after a rate limit check or failure record.</summary>
 public sealed record PasswordResetRateLimitStatus(
