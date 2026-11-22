@@ -1,6 +1,7 @@
 @page "/admin/audit"
 <PageTitle>Audit Log — SealForge</PageTitle>
 @using System.Globalization
+@using System.Text.Json
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Application.Services
 @using SealForge.Domain.Entities
@@ -151,48 +152,53 @@ else
                                aria-label="Close event details"
                                data-testid="audit-details-close" />
             </div>
-            <div class="sf-modal__body">
-                <div class="sf-detail-grid">
-                    <DetailField Label="Event type" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
-                    <DetailField Label="Category" Value="@_selectedEvent.Category" />
-                    <DetailField Label="Outcome" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
-                    <DetailField Label="Time (UTC)" Value="@_selectedEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)" />
-                    <DetailField Label="Actor" Value="@ActorLabel(_selectedEvent)" />
-                    <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
-                    @if (_selectedEvent.ActorUserId is { } actorUserId)
-                    {
-                        <DetailField Label="User ID" Value="@actorUserId.ToString()" Code="true" />
-                    }
-                    @if (_selectedEvent.ActorApiClientId is { } actorClientId)
-                    {
-                        <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" />
-                    }
-                    <DetailField Label="Source IP" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
-                    <DetailField Label="HTTP method" Value="@DisplayOrDash(_selectedEvent.HttpMethod)" />
-                    <DetailField Label="HTTP status" Value="@(_selectedEvent.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "—")" />
-                    @if (!string.IsNullOrWhiteSpace(_selectedEvent.Endpoint))
-                    {
-                        <DetailField Label="Endpoint" Value="@_selectedEvent.Endpoint" Code="true" Full="true" />
-                    }
-                    @if (_selectedEvent.JobId is { } jobId)
-                    {
-                        <DetailField Label="Job ID" Value="@jobId.ToString()" Code="true" Full="true" />
-                    }
-                    @if (!string.IsNullOrWhiteSpace(_selectedEvent.ClientCorrelationId))
-                    {
-                        <DetailField Label="Correlation ID" Value="@_selectedEvent.ClientCorrelationId" Code="true" Full="true" />
-                    }
-                    @if (!string.IsNullOrWhiteSpace(_selectedEvent.RequestId))
-                    {
-                        <DetailField Label="Request ID" Value="@_selectedEvent.RequestId" Code="true" Full="true" />
-                    }
-                    <DetailField Label="Event ID" Value="@_selectedEvent.Id.ToString()" Code="true" Full="true" />
-                </div>
+            <div class="sf-modal__body sf-modal__body--tabs">
+            <MudTabs @bind-ActivePanelIndex="_auditDetailsTabIndex" Rounded="true" Elevation="0" Class="sf-audit-details-tabs">
+                <MudTabPanel Text="Info">
+                    <div class="sf-detail-grid">
+                        <DetailField Label="Event type" Value="@(_selectedEvent.EventType ?? _selectedEvent.Category)" />
+                        <DetailField Label="Category" Value="@_selectedEvent.Category" />
+                        <DetailField Label="Outcome" Value="@DisplayOrDash(_selectedEvent.Outcome)" />
+                        <DetailField Label="Time (UTC)" Value="@_selectedEvent.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)" />
+                        <DetailField Label="Actor" Value="@ActorLabel(_selectedEvent)" />
+                        <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
+                        @if (_selectedEvent.ActorUserId is { } actorUserId)
+                        {
+                            <DetailField Label="User ID" Value="@actorUserId.ToString()" Code="true" />
+                        }
+                        @if (_selectedEvent.ActorApiClientId is { } actorClientId)
+                        {
+                            <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" />
+                        }
+                        <DetailField Label="Source IP" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
+                        <DetailField Label="HTTP method" Value="@DisplayOrDash(_selectedEvent.HttpMethod)" />
+                        <DetailField Label="HTTP status" Value="@(_selectedEvent.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "—")" />
+                        @if (!string.IsNullOrWhiteSpace(_selectedEvent.Endpoint))
+                        {
+                            <DetailField Label="Endpoint" Value="@_selectedEvent.Endpoint" Code="true" Full="true" />
+                        }
+                        @if (_selectedEvent.JobId is { } jobId)
+                        {
+                            <DetailField Label="Job ID" Value="@jobId.ToString()" Code="true" Full="true" />
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_selectedEvent.ClientCorrelationId))
+                        {
+                            <DetailField Label="Correlation ID" Value="@_selectedEvent.ClientCorrelationId" Code="true" Full="true" />
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_selectedEvent.RequestId))
+                        {
+                            <DetailField Label="Request ID" Value="@_selectedEvent.RequestId" Code="true" Full="true" />
+                        }
+                        <DetailField Label="Event ID" Value="@_selectedEvent.Id.ToString()" Code="true" Full="true" />
+                    </div>
+                </MudTabPanel>
 
-                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-6 mb-2">Event data</MudText>
-                <MudPaper Outlined="true" Class="pa-3">
-                    <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@_selectedEvent.SanitizedData</code></pre>
-                </MudPaper>
+                <MudTabPanel Text="Data">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@PrettifyJson(_selectedEvent.SanitizedData)</code></pre>
+                    </MudPaper>
+                </MudTabPanel>
+            </MudTabs>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
@@ -219,6 +225,7 @@ else
     private string? validationMessage;
     private bool isLoading;
     private int _loadVersion;
+    private int _auditDetailsTabIndex;
 
     private int ActiveFilterCount =>
         (fromDate.HasValue ? 1 : 0) +
@@ -339,6 +346,20 @@ else
 
     private static string DisplayOrDash(string? value) =>
         string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static string PrettifyJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return json ?? string.Empty;
+        try
+        {
+            var parsed = JsonDocument.Parse(json);
+            return JsonSerializer.Serialize(parsed.Deserialize<JsonElement>(), new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
 
     private bool TryGetDateRange(out DateTimeOffset? fromUtc, out DateTimeOffset? toUtc)
     {
