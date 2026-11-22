@@ -79,4 +79,11 @@ public record BlockedEntry(
     string Key,
     BlockedEntryType Type,
     DateTimeOffset BlockedUntil,
-    int FailureCount) : IRateLimitEntry;
+    int FailureCount) : IRateLimitEntry
+{
+    RateLimitKind IRateLimitEntry.Kind => Type switch
+    {
+        BlockedEntryType.Ip => RateLimitKind.LoginIp,
+        BlockedEntryType.Username => RateLimitKind.LoginUsername,
+    };
+}

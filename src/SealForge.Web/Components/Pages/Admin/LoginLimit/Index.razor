@@ -5,7 +5,7 @@
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
-@inject AdminApiClientService ApiClientService
+@inject HttpClient Http
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Rate Limits</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -116,6 +116,13 @@ else
 
     protected override void OnInitialized()
     {
+        if (_serviceProvider is not { } sp) return;
+        using var scope = sp.CreateScope();
+        _blazorServer = new BlazorServices
+        {
+            LoginRateLimiter = scope.ServiceProvider.GetRequiredService<IInteractiveLoginRateLimiter>(),
+            PasswordResetRateLimiter = scope.ServiceProvider.GetRequiredService<IPasswordResetRateLimiter>(),
+        };
         LoadEntries();
     }
 
@@ -125,12 +132,12 @@ else
         if (blazor == null) { entries = []; return; }
 
         var loginEntries = blazor.LoginRateLimiter.GetAllBlockedEntries()
-            .Select(e => new UnifiedRateLimitEntry(e.Key, RateLimitKind.LoginIp, e.BlockedUntil, e.FailureCount));
+            .Select(e => new UnifiedRateLimitEntry(e.Key, e.Type == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername, e.BlockedUntil, e.FailureCount));
 
         var passwordResetEntries = blazor.PasswordResetRateLimiter.GetAllEntries()
             .Select(e => new PasswordResetUnifiedEntry(e.Ip, e.Type, e.BlockedUntil, e.FailureCount));
 
-        entries = loginEntries.Concat(passwordResetEntries)
+        entries = loginEntries.Cast<IRateLimitEntry>().Concat(passwordResetEntries.Cast<IRateLimitEntry>())
             .OrderByDescending(e => e.BlockedUntil)
             .ToList();
     }
@@ -149,7 +156,7 @@ else
                 _ => throw new InvalidOperationException($"Unknown kind: {entry.Kind}"),
             };
 
-            await ApiClientService.PostAsync(
+            await Http.PostAsJsonAsync(
                 "/admin/rate-limits/unlock",
                 new { type = typeString, value = entry.Key });
 
@@ -222,16 +229,4 @@ else
     }
 
     private BlazorServices? _blazorServer;
-
-    protected override void OnInitializedCore()
-    {
-        base.OnInitializedCore();
-        if (_serviceProvider is not { } sp) return;
-        using var scope = sp.CreateScope();
-        _blazorServer = new BlazorServices
-        {
-            LoginRateLimiter = scope.ServiceProvider.GetRequiredService<IInteractiveLoginRateLimiter>(),
-            PasswordResetRateLimiter = scope.ServiceProvider.GetRequiredService<IPasswordResetRateLimiter>(),
-        };
-    }
 }

@@ -1341,11 +1341,13 @@ app.MapPost("/admin/rate-limits/unlock", async (
     if (body is null || string.IsNullOrWhiteSpace(body.Value))
         return Results.BadRequest(new { error = "Both 'type' and 'value' are required." });
 
-    if (!Enum.TryParse<BlockedEntryType>(body.Type, ignoreCase: true, out var entryType) &&
-        !Enum.TryParse<PasswordResetLimitType>(body.Type, ignoreCase: true, out var resetType))
+    var parsedAsLogin = Enum.TryParse<BlockedEntryType>(body.Type, ignoreCase: true, out var entryType);
+    var parsedAsReset = Enum.TryParse<PasswordResetLimitType>(body.Type, ignoreCase: true, out var resetType);
+
+    if (!parsedAsLogin && !parsedAsReset)
         return Results.BadRequest(new { error = "Type must be 'ip', 'username', 'consume', or 'generate'." });
 
-    if (entryType is not null)
+    if (parsedAsLogin)
     {
         rateLimiter.Unlock(body.Value, entryType);
 
@@ -1361,7 +1363,7 @@ app.MapPost("/admin/rate-limits/unlock", async (
     }
     else
     {
-        passwordResetLimiter.Unlock(body.Value, resetType!);
+        passwordResetRateLimiter.Unlock(body.Value, resetType);
     }
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
