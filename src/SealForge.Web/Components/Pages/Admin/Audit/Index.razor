@@ -161,11 +161,11 @@ else
                     <DetailField Label="Actor type" Value="@DisplayActorType(_selectedEvent.ActorType)" />
                     @if (_selectedEvent.ActorUserId is { } actorUserId)
                     {
-                        <DetailField Label="User ID" Value="@actorUserId.ToString()" Code="true" Full="true" />
+                        <DetailField Label="User ID" Value="@actorUserId.ToString()" Code="true" />
                     }
                     @if (_selectedEvent.ActorApiClientId is { } actorClientId)
                     {
-                        <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" Full="true" />
+                        <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" />
                     }
                     <DetailField Label="Source IP" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
                     <DetailField Label="HTTP method" Value="@DisplayOrDash(_selectedEvent.HttpMethod)" />
@@ -189,7 +189,7 @@ else
                     <DetailField Label="Event ID" Value="@_selectedEvent.Id.ToString()" Code="true" Full="true" />
                 </div>
 
-                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-4 mb-2">Event data</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary mt-6 mb-2">Event data</MudText>
                 <MudPaper Outlined="true" Class="pa-3">
                     <pre class="mb-0" style="white-space: pre-wrap; word-break: break-word;"><code>@_selectedEvent.SanitizedData</code></pre>
                 </MudPaper>
