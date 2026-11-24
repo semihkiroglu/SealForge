@@ -200,6 +200,52 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         Assert.Contains(active, row => row.Kind == RateLimitKind.LoginIp && row.Key == "203.0.113.7");
     }
 
+    [Fact]
+    public async Task Maintenance_RetriesPendingBlock_AndOnlyThenReportsHealthy()
+    {
+        var store = new FlakyWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementIpFailure("203.0.113.7");
+
+        store.FailWrites = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Service.PersistNewBlocksAsync());
+        Assert.False(harness.Health.IsHealthy);
+        Assert.Empty(await CreateStore().GetActiveAsync());
+
+        // The normal maintenance cycle, not a manual persist call, retries.
+        store.FailWrites = false;
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
+
+        var active = await CreateStore().GetActiveAsync();
+        Assert.Contains(active, row => row.Kind == RateLimitKind.LoginIp && row.Key == "203.0.113.7");
+        Assert.True(harness.Health.IsHealthy);
+    }
+
+    [Fact]
+    public async Task Maintenance_FailedRetryLeavesTheBlockUnsavedAndHealthUnhealthy()
+    {
+        var store = new FlakyWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementIpFailure("203.0.113.9");
+
+        store.FailWrites = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Service.PersistNewBlocksAsync());
+
+        // Maintenance retries while writes still fail: still nothing durable
+        // and health must not go healthy.
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
+
+        Assert.Empty(await CreateStore().GetActiveAsync());
+        Assert.False(harness.Health.IsHealthy);
+        Assert.True(harness.Login.GetRemainingIpBlockTime("203.0.113.9") > TimeSpan.Zero);
+    }
+
     // ── Finding 4: stale local snapshot cannot recreate an unlocked row ─
 
     [Fact]

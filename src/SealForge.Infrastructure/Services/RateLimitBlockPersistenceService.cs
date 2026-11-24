@@ -77,6 +77,7 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
         try
         {
             await PersistNewBlocksCoreAsync(cancellationToken);
+            _healthState.MarkHealthy();
         }
         finally
         {
@@ -100,8 +101,6 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
                 await _store.SaveActiveAsync(
                     block.Kind, block.Key, block.BlockedUntil, block.FailureCount, cancellationToken);
             }
-
-            _healthState.MarkHealthy();
         }
         catch (Exception ex)
         {
@@ -185,6 +184,31 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
             healthy = false;
             _healthState.MarkFailed(ex);
             _logger.LogError(ex, "Failed to expire persisted rate-limit blocks.");
+        }
+
+        // Retry transitions left unsaved by a failed request-path write. This is
+        // the only place besides the request path that persists new blocks.
+        try
+        {
+            await _persistLock.WaitAsync(cancellationToken);
+            try
+            {
+                await PersistNewBlocksCoreAsync(cancellationToken);
+            }
+            finally
+            {
+                _persistLock.Release();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            healthy = false;
+            _healthState.MarkFailed(ex);
+            _logger.LogError(ex, "Failed to retry pending rate-limit block persistence.");
         }
 
         if (healthy)
