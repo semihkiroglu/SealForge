@@ -30,6 +30,7 @@ public class SealForgeDbContext : DbContext
     public DbSet<RuntimeConfiguration> RuntimeConfigurations => Set<RuntimeConfiguration>();
     public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
     public DbSet<PasswordResetCode> PasswordResetCodes => Set<PasswordResetCode>();
+    public DbSet<ActiveRateLimitBlock> ActiveRateLimitBlocks => Set<ActiveRateLimitBlock>();
 
     public SealForgeDbContext(DbContextOptions<SealForgeDbContext> options) : base(options)
     {

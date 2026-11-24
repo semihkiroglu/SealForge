@@ -57,8 +57,10 @@ exists.
   considered trusted by the worker. Base and production Compose select the
   host source with `${TRUST_DIR:-./trust}`; those who write to this directory
   are therefore security administrators.
-- V1 is a single-host, single-worker deployment. The API and interactive
-  login rate limiters are in-memory and reset when the Web process restarts.
+- V1 is a single-host, single-worker deployment. Active interactive-login and
+  password-reset rate-limit blocks are persisted in PostgreSQL and restored
+  after a Web restart; below-threshold failure counters and the API client and
+  MFA step-up limiters are in-memory and reset when the Web process restarts.
 - Disk encryption for the artifact volume and PostgreSQL is a deployment
   responsibility; SealForge does not provide transparent volume/database
   encryption.

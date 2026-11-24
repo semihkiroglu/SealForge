@@ -267,6 +267,22 @@ public class PasswordResetCodeConfiguration : IEntityTypeConfiguration<PasswordR
     }
 }
 
+public class ActiveRateLimitBlockConfiguration : IEntityTypeConfiguration<ActiveRateLimitBlock>
+{
+    public void Configure(EntityTypeBuilder<ActiveRateLimitBlock> builder)
+    {
+        builder.ToTable("active_rate_limit_blocks");
+        builder.HasKey(e => new { e.Kind, e.KeyNormalized });
+        builder.Property(e => e.Kind).HasMaxLength(40).IsRequired();
+        builder.Property(e => e.KeyNormalized).HasMaxLength(320).IsRequired();
+        builder.Property(e => e.Key).HasMaxLength(320).IsRequired();
+        builder.Property(e => e.FailureCount).IsRequired();
+        builder.Property(e => e.BlockedUntil).IsRequired();
+        builder.Property(e => e.CreatedAt).IsRequired();
+        builder.HasIndex(e => e.BlockedUntil);
+    }
+}
+
 public class RuntimeConfigurationConfiguration : IEntityTypeConfiguration<RuntimeConfiguration>
 {
     public void Configure(EntityTypeBuilder<RuntimeConfiguration> builder)

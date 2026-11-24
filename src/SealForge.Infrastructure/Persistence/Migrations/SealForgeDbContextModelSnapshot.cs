@@ -97,6 +97,37 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.ToTable("access_events", (string)null);
                 });
 
+            modelBuilder.Entity("SealForge.Domain.Entities.ActiveRateLimitBlock", b =>
+                {
+                    b.Property<string>("Kind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("KeyNormalized")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<DateTimeOffset>("BlockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("FailureCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.HasKey("Kind", "KeyNormalized");
+
+                    b.HasIndex("BlockedUntil");
+
+                    b.ToTable("active_rate_limit_blocks", (string)null);
+                });
+
             modelBuilder.Entity("SealForge.Domain.Entities.ApiClient", b =>
                 {
                     b.Property<Guid>("Id")

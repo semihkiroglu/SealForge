@@ -166,22 +166,31 @@ builder.Services.AddSingleton<MfaReVerificationTicketStore>();
 builder.Services.AddSingleton<ISessionActivityStore, SessionActivityStore>();
 builder.Services.AddSingleton<IApiClientRateLimiter>(_ =>
     new InMemoryApiClientRateLimiter(maxRequests: 100, windowSeconds: 60));
-builder.Services.AddSingleton<IInteractiveLoginRateLimiter>(_ =>
+// Active blocks survive restarts through IActiveRateLimitBlockStore; the
+// counters behind those blocks stay process-local.
+builder.Services.AddSingleton<IActiveRateLimitBlockStore, EfActiveRateLimitBlockStore>();
+builder.Services.AddSingleton<InMemoryInteractiveLoginRateLimiter>(_ =>
     new InMemoryInteractiveLoginRateLimiter(
         maxFailures: 5,
         failureWindowSeconds: 300,
         blockDurationSeconds: 900));
+builder.Services.AddSingleton<IInteractiveLoginRateLimiter>(sp =>
+    sp.GetRequiredService<InMemoryInteractiveLoginRateLimiter>());
 builder.Services.AddSingleton<IAdminMfaStepUpRateLimiter>(_ =>
     new InMemoryAdminMfaStepUpRateLimiter(
         maxFailures: 3,
         failureWindowSeconds: 300,
         blockDurationSeconds: 900));
-builder.Services.AddSingleton<IPasswordResetRateLimiter>(_ =>
+builder.Services.AddSingleton<InMemoryPasswordResetRateLimiter>(_ =>
     new InMemoryPasswordResetRateLimiter(
         consumeMaxFailures: 10,
         generateMaxRequests: 20,
         windowSeconds: 900,
         blockDurationSeconds: 900));
+builder.Services.AddSingleton<IPasswordResetRateLimiter>(sp =>
+    sp.GetRequiredService<InMemoryPasswordResetRateLimiter>());
+builder.Services.AddSingleton<RateLimitBlockPersistenceService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RateLimitBlockPersistenceService>());
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
 // LDAP runs through System.DirectoryServices.Protocols. Login depends only on
@@ -1326,6 +1335,7 @@ app.MapPost("/admin/rate-limits/unlock", async (
     HttpContext httpContext,
     IInteractiveLoginRateLimiter rateLimiter,
     IPasswordResetRateLimiter passwordResetRateLimiter,
+    IActiveRateLimitBlockStore blockStore,
     ILoginRateLimitAuditPublisher auditPublisher) =>
 {
     UnlockRequest? body;
@@ -1347,24 +1357,33 @@ app.MapPost("/admin/rate-limits/unlock", async (
     if (!parsedAsLogin && !parsedAsReset)
         return Results.BadRequest(new { error = "Type must be 'ip', 'username', 'consume', or 'generate'." });
 
+    var adminUserId = GetInteractiveAdminUserId(httpContext.User)?.ToString();
+    var sourceIp = ResolveSourceIp(httpContext);
+
     if (parsedAsLogin)
     {
         rateLimiter.Unlock(body.Value, entryType);
-
-        // Publish audit event for manual admin unlock
-        var adminUserId = GetInteractiveAdminUserId(httpContext.User)?.ToString();
-        var sourceIp = ResolveSourceIp(httpContext);
-        _ = auditPublisher.PublishAsync(new LoginRateLimitUnlocked(
-            AdminUserId: adminUserId,
-            UnlockedKey: body.Value,
-            EntryType: body.Type.ToLowerInvariant(),
-            SourceIp: sourceIp,
-            Timestamp: DateTimeOffset.UtcNow));
+        await blockStore.RemoveAsync(
+            entryType == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername,
+            body.Value);
     }
     else
     {
         passwordResetRateLimiter.Unlock(body.Value, resetType);
+        await blockStore.RemoveAsync(
+            resetType == PasswordResetLimitType.Consume
+                ? RateLimitKind.PasswordResetConsume
+                : RateLimitKind.PasswordResetGenerate,
+            body.Value);
     }
+
+    // Manual admin unlock is audited for every rate-limit kind.
+    await auditPublisher.PublishAsync(new LoginRateLimitUnlocked(
+        AdminUserId: adminUserId,
+        UnlockedKey: body.Value,
+        EntryType: body.Type.ToLowerInvariant(),
+        SourceIp: sourceIp,
+        Timestamp: DateTimeOffset.UtcNow));
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
 })

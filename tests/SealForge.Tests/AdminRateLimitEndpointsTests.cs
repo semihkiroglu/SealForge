@@ -195,6 +195,52 @@ public sealed class AdminRateLimitEndpointsTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("ip", IpUnderBlock, RateLimitKind.LoginIp)]
+    [InlineData("username", UsernameUnderBlock, RateLimitKind.LoginUsername)]
+    [InlineData("consume", "198.51.100.9", RateLimitKind.PasswordResetConsume)]
+    [InlineData("generate", "198.51.100.10", RateLimitKind.PasswordResetGenerate)]
+    public async Task PostUnlock_RemovesPersistedBlockForEveryKind(
+        string type,
+        string value,
+        RateLimitKind expectedKind)
+    {
+        using var factory = CreateFactory();
+        PrePopulateBlock(factory);
+        var store = GetBlockStore(factory);
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new { type, value });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains((expectedKind, value), store.Removed);
+    }
+
+    [Fact]
+    public async Task PostUnlock_PasswordResetEntry_PublishesAuditEvent()
+    {
+        using var factory = CreateFactory();
+        var spy = (SpyAuditService)factory.Services.GetRequiredService<IAuditService>();
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "consume",
+            value = "198.51.100.9"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var unlockRecord = spy.Records.Single(r => r.EventType == AuditEventTypes.LoginRateLimitUnlocked);
+        Assert.Equal(AuditActorTypes.AdminUser, unlockRecord.ActorType);
+        Assert.NotNull(unlockRecord.Metadata);
+        Assert.Equal("198.51.100.9", unlockRecord.Metadata!["UnlockedKey"]);
+        Assert.Equal("consume", unlockRecord.Metadata["EntryType"]);
+    }
+
+    private static RecordingActiveRateLimitBlockStore GetBlockStore(WebApplicationFactory<Program> factory) =>
+        factory.Services.GetRequiredService<RecordingActiveRateLimitBlockStore>();
+
     private static void PrePopulateBlock(WebApplicationFactory<Program> factory)
     {
         var rateLimiter = factory.Services.GetRequiredService<IInteractiveLoginRateLimiter>();
@@ -247,6 +293,12 @@ public sealed class AdminRateLimitEndpointsTests
                     // Ensure LoginRateLimitAuditPublisher is registered (depends on IAuditService)
                     services.RemoveAll<ILoginRateLimitAuditPublisher>();
                     services.AddScoped<ILoginRateLimitAuditPublisher, LoginRateLimitAuditPublisher>();
+
+                    // Track persisted active-block removals instead of touching a database.
+                    services.RemoveAll<IActiveRateLimitBlockStore>();
+                    var blockStore = new RecordingActiveRateLimitBlockStore();
+                    services.AddSingleton<IActiveRateLimitBlockStore>(blockStore);
+                    services.AddSingleton(blockStore);
 
                     var scheme = nonAdmin ? NonAdminTestAuthHandler.SchemeName : AdminTestAuthHandler.SchemeName;
                     var handlerType = nonAdmin ? typeof(NonAdminTestAuthHandler) : typeof(AdminTestAuthHandler);
@@ -390,6 +442,48 @@ public sealed class AdminRateLimitEndpointsTests
             };
             return new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
         }
+    }
+
+    private sealed class RecordingActiveRateLimitBlockStore : IActiveRateLimitBlockStore
+    {
+        private readonly List<(RateLimitKind Kind, string Key)> _removed = new();
+        private readonly object _sync = new();
+
+        public IReadOnlyList<(RateLimitKind Kind, string Key)> Removed
+        {
+            get
+            {
+                lock (_sync)
+                {
+                    return _removed.ToList();
+                }
+            }
+        }
+
+        public Task SaveActiveAsync(
+            RateLimitKind kind,
+            string key,
+            DateTimeOffset blockedUntil,
+            int failureCount,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RemoveAsync(RateLimitKind kind, string key, CancellationToken cancellationToken = default)
+        {
+            lock (_sync)
+            {
+                _removed.Add((kind, key));
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
     }
 
     private sealed class SpyAuditService : IAuditService

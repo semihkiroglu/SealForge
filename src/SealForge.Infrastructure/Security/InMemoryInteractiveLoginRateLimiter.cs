@@ -85,6 +85,35 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
         }
     }
 
+    /// <summary>
+    /// Restores an already-active block, for example after a Web restart.
+    /// Only the active block is restored; below-threshold counters are not.
+    /// </summary>
+    public void RestoreActiveBlock(
+        string key,
+        BlockedEntryType type,
+        DateTimeOffset blockedUntil,
+        int failureCount)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+
+        var now = DateTimeOffset.UtcNow;
+        if (blockedUntil <= now)
+            return;
+
+        var failures = type == BlockedEntryType.Ip ? _ipFailures : _usernameFailures;
+        var expiryQueue = type == BlockedEntryType.Ip ? _ipExpiryQueue : _usernameExpiryQueue;
+
+        lock (_sync)
+        {
+            if (failures.TryGetValue(key, out var existing) && existing.BlockedUntil >= blockedUntil)
+                return;
+
+            failures[key] = new FailureState(Math.Max(failureCount, 1), now, blockedUntil);
+            expiryQueue.Enqueue((key, blockedUntil));
+        }
+    }
+
     /// <inheritdoc />
     public IReadOnlyList<BlockedEntry> GetAllBlockedEntries()
     {

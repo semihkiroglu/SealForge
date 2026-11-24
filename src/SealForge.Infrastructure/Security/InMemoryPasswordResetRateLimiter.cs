@@ -137,6 +137,27 @@ public sealed class InMemoryPasswordResetRateLimiter : IPasswordResetRateLimiter
         }
     }
 
+    /// <summary>
+    /// Restores an already-active password-reset block, for example after a Web restart.
+    /// </summary>
+    public void RestoreActiveBlock(
+        string ip,
+        PasswordResetLimitType type,
+        DateTimeOffset blockedUntil,
+        int failureCount)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ip);
+
+        if (type == PasswordResetLimitType.Consume)
+        {
+            _consumeLimiter.RestoreActiveBlock(ConsumeKey(ip), BlockedEntryType.Ip, blockedUntil, failureCount);
+        }
+        else
+        {
+            _generateLimiter.RestoreActiveBlock(GenerateKey(ip), BlockedEntryType.Ip, blockedUntil, failureCount);
+        }
+    }
+
     private static string ConsumeKey(string ip) => $"{ConsumeKeyPrefix}{ip}";
     private static string GenerateKey(string ip) => $"{GenerateKeyPrefix}{ip}";
 }
