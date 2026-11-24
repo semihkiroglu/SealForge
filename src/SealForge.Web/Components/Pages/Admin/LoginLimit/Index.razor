@@ -256,11 +256,9 @@ else
         int FailureCount) : IRateLimitEntry
     {
         string IRateLimitEntry.Key => Ip;
-        RateLimitKind IRateLimitEntry.Kind => Type switch
-        {
-            PasswordResetLimitType.Consume => RateLimitKind.PasswordResetConsume,
-            PasswordResetLimitType.Generate => RateLimitKind.PasswordResetGenerate,
-        };
+        RateLimitKind IRateLimitEntry.Kind => Type == PasswordResetLimitType.Consume
+            ? RateLimitKind.PasswordResetConsume
+            : RateLimitKind.PasswordResetGenerate;
     }
 
     // ── Blazor DI workaround ────────────────────────────────────
