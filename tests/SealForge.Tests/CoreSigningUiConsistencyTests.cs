@@ -245,8 +245,9 @@ public sealed class CoreSigningUiConsistencyTests
         // A single configuration form is not a listing: no Add affordance.
         Assert.Empty(cut.FindAll("[data-testid='settings-add']"));
 
-        var pinTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Token PIN"));
-        await pinTab.ClickAsync(new MouseEventArgs());
+        var pinCategory = cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Token PIN");
+        await pinCategory.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-pin-persist']")));
         Assert.Contains("stored encrypted", cut.Markup);
         Assert.DoesNotContain("zarfı", cut.Markup);
