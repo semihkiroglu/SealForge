@@ -184,16 +184,17 @@ public sealed class AdminListUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
 
         Assert.Contains("Rate Limit Type", cut.Markup);
-        Assert.Contains("Key Meaning", cut.Markup);
-        Assert.Contains("IP address", cut.Markup);
-        Assert.Contains("Username", cut.Markup);
-        Assert.Contains("Code consumption per IP", cut.Markup);
-        Assert.Contains("Code generation per IP", cut.Markup);
+        Assert.Contains("Limit kind", cut.Markup);
+        Assert.Contains("Count", cut.Markup);
+        Assert.Contains("Login · IP", cut.Markup);
+        Assert.Contains("Login · username", cut.Markup);
+        Assert.Contains("Reset-code use", cut.Markup);
+        Assert.Contains("Reset-code creation", cut.Markup);
         Assert.Contains("10.0.0.10", cut.Markup);
         Assert.Contains("10.0.0.11", cut.Markup);
         Assert.Contains("alice.user", cut.Markup);
 
-        // Type and meaning render as plain text cells, never as badges/chips.
+        // Type and kind render as plain text cells, never as badges/chips.
         Assert.Empty(cut.FindAll(".mud-chip"));
         Assert.Empty(cut.FindComponents<MudChip<string>>());
 
@@ -204,20 +205,30 @@ public sealed class AdminListUiConsistencyTests
         Assert.Equal(2, typeCells.Count(text => text == "Login"));
         Assert.Equal(2, typeCells.Count(text => text == "Password Reset"));
 
-        var meaningCells = cut.FindAll("td[data-label='Key Meaning']")
+        var kindCells = cut.FindAll("td[data-label='Limit kind']")
             .Select(cell => cell.TextContent.Trim())
             .ToList();
-        Assert.Equal(4, meaningCells.Count);
-        Assert.Single(meaningCells, text => text == "IP address");
-        Assert.Single(meaningCells, text => text == "Username");
-        Assert.Single(meaningCells, text => text == "Code consumption per IP");
-        Assert.Single(meaningCells, text => text == "Code generation per IP");
+        Assert.Equal(4, kindCells.Count);
+        Assert.Single(kindCells, text => text == "Login · IP");
+        Assert.Single(kindCells, text => text == "Login · username");
+        Assert.Single(kindCells, text => text == "Reset-code use");
+        Assert.Single(kindCells, text => text == "Reset-code creation");
 
-        // Each row pairs its key with the matching type and meaning.
-        AssertRow(cut, "10.0.0.9", "Login", "IP address");
-        AssertRow(cut, "alice.user", "Login", "Username");
-        AssertRow(cut, "10.0.0.10", "Password Reset", "Code consumption per IP");
-        AssertRow(cut, "10.0.0.11", "Password Reset", "Code generation per IP");
+        // Counts cover login failures and successful reset-code creations alike.
+        var countCells = cut.FindAll("td[data-label='Count']")
+            .Select(cell => cell.TextContent.Trim())
+            .ToList();
+        Assert.Equal(4, countCells.Count);
+        Assert.Single(countCells, text => text == "5");
+        Assert.Single(countCells, text => text == "4");
+        Assert.Single(countCells, text => text == "3");
+        Assert.Single(countCells, text => text == "2");
+
+        // Each row pairs its key with the matching type and kind.
+        AssertRow(cut, "10.0.0.9", "Login", "Login · IP");
+        AssertRow(cut, "alice.user", "Login", "Login · username");
+        AssertRow(cut, "10.0.0.10", "Password Reset", "Reset-code use");
+        AssertRow(cut, "10.0.0.11", "Password Reset", "Reset-code creation");
 
         // Unlock stays on every row.
         Assert.Equal(4, cut.FindAll("[data-testid='login-limit-unlock']").Count);
@@ -270,12 +281,12 @@ public sealed class AdminListUiConsistencyTests
         IRenderedComponent<LoginLimitPage> cut,
         string key,
         string expectedType,
-        string expectedMeaning)
+        string expectedKind)
     {
         var row = cut.FindAll("tr").Single(
             element => element.QuerySelector("td[data-label='Key']")?.TextContent.Trim() == key);
         Assert.Equal(expectedType, row.QuerySelector("td[data-label='Rate Limit Type']")?.TextContent.Trim());
-        Assert.Equal(expectedMeaning, row.QuerySelector("td[data-label='Key Meaning']")?.TextContent.Trim());
+        Assert.Equal(expectedKind, row.QuerySelector("td[data-label='Limit kind']")?.TextContent.Trim());
     }
 
     private static void SeedUsers(Microsoft.EntityFrameworkCore.DbContextOptions<SealForgeDbContext> options)

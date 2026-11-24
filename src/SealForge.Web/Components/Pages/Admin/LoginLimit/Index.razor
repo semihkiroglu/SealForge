@@ -4,6 +4,7 @@
 @using SealForge.Application.Interfaces
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
+@using SealForge.Web.Ui
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject HttpClient Http
 
@@ -44,15 +45,13 @@
                 <MudSelectItem T="string" Value="@LoginType">Login</MudSelectItem>
                 <MudSelectItem T="string" Value="@PasswordResetType">Password Reset</MudSelectItem>
             </MudSelect>
-            <MudSelect T="RateLimitKind?" @bind-Value="kindFilter" Label="Key Type"
-                       Variant="Variant.Outlined" Class="sf-filter-field"
-                       data-testid="login-limits-filter-meaning">
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)null)">All types</MudSelectItem>
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginIp)">IP</MudSelectItem>
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginUsername)">Username</MudSelectItem>
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.PasswordResetConsume)">Code consumption per IP</MudSelectItem>
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.PasswordResetGenerate)">Code generation per IP</MudSelectItem>
-            </MudSelect>
+            <MudAutocomplete T="LimitKindOption" @bind-Value="kindFilter" Label="Limit kind"
+                             Variant="Variant.Outlined" Class="sf-filter-field"
+                             SearchFunc="SearchLimitKinds"
+                             ToStringFunc="@(option => option?.Label ?? string.Empty)"
+                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true"
+                             OpenOnFocus="true"
+                             data-testid="login-limits-filter-meaning" />
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear"
@@ -81,17 +80,17 @@ else
             <MudTable Items="@filteredEntries" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Rate Limit Type</MudTh>
-                    <MudTh>Key Type</MudTh>
+                    <MudTh>Limit kind</MudTh>
                     <MudTh>Key</MudTh>
-                    <MudTh>Failures</MudTh>
+                    <MudTh>Count</MudTh>
                     <MudTh>Blocked Until</MudTh>
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="entry">
                     <MudTd DataLabel="Rate Limit Type">@GetKindLabel(entry.Kind)</MudTd>
-                    <MudTd DataLabel="Key Type">@GetKeyMeaning(entry.Kind)</MudTd>
+                    <MudTd DataLabel="Limit kind">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
                     <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
-                    <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
+                    <MudTd DataLabel="Count">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
@@ -117,7 +116,7 @@ else
     private List<IRateLimitEntry>? entries;
     private string entryFilter = string.Empty;
     private string typeFilter = string.Empty;
-    private RateLimitKind? kindFilter;
+    private LimitKindOption? kindFilter;
     private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
@@ -125,7 +124,7 @@ else
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(entryFilter) ? 0 : 1) +
         (string.IsNullOrEmpty(typeFilter) ? 0 : 1) +
-        (kindFilter.HasValue ? 1 : 0);
+        (kindFilter?.Kind.HasValue == true ? 1 : 0);
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
 
@@ -155,11 +154,20 @@ else
             else if (typeFilter == PasswordResetType)
                 filtered = filtered.Where(entry => entry.Kind is RateLimitKind.PasswordResetConsume or RateLimitKind.PasswordResetGenerate);
 
-            if (kindFilter.HasValue)
-                filtered = filtered.Where(entry => entry.Kind == kindFilter.Value);
+            if (kindFilter?.Kind is { } kind)
+                filtered = filtered.Where(entry => entry.Kind == kind);
 
             return filtered;
         }
+    }
+
+    private static Task<IEnumerable<LimitKindOption>> SearchLimitKinds(
+        string value, CancellationToken cancellationToken)
+    {
+        var term = value?.Trim() ?? string.Empty;
+        IEnumerable<LimitKindOption> matches = LimitKindOption.Options
+            .Where(option => option.Label.Contains(term, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(matches);
     }
 
     protected override void OnInitialized()
@@ -224,15 +232,6 @@ else
         RateLimitKind.LoginUsername => "Login",
         RateLimitKind.PasswordResetConsume => "Password Reset",
         RateLimitKind.PasswordResetGenerate => "Password Reset",
-        _ => kind.ToString(),
-    };
-
-    private static string GetKeyMeaning(RateLimitKind kind) => kind switch
-    {
-        RateLimitKind.LoginIp => "IP address",
-        RateLimitKind.LoginUsername => "Username",
-        RateLimitKind.PasswordResetConsume => "Code consumption per IP",
-        RateLimitKind.PasswordResetGenerate => "Code generation per IP",
         _ => kind.ToString(),
     };
 

@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using SealForge.Application.Interfaces;
+using SealForge.Web.Ui;
 using LoginLimitPage = SealForge.Web.Components.Pages.Admin.LoginLimit.Index;
 
 namespace SealForge.Tests;
 
 /// <summary>
-/// The unified rate-limit list filters on the type and key meaning of each
+/// The unified rate-limit list filters on the type and limit kind of each
 /// entry without splitting the single table into separate lists.
 /// </summary>
 public sealed class AdminLoginLimitFilterTests
@@ -56,19 +57,99 @@ public sealed class AdminLoginLimitFilterTests
     [InlineData(RateLimitKind.LoginUsername, "username-login")]
     [InlineData(RateLimitKind.PasswordResetConsume, "reset-consume")]
     [InlineData(RateLimitKind.PasswordResetGenerate, "reset-generate")]
-    public async Task KeyMeaningFilter_NarrowsToOneKind(RateLimitKind kind, string expectedKey)
+    public async Task LimitKindFilter_NarrowsToOneKind(RateLimitKind kind, string expectedKey)
     {
         await using var context = CreateContext(LoginEntries, PasswordResetEntries);
         var cut = RenderPage(context);
         await OpenFiltersAsync(cut);
 
-        await SetMeaningFilterAsync(cut, kind);
+        await SetKindFilterAsync(cut, kind);
 
         cut.WaitForAssertion(() =>
         {
             Assert.Contains(expectedKey, cut.Markup);
             foreach (var other in AllKeys.Where(key => key != expectedKey))
                 Assert.DoesNotContain(other, cut.Markup);
+        });
+    }
+
+    [Fact]
+    public async Task LimitKindAutocomplete_OpensOnFocus_AndOffersTheFourKinds()
+    {
+        await using var context = CreateContext(LoginEntries, PasswordResetEntries);
+        var cut = RenderPage(context);
+        await OpenFiltersAsync(cut);
+
+        var autocomplete = KindAutocomplete(cut);
+        Assert.True(autocomplete.Instance.OpenOnFocus);
+
+        var options = await SearchKindsAsync(cut, string.Empty);
+        Assert.Equal(
+            ["All kinds", "Login · IP", "Login · username", "Reset-code use", "Reset-code creation"],
+            options.Select(option => option.Label));
+    }
+
+    [Theory]
+    [InlineData("LOGIN", "Login · IP", "Login · username")]
+    [InlineData("reset-code", "Reset-code use", "Reset-code creation")]
+    [InlineData("USERNAME", "Login · username")]
+    public async Task LimitKindSearch_IsCaseInsensitiveAsTheUserTypes(
+        string search, params string[] expectedLabels)
+    {
+        await using var context = CreateContext(LoginEntries, PasswordResetEntries);
+        var cut = RenderPage(context);
+        await OpenFiltersAsync(cut);
+
+        var options = await SearchKindsAsync(cut, search);
+
+        Assert.Equal(expectedLabels, options.Select(option => option.Label));
+    }
+
+    [Fact]
+    public async Task SelectingAllKinds_RestoresEveryEntry()
+    {
+        await using var context = CreateContext(LoginEntries, PasswordResetEntries);
+        var cut = RenderPage(context);
+        await OpenFiltersAsync(cut);
+
+        await SetKindFilterAsync(cut, RateLimitKind.LoginIp);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("ip-login", cut.Markup);
+            Assert.DoesNotContain("username-login", cut.Markup);
+        });
+
+        await SetKindFilterAsync(cut, kind: null);
+
+        cut.WaitForAssertion(() =>
+        {
+            foreach (var key in AllKeys)
+                Assert.Contains(key, cut.Markup);
+            Assert.DoesNotContain("Filter (", FilterToggle(cut).TextContent);
+        });
+    }
+
+    [Fact]
+    public async Task ClearingTheLimitKind_ReturnsToAllKinds()
+    {
+        await using var context = CreateContext(LoginEntries, PasswordResetEntries);
+        var cut = RenderPage(context);
+        await OpenFiltersAsync(cut);
+
+        await SetKindFilterAsync(cut, RateLimitKind.PasswordResetGenerate);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("reset-generate", cut.Markup);
+            Assert.DoesNotContain("reset-consume", cut.Markup);
+        });
+
+        await cut.InvokeAsync(() => KindAutocomplete(cut).Instance.ValueChanged.InvokeAsync(null));
+
+        cut.WaitForAssertion(() =>
+        {
+            foreach (var key in AllKeys)
+                Assert.Contains(key, cut.Markup);
+            Assert.DoesNotContain("Filter (", FilterToggle(cut).TextContent);
         });
     }
 
@@ -80,7 +161,7 @@ public sealed class AdminLoginLimitFilterTests
         await OpenFiltersAsync(cut);
 
         var search = cut.FindComponents<MudTextField<string>>()
-            .Single(field => field.Instance.Label == "Search blocked entries");
+            .Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("username"));
 
         cut.WaitForAssertion(() =>
@@ -93,22 +174,22 @@ public sealed class AdminLoginLimitFilterTests
 
         // Both dropdowns and search are non-empty criteria: three active filters.
         await SetTypeFilterAsync(cut, "Login");
-        await SetMeaningFilterAsync(cut, RateLimitKind.LoginUsername);
+        await SetKindFilterAsync(cut, RateLimitKind.LoginUsername);
         cut.WaitForAssertion(() => Assert.Contains("Filter (3)", FilterToggle(cut).TextContent));
     }
 
     [Fact]
-    public async Task ClearResetsSearchTypeAndMeaningTogether()
+    public async Task ClearResetsSearchTypeAndKindTogether()
     {
         await using var context = CreateContext(LoginEntries, PasswordResetEntries);
         var cut = RenderPage(context);
         await OpenFiltersAsync(cut);
 
         var search = cut.FindComponents<MudTextField<string>>()
-            .Single(field => field.Instance.Label == "Search blocked entries");
+            .Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("reset"));
         await SetTypeFilterAsync(cut, "Password Reset");
-        await SetMeaningFilterAsync(cut, RateLimitKind.PasswordResetConsume);
+        await SetKindFilterAsync(cut, RateLimitKind.PasswordResetConsume);
 
         cut.WaitForAssertion(() =>
         {
@@ -135,7 +216,7 @@ public sealed class AdminLoginLimitFilterTests
         await OpenFiltersAsync(cut);
 
         await SetTypeFilterAsync(cut, "Login");
-        await SetMeaningFilterAsync(cut, RateLimitKind.PasswordResetConsume);
+        await SetKindFilterAsync(cut, RateLimitKind.PasswordResetConsume);
 
         cut.WaitForAssertion(() =>
         {
@@ -191,16 +272,27 @@ public sealed class AdminLoginLimitFilterTests
     private static Task SetTypeFilterAsync(IRenderedComponent<LoginLimitPage> cut, string value) =>
         cut.InvokeAsync(() => TypeSelect(cut).Instance.ValueChanged.InvokeAsync(value));
 
-    private static Task SetMeaningFilterAsync(IRenderedComponent<LoginLimitPage> cut, RateLimitKind value) =>
-        cut.InvokeAsync(() => MeaningSelect(cut).Instance.ValueChanged.InvokeAsync(value));
+    private static Task SetKindFilterAsync(IRenderedComponent<LoginLimitPage> cut, RateLimitKind? kind) =>
+        cut.InvokeAsync(() => KindAutocomplete(cut).Instance.ValueChanged.InvokeAsync(
+            LimitKindOption.Options.Single(option => option.Kind == kind)));
+
+    private static async Task<IReadOnlyList<LimitKindOption>> SearchKindsAsync(
+        IRenderedComponent<LoginLimitPage> cut, string value)
+    {
+        Func<string, CancellationToken, Task<IEnumerable<LimitKindOption>>> search =
+            KindAutocomplete(cut).Instance.SearchFunc!;
+        var results = await search(value, CancellationToken.None);
+        return results!.ToList();
+    }
 
     private static IRenderedComponent<MudSelect<string>> TypeSelect(
         IRenderedComponent<LoginLimitPage> cut) =>
-        cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Rate limit type");
+        cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Rate Limit Type");
 
-    private static IRenderedComponent<MudSelect<RateLimitKind?>> MeaningSelect(
+    private static IRenderedComponent<MudAutocomplete<LimitKindOption>> KindAutocomplete(
         IRenderedComponent<LoginLimitPage> cut) =>
-        cut.FindComponents<MudSelect<RateLimitKind?>>().Single(select => select.Instance.Label == "Key meaning");
+        cut.FindComponents<MudAutocomplete<LimitKindOption>>()
+            .Single(select => select.Instance.Label == "Limit kind");
 
     private static AngleSharp.Dom.IElement FilterToggle(IRenderedComponent<LoginLimitPage> cut) =>
         cut.Find("[data-testid='login-limits-filter-toggle']");
