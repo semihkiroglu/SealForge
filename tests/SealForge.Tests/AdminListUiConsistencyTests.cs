@@ -165,6 +165,65 @@ public sealed class AdminListUiConsistencyTests
     }
 
     [Fact]
+    public async Task LoginLimitPage_ShowsSeparateTypeColumns_WithoutBadges()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var loginLimiter = new RecordingLoginRateLimiter();
+        loginLimiter.Entries.Add(new BlockedEntry("10.0.0.9", BlockedEntryType.Ip, DateTimeOffset.UtcNow.AddMinutes(10), 5));
+        loginLimiter.Entries.Add(new BlockedEntry("alice.user", BlockedEntryType.Username, DateTimeOffset.UtcNow.AddMinutes(10), 4));
+        var resetLimiter = new RecordingPasswordResetRateLimiter();
+        resetLimiter.Entries.Add(new PasswordResetBlockedEntry(
+            "10.0.0.10", PasswordResetLimitType.Consume, DateTimeOffset.UtcNow.AddMinutes(10), 3));
+        resetLimiter.Entries.Add(new PasswordResetBlockedEntry(
+            "10.0.0.11", PasswordResetLimitType.Generate, DateTimeOffset.UtcNow.AddMinutes(10), 2));
+        context.Services.Add(ServiceDescriptor.Singleton<IInteractiveLoginRateLimiter>(loginLimiter));
+        context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(resetLimiter));
+
+        var cut = context.Render<LoginLimitPage>();
+        cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
+
+        Assert.Contains("Rate Limit Type", cut.Markup);
+        Assert.Contains("Key Meaning", cut.Markup);
+        Assert.Contains("IP address", cut.Markup);
+        Assert.Contains("Username", cut.Markup);
+        Assert.Contains("Code consumption per IP", cut.Markup);
+        Assert.Contains("Code generation per IP", cut.Markup);
+        Assert.Contains("10.0.0.10", cut.Markup);
+        Assert.Contains("10.0.0.11", cut.Markup);
+        Assert.Contains("alice.user", cut.Markup);
+
+        // Type and meaning render as plain text cells, never as badges/chips.
+        Assert.Empty(cut.FindAll(".mud-chip"));
+        Assert.Empty(cut.FindComponents<MudChip<string>>());
+
+        var typeCells = cut.FindAll("td[data-label='Rate Limit Type']")
+            .Select(cell => cell.TextContent.Trim())
+            .ToList();
+        Assert.Equal(4, typeCells.Count);
+        Assert.Equal(2, typeCells.Count(text => text == "Login"));
+        Assert.Equal(2, typeCells.Count(text => text == "Password Reset"));
+
+        var meaningCells = cut.FindAll("td[data-label='Key Meaning']")
+            .Select(cell => cell.TextContent.Trim())
+            .ToList();
+        Assert.Equal(4, meaningCells.Count);
+        Assert.Single(meaningCells, text => text == "IP address");
+        Assert.Single(meaningCells, text => text == "Username");
+        Assert.Single(meaningCells, text => text == "Code consumption per IP");
+        Assert.Single(meaningCells, text => text == "Code generation per IP");
+
+        // Each row pairs its key with the matching type and meaning.
+        AssertRow(cut, "10.0.0.9", "Login", "IP address");
+        AssertRow(cut, "alice.user", "Login", "Username");
+        AssertRow(cut, "10.0.0.10", "Password Reset", "Code consumption per IP");
+        AssertRow(cut, "10.0.0.11", "Password Reset", "Code generation per IP");
+
+        // Unlock stays on every row.
+        Assert.Equal(4, cut.FindAll("[data-testid='login-limit-unlock']").Count);
+    }
+
+    [Fact]
     public async Task LdapRealmsPage_FilterNarrowsRows_AndDetailsDialogIsReadOnly()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
@@ -206,6 +265,18 @@ public sealed class AdminListUiConsistencyTests
     }
 
     // ── helpers ─────────────────────────────────────────────
+
+    private static void AssertRow(
+        IRenderedComponent<LoginLimitPage> cut,
+        string key,
+        string expectedType,
+        string expectedMeaning)
+    {
+        var row = cut.FindAll("tr").Single(
+            element => element.QuerySelector("td[data-label='Key']")?.TextContent.Trim() == key);
+        Assert.Equal(expectedType, row.QuerySelector("td[data-label='Rate Limit Type']")?.TextContent.Trim());
+        Assert.Equal(expectedMeaning, row.QuerySelector("td[data-label='Key Meaning']")?.TextContent.Trim());
+    }
 
     private static void SeedUsers(Microsoft.EntityFrameworkCore.DbContextOptions<SealForgeDbContext> options)
     {
@@ -274,6 +345,19 @@ public sealed class AdminListUiConsistencyTests
         public void Unlock(string key, BlockedEntryType type) => LastUnlock = (key, type);
 
         public IReadOnlyList<BlockedEntry> GetAllBlockedEntries() => Entries;
+    }
+
+    private sealed class RecordingPasswordResetRateLimiter : IPasswordResetRateLimiter
+    {
+        public List<PasswordResetBlockedEntry> Entries { get; } = [];
+
+        public bool IsConsumeAllowed(string ip) => true;
+        public PasswordResetRateLimitStatus RecordFailedConsume(string ip) => new(false, TimeSpan.Zero, 1, false);
+        public void RecordSuccessfulConsume(string ip) { }
+        public bool IsGenerateAllowed(string ip) => true;
+        public PasswordResetRateLimitStatus RecordCodeGeneration(string ip) => new(false, TimeSpan.Zero, 1, false);
+        public IReadOnlyList<PasswordResetBlockedEntry> GetAllEntries() => Entries;
+        public void Unlock(string ip, PasswordResetLimitType type) { }
     }
 
     private sealed class UnusedApiKeyCredentialService : IApiKeyCredentialService

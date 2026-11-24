@@ -66,17 +66,15 @@ else
                 <HeaderContent>
                     <MudTh>Key</MudTh>
                     <MudTh>Rate Limit Type</MudTh>
+                    <MudTh>Key Meaning</MudTh>
                     <MudTh>Failures</MudTh>
                     <MudTh>Blocked Until</MudTh>
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="entry">
                     <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
-                    <MudTd DataLabel="Rate Limit Type">
-                        <MudChip T="string" Color="@GetKindColor(entry.Kind)" Size="Size.Small">
-                            @GetKindLabel(entry.Kind)
-                        </MudChip>
-                    </MudTd>
+                    <MudTd DataLabel="Rate Limit Type">@GetKindLabel(entry.Kind)</MudTd>
+                    <MudTd DataLabel="Key Meaning">@GetKeyMeaning(entry.Kind)</MudTd>
                     <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
@@ -170,21 +168,21 @@ else
         }
     }
 
-    private static Color GetKindColor(RateLimitKind kind) => kind switch
-    {
-        RateLimitKind.LoginIp => Color.Error,
-        RateLimitKind.LoginUsername => Color.Warning,
-        RateLimitKind.PasswordResetConsume => Color.Error,
-        RateLimitKind.PasswordResetGenerate => Color.Warning,
-        _ => Color.Default,
-    };
-
     private static string GetKindLabel(RateLimitKind kind) => kind switch
     {
-        RateLimitKind.LoginIp => "Login — IP",
-        RateLimitKind.LoginUsername => "Login — Username",
-        RateLimitKind.PasswordResetConsume => "Password Reset — Code Use",
-        RateLimitKind.PasswordResetGenerate => "Password Reset — Code Gen",
+        RateLimitKind.LoginIp => "Login",
+        RateLimitKind.LoginUsername => "Login",
+        RateLimitKind.PasswordResetConsume => "Password Reset",
+        RateLimitKind.PasswordResetGenerate => "Password Reset",
+        _ => kind.ToString(),
+    };
+
+    private static string GetKeyMeaning(RateLimitKind kind) => kind switch
+    {
+        RateLimitKind.LoginIp => "IP address",
+        RateLimitKind.LoginUsername => "Username",
+        RateLimitKind.PasswordResetConsume => "Code consumption per IP",
+        RateLimitKind.PasswordResetGenerate => "Code generation per IP",
         _ => kind.ToString(),
     };
 
