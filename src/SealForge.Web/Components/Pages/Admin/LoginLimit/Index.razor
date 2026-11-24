@@ -37,6 +37,22 @@
                           Placeholder="IP address or username" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
+            <MudSelect T="string" @bind-Value="typeFilter" Label="Rate limit type"
+                       Variant="Variant.Outlined" Class="sf-filter-field"
+                       data-testid="login-limits-filter-type">
+                <MudSelectItem T="string" Value="@string.Empty">All types</MudSelectItem>
+                <MudSelectItem T="string" Value="@LoginType">Login</MudSelectItem>
+                <MudSelectItem T="string" Value="@PasswordResetType">Password Reset</MudSelectItem>
+            </MudSelect>
+            <MudSelect T="RateLimitKind?" @bind-Value="kindFilter" Label="Key meaning"
+                       Variant="Variant.Outlined" Class="sf-filter-field"
+                       data-testid="login-limits-filter-meaning">
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)null)">All meanings</MudSelectItem>
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginIp)">IP address</MudSelectItem>
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginUsername)">Username</MudSelectItem>
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.PasswordResetConsume)">Code consumption per IP</MudSelectItem>
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.PasswordResetGenerate)">Code generation per IP</MudSelectItem>
+            </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
                        OnClick="@ClearFilters" Class="sf-filter-bar__clear"
@@ -95,22 +111,56 @@ else
 }
 
 @code {
+    private const string LoginType = "Login";
+    private const string PasswordResetType = "Password Reset";
+
     private List<IRateLimitEntry>? entries;
     private string entryFilter = string.Empty;
+    private string typeFilter = string.Empty;
+    private RateLimitKind? kindFilter;
     private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
 
-    private int ActiveFilterCount => string.IsNullOrWhiteSpace(entryFilter) ? 0 : 1;
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(entryFilter) ? 0 : 1) +
+        (string.IsNullOrEmpty(typeFilter) ? 0 : 1) +
+        (kindFilter.HasValue ? 1 : 0);
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
 
-    private void ClearFilters() => entryFilter = string.Empty;
+    private void ClearFilters()
+    {
+        entryFilter = string.Empty;
+        typeFilter = string.Empty;
+        kindFilter = null;
+    }
 
-    private IEnumerable<IRateLimitEntry> filteredEntries =>
-        entries is null || string.IsNullOrWhiteSpace(entryFilter)
-            ? entries
-            : entries.Where(entry => entry.Key.Contains(entryFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<IRateLimitEntry> filteredEntries
+    {
+        get
+        {
+            if (entries is null)
+                return Enumerable.Empty<IRateLimitEntry>();
+
+            IEnumerable<IRateLimitEntry> filtered = entries;
+            if (!string.IsNullOrWhiteSpace(entryFilter))
+            {
+                var search = entryFilter.Trim();
+                filtered = filtered.Where(entry => entry.Key.Contains(search, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (typeFilter == LoginType)
+                filtered = filtered.Where(entry => entry.Kind is RateLimitKind.LoginIp or RateLimitKind.LoginUsername);
+            else if (typeFilter == PasswordResetType)
+                filtered = filtered.Where(entry => entry.Kind is RateLimitKind.PasswordResetConsume or RateLimitKind.PasswordResetGenerate);
+
+            if (kindFilter.HasValue)
+                filtered = filtered.Where(entry => entry.Kind == kindFilter.Value);
+
+            return filtered;
+        }
+    }
 
     protected override void OnInitialized()
     {
