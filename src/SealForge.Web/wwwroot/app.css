@@ -922,6 +922,21 @@ html[data-theme-mode="light"] {
     grid-column: 1 / -1;
 }
 
+/* Phone-width detail dialogs: one field per row so normal values wrap instead
+   of truncating. Code values keep their own wrapping rules. */
+@media (max-width: 600px) {
+    .sf-modal .sf-detail-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sf-modal .sf-detail-grid strong {
+        overflow: visible;
+        overflow-wrap: anywhere;
+        text-overflow: clip;
+        white-space: normal;
+    }
+}
+
 .sf-health-locked-list {
     display: flex;
     flex-direction: column;
@@ -1235,6 +1250,16 @@ html[data-theme-mode="light"] {
     background: var(--sf-accent);
 }
 
+/* Tabbed modal bodies scroll; keep their tab headers in view. MudBlazor owns
+   horizontal tab overflow on .mud-tabs-tabbar-content, so only the bar itself
+   sticks and keeps the existing border and theme surface. */
+.sf-modal__body--tabs .mud-tabs-tabbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--sf-surface);
+}
+
 /* MudBlazor 9 z-index defaults (--mud-zindex-* CSS variables):
    drawer 1100 < popover 1200 < appbar 1300 < dialog 1300 < dialog+overlay 1301
    Custom MudOverlay components (MFA re-verification, user modals, API client
@@ -1250,7 +1275,7 @@ html[data-theme-mode="light"] {
    height stays content-driven. */
 .sf-user-details-dialog {
     min-width: 0;
-    width: min(96vw, 700px);
+    width: min(calc(100vw - 32px), 700px);
 }
 
 /* Admin Tokens details modal — keep the key-access table readable without

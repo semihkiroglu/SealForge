@@ -46,6 +46,7 @@ public sealed class AuditLogUiTests
         Assert.DoesNotContain("Showing the latest", cut.Markup);
 
         await cut.Find("[data-testid='audit-export-open']").ClickAsync(new MouseEventArgs());
+        Assert.Single(cut.FindAll(".mud-overlay-scrim.mud-overlay-dark"));
         var modal = cut.Find("[data-testid='audit-export-modal']");
         Assert.Contains("10,000", modal.TextContent);
         Assert.Contains("UTC", modal.TextContent);
@@ -176,7 +177,11 @@ public sealed class AuditLogUiTests
         Assert.DoesNotContain("Sanitized Data", cut.Markup);
 
         await cut.Find("[data-testid='audit-details']").ClickAsync(new MouseEventArgs());
+        Assert.Single(cut.FindAll(".mud-overlay-scrim.mud-overlay-dark"));
         var modal = cut.Find("[data-testid='audit-details-modal']");
+        var tabbedBody = modal.QuerySelector(".sf-modal__body--tabs");
+        Assert.NotNull(tabbedBody);
+        Assert.NotNull(tabbedBody!.QuerySelector(".mud-tabs .mud-tabs-tabbar"));
         Assert.Contains("audit-payload-sentinel", modal.TextContent);
         Assert.Single(modal.QuerySelectorAll("pre code"));
         Assert.Contains("Event ID", modal.TextContent);

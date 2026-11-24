@@ -194,6 +194,7 @@ public sealed class AdminManagementUiContractTests
         cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
         Assert.Contains("Windows signing", cut.Markup);
         Assert.Contains("Owned clients", cut.Markup);
+        Assert.Single(cut.FindAll("[data-testid='user-add-signing-permission']"));
 
         var navigation = context.Services.GetRequiredService<NavigationManager>();
         await cut.Find("[data-testid='user-create-client']")
