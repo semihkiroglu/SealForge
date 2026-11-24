@@ -550,7 +550,7 @@ else
             </div>
             <div class="sf-modal__body">
             <MudText Typo="Typo.body1" Class="mt-3">
-                Are you sure you want to @GetPendingMfaActionDescription().ToLowerInvariant() for
+                Are you sure you want to reset MFA for
                 <strong>@_selectedUser.DisplayName</strong>?
             </MudText>
             <MudText Typo="Typo.body2" Class="mt-2">
@@ -560,12 +560,6 @@ else
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
                     This action applies to your own administrator account. You will be signed out immediately after it completes and must sign in again.
-                </MudAlert>
-            }
-            else
-            {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
-                    This is a high-risk administrator action.
                 </MudAlert>
             }
             </div>
@@ -1468,7 +1462,7 @@ else
         }
 
         var targetUserId = _selectedUser.Id;
-        var actionDescription = GetPendingMfaActionDescription().ToLowerInvariant();
+        var actionDescription = GetPendingMfaActionDescription();
         _pendingMfaAction = MfaAction.None;
         showMfaConfirmationDialog = false;
         _userActionBusy = true;
