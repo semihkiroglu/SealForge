@@ -72,9 +72,7 @@
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
                         <MudAlert Severity="Severity.Info" Dense="true">
-                            @(IsCreateLdapRealm
-                                ? "Linked to an existing directory account. The password is verified by the directory and is never stored by SealForge. MFA enrollment is required on first login."
-                                : "Created in the Local realm. There is no self-service password reset: give the initial password to the user yourself. MFA enrollment is required on first login.")
+                            MFA enrollment is required on first login.
                         </MudAlert>
                     </MudItem>
                     <MudItem xs="12">
@@ -103,7 +101,7 @@
                             {
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                            Class="ml-2 flex-shrink-0"
-                                           Style="height:56px;width:56px;min-width:56px;padding:0"
+                                           Style="height:56px;width:56px;min-width:56px;padding:0;display:flex;align-items:center;justify-content:center"
                                            Disabled="@(_createUserBusy || _createLdapLookupBusy)"
                                            OnClick="@LookUpDistinguishedNameAsync"
                                            aria-label="Look up directory account"
