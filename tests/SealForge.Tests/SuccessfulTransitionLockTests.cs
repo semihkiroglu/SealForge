@@ -33,7 +33,7 @@ public sealed class SuccessfulTransitionLockTests
 
         if (flow is not ("enrollment" or "reset"))
         {
-            if (flow == "recovery")
+            if (flow is "recovery" or "recovery-reset")
             {
                 await Click(cut, Button(cut, "Use recovery code instead"));
                 await Set(cut, "RecoveryCode", LoginFixture.Recovery);
