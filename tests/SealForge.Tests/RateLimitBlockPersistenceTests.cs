@@ -225,6 +225,36 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DirectWriteRetry_PersistsTheRow_ButKeepsHealthUnhealthyUntilFullMaintenance()
+    {
+        var store = new FlakyWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementIpFailure("203.0.113.11");
+
+        store.FailWrites = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Service.PersistNewBlocksAsync());
+        Assert.False(harness.Health.IsHealthy);
+
+        // A direct request-path retry now succeeds and stores the block, but
+        // it cannot prove hydrate/expiry are healthy again.
+        store.FailWrites = false;
+        await harness.Service.PersistNewBlocksAsync();
+
+        Assert.Contains(
+            await CreateStore().GetActiveAsync(),
+            row => row.Kind == RateLimitKind.LoginIp && row.Key == "203.0.113.11");
+        Assert.False(harness.Health.IsHealthy);
+
+        // Only a complete maintenance cycle recovers health.
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
+
+        Assert.True(harness.Health.IsHealthy);
+    }
+
+    [Fact]
     public async Task Maintenance_FailedRetryLeavesTheBlockUnsavedAndHealthUnhealthy()
     {
         var store = new FlakyWriteStore(CreateStore());

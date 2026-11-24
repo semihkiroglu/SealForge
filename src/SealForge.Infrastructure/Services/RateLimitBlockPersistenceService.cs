@@ -76,8 +76,10 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
         await _persistLock.WaitAsync(cancellationToken);
         try
         {
+            // A successful direct write never clears a persistence failure:
+            // only a full maintenance cycle (hydrate + expiry + retry) proves
+            // the store is healthy again.
             await PersistNewBlocksCoreAsync(cancellationToken);
-            _healthState.MarkHealthy();
         }
         finally
         {
