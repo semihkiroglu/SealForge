@@ -87,6 +87,46 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
         }
     }
 
+    public async Task UnlockAsync(
+        RateLimitKind kind,
+        string key,
+        AuditRecord auditRecord,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(auditRecord);
+
+        // Shares the persist lock so a block write that was already drained
+        // cannot complete after the unlock delete and resurrect the row.
+        await _persistLock.WaitAsync(cancellationToken);
+        try
+        {
+            // Commit DB delete + audit first. If either fails, the local
+            // limiter entry and any pending transition stay in place.
+            await _store.UnlockAtomicAsync(kind, key, auditRecord, cancellationToken);
+
+            switch (kind)
+            {
+                case RateLimitKind.LoginIp:
+                    _loginLimiter.Unlock(key, BlockedEntryType.Ip);
+                    break;
+                case RateLimitKind.LoginUsername:
+                    _loginLimiter.Unlock(key, BlockedEntryType.Username);
+                    break;
+                case RateLimitKind.PasswordResetConsume:
+                    _passwordResetLimiter.Unlock(key, PasswordResetLimitType.Consume);
+                    break;
+                case RateLimitKind.PasswordResetGenerate:
+                    _passwordResetLimiter.Unlock(key, PasswordResetLimitType.Generate);
+                    break;
+            }
+        }
+        finally
+        {
+            _persistLock.Release();
+        }
+    }
+
     private async Task PersistNewBlocksCoreAsync(CancellationToken cancellationToken)
     {
         var pending = _loginLimiter.TakePendingNewBlocks()

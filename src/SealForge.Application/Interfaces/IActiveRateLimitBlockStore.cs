@@ -76,6 +76,18 @@ public interface IRateLimitBlockPersistence
     /// request is rejected instead of being treated as protected.
     /// </summary>
     Task PersistNewBlocksAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the persisted block and writes its audit event atomically, then
+    /// clears the matching local entry and pending transition. Serialized with
+    /// pending persistence so an in-flight write cannot recreate the row.
+    /// On failure the local state and pending block are retained.
+    /// </summary>
+    Task UnlockAsync(
+        RateLimitKind kind,
+        string key,
+        AuditRecord auditRecord,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Shared normalization for persisted rate-limit keys.</summary>

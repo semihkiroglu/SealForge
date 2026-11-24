@@ -74,8 +74,10 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
             _ipFailures.Remove(ip);
             _usernameFailures.Remove(username);
             _pendingNewBlocks.RemoveAll(block =>
-                (block.Kind == RateLimitKind.LoginIp && block.Key == ip) ||
-                (block.Kind == RateLimitKind.LoginUsername && block.Key == username));
+                (block.Kind == RateLimitKind.LoginIp &&
+                 string.Equals(block.Key, ip, StringComparison.OrdinalIgnoreCase)) ||
+                (block.Kind == RateLimitKind.LoginUsername &&
+                 string.Equals(block.Key, username, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
@@ -90,7 +92,7 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
         {
             failures.Remove(key);
             _pendingNewBlocks.RemoveAll(block =>
-                block.Key == key &&
+                string.Equals(block.Key, key, StringComparison.OrdinalIgnoreCase) &&
                 block.Kind == (type == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername));
         }
     }

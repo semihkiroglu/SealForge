@@ -1346,9 +1346,7 @@ app.MapGet("/admin/rate-limits", (
 app.MapPost("/admin/rate-limits/unlock", async (
     HttpRequest request,
     HttpContext httpContext,
-    IInteractiveLoginRateLimiter rateLimiter,
-    IPasswordResetRateLimiter passwordResetRateLimiter,
-    IActiveRateLimitBlockStore blockStore) =>
+    IRateLimitBlockPersistence blockPersistence) =>
 {
     UnlockRequest? body;
     try
@@ -1379,9 +1377,10 @@ app.MapPost("/admin/rate-limits/unlock", async (
     var sourceIp = ResolveSourceIp(httpContext);
 
     // The persisted-row delete and its audit event commit in one transaction.
-    // Local memory is unlocked only after that commit succeeds, so an audit
-    // failure leaves both the DB row and the local block in place.
-    await blockStore.UnlockAtomicAsync(
+    // Persistence holds its write lock, so an in-flight block write cannot
+    // recreate the row after this delete. Local memory is unlocked only after
+    // that commit succeeds.
+    await blockPersistence.UnlockAsync(
         kind,
         body.Value,
         new AuditRecord(
@@ -1398,11 +1397,6 @@ app.MapPost("/admin/rate-limits/unlock", async (
                 ["AdminUserId"] = adminUserId,
                 ["Timestamp"] = DateTimeOffset.UtcNow
             }));
-
-    if (parsedAsLogin)
-        rateLimiter.Unlock(body.Value, entryType);
-    else
-        passwordResetRateLimiter.Unlock(body.Value, resetType);
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
 })

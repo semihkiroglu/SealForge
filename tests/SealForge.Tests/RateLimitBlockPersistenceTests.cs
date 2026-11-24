@@ -276,6 +276,59 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         Assert.True(harness.Login.GetRemainingIpBlockTime("203.0.113.9") > TimeSpan.Zero);
     }
 
+    // ── P2: unlock vs in-flight/queued write ────────────────────
+
+    [Fact]
+    public async Task Unlock_DuringInFlightWrite_LeavesNoRowAndClearsLocalBlock()
+    {
+        var store = new GatedWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementIpFailure("203.0.113.20");
+
+        var persist = harness.Service.PersistNewBlocksAsync();
+        await store.WriteStarted;
+
+        var unlock = harness.Service.UnlockAsync(
+            RateLimitKind.LoginIp,
+            "203.0.113.20",
+            UnlockRecord(RateLimitKind.LoginIp, "203.0.113.20"));
+
+        store.ReleaseWrite();
+        await Task.WhenAll(persist, unlock);
+
+        Assert.Empty(await CreateStore().GetActiveAsync());
+        Assert.Equal(TimeSpan.Zero, harness.Login.GetRemainingIpBlockTime("203.0.113.20"));
+    }
+
+    [Fact]
+    public async Task Unlock_RemovesRequeuedPendingBlock_DespiteDifferentKeyCasing()
+    {
+        var store = new FlakyWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementUsernameFailure("Alice");
+
+        store.FailWrites = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Service.PersistNewBlocksAsync());
+
+        store.FailWrites = false;
+        await harness.Service.UnlockAsync(
+            RateLimitKind.LoginUsername,
+            "alice",
+            UnlockRecord(RateLimitKind.LoginUsername, "alice"));
+
+        // The requeued transition was removed case-insensitively, so the
+        // maintenance retry cannot recreate the row.
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
+
+        Assert.Empty(await CreateStore().GetActiveAsync());
+        Assert.Equal(TimeSpan.Zero, harness.Login.GetRemainingUsernameBlockTime("alice"));
+    }
+
     // ── Finding 4: stale local snapshot cannot recreate an unlocked row ─
 
     [Fact]
@@ -443,6 +496,13 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
 
         public Task PersistNewBlocksAsync(CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task UnlockAsync(
+            RateLimitKind kind,
+            string key,
+            AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class ThrowingReadStore : IActiveRateLimitBlockStore
@@ -464,6 +524,45 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(
                 Array.Empty<ActiveRateLimitBlockInfo>());
+    }
+
+    private sealed class GatedWriteStore(IActiveRateLimitBlockStore inner) : IActiveRateLimitBlockStore
+    {
+        private readonly TaskCompletionSource _writeStarted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseWrite =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WriteStarted => _writeStarted.Task;
+
+        public void ReleaseWrite() => _releaseWrite.TrySetResult();
+
+        public async Task SaveActiveAsync(
+            RateLimitKind kind,
+            string key,
+            DateTimeOffset blockedUntil,
+            int failureCount,
+            CancellationToken cancellationToken = default)
+        {
+            _writeStarted.TrySetResult();
+            await _releaseWrite.Task.WaitAsync(cancellationToken);
+            await inner.SaveActiveAsync(kind, key, blockedUntil, failureCount, cancellationToken);
+        }
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default) => inner.GetActiveAsync(cancellationToken);
+
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind,
+            string key,
+            AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) =>
+            inner.UnlockAtomicAsync(kind, key, auditRecord, cancellationToken);
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+            CancellationToken cancellationToken = default) =>
+            inner.RemoveExpiredAtomicAsync(auditRecordFactory, cancellationToken);
     }
 
     private sealed class FlakyWriteStore(IActiveRateLimitBlockStore inner) : IActiveRateLimitBlockStore
