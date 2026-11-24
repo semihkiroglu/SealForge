@@ -137,15 +137,7 @@
         <MudOverlay Visible="true" Class="sf-token-wizard-overlay">
             <MudPaper Class="sf-modal sf-token-wizard-dialog" data-testid="tokens-add-wizard">
                 <div class="sf-modal__header">
-                    <div>
-                        <MudText Typo="Typo.h5">Add Token</MudText>
-                        @if (_showAddTokenWizard)
-                        {
-                            <MudText Typo="Typo.subtitle2" Class="mud-text-secondary">
-                                Step @_wizardStepTitle — @_wizardStepLabel
-                            </MudText>
-                        }
-                    </div>
+                    <MudText Typo="Typo.h5">Add Token</MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Close"
                                    Color="Color.Default"
                                    OnClick="CloseAddTokenWizardAsync"
@@ -445,16 +437,15 @@
                 .sf-wizard-stepper {
                     font-size: 0.875rem;
                 }
-                .sf-wizard-stepper .step-indicator {
+                .sf-wizard-stepper .mud-step-label-icon {
                     min-width: 28px;
                     min-height: 28px;
                     font-size: 0.75rem;
                 }
-                .sf-wizard-stepper .step-label {
+                .sf-wizard-stepper .mud-step-label-content-title {
                     font-size: 0.75rem;
-                    white-space: nowrap;
                 }
-                .sf-wizard-stepper .step-title {
+                .sf-wizard-stepper .mud-step-title {
                     font-size: 1rem;
                 }
             </style>
