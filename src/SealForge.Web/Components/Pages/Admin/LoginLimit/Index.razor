@@ -33,22 +33,22 @@
 {
     <MudPaper Class="pa-3 mb-4" data-testid="login-limits-filter-bar">
         <div class="d-flex flex-wrap align-center gap-3">
-            <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search blocked entries"
-                          Placeholder="IP address or username" Variant="Variant.Outlined"
+            <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search"
+                          Placeholder="Key" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
-            <MudSelect T="string" @bind-Value="typeFilter" Label="Rate limit type"
+            <MudSelect T="string" @bind-Value="typeFilter" Label="Rate Limit Type"
                        Variant="Variant.Outlined" Class="sf-filter-field"
                        data-testid="login-limits-filter-type">
                 <MudSelectItem T="string" Value="@string.Empty">All types</MudSelectItem>
                 <MudSelectItem T="string" Value="@LoginType">Login</MudSelectItem>
                 <MudSelectItem T="string" Value="@PasswordResetType">Password Reset</MudSelectItem>
             </MudSelect>
-            <MudSelect T="RateLimitKind?" @bind-Value="kindFilter" Label="Key meaning"
+            <MudSelect T="RateLimitKind?" @bind-Value="kindFilter" Label="Key Type"
                        Variant="Variant.Outlined" Class="sf-filter-field"
                        data-testid="login-limits-filter-meaning">
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)null)">All meanings</MudSelectItem>
-                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginIp)">IP address</MudSelectItem>
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)null)">All types</MudSelectItem>
+                <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginIp)">IP</MudSelectItem>
                 <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.LoginUsername)">Username</MudSelectItem>
                 <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.PasswordResetConsume)">Code consumption per IP</MudSelectItem>
                 <MudSelectItem T="RateLimitKind?" Value="@((RateLimitKind?)RateLimitKind.PasswordResetGenerate)">Code generation per IP</MudSelectItem>
@@ -80,17 +80,17 @@ else
         {
             <MudTable Items="@filteredEntries" Hover="true" Striped="true">
                 <HeaderContent>
-                    <MudTh>Key</MudTh>
                     <MudTh>Rate Limit Type</MudTh>
-                    <MudTh>Key Meaning</MudTh>
+                    <MudTh>Key Type</MudTh>
+                    <MudTh>Key</MudTh>
                     <MudTh>Failures</MudTh>
                     <MudTh>Blocked Until</MudTh>
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="entry">
-                    <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
                     <MudTd DataLabel="Rate Limit Type">@GetKindLabel(entry.Kind)</MudTd>
-                    <MudTd DataLabel="Key Meaning">@GetKeyMeaning(entry.Kind)</MudTd>
+                    <MudTd DataLabel="Key Type">@GetKeyMeaning(entry.Kind)</MudTd>
+                    <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
                     <MudTd DataLabel="Failures">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
                     <MudTd DataLabel="Actions">
