@@ -17,6 +17,7 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject IPasswordResetRateLimiter PasswordResetRateLimiter
 @inject ILdapDirectoryService LdapDirectoryService
+@inject IServiceProvider Services
 
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Users</MudText>
 
@@ -1229,6 +1230,11 @@ else
             if (!string.IsNullOrWhiteSpace(clientIp))
             {
                 PasswordResetRateLimiter.RecordCodeGeneration(clientIp);
+                var blockPersistence = Services.GetService<IRateLimitBlockPersistence>();
+                if (blockPersistence != null)
+                {
+                    await blockPersistence.PersistNewBlocksAsync();
+                }
             }
 
             generatedPlaintextCode = result.PlaintextCode;

@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SealForge.Application.Interfaces;
@@ -7,101 +6,44 @@ using SealForge.Infrastructure.Security;
 namespace SealForge.Infrastructure.Services;
 
 /// <summary>
-/// Keeps persisted active rate-limit blocks in sync with the process-local
+/// Coordinates persisted active rate-limit blocks with the process-local
 /// limiters. Only active blocks are stored: below-threshold counters are
 /// intentionally process-local and may reset on restart.
 ///
-/// Each cycle hydrates removed/foreign blocks into the local limiters, deletes
-/// expired rows and audits each timeout once, then upserts the locally active
-/// blocks. Failures are logged and never clear in-memory blocks, so a database
-/// outage cannot turn a block into an allow.
+/// Writes happen exactly once, at the threshold transition, and are awaited by
+/// the calling request. The periodic loop only hydrates blocks created by other
+/// instances and deletes/audits expired rows; it never re-upserts local rows,
+/// so a stale local snapshot cannot recreate a block another instance unlocked.
 /// </summary>
-public sealed class RateLimitBlockPersistenceService : BackgroundService
+public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateLimitBlockPersistence
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(15);
 
     private readonly InMemoryInteractiveLoginRateLimiter _loginLimiter;
     private readonly InMemoryPasswordResetRateLimiter _passwordResetLimiter;
     private readonly IActiveRateLimitBlockStore _store;
-    private readonly IServiceProvider _serviceProvider;
+    private readonly RateLimitPersistenceHealthState _healthState;
     private readonly ILogger<RateLimitBlockPersistenceService> _logger;
+
+    // Serializes drain+write so a concurrent threshold transition cannot
+    // observe an empty queue and return before the other caller's write commits.
+    private readonly SemaphoreSlim _persistLock = new(1, 1);
 
     public RateLimitBlockPersistenceService(
         InMemoryInteractiveLoginRateLimiter loginLimiter,
         InMemoryPasswordResetRateLimiter passwordResetLimiter,
         IActiveRateLimitBlockStore store,
-        IServiceProvider serviceProvider,
+        RateLimitPersistenceHealthState healthState,
         ILogger<RateLimitBlockPersistenceService> logger)
     {
         _loginLimiter = loginLimiter;
         _passwordResetLimiter = passwordResetLimiter;
         _store = store;
-        _serviceProvider = serviceProvider;
+        _healthState = healthState;
         _logger = logger;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            await SynchronizeOnceAsync(stoppingToken);
-
-            try
-            {
-                await Task.Delay(Interval, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-        }
-
-        // Graceful shutdown: flush active blocks so the restart keeps them.
-        try
-        {
-            await PersistBlockedEntriesAsync(CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to persist active rate-limit blocks during shutdown.");
-        }
-    }
-
-    /// <summary>
-    /// Runs one hydrate/expire/persist cycle. Exposed for tests; production
-    /// execution goes through <see cref="ExecuteAsync"/>.
-    /// </summary>
-    internal async Task SynchronizeOnceAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await HydrateFromStoreAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to load persisted rate-limit blocks. In-memory blocks are unchanged.");
-        }
-
-        try
-        {
-            await RemoveExpiredPersistedBlocksAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to remove expired persisted rate-limit blocks.");
-        }
-
-        try
-        {
-            await PersistBlockedEntriesAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to persist active rate-limit blocks. In-memory blocks are unchanged.");
-        }
-    }
-
-    private async Task HydrateFromStoreAsync(CancellationToken cancellationToken)
+    public async Task HydrateAsync(CancellationToken cancellationToken = default)
     {
         var active = await _store.GetActiveAsync(cancellationToken);
 
@@ -129,19 +71,98 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService
         }
     }
 
-    private async Task RemoveExpiredPersistedBlocksAsync(CancellationToken cancellationToken)
+    public async Task PersistNewBlocksAsync(CancellationToken cancellationToken = default)
     {
-        var removed = await _store.RemoveExpiredAsync(cancellationToken);
-        if (removed.Count == 0)
+        await _persistLock.WaitAsync(cancellationToken);
+        try
+        {
+            await PersistNewBlocksCoreAsync(cancellationToken);
+        }
+        finally
+        {
+            _persistLock.Release();
+        }
+    }
+
+    private async Task PersistNewBlocksCoreAsync(CancellationToken cancellationToken)
+    {
+        var pending = _loginLimiter.TakePendingNewBlocks()
+            .Concat(_passwordResetLimiter.TakePendingNewBlocks())
+            .ToList();
+
+        if (pending.Count == 0)
             return;
 
-        await using var scope = _serviceProvider.CreateAsyncScope();
-        var auditService = scope.ServiceProvider.GetRequiredService<IAuditService>();
-
-        foreach (var block in removed)
+        try
         {
-            await auditService.RecordAuditAsync(
-                new AuditRecord(
+            foreach (var block in pending)
+            {
+                await _store.SaveActiveAsync(
+                    block.Kind, block.Key, block.BlockedUntil, block.FailureCount, cancellationToken);
+            }
+
+            _healthState.MarkHealthy();
+        }
+        catch (Exception ex)
+        {
+            // The block stays enforced in memory and is retried; the caller
+            // must reject the operation instead of treating it as durable.
+            _loginLimiter.RequeuePendingNewBlocks(
+                pending.Where(block => block.Kind is RateLimitKind.LoginIp or RateLimitKind.LoginUsername));
+            _passwordResetLimiter.RequeuePendingNewBlocks(
+                pending.Where(block =>
+                    block.Kind is RateLimitKind.PasswordResetConsume or RateLimitKind.PasswordResetGenerate));
+
+            _healthState.MarkFailed(ex);
+            _logger.LogError(ex, "Failed to persist new rate-limit blocks; the request is rejected.");
+            throw;
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await RunMaintenanceAsync(stoppingToken);
+
+            try
+            {
+                await Task.Delay(Interval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// One hydrate + expiry cycle. Exposed for tests; production execution
+    /// goes through <see cref="ExecuteAsync"/>.
+    /// </summary>
+    internal async Task RunMaintenanceAsync(CancellationToken cancellationToken)
+    {
+        var healthy = true;
+
+        try
+        {
+            await HydrateAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            healthy = false;
+            _healthState.MarkFailed(ex);
+            _logger.LogError(ex, "Failed to hydrate persisted rate-limit blocks. Local blocks stay enforced.");
+        }
+
+        try
+        {
+            await _store.RemoveExpiredAtomicAsync(
+                block => new AuditRecord(
                     "RateLimit",
                     AuditEventTypes.RateLimitBlockExpired,
                     AuditOutcomes.Success,
@@ -155,26 +176,18 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService
                     }),
                 cancellationToken);
         }
-    }
-
-    private async Task PersistBlockedEntriesAsync(CancellationToken cancellationToken)
-    {
-        foreach (var entry in _loginLimiter.GetAllBlockedEntries())
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var kind = entry.Type == BlockedEntryType.Ip
-                ? RateLimitKind.LoginIp
-                : RateLimitKind.LoginUsername;
-
-            await _store.SaveActiveAsync(kind, entry.Key, entry.BlockedUntil, entry.FailureCount, cancellationToken);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            healthy = false;
+            _healthState.MarkFailed(ex);
+            _logger.LogError(ex, "Failed to expire persisted rate-limit blocks.");
         }
 
-        foreach (var entry in _passwordResetLimiter.GetAllEntries())
-        {
-            var kind = entry.Type == PasswordResetLimitType.Consume
-                ? RateLimitKind.PasswordResetConsume
-                : RateLimitKind.PasswordResetGenerate;
-
-            await _store.SaveActiveAsync(kind, entry.Ip, entry.BlockedUntil, entry.FailureCount, cancellationToken);
-        }
+        if (healthy)
+            _healthState.MarkHealthy();
     }
 }

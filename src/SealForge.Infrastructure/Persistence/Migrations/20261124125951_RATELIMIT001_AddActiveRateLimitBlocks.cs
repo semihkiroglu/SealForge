@@ -19,8 +19,7 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     KeyNormalized = table.Column<string>(type: "character varying(320)", maxLength: 320, nullable: false),
                     Key = table.Column<string>(type: "character varying(320)", maxLength: 320, nullable: false),
                     FailureCount = table.Column<int>(type: "integer", nullable: false),
-                    BlockedUntil = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                    BlockedUntil = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
                 {

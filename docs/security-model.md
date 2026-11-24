@@ -61,6 +61,9 @@ exists.
   password-reset rate-limit blocks are persisted in PostgreSQL and restored
   after a Web restart; below-threshold failure counters and the API client and
   MFA step-up limiters are in-memory and reset when the Web process restarts.
+  In a multi-instance deployment, an admin unlock deletes the persisted row
+  immediately, but another instance keeps its in-memory copy until that block
+  expires (bounded stale-deny, at most the configured block duration).
 - Disk encryption for the artifact volume and PostgreSQL is a deployment
   responsibility; SealForge does not provide transparent volume/database
   encryption.

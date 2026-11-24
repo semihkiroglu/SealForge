@@ -8,8 +8,8 @@ namespace SealForge.Application.Interfaces;
 public interface IActiveRateLimitBlockStore
 {
     /// <summary>
-    /// Adds or extends an active block. The same key and kind never create a
-    /// second row; the furthest block expiry wins.
+    /// Durably stores a newly active block. Called once at the threshold
+    /// transition, never on every request.
     /// </summary>
     Task SaveActiveAsync(
         RateLimitKind kind,
@@ -18,17 +18,27 @@ public interface IActiveRateLimitBlockStore
         int failureCount,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Removes the active block for the given kind and key, if any.</summary>
-    Task RemoveAsync(RateLimitKind kind, string key, CancellationToken cancellationToken = default);
-
     /// <summary>Returns all active blocks that have not expired yet.</summary>
     Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Deletes expired blocks and returns the ones this caller removed, so the
-    /// caller can audit each timeout exactly once.
+    /// Deletes the given active block and writes its audit event in a single
+    /// database transaction. If either step fails nothing is changed.
     /// </summary>
-    Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAsync(CancellationToken cancellationToken = default);
+    Task UnlockAtomicAsync(
+        RateLimitKind kind,
+        string key,
+        AuditRecord auditRecord,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes expired blocks and writes one audit event per deleted block in a
+    /// single database transaction. If the audit write fails, no row is deleted.
+    /// Returns the blocks this caller removed.
+    /// </summary>
+    Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+        Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Snapshot of a persisted active rate-limit block.</summary>
@@ -38,12 +48,42 @@ public sealed record ActiveRateLimitBlockInfo(
     DateTimeOffset BlockedUntil,
     int FailureCount);
 
+/// <summary>
+/// A rate-limit block transition that has not been durably stored yet.
+/// </summary>
+public sealed record NewRateLimitBlock(
+    RateLimitKind Kind,
+    string Key,
+    DateTimeOffset BlockedUntil,
+    int FailureCount);
+
+/// <summary>
+/// Coordinates durable persistence of active blocks with the process-local
+/// limiters. Implementations must complete the initial hydration before the
+/// Web host serves requests.
+/// </summary>
+public interface IRateLimitBlockPersistence
+{
+    /// <summary>
+    /// Loads persisted active blocks into the local limiters. Throws when the
+    /// database read fails so startup can fail closed.
+    /// </summary>
+    Task HydrateAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Durably stores every newly active block. Must be awaited at the
+    /// threshold transition; a failed write is propagated so the triggering
+    /// request is rejected instead of being treated as protected.
+    /// </summary>
+    Task PersistNewBlocksAsync(CancellationToken cancellationToken = default);
+}
+
 /// <summary>Shared normalization for persisted rate-limit keys.</summary>
 public static class RateLimitKeys
 {
     /// <summary>
-    /// The in-memory limiters compare keys with <see cref="StringComparer.OrdinalIgnoreCase"/>,
-    /// so the persisted lookup key is upper-cased. The display key keeps its original casing.
+    /// The in-memory limiters compare keys case-insensitively, so the persisted
+    /// lookup key is upper-cased. The display key keeps its original casing.
     /// </summary>
     public static string Normalize(string key) => key.Trim().ToUpperInvariant();
 }

@@ -2,9 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Services;
+using SealForge.Web.Auth;
+using SealForge.Web.Services;
 using Testcontainers.PostgreSql;
 
 namespace SealForge.Tests;
@@ -16,25 +19,23 @@ namespace SealForge.Tests;
 public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = PostgreSqlFixture.CreateContainer();
-    private readonly RecordingAuditService _audit = new();
+    private string _connectionString = null!;
     private ServiceProvider _provider = null!;
 
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
-        var connectionString = _container.GetConnectionString();
+        _connectionString = _container.GetConnectionString();
 
-        var options = PostgreSqlFixture.CreateOptions(connectionString);
+        var options = PostgreSqlFixture.CreateOptions(_connectionString);
         await using (var db = new SealForgeDbContext(options))
         {
             await db.Database.MigrateAsync();
         }
 
         var services = new ServiceCollection();
-        services.AddDbContext<SealForgeDbContext>(builder => builder.UseNpgsql(connectionString));
+        services.AddDbContext<SealForgeDbContext>(builder => builder.UseNpgsql(_connectionString));
         services.AddSingleton<TimeProvider>(TimeProvider.System);
-        services.AddSingleton<IAuditService>(_audit);
-        services.AddSingleton<IActiveRateLimitBlockStore, EfActiveRateLimitBlockStore>();
         _provider = services.BuildServiceProvider();
     }
 
@@ -44,189 +45,384 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
+    // ── Finding 1: durable at the threshold transition ────────────
+
     [Fact]
-    public async Task Store_RoundTripsAllFourKindsAndIsolatesThem()
+    public async Task LoginFailures_AreDurableAtTheTransition_AndSurviveAFreshLimiter()
+    {
+        await using var db = CreateInMemoryDb();
+        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        db.AuthRealms.Add(realm);
+        await db.SaveChangesAsync();
+
+        var harness = CreateHarness();
+        var service = new InteractiveLoginService(
+            db,
+            new TestInteractiveMfaPolicy(),
+            new TestSecretProtector(),
+            NullLogger<InteractiveLoginService>.Instance,
+            new NoopAuditService(),
+            rateLimiter: harness.Login,
+            blockPersistence: harness.Service);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await service.LoginWithPasswordAsync(realm.Id, "alice", "wrong-password");
+        }
+
+        // No maintenance cycle has run: the rows are already durable.
+        var persisted = await CreateStore().GetActiveAsync();
+        Assert.Contains(persisted, row => row.Kind == RateLimitKind.LoginIp);
+        Assert.Contains(persisted, row => row.Kind == RateLimitKind.LoginUsername && row.Key == "alice");
+
+        // Fresh process: a brand-new limiter hydrated from the store blocks the principal.
+        var fresh = CreateHarness();
+        await fresh.Service.HydrateAsync();
+
+        Assert.True(fresh.Login.GetRemainingIpBlockTime("unknown") > TimeSpan.Zero);
+        Assert.True(fresh.Login.GetRemainingUsernameBlockTime("alice") > TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task PasswordResetBlocks_AreDurableAtTheTransition_AndSurviveAFreshLimiter()
+    {
+        var harness = CreateHarness();
+        for (var attempt = 0; attempt < 10; attempt++)
+            harness.PasswordReset.RecordFailedConsume("198.51.100.9");
+        for (var attempt = 0; attempt < 20; attempt++)
+            harness.PasswordReset.RecordCodeGeneration("198.51.100.10");
+
+        await harness.Service.PersistNewBlocksAsync();
+
+        var fresh = CreateHarness();
+        await fresh.Service.HydrateAsync();
+
+        Assert.False(fresh.PasswordReset.IsConsumeAllowed("198.51.100.9"));
+        Assert.False(fresh.PasswordReset.IsGenerateAllowed("198.51.100.10"));
+    }
+
+    [Fact]
+    public async Task BelowThresholdFailures_AreNotPersisted()
+    {
+        var harness = CreateHarness();
+        for (var attempt = 0; attempt < 4; attempt++)
+            harness.Login.IncrementIpFailure("192.0.2.44");
+
+        await harness.Service.PersistNewBlocksAsync();
+
+        Assert.Empty(await CreateStore().GetActiveAsync());
+    }
+
+    [Fact]
+    public async Task FourKinds_AreStoredSeparatelyAndIsolateTheSameKey()
     {
         var store = CreateStore();
         var until = DateTimeOffset.UtcNow.AddMinutes(10);
 
         await store.SaveActiveAsync(RateLimitKind.LoginIp, "203.0.113.7", until, 5);
         await store.SaveActiveAsync(RateLimitKind.LoginUsername, "alice", until, 5);
-        await store.SaveActiveAsync(RateLimitKind.PasswordResetConsume, "198.51.100.9", until, 10);
-        await store.SaveActiveAsync(RateLimitKind.PasswordResetGenerate, "198.51.100.10", until, 20);
-
-        var active = await CreateStore().GetActiveAsync();
-
-        Assert.Equal(4, active.Count);
-        Assert.Contains(active, e => e.Kind == RateLimitKind.LoginIp && e.Key == "203.0.113.7" && e.FailureCount == 5);
-        Assert.Contains(active, e => e.Kind == RateLimitKind.LoginUsername && e.Key == "alice");
-        Assert.Contains(active, e => e.Kind == RateLimitKind.PasswordResetConsume && e.Key == "198.51.100.9" && e.FailureCount == 10);
-        Assert.Contains(active, e => e.Kind == RateLimitKind.PasswordResetGenerate && e.Key == "198.51.100.10" && e.FailureCount == 20);
-    }
-
-    [Fact]
-    public async Task Store_SameKeyDifferentKinds_StaysSeparate()
-    {
-        var store = CreateStore();
-        var until = DateTimeOffset.UtcNow.AddMinutes(10);
-
-        await store.SaveActiveAsync(RateLimitKind.LoginIp, "203.0.113.7", until, 5);
+        await store.SaveActiveAsync(RateLimitKind.PasswordResetConsume, "203.0.113.7", until, 10);
         await store.SaveActiveAsync(RateLimitKind.PasswordResetGenerate, "203.0.113.7", until, 20);
 
         var active = await store.GetActiveAsync();
 
-        Assert.Equal(2, active.Count);
-        Assert.Contains(active, e => e.Kind == RateLimitKind.LoginIp);
-        Assert.Contains(active, e => e.Kind == RateLimitKind.PasswordResetGenerate);
-    }
+        Assert.Equal(4, active.Count);
+        Assert.Equal(5, active.Single(row => row.Kind == RateLimitKind.LoginIp).FailureCount);
+        Assert.Equal(10, active.Single(row => row.Kind == RateLimitKind.PasswordResetConsume).FailureCount);
+        Assert.Equal(20, active.Single(row => row.Kind == RateLimitKind.PasswordResetGenerate).FailureCount);
 
-    [Fact]
-    public async Task Store_KeysAreCaseInsensitive_AndRemoveDeletesOnlyRequestedKind()
-    {
-        var store = CreateStore();
-        var until = DateTimeOffset.UtcNow.AddMinutes(10);
-
-        await store.SaveActiveAsync(RateLimitKind.LoginUsername, "Alice", until, 5);
-        await store.SaveActiveAsync(RateLimitKind.LoginIp, "alice", until, 5);
-
-        var active = await store.GetActiveAsync();
-        Assert.Equal(2, active.Count);
-        Assert.Contains(active, e => e.Kind == RateLimitKind.LoginUsername && e.Key == "Alice");
-
-        await store.RemoveAsync(RateLimitKind.LoginUsername, "ALICE");
+        await store.UnlockAtomicAsync(
+            RateLimitKind.LoginUsername, "ALICE", UnlockRecord(RateLimitKind.LoginUsername, "alice"));
 
         active = await CreateStore().GetActiveAsync();
-        Assert.Single(active);
-        Assert.Equal(RateLimitKind.LoginIp, active[0].Kind);
+        Assert.Equal(3, active.Count);
+        Assert.DoesNotContain(active, row => row.Kind == RateLimitKind.LoginUsername);
+    }
+
+    // ── Finding 2: startup hydration is required and fail-closed ──
+
+    [Fact]
+    public async Task StartupHydration_FailurePropagatesInsteadOfStartingWithEmptyLimiters()
+    {
+        var persistence = new ThrowingPersistence();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RateLimitStartupHydration.RunAsync(
+                persistence, NullLogger.Instance, CancellationToken.None));
+
+        Assert.Equal("read unavailable", exception.Message);
     }
 
     [Fact]
-    public async Task RemoveExpired_DeletesOnlyExpiredRowsAndReportsThemOnce()
+    public async Task InitialHydration_ReadFailure_PropagatesAndMarksHealthUnhealthy()
     {
-        var store = CreateStore();
-        var now = DateTimeOffset.UtcNow;
+        var harness = CreateHarness(store: new ThrowingReadStore());
+        harness.Login.IncrementIpFailure("203.0.113.7");
 
-        await store.SaveActiveAsync(RateLimitKind.LoginIp, "expired-ip", now.AddSeconds(-1), 5);
-        await store.SaveActiveAsync(RateLimitKind.LoginIp, "active-ip", now.AddMinutes(10), 5);
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Service.HydrateAsync());
 
-        var removed = await store.RemoveExpiredAsync();
+        Assert.Equal("read unavailable", exception.Message);
 
-        Assert.Single(removed);
-        Assert.Equal("expired-ip", removed[0].Key);
-        Assert.Empty(await store.RemoveExpiredAsync());
+        // The periodic path keeps the same failure visible instead of hiding it.
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
 
-        var active = await store.GetActiveAsync();
-        Assert.Single(active);
-        Assert.Equal("active-ip", active[0].Key);
+        Assert.False(harness.Health.IsHealthy);
+        Assert.Contains("read unavailable", harness.Health.LastFailure);
+        Assert.True(harness.Login.GetRemainingIpBlockTime("203.0.113.7") >= TimeSpan.Zero);
     }
 
-    [Fact]
-    public async Task BelowThresholdFailures_AreNotPersisted()
-    {
-        var login = new InMemoryInteractiveLoginRateLimiter(maxFailures: 5, failureWindowSeconds: 300, blockDurationSeconds: 900);
-        for (var i = 0; i < 4; i++)
-        {
-            login.IncrementIpFailure("192.0.2.44");
-        }
+    // ── Finding 3: failed write rejects and keeps the block enforced ─
 
-        await CreateService(login, new InMemoryPasswordResetRateLimiter()).SynchronizeOnceAsync(CancellationToken.None);
+    [Fact]
+    public async Task NewBlockWriteFailure_PropagatesKeepsTheBlockAndRetries()
+    {
+        var store = new FlakyWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementIpFailure("203.0.113.7");
+
+        store.FailWrites = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Service.PersistNewBlocksAsync());
+
+        // The request is rejected, the block still applies, and nothing was stored.
+        Assert.True(harness.Login.GetRemainingIpBlockTime("203.0.113.7") > TimeSpan.Zero);
+        Assert.False(harness.Health.IsHealthy);
+        Assert.Empty(await CreateStore().GetActiveAsync());
+
+        // The transition was requeued, so a later attempt persists it.
+        store.FailWrites = false;
+        await harness.Service.PersistNewBlocksAsync();
+
+        var active = await CreateStore().GetActiveAsync();
+        Assert.Contains(active, row => row.Kind == RateLimitKind.LoginIp && row.Key == "203.0.113.7");
+    }
+
+    // ── Finding 4: stale local snapshot cannot recreate an unlocked row ─
+
+    [Fact]
+    public async Task ExternalUnlock_ThenStaleMaintenanceCycle_DoesNotRecreateTheRow()
+    {
+        var harness = CreateHarness();
+        for (var attempt = 0; attempt < 5; attempt++)
+            harness.Login.IncrementIpFailure("203.0.113.7");
+        await harness.Service.PersistNewBlocksAsync();
+
+        // Another instance (or the admin endpoint) unlocks and deletes the row.
+        await CreateStore().UnlockAtomicAsync(
+            RateLimitKind.LoginIp, "203.0.113.7", UnlockRecord(RateLimitKind.LoginIp, "203.0.113.7"));
+        Assert.Empty(await CreateStore().GetActiveAsync());
+
+        // This instance still has the block in memory and syncs. It must not
+        // re-upsert it: only transitions are written.
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
 
         Assert.Empty(await CreateStore().GetActiveAsync());
+
+        // Documented bounded stale-deny: the local copy remains until its expiry.
+        Assert.True(harness.Login.GetRemainingIpBlockTime("203.0.113.7") > TimeSpan.Zero);
     }
 
-    [Fact]
-    public async Task ActiveBlocks_ForAllFourKinds_SurviveAFreshLimiterInstance()
-    {
-        var login = new InMemoryInteractiveLoginRateLimiter(maxFailures: 5, failureWindowSeconds: 300, blockDurationSeconds: 900);
-        for (var i = 0; i < 5; i++)
-        {
-            login.IncrementIpFailure("203.0.113.7");
-            login.IncrementUsernameFailure("alice");
-        }
-
-        var passwordReset = new InMemoryPasswordResetRateLimiter(
-            consumeMaxFailures: 10, generateMaxRequests: 20, windowSeconds: 900, blockDurationSeconds: 900);
-        for (var i = 0; i < 10; i++)
-        {
-            passwordReset.RecordFailedConsume("198.51.100.9");
-        }
-        for (var i = 0; i < 20; i++)
-        {
-            passwordReset.RecordCodeGeneration("198.51.100.10");
-        }
-
-        await CreateService(login, passwordReset).SynchronizeOnceAsync(CancellationToken.None);
-
-        // Simulate a Web restart: fresh in-memory limiters, same database.
-        var restartedLogin = new InMemoryInteractiveLoginRateLimiter(maxFailures: 5, failureWindowSeconds: 300, blockDurationSeconds: 900);
-        var restartedPasswordReset = new InMemoryPasswordResetRateLimiter(
-            consumeMaxFailures: 10, generateMaxRequests: 20, windowSeconds: 900, blockDurationSeconds: 900);
-
-        await CreateService(restartedLogin, restartedPasswordReset).SynchronizeOnceAsync(CancellationToken.None);
-
-        Assert.True(restartedLogin.GetRemainingIpBlockTime("203.0.113.7") > TimeSpan.Zero);
-        Assert.True(restartedLogin.GetRemainingUsernameBlockTime("alice") > TimeSpan.Zero);
-        Assert.False(restartedPasswordReset.IsConsumeAllowed("198.51.100.9"));
-        Assert.False(restartedPasswordReset.IsGenerateAllowed("198.51.100.10"));
-
-        // Unrelated principals stay allowed.
-        Assert.Equal(TimeSpan.Zero, restartedLogin.GetRemainingIpBlockTime("203.0.113.8"));
-        Assert.True(restartedPasswordReset.IsConsumeAllowed("198.51.100.11"));
-    }
+    // ── Finding 5: timeout deletion and audit are atomic ─────────
 
     [Fact]
     public async Task ExpiredBlock_RemovesTheRowAndWritesOneAuditEvent()
     {
         var store = CreateStore();
-        var now = DateTimeOffset.UtcNow;
-        await store.SaveActiveAsync(RateLimitKind.PasswordResetConsume, "198.51.100.9", now.AddSeconds(-1), 10);
+        await store.SaveActiveAsync(
+            RateLimitKind.PasswordResetConsume, "198.51.100.9", DateTimeOffset.UtcNow.AddSeconds(-1), 10);
 
-        await CreateService(
-            new InMemoryInteractiveLoginRateLimiter(),
-            new InMemoryPasswordResetRateLimiter()).SynchronizeOnceAsync(CancellationToken.None);
+        var harness = CreateHarness(store: store);
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
 
-        Assert.Empty(await CreateStore().GetActiveAsync());
+        Assert.Equal(0, await CountRowsAsync("198.51.100.9"));
+        Assert.Equal(1, await CountAuditAsync(AuditEventTypes.RateLimitBlockExpired));
+        Assert.True(harness.Health.IsHealthy);
+    }
 
-        var expired = Assert.Single(_audit.Records, r => r.EventType == AuditEventTypes.RateLimitBlockExpired);
-        Assert.Equal(AuditOutcomes.Success, expired.Outcome);
-        Assert.Equal(AuditActorTypes.System, expired.ActorType);
-        Assert.NotNull(expired.Metadata);
-        Assert.Equal("198.51.100.9", expired.Metadata!["Key"]);
-        Assert.Equal(nameof(RateLimitKind.PasswordResetConsume), expired.Metadata!["Kind"]);
+    [Fact]
+    public async Task ExpiredBlock_AuditFailure_RollsBackTheDeletion()
+    {
+        var store = CreateThrowingAuditStore();
+        await store.SaveActiveAsync(
+            RateLimitKind.PasswordResetGenerate, "198.51.100.10", DateTimeOffset.UtcNow.AddSeconds(-1), 20);
+
+        var harness = CreateHarness(store: store);
+        await harness.Service.RunMaintenanceAsync(CancellationToken.None);
+
+        // No audit row means no deletion: the row survives the failed cycle.
+        Assert.Equal(1, await CountRowsAsync("198.51.100.10"));
+        Assert.Equal(0, await CountAuditAsync(AuditEventTypes.RateLimitBlockExpired));
+        Assert.False(harness.Health.IsHealthy);
+    }
+
+    // ── Finding 6: unlock deletion and audit are atomic ──────────
+
+    [Fact]
+    public async Task Unlock_AuditFailure_RollsBackTheDeletion()
+    {
+        var store = CreateThrowingAuditStore();
+        await store.SaveActiveAsync(
+            RateLimitKind.LoginIp, "203.0.113.7", DateTimeOffset.UtcNow.AddMinutes(10), 5);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.UnlockAtomicAsync(
+            RateLimitKind.LoginIp, "203.0.113.7", UnlockRecord(RateLimitKind.LoginIp, "203.0.113.7")));
+
+        Assert.Equal(1, await CountRowsAsync("203.0.113.7"));
+        Assert.Equal(0, await CountAuditAsync(AuditEventTypes.LoginRateLimitUnlocked));
+    }
+
+    [Fact]
+    public async Task Unlock_Success_DeletesTheRowAndWritesOneAuditEvent()
+    {
+        var store = CreateStore();
+        await store.SaveActiveAsync(
+            RateLimitKind.LoginIp, "203.0.113.8", DateTimeOffset.UtcNow.AddMinutes(10), 5);
+
+        await store.UnlockAtomicAsync(
+            RateLimitKind.LoginIp, "203.0.113.8", UnlockRecord(RateLimitKind.LoginIp, "203.0.113.8"));
+
+        Assert.Equal(0, await CountRowsAsync("203.0.113.8"));
+        Assert.Equal(1, await CountAuditAsync(AuditEventTypes.LoginRateLimitUnlocked));
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────
+
+    private Harness CreateHarness(IActiveRateLimitBlockStore? store = null)
+    {
+        var login = new InMemoryInteractiveLoginRateLimiter(
+            maxFailures: 5, failureWindowSeconds: 300, blockDurationSeconds: 900);
+        var passwordReset = new InMemoryPasswordResetRateLimiter(
+            consumeMaxFailures: 10, generateMaxRequests: 20, windowSeconds: 900, blockDurationSeconds: 900);
+        var health = new RateLimitPersistenceHealthState();
+
+        var service = new RateLimitBlockPersistenceService(
+            login,
+            passwordReset,
+            store ?? CreateStore(),
+            health,
+            NullLogger<RateLimitBlockPersistenceService>.Instance);
+
+        return new Harness(service, login, passwordReset, health);
     }
 
     private EfActiveRateLimitBlockStore CreateStore() =>
         new(_provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
 
-    private RateLimitBlockPersistenceService CreateService(
-        InMemoryInteractiveLoginRateLimiter login,
-        InMemoryPasswordResetRateLimiter passwordReset) =>
-        new(login, passwordReset, CreateStore(), _provider, NullLogger<RateLimitBlockPersistenceService>.Instance);
+    private ThrowingAuditStore CreateThrowingAuditStore() =>
+        new(_provider.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
 
-    private sealed class RecordingAuditService : IAuditService
+    private SealForgeDbContext CreateInMemoryDb() =>
+        new(new DbContextOptionsBuilder<SealForgeDbContext>()
+            .UseInMemoryDatabase($"rate-limit-persistence-{Guid.NewGuid():N}")
+            .Options);
+
+    private async Task<int> CountRowsAsync(string key)
     {
-        private readonly List<AuditRecord> _records = new();
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var normalized = RateLimitKeys.Normalize(key);
+        return await db.ActiveRateLimitBlocks.CountAsync(row => row.KeyNormalized == normalized);
+    }
 
-        public IReadOnlyList<AuditRecord> Records
+    private async Task<int> CountAuditAsync(string eventType)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        return await db.AuditEvents.CountAsync(row => row.EventType == eventType);
+    }
+
+    private static AuditRecord UnlockRecord(RateLimitKind kind, string key) => new(
+        "InteractiveLogin",
+        AuditEventTypes.LoginRateLimitUnlocked,
+        AuditOutcomes.Success,
+        AuditActorTypes.AdminUser,
+        Metadata: new Dictionary<string, object?>
         {
-            get
-            {
-                lock (_records)
-                {
-                    return _records.ToList();
-                }
-            }
-        }
+            ["UnlockedKey"] = key,
+            ["EntryType"] = kind.ToString()
+        });
 
-        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
-        {
-            lock (_records)
-            {
-                _records.Add(record);
-            }
+    private sealed record Harness(
+        RateLimitBlockPersistenceService Service,
+        InMemoryInteractiveLoginRateLimiter Login,
+        InMemoryPasswordResetRateLimiter PasswordReset,
+        RateLimitPersistenceHealthState Health);
 
-            return Task.CompletedTask;
-        }
+    private sealed class ThrowingAuditStore(
+        IServiceScopeFactory scopeFactory,
+        TimeProvider timeProvider)
+        : EfActiveRateLimitBlockStore(scopeFactory, timeProvider)
+    {
+        protected override void AddAuditEvent(SealForgeDbContext db, AuditRecord record)
+            => throw new InvalidOperationException("audit unavailable");
+    }
+
+    private sealed class ThrowingPersistence : IRateLimitBlockPersistence
+    {
+        public Task HydrateAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("read unavailable");
+
+        public Task PersistNewBlocksAsync(CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class ThrowingReadStore : IActiveRateLimitBlockStore
+    {
+        public Task SaveActiveAsync(
+            RateLimitKind kind, string key, DateTimeOffset blockedUntil, int failureCount,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("read unavailable");
+
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind, string key, AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(
+                Array.Empty<ActiveRateLimitBlockInfo>());
+    }
+
+    private sealed class FlakyWriteStore(IActiveRateLimitBlockStore inner) : IActiveRateLimitBlockStore
+    {
+        public bool FailWrites { get; set; }
+
+        public Task SaveActiveAsync(
+            RateLimitKind kind, string key, DateTimeOffset blockedUntil, int failureCount,
+            CancellationToken cancellationToken = default) =>
+            FailWrites
+                ? throw new InvalidOperationException("write unavailable")
+                : inner.SaveActiveAsync(kind, key, blockedUntil, failureCount, cancellationToken);
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default) => inner.GetActiveAsync(cancellationToken);
+
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind, string key, AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) =>
+            FailWrites
+                ? throw new InvalidOperationException("write unavailable")
+                : inner.UnlockAtomicAsync(kind, key, auditRecord, cancellationToken);
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+            CancellationToken cancellationToken = default) =>
+            FailWrites
+                ? throw new InvalidOperationException("write unavailable")
+                : inner.RemoveExpiredAtomicAsync(auditRecordFactory, cancellationToken);
+    }
+
+    private sealed class NoopAuditService : IAuditService
+    {
+        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;

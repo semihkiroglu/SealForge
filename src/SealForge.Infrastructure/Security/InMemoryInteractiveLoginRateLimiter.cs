@@ -17,6 +17,10 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
     private readonly Queue<(string Key, DateTimeOffset Expires)> _ipExpiryQueue = new();
     private readonly Queue<(string Key, DateTimeOffset Expires)> _usernameExpiryQueue = new();
 
+    // New block transitions awaiting a durable write. Only transitions are
+    // queued: below-threshold counters and each restore stay local.
+    private readonly List<NewRateLimitBlock> _pendingNewBlocks = new();
+
     private readonly int _maxFailures;
     private readonly TimeSpan _failureWindow;
     private readonly TimeSpan _blockDuration;
@@ -38,14 +42,14 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
     public int IncrementIpFailure(string ip)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ip);
-        return IncrementFailure(_ipFailures, _ipExpiryQueue, ip);
+        return IncrementFailure(_ipFailures, _ipExpiryQueue, ip, BlockedEntryType.Ip);
     }
 
     /// <inheritdoc />
     public int IncrementUsernameFailure(string username)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(username);
-        return IncrementFailure(_usernameFailures, _usernameExpiryQueue, username);
+        return IncrementFailure(_usernameFailures, _usernameExpiryQueue, username, BlockedEntryType.Username);
     }
 
     /// <inheritdoc />
@@ -69,6 +73,9 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
         {
             _ipFailures.Remove(ip);
             _usernameFailures.Remove(username);
+            _pendingNewBlocks.RemoveAll(block =>
+                (block.Kind == RateLimitKind.LoginIp && block.Key == ip) ||
+                (block.Kind == RateLimitKind.LoginUsername && block.Key == username));
         }
     }
 
@@ -82,6 +89,9 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
         lock (_sync)
         {
             failures.Remove(key);
+            _pendingNewBlocks.RemoveAll(block =>
+                block.Key == key &&
+                block.Kind == (type == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername));
         }
     }
 
@@ -148,7 +158,8 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
     private int IncrementFailure(
         Dictionary<string, FailureState> failures,
         Queue<(string Key, DateTimeOffset Expires)> expiryQueue,
-        string key)
+        string key,
+        BlockedEntryType type)
     {
         var now = DateTimeOffset.UtcNow;
 
@@ -184,9 +195,41 @@ public class InMemoryInteractiveLoginRateLimiter : IInteractiveLoginRateLimiter
             {
                 state = state with { BlockedUntil = now + _blockDuration };
                 failures[key] = state;
+
+                // Only the transition is durable-write work; the periodic loop
+                // never re-upserts an existing blocked row.
+                _pendingNewBlocks.Add(new NewRateLimitBlock(
+                    type == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername,
+                    key,
+                    state.BlockedUntil.Value,
+                    state.Count));
             }
 
             return state.Count;
+        }
+    }
+
+    /// <summary>
+    /// Removes and returns every block transition that still needs a durable write.
+    /// </summary>
+    public IReadOnlyList<NewRateLimitBlock> TakePendingNewBlocks()
+    {
+        lock (_sync)
+        {
+            var pending = _pendingNewBlocks.ToList();
+            _pendingNewBlocks.Clear();
+            return pending;
+        }
+    }
+
+    /// <summary>
+    /// Puts transitions back after a failed durable write so the next attempt retries them.
+    /// </summary>
+    public void RequeuePendingNewBlocks(IEnumerable<NewRateLimitBlock> blocks)
+    {
+        lock (_sync)
+        {
+            _pendingNewBlocks.AddRange(blocks);
         }
     }
 

@@ -158,6 +158,64 @@ public sealed class InMemoryPasswordResetRateLimiter : IPasswordResetRateLimiter
         }
     }
 
+    /// <summary>
+    /// Removes and returns every password-reset block transition that still needs a durable write.
+    /// </summary>
+    public IReadOnlyList<NewRateLimitBlock> TakePendingNewBlocks()
+    {
+        var pending = new List<NewRateLimitBlock>();
+
+        foreach (var block in _consumeLimiter.TakePendingNewBlocks())
+        {
+            if (block.Key.StartsWith(ConsumeKeyPrefix, StringComparison.Ordinal))
+            {
+                pending.Add(new NewRateLimitBlock(
+                    RateLimitKind.PasswordResetConsume,
+                    block.Key[ConsumeKeyPrefix.Length..],
+                    block.BlockedUntil,
+                    block.FailureCount));
+            }
+        }
+
+        foreach (var block in _generateLimiter.TakePendingNewBlocks())
+        {
+            if (block.Key.StartsWith(GenerateKeyPrefix, StringComparison.Ordinal))
+            {
+                pending.Add(new NewRateLimitBlock(
+                    RateLimitKind.PasswordResetGenerate,
+                    block.Key[GenerateKeyPrefix.Length..],
+                    block.BlockedUntil,
+                    block.FailureCount));
+            }
+        }
+
+        return pending;
+    }
+
+    /// <summary>
+    /// Puts transitions back after a failed durable write so the next attempt retries them.
+    /// </summary>
+    public void RequeuePendingNewBlocks(IEnumerable<NewRateLimitBlock> blocks)
+    {
+        var consume = new List<NewRateLimitBlock>();
+        var generate = new List<NewRateLimitBlock>();
+
+        foreach (var block in blocks)
+        {
+            if (block.Kind == RateLimitKind.PasswordResetConsume)
+            {
+                consume.Add(block with { Kind = RateLimitKind.LoginIp, Key = ConsumeKey(block.Key) });
+            }
+            else if (block.Kind == RateLimitKind.PasswordResetGenerate)
+            {
+                generate.Add(block with { Kind = RateLimitKind.LoginIp, Key = GenerateKey(block.Key) });
+            }
+        }
+
+        _consumeLimiter.RequeuePendingNewBlocks(consume);
+        _generateLimiter.RequeuePendingNewBlocks(generate);
+    }
+
     private static string ConsumeKey(string ip) => $"{ConsumeKeyPrefix}{ip}";
     private static string GenerateKey(string ip) => $"{GenerateKeyPrefix}{ip}";
 }

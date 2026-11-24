@@ -125,7 +125,8 @@ builder.Services.AddHealthChecks()
     .AddCheck<DiskSpaceHealthCheck>("disk-space", failureStatus: HealthStatus.Degraded)
     .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded)
     .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded)
-    .AddCheck<TrustBundleHealthCheck>("trust-bundle", failureStatus: HealthStatus.Degraded);
+    .AddCheck<TrustBundleHealthCheck>("trust-bundle", failureStatus: HealthStatus.Degraded)
+    .AddCheck<RateLimitPersistenceHealthCheck>("rate-limit-persistence", failureStatus: HealthStatus.Unhealthy);
 
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 // Audit rows inherit the request's client IP when a writer omits SourceIp.
@@ -189,7 +190,10 @@ builder.Services.AddSingleton<InMemoryPasswordResetRateLimiter>(_ =>
         blockDurationSeconds: 900));
 builder.Services.AddSingleton<IPasswordResetRateLimiter>(sp =>
     sp.GetRequiredService<InMemoryPasswordResetRateLimiter>());
+builder.Services.AddSingleton<RateLimitPersistenceHealthState>();
 builder.Services.AddSingleton<RateLimitBlockPersistenceService>();
+builder.Services.AddSingleton<IRateLimitBlockPersistence>(sp =>
+    sp.GetRequiredService<RateLimitBlockPersistenceService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RateLimitBlockPersistenceService>());
 builder.Services.AddScoped<IInteractiveMfaPolicy, InteractiveMfaPolicy>();
 builder.Services.AddScoped<ILdapLoginPolicy, LdapLoginPolicy>();
@@ -523,6 +527,15 @@ if (!app.Environment.IsEnvironment("IntegrationTest"))
         {
             app.Logger.LogWarning(ex, "Database migration failed — app may start with incomplete schema");
         }
+    }
+
+    // ── Initial rate-limit block hydration ───────────────────────────
+    // Must finish before the host serves requests: a principal that was
+    // blocked before the restart must not get a clean limiter. A failed
+    // read aborts startup instead of continuing with empty limiters.
+    {
+        var persistence = app.Services.GetRequiredService<IRateLimitBlockPersistence>();
+        await RateLimitStartupHydration.RunAsync(persistence, app.Logger, CancellationToken.None);
     }
 
     // ── Initial Setup Check ───────────────────────────────────────────
@@ -1335,8 +1348,7 @@ app.MapPost("/admin/rate-limits/unlock", async (
     HttpContext httpContext,
     IInteractiveLoginRateLimiter rateLimiter,
     IPasswordResetRateLimiter passwordResetRateLimiter,
-    IActiveRateLimitBlockStore blockStore,
-    ILoginRateLimitAuditPublisher auditPublisher) =>
+    IActiveRateLimitBlockStore blockStore) =>
 {
     UnlockRequest? body;
     try
@@ -1357,33 +1369,40 @@ app.MapPost("/admin/rate-limits/unlock", async (
     if (!parsedAsLogin && !parsedAsReset)
         return Results.BadRequest(new { error = "Type must be 'ip', 'username', 'consume', or 'generate'." });
 
+    var kind = parsedAsLogin
+        ? entryType == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername
+        : resetType == PasswordResetLimitType.Consume
+            ? RateLimitKind.PasswordResetConsume
+            : RateLimitKind.PasswordResetGenerate;
+
     var adminUserId = GetInteractiveAdminUserId(httpContext.User)?.ToString();
     var sourceIp = ResolveSourceIp(httpContext);
 
-    if (parsedAsLogin)
-    {
-        rateLimiter.Unlock(body.Value, entryType);
-        await blockStore.RemoveAsync(
-            entryType == BlockedEntryType.Ip ? RateLimitKind.LoginIp : RateLimitKind.LoginUsername,
-            body.Value);
-    }
-    else
-    {
-        passwordResetRateLimiter.Unlock(body.Value, resetType);
-        await blockStore.RemoveAsync(
-            resetType == PasswordResetLimitType.Consume
-                ? RateLimitKind.PasswordResetConsume
-                : RateLimitKind.PasswordResetGenerate,
-            body.Value);
-    }
+    // The persisted-row delete and its audit event commit in one transaction.
+    // Local memory is unlocked only after that commit succeeds, so an audit
+    // failure leaves both the DB row and the local block in place.
+    await blockStore.UnlockAtomicAsync(
+        kind,
+        body.Value,
+        new AuditRecord(
+            "InteractiveLogin",
+            AuditEventTypes.LoginRateLimitUnlocked,
+            AuditOutcomes.Success,
+            AuditActorTypes.AdminUser,
+            ActorUserId: Guid.TryParse(adminUserId, out var actorId) ? actorId : null,
+            SourceIp: sourceIp,
+            Metadata: new Dictionary<string, object?>
+            {
+                ["UnlockedKey"] = body.Value,
+                ["EntryType"] = body.Type.ToLowerInvariant(),
+                ["AdminUserId"] = adminUserId,
+                ["Timestamp"] = DateTimeOffset.UtcNow
+            }));
 
-    // Manual admin unlock is audited for every rate-limit kind.
-    await auditPublisher.PublishAsync(new LoginRateLimitUnlocked(
-        AdminUserId: adminUserId,
-        UnlockedKey: body.Value,
-        EntryType: body.Type.ToLowerInvariant(),
-        SourceIp: sourceIp,
-        Timestamp: DateTimeOffset.UtcNow));
+    if (parsedAsLogin)
+        rateLimiter.Unlock(body.Value, entryType);
+    else
+        passwordResetRateLimiter.Unlock(body.Value, resetType);
 
     return Results.Ok(new { message = $"Unlocked {body.Type}: {body.Value}" });
 })

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SealForge.Application.Interfaces;
+using SealForge.Infrastructure.Services;
 
 namespace SealForge.Infrastructure.Persistence;
 
@@ -11,7 +12,7 @@ namespace SealForge.Infrastructure.Persistence;
 /// Non-relational test providers are a no-op; the in-memory limiters remain
 /// authoritative there.
 /// </summary>
-public sealed class EfActiveRateLimitBlockStore : IActiveRateLimitBlockStore
+public class EfActiveRateLimitBlockStore : IActiveRateLimitBlockStore
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _timeProvider;
@@ -36,39 +37,19 @@ public sealed class EfActiveRateLimitBlockStore : IActiveRateLimitBlockStore
         if (!db.Database.IsRelational())
             return;
 
-        var now = _timeProvider.GetUtcNow();
         var kindName = kind.ToString();
         var normalizedKey = RateLimitKeys.Normalize(key);
 
-        // Single-statement upsert: concurrency-safe across application instances
-        // and idempotent for the periodic reconcile loop.
+        // Single-statement upsert at the threshold transition. Concurrency-safe
+        // across application instances and idempotent if a retry repeats it.
         await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO active_rate_limit_blocks ("Kind", "KeyNormalized", "Key", "FailureCount", "BlockedUntil", "CreatedAt")
-            VALUES ({kindName}, {normalizedKey}, {key}, {failureCount}, {blockedUntil}, {now})
+            INSERT INTO active_rate_limit_blocks ("Kind", "KeyNormalized", "Key", "FailureCount", "BlockedUntil")
+            VALUES ({kindName}, {normalizedKey}, {key}, {failureCount}, {blockedUntil})
             ON CONFLICT ("Kind", "KeyNormalized") DO UPDATE
             SET "Key" = EXCLUDED."Key",
                 "FailureCount" = GREATEST(active_rate_limit_blocks."FailureCount", EXCLUDED."FailureCount"),
                 "BlockedUntil" = GREATEST(active_rate_limit_blocks."BlockedUntil", EXCLUDED."BlockedUntil")
             """, cancellationToken);
-    }
-
-    public async Task RemoveAsync(
-        RateLimitKind kind,
-        string key,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-
-        await using var scope = _scopeFactory.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-        if (!db.Database.IsRelational())
-            return;
-
-        var kindName = kind.ToString();
-        var normalizedKey = RateLimitKeys.Normalize(key);
-        await db.ActiveRateLimitBlocks
-            .Where(row => row.Kind == kindName && row.KeyNormalized == normalizedKey)
-            .ExecuteDeleteAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
@@ -86,19 +67,58 @@ public sealed class EfActiveRateLimitBlockStore : IActiveRateLimitBlockStore
             .Select(row => new { row.Kind, row.Key, row.BlockedUntil, row.FailureCount })
             .ToListAsync(cancellationToken);
 
-        var active = new List<ActiveRateLimitBlockInfo>(rows.Count);
-        foreach (var row in rows)
-        {
-            if (Enum.TryParse<RateLimitKind>(row.Kind, out var kind))
-                active.Add(new ActiveRateLimitBlockInfo(kind, row.Key, row.BlockedUntil, row.FailureCount));
-        }
-
-        return active;
+        return rows
+            .Select(row => Enum.TryParse<RateLimitKind>(row.Kind, out var kind)
+                ? new ActiveRateLimitBlockInfo(kind, row.Key, row.BlockedUntil, row.FailureCount)
+                : null)
+            .Where(info => info is not null)
+            .Cast<ActiveRateLimitBlockInfo>()
+            .ToList();
     }
 
-    public async Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAsync(
+    public async Task UnlockAtomicAsync(
+        RateLimitKind kind,
+        string key,
+        AuditRecord auditRecord,
         CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(auditRecord);
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        if (!db.Database.IsRelational())
+            return;
+
+        var kindName = kind.ToString();
+        var normalizedKey = RateLimitKeys.Normalize(key);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            // Deleting the row and writing its audit event commit together:
+            // an audit failure rolls the delete back, so the block remains.
+            await db.ActiveRateLimitBlocks
+                .Where(row => row.Kind == kindName && row.KeyNormalized == normalizedKey)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            AddAuditEvent(db, auditRecord);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+        Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(auditRecordFactory);
+
         await using var scope = _scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         if (!db.Database.IsRelational())
@@ -111,22 +131,50 @@ public sealed class EfActiveRateLimitBlockStore : IActiveRateLimitBlockStore
             .Select(row => new { row.Kind, row.KeyNormalized, row.Key, row.BlockedUntil, row.FailureCount })
             .ToListAsync(cancellationToken);
 
-        var removed = new List<ActiveRateLimitBlockInfo>(expired.Count);
-        foreach (var row in expired)
-        {
-            // Conditional delete keeps concurrent instances from auditing the
-            // same timeout twice: only the instance that removed the row reports it.
-            var deleted = await db.ActiveRateLimitBlocks
-                .Where(candidate =>
-                    candidate.Kind == row.Kind &&
-                    candidate.KeyNormalized == row.KeyNormalized &&
-                    candidate.BlockedUntil <= now)
-                .ExecuteDeleteAsync(cancellationToken);
+        if (expired.Count == 0)
+            return Array.Empty<ActiveRateLimitBlockInfo>();
 
-            if (deleted > 0 && Enum.TryParse<RateLimitKind>(row.Kind, out var kind))
-                removed.Add(new ActiveRateLimitBlockInfo(kind, row.Key, row.BlockedUntil, row.FailureCount));
+        var removed = new List<ActiveRateLimitBlockInfo>(expired.Count);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            foreach (var row in expired)
+            {
+                // Conditional delete keeps concurrent instances from auditing
+                // the same timeout twice: only the deleting instance reports it.
+                var deleted = await db.ActiveRateLimitBlocks
+                    .Where(candidate =>
+                        candidate.Kind == row.Kind &&
+                        candidate.KeyNormalized == row.KeyNormalized &&
+                        candidate.BlockedUntil <= now)
+                    .ExecuteDeleteAsync(cancellationToken);
+
+                if (deleted == 0 || !Enum.TryParse<RateLimitKind>(row.Kind, out var kind))
+                    continue;
+
+                var info = new ActiveRateLimitBlockInfo(kind, row.Key, row.BlockedUntil, row.FailureCount);
+                AddAuditEvent(db, auditRecordFactory(info));
+                removed.Add(info);
+            }
+
+            // No audit row means no deletion: both are committed together.
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
         }
 
         return removed;
     }
+
+    /// <summary>
+    /// Adds the sanitized audit row to the transaction's context. Overridable
+    /// so tests can inject an audit-write failure and prove the transaction rolls back.
+    /// </summary>
+    protected virtual void AddAuditEvent(SealForgeDbContext db, AuditRecord record)
+        => db.AuditEvents.Add(AuditEventFactory.Create(record));
 }

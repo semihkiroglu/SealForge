@@ -1,7 +1,4 @@
-using System.Text.Json;
 using SealForge.Application.Interfaces;
-using SealForge.Domain.Entities;
-using SealForge.Domain.Security;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Infrastructure.Services;
@@ -21,58 +18,13 @@ public sealed class DefaultAuditService : IAuditService
 
     public async Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
     {
-        var auditEvent = new AuditEvent(
-            record.Category,
-            record.EventType,
-            record.Outcome,
-            record.ActorType,
-            record.ActorUserId,
-            record.ActorApiClientId,
-            record.SourceIp,
-            record.Endpoint,
-            record.HttpMethod,
-            record.HttpStatus,
-            record.JobId,
-            record.ClientCorrelationId,
-            record.RequestId,
-            SerializeMetadata(record.Metadata));
-
-        _db.AuditEvents.Add(auditEvent);
+        _db.AuditEvents.Add(AuditEventFactory.Create(record));
         await _db.SaveChangesAsync(cancellationToken);
     }
 
     public async Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
     {
-        var accessEvent = new AccessEvent(
-            record.EventType,
-            record.Outcome,
-            record.ActorType,
-            record.ActorUserId,
-            record.ActorApiClientId,
-            record.SourceIp,
-            record.Endpoint,
-            record.HttpMethod,
-            record.HttpStatus,
-            record.JobId,
-            record.ClientCorrelationId,
-            record.RequestId,
-            SerializeMetadata(record.Metadata));
-
-        _db.AccessEvents.Add(accessEvent);
+        _db.AccessEvents.Add(AuditEventFactory.Create(record));
         await _db.SaveChangesAsync(cancellationToken);
-    }
-
-    private static string SerializeMetadata(IReadOnlyDictionary<string, object?>? metadata)
-    {
-        if (metadata is null || metadata.Count == 0)
-            return string.Empty;
-
-        var mutable = metadata.ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
-        var sanitizedFields = AuditEvent.SanitizeFields(mutable);
-        var json = JsonSerializer.Serialize(sanitizedFields, new JsonSerializerOptions
-        {
-            WriteIndented = false
-        });
-        return SensitiveDataSanitizer.Sanitize(json);
     }
 }

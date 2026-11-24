@@ -278,7 +278,6 @@ public class ActiveRateLimitBlockConfiguration : IEntityTypeConfiguration<Active
         builder.Property(e => e.Key).HasMaxLength(320).IsRequired();
         builder.Property(e => e.FailureCount).IsRequired();
         builder.Property(e => e.BlockedUntil).IsRequired();
-        builder.Property(e => e.CreatedAt).IsRequired();
         builder.HasIndex(e => e.BlockedUntil);
     }
 }

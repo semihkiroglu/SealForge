@@ -19,8 +19,6 @@ public class ActiveRateLimitBlock
 
     public DateTimeOffset BlockedUntil { get; private set; }
 
-    public DateTimeOffset CreatedAt { get; private set; }
-
     private ActiveRateLimitBlock() { } // EF Core
 
     public ActiveRateLimitBlock(
@@ -28,8 +26,7 @@ public class ActiveRateLimitBlock
         string keyNormalized,
         string key,
         int failureCount,
-        DateTimeOffset blockedUntil,
-        DateTimeOffset createdAt)
+        DateTimeOffset blockedUntil)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyNormalized);
@@ -40,6 +37,5 @@ public class ActiveRateLimitBlock
         Key = key;
         FailureCount = failureCount;
         BlockedUntil = blockedUntil;
-        CreatedAt = createdAt;
     }
 }

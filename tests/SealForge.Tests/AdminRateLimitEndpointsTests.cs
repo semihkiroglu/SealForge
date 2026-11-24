@@ -213,14 +213,17 @@ public sealed class AdminRateLimitEndpointsTests
         var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new { type, value });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains((expectedKind, value), store.Removed);
+        var unlocked = Assert.Single(store.Unlocked);
+        Assert.Equal(expectedKind, unlocked.Kind);
+        Assert.Equal(value, unlocked.Key);
+        Assert.Equal(AuditEventTypes.LoginRateLimitUnlocked, unlocked.Audit.EventType);
     }
 
     [Fact]
     public async Task PostUnlock_PasswordResetEntry_PublishesAuditEvent()
     {
         using var factory = CreateFactory();
-        var spy = (SpyAuditService)factory.Services.GetRequiredService<IAuditService>();
+        var store = GetBlockStore(factory);
         using var client = CreateAuthenticatedClient(factory);
 
         var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
@@ -231,11 +234,32 @@ public sealed class AdminRateLimitEndpointsTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var unlockRecord = spy.Records.Single(r => r.EventType == AuditEventTypes.LoginRateLimitUnlocked);
-        Assert.Equal(AuditActorTypes.AdminUser, unlockRecord.ActorType);
-        Assert.NotNull(unlockRecord.Metadata);
-        Assert.Equal("198.51.100.9", unlockRecord.Metadata!["UnlockedKey"]);
-        Assert.Equal("consume", unlockRecord.Metadata["EntryType"]);
+        var unlocked = Assert.Single(store.Unlocked);
+        Assert.Equal(RateLimitKind.PasswordResetConsume, unlocked.Kind);
+        Assert.Equal(AuditActorTypes.AdminUser, unlocked.Audit.ActorType);
+        Assert.NotNull(unlocked.Audit.Metadata);
+        Assert.Equal("198.51.100.9", unlocked.Audit.Metadata!["UnlockedKey"]);
+        Assert.Equal("consume", unlocked.Audit.Metadata["EntryType"]);
+    }
+
+    [Fact]
+    public async Task PostUnlock_AuditFailure_ReturnsServerErrorAndKeepsTheLocalBlock()
+    {
+        using var factory = CreateFactory(blockStoreOverride: new ThrowingUnlockStore());
+        PrePopulateBlock(factory);
+        using var client = CreateAuthenticatedClient(factory);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip",
+            value = IpUnderBlock
+        });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+
+        // The commit failed, so local memory must not be unlocked.
+        var rateLimiter = factory.Services.GetRequiredService<IInteractiveLoginRateLimiter>();
+        Assert.True(rateLimiter.GetRemainingIpBlockTime(IpUnderBlock) > TimeSpan.Zero);
     }
 
     private static RecordingActiveRateLimitBlockStore GetBlockStore(WebApplicationFactory<Program> factory) =>
@@ -253,7 +277,9 @@ public sealed class AdminRateLimitEndpointsTests
             rateLimiter.IncrementUsernameFailure(UsernameUnderBlock);
     }
 
-    private static WebApplicationFactory<Program> CreateFactory(bool nonAdmin = false)
+    private static WebApplicationFactory<Program> CreateFactory(
+        bool nonAdmin = false,
+        IActiveRateLimitBlockStore? blockStoreOverride = null)
     {
         var factory = new WebApplicationFactory<Program>()
             .WithWebHostBuilder(builder =>
@@ -297,7 +323,7 @@ public sealed class AdminRateLimitEndpointsTests
                     // Track persisted active-block removals instead of touching a database.
                     services.RemoveAll<IActiveRateLimitBlockStore>();
                     var blockStore = new RecordingActiveRateLimitBlockStore();
-                    services.AddSingleton<IActiveRateLimitBlockStore>(blockStore);
+                    services.AddSingleton<IActiveRateLimitBlockStore>(blockStoreOverride ?? blockStore);
                     services.AddSingleton(blockStore);
 
                     var scheme = nonAdmin ? NonAdminTestAuthHandler.SchemeName : AdminTestAuthHandler.SchemeName;
@@ -446,16 +472,16 @@ public sealed class AdminRateLimitEndpointsTests
 
     private sealed class RecordingActiveRateLimitBlockStore : IActiveRateLimitBlockStore
     {
-        private readonly List<(RateLimitKind Kind, string Key)> _removed = new();
+        private readonly List<(RateLimitKind Kind, string Key, AuditRecord Audit)> _unlocked = new();
         private readonly object _sync = new();
 
-        public IReadOnlyList<(RateLimitKind Kind, string Key)> Removed
+        public IReadOnlyList<(RateLimitKind Kind, string Key, AuditRecord Audit)> Unlocked
         {
             get
             {
                 lock (_sync)
                 {
-                    return _removed.ToList();
+                    return _unlocked.ToList();
                 }
             }
         }
@@ -467,11 +493,15 @@ public sealed class AdminRateLimitEndpointsTests
             int failureCount,
             CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task RemoveAsync(RateLimitKind kind, string key, CancellationToken cancellationToken = default)
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind,
+            string key,
+            AuditRecord auditRecord,
+            CancellationToken cancellationToken = default)
         {
             lock (_sync)
             {
-                _removed.Add((kind, key));
+                _unlocked.Add((kind, key, auditRecord));
             }
 
             return Task.CompletedTask;
@@ -481,7 +511,34 @@ public sealed class AdminRateLimitEndpointsTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
 
-        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAsync(
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
+    }
+
+    private sealed class ThrowingUnlockStore : IActiveRateLimitBlockStore
+    {
+        public Task SaveActiveAsync(
+            RateLimitKind kind,
+            string key,
+            DateTimeOffset blockedUntil,
+            int failureCount,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind,
+            string key,
+            AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("audit unavailable");
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
     }
@@ -508,7 +565,7 @@ public sealed class AdminRateLimitEndpointsTests
     {
         using var factory = CreateFactory();
         PrePopulateBlock(factory);
-        var spy = (SpyAuditService)factory.Services.GetRequiredService<IAuditService>();
+        var store = GetBlockStore(factory);
         using var client = CreateAuthenticatedClient(factory);
 
         var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
@@ -519,9 +576,8 @@ public sealed class AdminRateLimitEndpointsTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var unlockRecord = spy.Records.FirstOrDefault(r =>
-            r.EventType == AuditEventTypes.LoginRateLimitUnlocked);
-        Assert.NotNull(unlockRecord);
+        var unlocked = Assert.Single(store.Unlocked);
+        var unlockRecord = unlocked.Audit;
         Assert.Equal(AuditActorTypes.AdminUser, unlockRecord.ActorType);
         Assert.Equal(AuditOutcomes.Success, unlockRecord.Outcome);
         Assert.NotNull(unlockRecord.Metadata);
@@ -533,7 +589,7 @@ public sealed class AdminRateLimitEndpointsTests
     public async Task PostUnlock_NoAuditEventForInvalidRequest()
     {
         using var factory = CreateFactory();
-        var spy = (SpyAuditService)factory.Services.GetRequiredService<IAuditService>();
+        var store = GetBlockStore(factory);
         using var client = CreateAuthenticatedClient(factory);
 
         var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
@@ -543,8 +599,6 @@ public sealed class AdminRateLimitEndpointsTests
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-
-        // No audit events should have been published for an invalid request.
-        Assert.DoesNotContain(spy.Records, r => r.EventType == AuditEventTypes.LoginRateLimitUnlocked);
+        Assert.Empty(store.Unlocked);
     }
 }

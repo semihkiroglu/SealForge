@@ -66,6 +66,7 @@ public class InteractiveLoginService
     private readonly ILdapAuthenticator _ldapAuthenticator;
     private readonly IInteractiveLoginRateLimiter _rateLimiter;
     private readonly ILoginRateLimitAuditPublisher _rateLimitAuditPublisher;
+    private readonly IRateLimitBlockPersistence? _blockPersistence;
     private readonly ITotpVerificationService _totpVerificationService;
 
     /// <summary>
@@ -114,7 +115,8 @@ public class InteractiveLoginService
         IInteractiveLoginRateLimiter? rateLimiter = null,
         ILoginRateLimitAuditPublisher? rateLimitAuditPublisher = null,
         ITotpVerificationService? totpVerificationService = null,
-        ISessionActivityStore? sessionActivityStore = null)
+        ISessionActivityStore? sessionActivityStore = null,
+        IRateLimitBlockPersistence? blockPersistence = null)
     {
         _db = db;
         _passwordHasher = new PasswordHasher<User>();
@@ -131,6 +133,7 @@ public class InteractiveLoginService
             _secretProtector,
             TimeProvider.System);
         _sessionActivityStore = sessionActivityStore;
+        _blockPersistence = blockPersistence;
     }
 
     /// <summary>
@@ -1017,6 +1020,13 @@ public class InteractiveLoginService
         if (normalizedUsername != null)
         {
             _rateLimiter.IncrementUsernameFailure(normalizedUsername);
+        }
+
+        // A block that just became active must be durable before this request
+        // is answered; a failed write propagates and rejects the request.
+        if (_blockPersistence != null)
+        {
+            await _blockPersistence.PersistNewBlocksAsync(cancellationToken);
         }
 
         return await GetRateLimitFailureAsync(normalizedClientIp, normalizedUsername, cancellationToken);

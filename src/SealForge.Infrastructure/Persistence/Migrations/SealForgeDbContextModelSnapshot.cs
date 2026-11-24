@@ -110,9 +110,6 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("BlockedUntil")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<int>("FailureCount")
                         .HasColumnType("integer");
 
