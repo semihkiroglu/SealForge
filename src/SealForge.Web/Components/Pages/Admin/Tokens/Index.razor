@@ -197,17 +197,23 @@
                                     @_wizardMessage
                                 </MudAlert>
                             }
-                            else if (_response is null)
+                            @if (_response is null)
                             {
-                                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                                    Waiting for the first token scan.
-                                </MudAlert>
+                                @if (_wizardMessage is null)
+                                {
+                                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+                                        Waiting for the first token scan.
+                                    </MudAlert>
+                                }
                             }
                             else if (_response.Tokens.Count == 0)
                             {
-                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4" data-testid="tokens-wizard-no-token">
-                                    @GetNoTokenGuidance()
-                                </MudAlert>
+                                @if (_wizardMessage is null)
+                                {
+                                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4" data-testid="tokens-wizard-no-token">
+                                        @GetNoTokenGuidance()
+                                    </MudAlert>
+                                }
                             }
                             else
                             {
