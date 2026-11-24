@@ -45,29 +45,40 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
 
     public async Task HydrateAsync(CancellationToken cancellationToken = default)
     {
-        var active = await _store.GetActiveAsync(cancellationToken);
-
-        foreach (var block in active)
+        // Shares the persist lock so an admin unlock or a successful login
+        // clear cannot commit between this read and the local restore. Without
+        // it, hydration can re-add a block that was just removed.
+        await _persistLock.WaitAsync(cancellationToken);
+        try
         {
-            switch (block.Kind)
+            var active = await _store.GetActiveAsync(cancellationToken);
+
+            foreach (var block in active)
             {
-                case RateLimitKind.LoginIp:
-                    _loginLimiter.RestoreActiveBlock(
-                        block.Key, BlockedEntryType.Ip, block.BlockedUntil, block.FailureCount);
-                    break;
-                case RateLimitKind.LoginUsername:
-                    _loginLimiter.RestoreActiveBlock(
-                        block.Key, BlockedEntryType.Username, block.BlockedUntil, block.FailureCount);
-                    break;
-                case RateLimitKind.PasswordResetConsume:
-                    _passwordResetLimiter.RestoreActiveBlock(
-                        block.Key, PasswordResetLimitType.Consume, block.BlockedUntil, block.FailureCount);
-                    break;
-                case RateLimitKind.PasswordResetGenerate:
-                    _passwordResetLimiter.RestoreActiveBlock(
-                        block.Key, PasswordResetLimitType.Generate, block.BlockedUntil, block.FailureCount);
-                    break;
+                switch (block.Kind)
+                {
+                    case RateLimitKind.LoginIp:
+                        _loginLimiter.RestoreActiveBlock(
+                            block.Key, BlockedEntryType.Ip, block.BlockedUntil, block.FailureCount);
+                        break;
+                    case RateLimitKind.LoginUsername:
+                        _loginLimiter.RestoreActiveBlock(
+                            block.Key, BlockedEntryType.Username, block.BlockedUntil, block.FailureCount);
+                        break;
+                    case RateLimitKind.PasswordResetConsume:
+                        _passwordResetLimiter.RestoreActiveBlock(
+                            block.Key, PasswordResetLimitType.Consume, block.BlockedUntil, block.FailureCount);
+                        break;
+                    case RateLimitKind.PasswordResetGenerate:
+                        _passwordResetLimiter.RestoreActiveBlock(
+                            block.Key, PasswordResetLimitType.Generate, block.BlockedUntil, block.FailureCount);
+                        break;
+                }
             }
+        }
+        finally
+        {
+            _persistLock.Release();
         }
     }
 

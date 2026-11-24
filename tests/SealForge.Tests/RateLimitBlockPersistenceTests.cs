@@ -292,6 +292,32 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
     // ── P2: unlock vs in-flight/queued write ────────────────────
 
     [Fact]
+    public async Task Hydration_InFlightDuringUnlock_DoesNotRestoreTheUnlockedBlock()
+    {
+        const string ip = "203.0.113.30";
+        await CreateStore().SaveActiveAsync(
+            RateLimitKind.LoginIp, ip, DateTimeOffset.UtcNow.AddMinutes(10), 5);
+
+        var store = new GatedReadStore(CreateStore());
+        var harness = CreateHarness(store: store);
+
+        // Hydration reads the row, then waits. Give the unlock a chance to
+        // finish while the read gate still holds: with no shared lock it
+        // deletes the row and clears local state, then hydration restores it.
+        var hydrate = harness.Service.HydrateAsync();
+        await store.ReadCompleted;
+        var unlock = harness.Service.UnlockAsync(
+            RateLimitKind.LoginIp, ip, UnlockRecord(RateLimitKind.LoginIp, ip));
+        await Task.WhenAny(unlock, Task.Delay(TimeSpan.FromSeconds(2)));
+
+        store.ReleaseRead();
+        await Task.WhenAll(hydrate, unlock);
+
+        Assert.Empty(await CreateStore().GetActiveAsync());
+        Assert.Equal(TimeSpan.Zero, harness.Login.GetRemainingIpBlockTime(ip));
+    }
+
+    [Fact]
     public async Task Unlock_DuringInFlightWrite_LeavesNoRowAndClearsLocalBlock()
     {
         var store = new GatedWriteStore(CreateStore());
@@ -603,6 +629,47 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(
                 Array.Empty<ActiveRateLimitBlockInfo>());
+    }
+
+    private sealed class GatedReadStore(IActiveRateLimitBlockStore inner) : IActiveRateLimitBlockStore
+    {
+        private readonly TaskCompletionSource _readCompleted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseRead =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task ReadCompleted => _readCompleted.Task;
+
+        public void ReleaseRead() => _releaseRead.TrySetResult();
+
+        public async Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default)
+        {
+            var active = await inner.GetActiveAsync(cancellationToken);
+            _readCompleted.TrySetResult();
+            await _releaseRead.Task.WaitAsync(cancellationToken);
+            return active;
+        }
+
+        public Task SaveActiveAsync(
+            RateLimitKind kind, string key, DateTimeOffset blockedUntil, int failureCount,
+            CancellationToken cancellationToken = default) =>
+            inner.SaveActiveAsync(kind, key, blockedUntil, failureCount, cancellationToken);
+
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            inner.ClearAfterSuccessAsync(blocks, cancellationToken);
+
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind, string key, AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) =>
+            inner.UnlockAtomicAsync(kind, key, auditRecord, cancellationToken);
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+            CancellationToken cancellationToken = default) =>
+            inner.RemoveExpiredAtomicAsync(auditRecordFactory, cancellationToken);
     }
 
     private sealed class GatedWriteStore(IActiveRateLimitBlockStore inner) : IActiveRateLimitBlockStore
