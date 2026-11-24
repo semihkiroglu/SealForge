@@ -88,7 +88,7 @@
                         </MudSelect>
                     </MudItem>
                     <MudItem xs="12">
-                        <div class="d-flex align-start">
+                        <div class="d-flex align-center">
                             <MudTextField @bind-Value="_createUsername" @bind-Value:after="OnCreateUsernameChanged"
                                           Label="Username"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
@@ -100,8 +100,7 @@
                             @if (IsCreateLdapRealm)
                             {
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                           Class="ml-2 flex-shrink-0"
-                                           Style="height:56px;width:56px;min-width:56px;padding:0;display:inline-flex;align-items:center;justify-content:center;position:relative;top:2px"
+                                           Class="ml-2 flex-shrink-0 sf-field-icon-button"
                                            Disabled="@(_createUserBusy || _createLdapLookupBusy)"
                                            OnClick="@LookUpDistinguishedNameAsync"
                                            aria-label="Look up directory account"

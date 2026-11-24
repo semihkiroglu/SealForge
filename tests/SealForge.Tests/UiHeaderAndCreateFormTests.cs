@@ -27,15 +27,17 @@ public sealed class UiHeaderAndCreateFormTests
         cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
 
         await cut.Find("[data-testid='users-create-open']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Created in the Local realm", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("MFA enrollment is required on first login.", cut.Markup));
 
         var realmSelect = cut.FindComponents<MudSelect<string>>()
             .Single(select => select.Instance.Label == "Authentication Realm");
         await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync("corp"));
 
         cut.WaitForAssertion(() => Assert.Contains("Look up", cut.Markup));
-        Assert.Single(cut.FindAll("[data-testid='users-create-ldap-lookup']"));
-        Assert.Contains("never stored by SealForge", cut.Markup);
+        Assert.Contains("MFA enrollment is required on first login.", cut.Markup);
+        var lookupButton = cut.Find("[data-testid='users-create-ldap-lookup']");
+        Assert.Contains("sf-field-icon-button", lookupButton.ClassList);
+        Assert.Contains("align-center", lookupButton.ParentElement!.ClassList);
         Assert.DoesNotContain("Initial Password", cut.Markup);
         Assert.DoesNotContain("Created in the Local realm", cut.Markup);
 

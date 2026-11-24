@@ -58,7 +58,7 @@ public sealed class AdminManagementUiContractTests
         var createButton = cut.Find("[data-testid='users-create-open']");
         Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("Created in the Local realm", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("MFA enrollment is required on first login.", cut.Markup));
 
         Assert.Contains("mud-overlay", cut.Markup);
         Assert.Contains("Initial Password", cut.Markup);
