@@ -177,7 +177,7 @@
                             }
                             else
                             {
-                                <MudIcon Icon="@Icons.Material.Filled.FiberManualRecord" Size="Size.Small" Color="Color.Success" />
+                                <span class="sf-wizard-live-dot" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Live · every 3s</MudText>
                             }
                             @if (_lastWizardScanAt is not null)
@@ -419,6 +419,19 @@
                 </div>
             </div>
             </MudPaper>
+            <style>
+                .sf-wizard-live-dot {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 50%;
+                    background-color: var(--mud-palette-success);
+                    animation: sf-wizard-pulse 1.5s ease-in-out infinite;
+                }
+                @@keyframes sf-wizard-pulse {
+                    0%, 100% { opacity: 1; transform: scale(1); }
+                    50% { opacity: 0.4; transform: scale(0.8); }
+                }
+            </style>
         </MudOverlay>
     }
 
@@ -1163,8 +1176,11 @@
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
                 var changed = await ScanWizardAsync(cancellationToken);
-                if (changed && !_disposed)
+                if (changed || !_disposed)
+                {
+                    Console.WriteLine($"[WizardPolling] tick at {DateTimeOffset.UtcNow:HH:mm:ss.fff}Z changed={changed}");
                     await InvokeAsync(StateHasChanged);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
