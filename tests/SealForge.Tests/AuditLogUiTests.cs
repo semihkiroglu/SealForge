@@ -182,11 +182,21 @@ public sealed class AuditLogUiTests
         var tabbedBody = modal.QuerySelector(".sf-modal__body--tabs");
         Assert.NotNull(tabbedBody);
         Assert.NotNull(tabbedBody!.QuerySelector(".mud-tabs .mud-tabs-tabbar"));
-        Assert.Contains("audit-payload-sentinel", modal.TextContent);
-        Assert.Single(modal.QuerySelectorAll("pre code"));
+
+        // Info tab is active first and carries the event fields.
         Assert.Contains("Event ID", modal.TextContent);
         Assert.Contains("Actor type", modal.TextContent);
         Assert.Contains("LoginSucceeded", modal.TextContent);
+
+        // The payload lives in the Data tab, which MudTabs renders only once activated.
+        var dataTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Trim() == "Data");
+        await dataTab.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains(
+            "audit-payload-sentinel",
+            cut.Find("[data-testid='audit-details-modal']").TextContent));
+
+        modal = cut.Find("[data-testid='audit-details-modal']");
+        Assert.Single(modal.QuerySelectorAll("pre code"));
         Assert.DoesNotContain("audit-payload-sentinel", cut.Find("tbody").TextContent);
 
         await cut.Find("[data-testid='audit-details-close']").ClickAsync(new MouseEventArgs());
