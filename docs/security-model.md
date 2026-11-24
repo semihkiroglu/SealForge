@@ -59,15 +59,16 @@ exists.
   are therefore security administrators.
 - V1 is a single-host, single-worker deployment. Active interactive-login and
   password-reset rate-limit blocks are persisted in PostgreSQL and restored
-  after a Web restart; below-threshold failure counters and the API client and
-  MFA step-up limiters are in-memory and reset when the Web process restarts.
-  In a multi-instance deployment, same-process admin unlock and block writes
-  are serialized, but cross-process fencing is not implemented: an unlock
-  instance deletes the persisted row immediately while another instance keeps
-  its in-memory copy until expiry, and an in-flight write on another process
-  can still land after the delete. This is a bounded stale-deny, at most the
-  configured block duration; immediate cross-instance unlock requires durable
-  cross-process fencing.
+  after a Web restart; successful login or reset-code consumption clears its
+  matching durable block. Below-threshold failure counters and the API client
+  and MFA step-up limiters are in-memory and reset when the Web process restarts.
+  In a multi-instance deployment, same-process unlocks, successful clears, and
+  block writes are serialized, but cross-process fencing is not implemented:
+  one instance can delete a persisted row while another keeps its in-memory
+  copy until expiry, and an in-flight write on another process can still land
+  after deletion. This is a bounded stale-deny, at most the configured block
+  duration; immediate cross-instance clearing requires durable cross-process
+  fencing.
 - Disk encryption for the artifact volume and PostgreSQL is a deployment
   responsibility; SealForge does not provide transparent volume/database
   encryption.

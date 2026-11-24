@@ -255,6 +255,19 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public void MaintenanceRecovery_DoesNotClearAConcurrentWriteFailure()
+    {
+        var health = new RateLimitPersistenceHealthState();
+        var maintenanceVersion = health.FailureVersion;
+
+        health.MarkFailed(new InvalidOperationException("write unavailable"));
+        health.MarkHealthyIfUnchanged(maintenanceVersion);
+
+        Assert.False(health.IsHealthy);
+        Assert.Contains("write unavailable", health.LastFailure);
+    }
+
+    [Fact]
     public async Task Maintenance_FailedRetryLeavesTheBlockUnsavedAndHealthUnhealthy()
     {
         var store = new FlakyWriteStore(CreateStore());
@@ -327,6 +340,62 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
 
         Assert.Empty(await CreateStore().GetActiveAsync());
         Assert.Equal(TimeSpan.Zero, harness.Login.GetRemainingUsernameBlockTime("alice"));
+    }
+
+    [Fact]
+    public async Task SuccessfulLoginClear_DuringInFlightWrites_RemovesDurableAndLocalBlocks()
+    {
+        var store = new GatedWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+        const string ip = "203.0.113.21";
+        const string username = "alice";
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            harness.Login.IncrementIpFailure(ip);
+            harness.Login.IncrementUsernameFailure(username);
+        }
+
+        var persist = harness.Service.PersistNewBlocksAsync();
+        await store.WriteStarted;
+        var clear = harness.Service.ClearAfterSuccessAsync(
+        [
+            new RateLimitBlockKey(RateLimitKind.LoginIp, ip),
+            new RateLimitBlockKey(RateLimitKind.LoginUsername, username)
+        ]);
+
+        store.ReleaseWrite();
+        await Task.WhenAll(persist, clear);
+
+        Assert.DoesNotContain(
+            await CreateStore().GetActiveAsync(),
+            row => row.Key == ip || row.Key == username);
+        Assert.Equal(TimeSpan.Zero, harness.Login.GetRemainingIpBlockTime(ip));
+        Assert.Equal(TimeSpan.Zero, harness.Login.GetRemainingUsernameBlockTime(username));
+    }
+
+    [Fact]
+    public async Task SuccessfulPasswordResetClear_DuringInFlightWrite_RemovesDurableAndLocalBlock()
+    {
+        var store = new GatedWriteStore(CreateStore());
+        var harness = CreateHarness(store: store);
+        const string ip = "198.51.100.21";
+
+        for (var attempt = 0; attempt < 10; attempt++)
+            harness.PasswordReset.RecordFailedConsume(ip);
+
+        var persist = harness.Service.PersistNewBlocksAsync();
+        await store.WriteStarted;
+        var clear = harness.Service.ClearAfterSuccessAsync(
+            [new RateLimitBlockKey(RateLimitKind.PasswordResetConsume, ip)]);
+
+        store.ReleaseWrite();
+        await Task.WhenAll(persist, clear);
+
+        Assert.DoesNotContain(
+            await CreateStore().GetActiveAsync(),
+            row => row.Kind == RateLimitKind.PasswordResetConsume && row.Key == ip);
+        Assert.True(harness.PasswordReset.IsConsumeAllowed(ip));
     }
 
     // ── Finding 4: stale local snapshot cannot recreate an unlocked row ─
@@ -497,6 +566,11 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         public Task PersistNewBlocksAsync(CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
         public Task UnlockAsync(
             RateLimitKind kind,
             string key,
@@ -514,6 +588,11 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
             CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("read unavailable");
+
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task UnlockAtomicAsync(
             RateLimitKind kind, string key, AuditRecord auditRecord,
@@ -552,6 +631,11 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
         public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
             CancellationToken cancellationToken = default) => inner.GetActiveAsync(cancellationToken);
 
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            inner.ClearAfterSuccessAsync(blocks, cancellationToken);
+
         public Task UnlockAtomicAsync(
             RateLimitKind kind,
             string key,
@@ -578,6 +662,13 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
 
         public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
             CancellationToken cancellationToken = default) => inner.GetActiveAsync(cancellationToken);
+
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            FailWrites
+                ? throw new InvalidOperationException("write unavailable")
+                : inner.ClearAfterSuccessAsync(blocks, cancellationToken);
 
         public Task UnlockAtomicAsync(
             RateLimitKind kind, string key, AuditRecord auditRecord,

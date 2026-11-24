@@ -582,7 +582,7 @@ public class InteractiveLoginService
             "Interactive login success for user {UserId} in realm {Realm} (Admin: {IsAdmin}, MFA: {MfaEnrolled})",
             user.Id, realm.Name, user.IsAdmin, isMfaEnrolledAndValid);
 
-        ResetRateLimit(clientIp, username);
+        await ResetRateLimitAsync(clientIp, username, cancellationToken);
 
         return new InteractiveLoginResult(true, null, principal);
     }
@@ -639,7 +639,7 @@ public class InteractiveLoginService
             }),
             cancellationToken);
 
-        ResetRateLimit(clientIp, username);
+        await ResetRateLimitAsync(clientIp, username, cancellationToken);
         return new InteractiveLoginResult(
             true,
             "MFA enrollment is required",
@@ -784,7 +784,7 @@ public class InteractiveLoginService
         var identity_ = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         var principal = new ClaimsPrincipal(identity_);
 
-        ResetRateLimit(clientIp, username);
+        await ResetRateLimitAsync(clientIp, username, cancellationToken);
 
         _logger.LogWarning("Recovery code used for user {UserId} in realm {Realm} — MFA re-enrollment required", user.Id, realm.Name);
 
@@ -1074,13 +1074,28 @@ public class InteractiveLoginService
         return Failure(RateLimitedMessage(blockDuration));
     }
 
-    private void ResetRateLimit(string? clientIp, string? username)
+    private async Task ResetRateLimitAsync(
+        string? clientIp,
+        string? username,
+        CancellationToken cancellationToken)
     {
         var normalizedUsername = NormalizeUsername(username);
-        if (normalizedUsername != null)
+        if (normalizedUsername == null)
+            return;
+
+        var normalizedClientIp = NormalizeClientIp(clientIp);
+        if (_blockPersistence == null)
         {
-            _rateLimiter.Reset(NormalizeClientIp(clientIp), normalizedUsername);
+            _rateLimiter.Reset(normalizedClientIp, normalizedUsername);
+            return;
         }
+
+        await _blockPersistence.ClearAfterSuccessAsync(
+        [
+            new RateLimitBlockKey(RateLimitKind.LoginIp, normalizedClientIp),
+            new RateLimitBlockKey(RateLimitKind.LoginUsername, normalizedUsername)
+        ],
+        cancellationToken);
     }
 
     private static string NormalizeClientIp(string? clientIp)

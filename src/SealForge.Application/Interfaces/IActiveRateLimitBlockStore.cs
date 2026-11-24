@@ -22,6 +22,14 @@ public interface IActiveRateLimitBlockStore
     Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Removes blocks cleared by a successful login or password reset in one
+    /// transaction. These clears are not administrative unlocks and are not audited.
+    /// </summary>
+    Task ClearAfterSuccessAsync(
+        IReadOnlyCollection<RateLimitBlockKey> blocks,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deletes the given active block and writes its audit event in a single
     /// database transaction. If either step fails nothing is changed.
     /// </summary>
@@ -47,6 +55,9 @@ public sealed record ActiveRateLimitBlockInfo(
     string Key,
     DateTimeOffset BlockedUntil,
     int FailureCount);
+
+/// <summary>A persisted block identity to clear after successful authentication.</summary>
+public sealed record RateLimitBlockKey(RateLimitKind Kind, string Key);
 
 /// <summary>
 /// A rate-limit block transition that has not been durably stored yet.
@@ -76,6 +87,15 @@ public interface IRateLimitBlockPersistence
     /// request is rejected instead of being treated as protected.
     /// </summary>
     Task PersistNewBlocksAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes matching durable blocks and then clears their local limiter state.
+    /// Serialized with writes so a concurrent threshold transition cannot restore
+    /// a block after a successful login or password reset.
+    /// </summary>
+    Task ClearAfterSuccessAsync(
+        IReadOnlyCollection<RateLimitBlockKey> blocks,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the persisted block and writes its audit event atomically, then

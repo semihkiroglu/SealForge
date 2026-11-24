@@ -9,6 +9,7 @@ public sealed class RateLimitPersistenceHealthState
 {
     private readonly object _sync = new();
     private string? _lastFailure;
+    private long _failureVersion;
 
     public bool IsHealthy
     {
@@ -32,11 +33,23 @@ public sealed class RateLimitPersistenceHealthState
         }
     }
 
-    public void MarkHealthy()
+    public long FailureVersion
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _failureVersion;
+            }
+        }
+    }
+
+    public void MarkHealthyIfUnchanged(long failureVersion)
     {
         lock (_sync)
         {
-            _lastFailure = null;
+            if (_failureVersion == failureVersion)
+                _lastFailure = null;
         }
     }
 
@@ -50,6 +63,7 @@ public sealed class RateLimitPersistenceHealthState
 
         lock (_sync)
         {
+            _failureVersion++;
             _lastFailure = $"{exception.GetType().Name}: {message}";
         }
     }

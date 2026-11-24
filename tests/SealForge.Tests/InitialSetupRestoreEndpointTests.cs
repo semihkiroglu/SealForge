@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
 
@@ -314,6 +315,12 @@ public sealed class InitialSetupRestoreEndpointTests
 
                     services.RemoveAll<IPostgresRestoreCommandRunner>();
                     services.AddSingleton<IPostgresRestoreCommandRunner>(runner);
+
+                    if (!databaseAvailable)
+                    {
+                        services.RemoveAll<IActiveRateLimitBlockStore>();
+                        services.AddSingleton<IActiveRateLimitBlockStore, EmptyActiveRateLimitBlockStore>();
+                    }
                 });
             });
 
@@ -369,5 +376,36 @@ public sealed class InitialSetupRestoreEndpointTests
 
             return Calls.Count == 1 ? ValidationResult : RestoreResult;
         }
+    }
+
+    private sealed class EmptyActiveRateLimitBlockStore : IActiveRateLimitBlockStore
+    {
+        public Task SaveActiveAsync(
+            RateLimitKind kind,
+            string key,
+            DateTimeOffset blockedUntil,
+            int failureCount,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(
+                Array.Empty<ActiveRateLimitBlockInfo>());
+
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task UnlockAtomicAsync(
+            RateLimitKind kind,
+            string key,
+            AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
+            Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(
+                Array.Empty<ActiveRateLimitBlockInfo>());
     }
 }

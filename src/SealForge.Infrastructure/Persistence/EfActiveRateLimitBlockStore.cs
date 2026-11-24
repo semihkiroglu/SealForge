@@ -76,6 +76,44 @@ public class EfActiveRateLimitBlockStore : IActiveRateLimitBlockStore
             .ToList();
     }
 
+    public async Task ClearAfterSuccessAsync(
+        IReadOnlyCollection<RateLimitBlockKey> blocks,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+
+        var normalizedBlocks = blocks.Select(block =>
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(block.Key);
+            return (Kind: block.Kind.ToString(), Key: RateLimitKeys.Normalize(block.Key));
+        }).Distinct().ToList();
+        if (normalizedBlocks.Count == 0)
+            return;
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        if (!db.Database.IsRelational())
+            return;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            foreach (var (kind, key) in normalizedBlocks)
+            {
+                await db.ActiveRateLimitBlocks
+                    .Where(row => row.Kind == kind && row.KeyNormalized == key)
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
     public async Task UnlockAtomicAsync(
         RateLimitKind kind,
         string key,

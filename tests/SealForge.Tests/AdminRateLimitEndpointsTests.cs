@@ -511,6 +511,11 @@ public sealed class AdminRateLimitEndpointsTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
 
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
         public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
             Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,
             CancellationToken cancellationToken = default) =>
@@ -536,6 +541,11 @@ public sealed class AdminRateLimitEndpointsTests
         public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> GetActiveAsync(
             CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ActiveRateLimitBlockInfo>>(Array.Empty<ActiveRateLimitBlockInfo>());
+
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task<IReadOnlyList<ActiveRateLimitBlockInfo>> RemoveExpiredAtomicAsync(
             Func<ActiveRateLimitBlockInfo, AuditRecord> auditRecordFactory,

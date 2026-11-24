@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
 
 namespace SealForge.Tests;
@@ -99,6 +100,39 @@ public sealed class InteractiveLoginTwoStepTests
     }
 
     [Fact]
+    public async Task SuccessfulLogin_ClearsDurableIpAndUsernameBlocks()
+    {
+        await using var db = CreateSeededDbContext();
+        var user = db.Users.Single();
+        db.MfaStates.Add(new MfaState(user.Id));
+        await db.SaveChangesAsync();
+
+        var persistence = new RecordingRateLimitBlockPersistence();
+        var service = new InteractiveLoginService(
+            db,
+            new TestInteractiveMfaPolicy(),
+            new TestSecretProtector(),
+            NullLogger<InteractiveLoginService>.Instance,
+            new RecordingAuditService(),
+            rateLimiter: new InMemoryInteractiveLoginRateLimiter(),
+            blockPersistence: persistence);
+
+        var result = await service.LoginWithPasswordAsync(
+            db.AuthRealms.Single().Id,
+            "admin",
+            "admin-password",
+            clientIp: "192.0.2.20");
+
+        Assert.True(result.Success);
+        Assert.Equal(
+        [
+            new RateLimitBlockKey(RateLimitKind.LoginIp, "192.0.2.20"),
+            new RateLimitBlockKey(RateLimitKind.LoginUsername, "admin")
+        ],
+        persistence.ClearedBlocks);
+    }
+
+    [Fact]
     public async Task ValidateCredentialsAsync_WrongPassword_FailsAndAuditsFailure()
     {
         await using var db = CreateSeededDbContext();
@@ -188,5 +222,28 @@ public sealed class InteractiveLoginTwoStepTests
         var secretBytes = OtpNet.Base32Encoding.ToBytes("JBSWY3DPEHPK3PXP");
         var totp = new OtpNet.Totp(secretBytes, step: 30, mode: OtpNet.OtpHashMode.Sha1, totpSize: 6);
         return totp.ComputeTotp();
+    }
+
+    private sealed class RecordingRateLimitBlockPersistence : IRateLimitBlockPersistence
+    {
+        public IReadOnlyList<RateLimitBlockKey> ClearedBlocks { get; private set; } = [];
+
+        public Task HydrateAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task PersistNewBlocksAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ClearAfterSuccessAsync(
+            IReadOnlyCollection<RateLimitBlockKey> blocks,
+            CancellationToken cancellationToken = default)
+        {
+            ClearedBlocks = blocks.ToList();
+            return Task.CompletedTask;
+        }
+
+        public Task UnlockAsync(
+            RateLimitKind kind,
+            string key,
+            AuditRecord auditRecord,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

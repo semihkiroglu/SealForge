@@ -87,6 +87,54 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
         }
     }
 
+    public async Task ClearAfterSuccessAsync(
+        IReadOnlyCollection<RateLimitBlockKey> blocks,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        if (blocks.Count == 0)
+            return;
+
+        foreach (var block in blocks)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(block.Key);
+            if (block.Kind is not (
+                RateLimitKind.LoginIp or
+                RateLimitKind.LoginUsername or
+                RateLimitKind.PasswordResetConsume))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(blocks), block.Kind, "This rate-limit kind cannot be cleared by a successful action.");
+            }
+        }
+
+        await _persistLock.WaitAsync(cancellationToken);
+        try
+        {
+            await _store.ClearAfterSuccessAsync(blocks, cancellationToken);
+
+            foreach (var block in blocks)
+            {
+                switch (block.Kind)
+                {
+                    case RateLimitKind.LoginIp:
+                        _loginLimiter.Unlock(block.Key, BlockedEntryType.Ip);
+                        break;
+                    case RateLimitKind.LoginUsername:
+                        _loginLimiter.Unlock(block.Key, BlockedEntryType.Username);
+                        break;
+                    case RateLimitKind.PasswordResetConsume:
+                        _passwordResetLimiter.Unlock(block.Key, PasswordResetLimitType.Consume);
+                        break;
+                }
+            }
+        }
+        finally
+        {
+            _persistLock.Release();
+        }
+    }
+
     public async Task UnlockAsync(
         RateLimitKind kind,
         string key,
@@ -235,7 +283,10 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
             await _persistLock.WaitAsync(cancellationToken);
             try
             {
+                var failureVersion = _healthState.FailureVersion;
                 await PersistNewBlocksCoreAsync(cancellationToken);
+                if (healthy)
+                    _healthState.MarkHealthyIfUnchanged(failureVersion);
             }
             finally
             {
@@ -253,7 +304,5 @@ public sealed class RateLimitBlockPersistenceService : BackgroundService, IRateL
             _logger.LogError(ex, "Failed to retry pending rate-limit block persistence.");
         }
 
-        if (healthy)
-            _healthState.MarkHealthy();
     }
 }
