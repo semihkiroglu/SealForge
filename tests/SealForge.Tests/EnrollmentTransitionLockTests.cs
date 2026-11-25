@@ -161,10 +161,17 @@ public sealed class EnrollmentTransitionLockTests
         var context = UiRenderTestHelpers.CreateContext();
         var options = UiRenderTestHelpers.AddDatabase(context);
         var user = new User("Enrollment Test");
+        Guid realmId = Guid.Empty;
         if (!setup)
         {
             using var db = new SealForgeDbContext(options);
+            var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true);
+            db.AuthRealms.Add(realm);
             db.Users.Add(user);
+            var identity = new UserIdentity("etest", realm, "hashed");
+            user.AddIdentity(identity);
+            db.SaveChanges();
+            realmId = realm.Id;
             var mfa = new MfaState(user.Id);
             if (enrolled)
                 mfa.MarkEnrolled(new TestSecretProtector().Protect("JBSWY3DPEHPK3PXP"));
@@ -172,7 +179,10 @@ public sealed class EnrollmentTransitionLockTests
             db.SaveChanges();
         }
         var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim(AuthConstants.AdminUserIdClaim, user.Id.ToString())], "SyntheticTest"));
+            [
+                new Claim(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
+                new Claim(AuthConstants.RealmIdClaim, realmId.ToString())
+            ], "SyntheticTest"));
         UiRenderTestHelpers.AddHttpContext(context, principal);
         context.Services.AddSingleton<NavigationManager>(new PendingNavigation());
         context.Services.AddSingleton<ISecretProtector>(new TestSecretProtector());

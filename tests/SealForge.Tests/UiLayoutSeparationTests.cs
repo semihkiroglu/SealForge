@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -593,6 +594,39 @@ public class UiLayoutSeparationTests
         Assert.Equal("button", cut.Find("#components-reconnect-button").GetAttribute("type"));
     }
 
+    [Fact]
+    public async Task Setup_ProceedToTotpGeneratesCorrectQrCode()
+    {
+        await using var context = CreateSetupRenderContext(seedLocalRealm: true);
+
+        var cut = context.Render<Setup>();
+
+        await cut.InvokeAsync(() =>
+        {
+            typeof(Setup).GetProperty("DisplayName", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "Admin User");
+            typeof(Setup).GetProperty("AdminUsername", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "admin");
+            typeof(Setup).GetProperty("Password", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
+            typeof(Setup).GetProperty("ConfirmPassword", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
+            typeof(Setup).GetField("_activeIndex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, 1);
+        });
+
+        await cut.InvokeAsync(async () =>
+        {
+            var method = typeof(Setup).GetMethod("ProceedToTotpAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)method.Invoke(cut.Instance, null)!;
+        });
+
+        var secret = (string?)cut.Instance.GetType().GetProperty("TotpSecret", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        var qrBase64 = (string?)cut.Instance.GetType().GetProperty("TotpQrCodeBase64", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        Assert.NotNull(secret);
+        Assert.NotEmpty(secret);
+        Assert.NotNull(qrBase64);
+        Assert.StartsWith("iVBORw0KGgo", qrBase64, StringComparison.Ordinal);
+
+        var expected = TotpQrGenerator.GenerateQrCodeBase64("admin", AuthRealm.LocalRealmName, secret!);
+        Assert.Equal(expected, qrBase64);
+    }
+
     private static BunitContext CreateSignRenderContext(bool isAdmin)
     {
         var context = UiRenderTestHelpers.CreateContext();
@@ -610,10 +644,16 @@ public class UiLayoutSeparationTests
         return context;
     }
 
-    private static BunitContext CreateSetupRenderContext()
+    private static BunitContext CreateSetupRenderContext(bool seedLocalRealm = false)
     {
         var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        if (seedLocalRealm)
+        {
+            using var db = new SealForgeDbContext(options);
+            db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
+            db.SaveChanges();
+        }
         UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity()));
         var secretProtector = new TestSecretProtector();
