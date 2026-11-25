@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
+using Npgsql;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
@@ -1163,6 +1164,55 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
             WHERE "Id" = {methodOnlyId}
               AND "HttpMethod" = 'PATCH'
               AND "Outcome" = 'Unknown'
+            """));
+
+        // The rollback re-enabled the append-only trigger. The transaction keeps
+        // an unexpected success from changing test data.
+        await using (var db = CreateDbContext())
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var rejection = await Assert.ThrowsAsync<PostgresException>(() =>
+                db.Database.ExecuteSqlAsync($"""
+                    UPDATE audit_events
+                    SET "Outcome" = 'Tampered'
+                    WHERE "Id" = {endpointOnlyId}
+                    """));
+            Assert.Equal("P0001", rejection.SqlState);
+            Assert.Contains("audit_events is append-only: UPDATE is not permitted", rejection.MessageText);
+            await transaction.RollbackAsync();
+        }
+
+        // Down -> Up must reuse the existing copied rows instead of failing on
+        // PK_access_events or duplicating telemetry.
+        await MigrateToAsync(null);
+
+        Assert.Equal(3, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" IN ({endpointOnlyId}, {methodOnlyId}, {statusOnlyId}, {noHttpMetadataId})
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {endpointOnlyId}
+              AND "Endpoint" = '/api/legacy-endpoint'
+              AND "SourceIp" = '10.0.0.1'
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {methodOnlyId}
+              AND "HttpMethod" = 'PATCH'
+              AND "Outcome" = 'Unknown'
+              AND "ActorType" = 'Unknown'
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {statusOnlyId}
+              AND "HttpStatus" = 503
+            """));
+        Assert.Equal(4, await ScalarAsync($"""SELECT COUNT(*)::int AS "Value" FROM audit_events"""));
+        Assert.Equal(0, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_name = 'audit_events'
+              AND column_name IN ('Endpoint', 'HttpMethod', 'HttpStatus')
             """));
     }
 

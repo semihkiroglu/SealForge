@@ -44,4 +44,23 @@ A pre-merge run of the same command also passed 7/7, but was discarded as orderi
 
 The regression seeds one row per HTTP field plus one row with no HTTP metadata, asserts copy and fallback behavior, asserts audit rows remain and audit columns disappear, then rolls back and asserts audit values return while access rows remain.
 
+## Review follow-up
+
+Independent review found two gaps on the committed Task 3 code.
+
+1. `Down` intentionally keeps copied `access_events` rows, so a later `Up` re-inserted the same original IDs and failed on `PK_access_events`. The copy now ends with `ON CONFLICT ("Id") DO NOTHING`, which keeps existing append-only access rows untouched and lets `Down` → `Up` repeat safely.
+2. The rollback test did not prove the audit append-only trigger was active again. It now starts a transaction, issues a real `UPDATE` against `audit_events`, expects `PostgresException` with SQLSTATE `P0001` and `audit_events is append-only: UPDATE is not permitted`, then rolls back. An unexpected success also rolls back on transaction disposal.
+
+The same regression now migrates down, then up again, and asserts the three copied access rows and their transport values remain intact with no duplicate rows.
+
+Focused verification of these follow-up edits passed before commit.
+
+```text
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~AuditHttpMetadataMigration" --logger "console;verbosity=minimal"
+```
+
+```text
+Passed!  - Failed:     0, Passed:     7, Skipped:     0, Total:     7, Duration: 25 s - SealForge.Tests.dll (net10.0)
+```
+
 No project database was queried or modified. Only disposable Testcontainers databases were used.

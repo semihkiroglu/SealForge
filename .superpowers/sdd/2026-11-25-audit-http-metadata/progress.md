@@ -90,3 +90,12 @@ Spec: `docs/superpowers/specs/2026-11-25-audit-http-metadata-design.md`
 - Task 4 full project: 1787 passed, 34 skipped, 0 failed, 1821 total, 14 m 4 s, exit 0.
 - `git diff --check origin/main...HEAD` clean; no conflict markers; no project database access; no push.
 - Reports: `task-3-report.md`, `task-4-report.md`.
+
+## Task 3 review follow-up (pending verification)
+
+- Finding: `Down` keeps copied `access_events` rows, so a later `Up` failed on `PK_access_events` when re-inserting the same IDs.
+- Fix: append `ON CONFLICT ("Id") DO NOTHING` to the copy insert; existing append-only access rows stay untouched.
+- Finding: rollback test did not prove the audit append-only trigger was re-enabled.
+- Fix: transaction-wrapped `UPDATE audit_events` must raise `PostgresException` with SQLSTATE `P0001`; rollback prevents test-data change on unexpected success.
+- Regression now migrates down then up and asserts copied rows remain intact.
+- Follow-up focused test: 7/7 passed, 25 s; fixes committed after controller confirmation.

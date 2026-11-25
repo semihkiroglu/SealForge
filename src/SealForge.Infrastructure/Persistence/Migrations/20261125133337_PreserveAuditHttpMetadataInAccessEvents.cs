@@ -13,7 +13,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
             // Historical audit rows may still carry transport fields. Copy each
             // such row into access_events with its original Id before the audit
             // columns disappear. Required access fields fall back so the copy
-            // cannot violate the access_events schema.
+            // cannot violate the access_events schema. A rollback keeps the
+            // copied access rows, so re-applying Up must not insert duplicates.
             migrationBuilder.Sql(
                 """
                 INSERT INTO access_events (
@@ -32,7 +33,8 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                 FROM audit_events
                 WHERE "Endpoint" IS NOT NULL
                    OR "HttpMethod" IS NOT NULL
-                   OR "HttpStatus" IS NOT NULL;
+                   OR "HttpStatus" IS NOT NULL
+                ON CONFLICT ("Id") DO NOTHING;
                 """);
 
             migrationBuilder.DropColumn(
