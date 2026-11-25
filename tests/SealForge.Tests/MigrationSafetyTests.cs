@@ -486,6 +486,7 @@ public sealed class MigrationSafetyTests
 public sealed class AuditHttpMetadataMigrationTests
 {
     private const string MigrationDirectory = "src/SealForge.Infrastructure/Persistence/Migrations";
+    private const string InsertAccessEventsPattern = @"INSERT\s+INTO\s+access_events\b";
     private static readonly string[] DroppedAuditColumns = ["Endpoint", "HttpMethod", "HttpStatus"];
 
     [Fact]
@@ -499,7 +500,7 @@ public sealed class AuditHttpMetadataMigrationTests
             .FirstOrDefault(file =>
             {
                 var text = File.ReadAllText(file);
-                return text.Contains("INSERT INTO access_events", StringComparison.OrdinalIgnoreCase)
+                return Regex.IsMatch(text, InsertAccessEventsPattern, RegexOptions.IgnoreCase)
                     && DroppedAuditColumns.All(column =>
                         Regex.IsMatch(text, DropColumnPattern(column)));
             });
@@ -509,8 +510,22 @@ public sealed class AuditHttpMetadataMigrationTests
             + "audit_events Endpoint, HttpMethod and HttpStatus.");
 
         var migrationText = File.ReadAllText(migrationFile!);
-        var copyIndex = migrationText.IndexOf(
-            "INSERT INTO access_events", StringComparison.OrdinalIgnoreCase);
+        var copy = FindAccessEventsCopy(migrationText);
+        Assert.True(copy is not null,
+            "Migration must INSERT INTO access_events with an explicit column list "
+            + "selecting from audit_events.");
+
+        var (targetColumns, sourceFields) = copy!.Value;
+        foreach (var column in DroppedAuditColumns)
+        {
+            Assert.True(Regex.IsMatch(targetColumns, FieldPattern(column), RegexOptions.IgnoreCase),
+                $"access_events insert column list does not copy {column}.");
+            Assert.True(Regex.IsMatch(sourceFields, FieldPattern(column), RegexOptions.IgnoreCase),
+                $"access_events copy does not select audit_events.{column}.");
+        }
+
+        var copyIndex = Regex.Match(
+            migrationText, InsertAccessEventsPattern, RegexOptions.IgnoreCase).Index;
 
         foreach (var column in DroppedAuditColumns)
         {
@@ -520,6 +535,41 @@ public sealed class AuditHttpMetadataMigrationTests
                 $"audit_events.{column} is dropped before the access_events copy.");
         }
     }
+
+    /// <summary>
+    /// Extracts the INSERT INTO access_events statement and splits it into the
+    /// target column list and the SELECT expression list, requiring the source
+    /// table to be audit_events. Whitespace and casing are ignored.
+    /// </summary>
+    private static (string TargetColumns, string SourceFields)? FindAccessEventsCopy(string migrationText)
+    {
+        var insert = Regex.Match(
+            migrationText, InsertAccessEventsPattern, RegexOptions.IgnoreCase);
+        if (!insert.Success)
+            return null;
+
+        var statementEnd = migrationText.IndexOf(';', insert.Index);
+        if (statementEnd < 0)
+            return null;
+
+        var statement = migrationText[insert.Index..statementEnd];
+        var select = Regex.Match(statement, @"\bSELECT\b", RegexOptions.IgnoreCase);
+        if (!select.Success)
+            return null;
+
+        var from = Regex.Match(statement,
+            @"\bFROM\s+(?:(?:\w+|""[^""]+"")\s*\.\s*)?""?audit_events""?",
+            RegexOptions.IgnoreCase);
+        if (!from.Success || from.Index < select.Index)
+            return null;
+
+        var columnsStart = insert.Length;
+        return (
+            statement[columnsStart..select.Index],
+            statement[(select.Index + select.Length)..from.Index]);
+    }
+
+    private static string FieldPattern(string column) => $@"\b{Regex.Escape(column)}\b";
 
     [Fact]
     public void AccessEventSchema_RetainsHttpMetadataColumns()
