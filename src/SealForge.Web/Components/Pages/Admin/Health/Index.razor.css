@@ -87,17 +87,6 @@
 
 /* ── Health detail dialog overrides ─────────────────────── */
 
-.sf-health-details-dialog ::deep .sf-health-details-dialog__title {
-    padding: 1rem 1.5rem 0.5rem;
-    border-bottom: 1px solid var(--mud-palette-lines-default);
-    background: var(--sf-soft);
-}
-
-.sf-health-details-dialog ::deep .sf-health-details-dialog__title-text {
-    font-size: 1.25rem;
-    line-height: 1.5;
-}
-
 /* Badge row at top of content — full-width data row */
 .sf-health-details-dialog__badge-row {
     display: flex;
