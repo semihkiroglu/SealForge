@@ -80,7 +80,7 @@ else
                     <MudTh>Key</MudTh>
                     <MudTh>Count</MudTh>
                     <MudTh>Blocked Until</MudTh>
-                    <MudTh>Actions</MudTh>
+                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="entry">
                     <MudTd DataLabel="Rate Limit Type">@GetKindLabel(entry.Kind)</MudTd>
@@ -88,7 +88,7 @@ else
                     <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
                     <MudTd DataLabel="Count">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
-                    <MudTd DataLabel="Actions">
+                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.LockOpen"
                                    OnClick="@(() => UnlockEntryAsync(entry))">

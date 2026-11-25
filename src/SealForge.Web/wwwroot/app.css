@@ -2552,3 +2552,10 @@ a,
 a:hover {
     text-decoration: none;
 }
+
+/* Compact Actions column: right-aligned, narrow */
+.sf-table-actions-cell {
+    white-space: nowrap;
+    width: 1%;
+    text-align: right;
+}

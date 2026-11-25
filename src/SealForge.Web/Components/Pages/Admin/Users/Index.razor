@@ -260,7 +260,7 @@ else
                     <MudTh>Admin</MudTh>
                     <MudTh>MFA Enrolled</MudTh>
                     <MudTh>Created</MudTh>
-                    <MudTh>Actions</MudTh>
+                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
@@ -270,7 +270,7 @@ else
                     <MudTd DataLabel="Admin">@(context.IsAdmin ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="MFA Enrolled">@(context.MfaEnrolled ? "Yes" : "No")</MudTd>
                     <MudTd DataLabel="Created">@context.CreatedAt.ToString("g")</MudTd>
-                    <MudTd DataLabel="Actions">
+                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => ShowDetailAsync(context))">

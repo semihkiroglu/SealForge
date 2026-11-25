@@ -174,7 +174,7 @@ else
                     <MudTh>Type</MudTh>
                     <MudTh>Certificate Thumbprint</MudTh>
                     <MudTh>Enabled</MudTh>
-                    <MudTh>Actions</MudTh>
+                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="assignment">
                     <MudTd DataLabel="Name">@assignment.Name<MudText Typo="Typo.caption" Class="font-monospace sf-permission-id">@assignment.Id</MudText></MudTd>
@@ -182,7 +182,7 @@ else
                     <MudTd DataLabel="Type">@(assignment.ApiClientId.HasValue ? "Client" : (assignment.UserId.HasValue ? "User" : "—"))</MudTd>
                     <MudTd DataLabel="Certificate Thumbprint"><code class="sf-permission-thumbprint">@assignment.TokenCertificate.Thumbprint</code></MudTd>
                     <MudTd DataLabel="Enabled">@(assignment.Enabled ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Actions">
+                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => OpenEditDialog(assignment))">

@@ -81,7 +81,7 @@ else
                     <MudTh>Status</MudTh>
                     <MudTh>Created</MudTh>
                     <MudTh>Leased By</MudTh>
-                    <MudTh>Actions</MudTh>
+                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="job">
                     <MudTd DataLabel="External Job ID"><MudText Typo="Typo.caption" Class="font-monospace">@job.ExternalJobId</MudText></MudTd>
@@ -93,7 +93,7 @@ else
                     </MudTd>
                     <MudTd DataLabel="Created">@job.CreatedAt.ToString("g")</MudTd>
                     <MudTd DataLabel="Leased By">@(job.LeasedBy ?? "—")</MudTd>
-                    <MudTd DataLabel="Actions">
+                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         @* Stop the row-click handler from opening a second copy of the dialog. *@
                         <span @onclick:stopPropagation="true">
                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"

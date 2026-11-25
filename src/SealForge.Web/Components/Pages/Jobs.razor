@@ -81,7 +81,7 @@ else
     <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6">
         <HeaderContent>
             <MudTh>Job ID</MudTh><MudTh>File Name</MudTh><MudTh>Type</MudTh>
-            <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh>Actions</MudTh>
+            <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh Class="sf-table-actions-cell">Actions</MudTh>
         </HeaderContent>
         <RowTemplate Context="job">
             <MudTd DataLabel="Job ID"><span class="font-monospace sf-job-id">@job.Id</span></MudTd>
@@ -89,7 +89,7 @@ else
             <MudTd DataLabel="Type">@job.ArtifactType</MudTd>
             <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@job.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
-            <MudTd DataLabel="Actions">
+            <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
                            OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
             </MudTd>
