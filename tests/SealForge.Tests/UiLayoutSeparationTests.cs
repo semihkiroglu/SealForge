@@ -438,13 +438,15 @@ public class UiLayoutSeparationTests
 
         // Seed a non-local realm so the account label uses a real realm name.
         var realm = new AuthRealm("corp", "CORP", isBuiltIn: false);
+        var otherRealm = new AuthRealm("archive", "Archive", isBuiltIn: false);
         await db.AuthRealms.AddAsync(realm);
+        await db.AuthRealms.AddAsync(otherRealm);
         await db.SaveChangesAsync();
 
-        // Create a user aggregate and attach identity via AddIdentity (sets UserId internally).
+        // Put another realm first so a missing realm filter returns the wrong identity.
         var user = new User("John Doe");
-        var identity = new UserIdentity("jdoe", realm, "uid=jdoe,ou=users,dc=corp,dc=com", isLdap: true);
-        user.AddIdentity(identity);
+        user.AddIdentity(new UserIdentity("archive-user", otherRealm, "uid=archive-user,dc=archive", isLdap: true));
+        user.AddIdentity(new UserIdentity("jdoe", realm, "uid=jdoe,ou=users,dc=corp,dc=com", isLdap: true));
         db.Users.Add(user);
         await db.SaveChangesAsync();
 
@@ -604,7 +606,7 @@ public class UiLayoutSeparationTests
         await cut.InvokeAsync(() =>
         {
             typeof(Setup).GetProperty("DisplayName", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "Admin User");
-            typeof(Setup).GetProperty("AdminUsername", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "admin");
+            typeof(Setup).GetProperty("AdminUsername", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "bootstrap-admin");
             typeof(Setup).GetProperty("Password", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
             typeof(Setup).GetProperty("ConfirmPassword", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
             typeof(Setup).GetField("_activeIndex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, 1);
@@ -623,7 +625,7 @@ public class UiLayoutSeparationTests
         Assert.NotNull(qrBase64);
         Assert.StartsWith("iVBORw0KGgo", qrBase64, StringComparison.Ordinal);
 
-        var expected = TotpQrGenerator.GenerateQrCodeBase64("admin", AuthRealm.LocalRealmName, secret!);
+        var expected = TotpQrGenerator.GenerateQrCodeBase64("bootstrap-admin", AuthRealm.LocalRealmName, secret!);
         Assert.Equal(expected, qrBase64);
     }
 
