@@ -424,7 +424,7 @@
             var secretKey = KeyGeneration.GenerateRandomKey(20);
             TotpSecret = Base32Encoding.ToString(secretKey);
 
-            var realmName = localRealm?.Name ?? AuthRealm.LocalRealmName;
+            var realmName = localRealm?.Name ?? "Local";
             TotpQrCodeBase64 = TotpQrGenerator.GenerateQrCodeBase64(
                 AdminUsername ?? "admin",
                 realmName,

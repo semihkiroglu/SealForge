@@ -437,8 +437,8 @@ public class UiLayoutSeparationTests
         await db.Database.EnsureCreatedAsync();
 
         // Seed a non-local realm so the account label uses a real realm name.
-        var realm = new AuthRealm("corp", "CORP", isBuiltIn: false);
-        var otherRealm = new AuthRealm("archive", "Archive", isBuiltIn: false);
+        var realm = new AuthRealm("corp", AuthRealmProviderType.Ldap);
+        var otherRealm = new AuthRealm("archive", AuthRealmProviderType.Ldap);
         await db.AuthRealms.AddAsync(realm);
         await db.AuthRealms.AddAsync(otherRealm);
         await db.SaveChangesAsync();
@@ -625,7 +625,7 @@ public class UiLayoutSeparationTests
         Assert.NotNull(qrBase64);
         Assert.StartsWith("iVBORw0KGgo", qrBase64, StringComparison.Ordinal);
 
-        var expected = TotpQrGenerator.GenerateQrCodeBase64("bootstrap-admin", AuthRealm.LocalRealmName, secret!);
+        var expected = TotpQrGenerator.GenerateQrCodeBase64("bootstrap-admin", "Local", secret!);
         Assert.Equal(expected, qrBase64);
     }
 
@@ -653,7 +653,7 @@ public class UiLayoutSeparationTests
         if (seedLocalRealm)
         {
             using var db = new SealForgeDbContext(options);
-            db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local", AuthRealmProviderType.Local));
             db.SaveChanges();
         }
         UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
@@ -165,7 +166,7 @@ public sealed class EnrollmentTransitionLockTests
         if (!setup)
         {
             using var db = new SealForgeDbContext(options);
-            var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true);
+            var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
             db.AuthRealms.Add(realm);
             db.Users.Add(user);
             var identity = new UserIdentity("etest", realm, "hashed");
