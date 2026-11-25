@@ -195,8 +195,6 @@ public class AuditEventConfiguration : IEntityTypeConfiguration<AuditEvent>
         builder.Property(e => e.Outcome).HasMaxLength(50);
         builder.Property(e => e.ActorType).HasMaxLength(50);
         builder.Property(e => e.SourceIp).HasMaxLength(100);
-        builder.Property(e => e.Endpoint).HasMaxLength(500);
-        builder.Property(e => e.HttpMethod).HasMaxLength(20);
         builder.Property(e => e.ClientCorrelationId).HasMaxLength(255);
         builder.Property(e => e.RequestId).HasMaxLength(255);
         builder.Property(e => e.SanitizedData).HasColumnType("text").IsRequired();

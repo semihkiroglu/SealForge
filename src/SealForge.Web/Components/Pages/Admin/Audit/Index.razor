@@ -163,12 +163,6 @@ else
                             <DetailField Label="API client ID" Value="@actorClientId.ToString()" Code="true" />
                         }
                         <DetailField Label="Source IP" Value="@DisplayOrDash(_selectedEvent.SourceIp)" Code="true" />
-                        <DetailField Label="HTTP method" Value="@DisplayOrDash(_selectedEvent.HttpMethod)" />
-                        <DetailField Label="HTTP status" Value="@(_selectedEvent.HttpStatus?.ToString(CultureInfo.InvariantCulture) ?? "—")" />
-                        @if (!string.IsNullOrWhiteSpace(_selectedEvent.Endpoint))
-                        {
-                            <DetailField Label="Endpoint" Value="@_selectedEvent.Endpoint" Code="true" Full="true" />
-                        }
                         @if (_selectedEvent.JobId is { } jobId)
                         {
                             <DetailField Label="Job ID" Value="@jobId.ToString()" Code="true" Full="true" />

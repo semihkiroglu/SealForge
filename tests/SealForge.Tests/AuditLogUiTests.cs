@@ -215,6 +215,9 @@ public sealed class AuditLogUiTests
         Assert.Contains("Event ID", modal.TextContent);
         Assert.Contains("Actor type", modal.TextContent);
         Assert.Contains("LoginSucceeded", modal.TextContent);
+        Assert.DoesNotContain("HTTP method", modal.TextContent);
+        Assert.DoesNotContain("HTTP status", modal.TextContent);
+        Assert.DoesNotContain("Endpoint", modal.TextContent);
 
         // The payload lives in the Data tab, which MudTabs renders only once activated.
         var dataTab = cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Trim() == "Data");

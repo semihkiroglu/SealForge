@@ -21,9 +21,6 @@ public partial class AuditEvent
     public Guid? ActorUserId { get; private set; }
     public Guid? ActorApiClientId { get; private set; }
     public string? SourceIp { get; private set; }
-    public string? Endpoint { get; private set; }
-    public string? HttpMethod { get; private set; }
-    public int? HttpStatus { get; private set; }
     public Guid? JobId { get; private set; }
     public string? ClientCorrelationId { get; private set; }
     public string? RequestId { get; private set; }
@@ -45,9 +42,6 @@ public partial class AuditEvent
         Guid? actorUserId = null,
         Guid? actorApiClientId = null,
         string? sourceIp = null,
-        string? endpoint = null,
-        string? httpMethod = null,
-        int? httpStatus = null,
         Guid? jobId = null,
         string? clientCorrelationId = null,
         string? requestId = null,
@@ -61,9 +55,6 @@ public partial class AuditEvent
         ActorUserId = actorUserId;
         ActorApiClientId = actorApiClientId;
         SourceIp = SensitiveDataSanitizer.SanitizeNullable(sourceIp);
-        Endpoint = SensitiveDataSanitizer.SanitizeNullable(endpoint);
-        HttpMethod = SensitiveDataSanitizer.SanitizeNullable(httpMethod);
-        HttpStatus = httpStatus;
         JobId = jobId;
         ClientCorrelationId = SensitiveDataSanitizer.SanitizeNullable(clientCorrelationId);
         RequestId = SensitiveDataSanitizer.SanitizeNullable(requestId);

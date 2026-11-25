@@ -20,9 +20,6 @@ public class AuditLogExportFormatterTests
             actorUserId: actorUserId,
             actorApiClientId: actorApiClientId,
             sourceIp: "203.0.113.10",
-            endpoint: "/admin/audit/export",
-            httpMethod: "GET",
-            httpStatus: 200,
             jobId: jobId,
             clientCorrelationId: "correlation-1",
             requestId: "request-1",
@@ -37,9 +34,6 @@ public class AuditLogExportFormatterTests
         Assert.Equal("AdminUser", row.ActorType);
         Assert.Equal(actorUserId, row.ActorUserId);
         Assert.Equal(actorApiClientId, row.ActorApiClientId);
-        Assert.Equal("/admin/audit/export", row.Endpoint);
-        Assert.Equal("GET", row.HttpMethod);
-        Assert.Equal(200, row.HttpStatus);
         Assert.Equal(jobId, row.JobId);
         Assert.Equal("correlation-1", row.ClientCorrelationId);
         Assert.Equal("request-1", row.RequestId);
@@ -67,6 +61,9 @@ public class AuditLogExportFormatterTests
         Assert.True(row.TryGetProperty("sanitizedData", out var sanitizedData));
         Assert.Contains("[REDACTED]", sanitizedData.GetString(), StringComparison.OrdinalIgnoreCase);
         Assert.False(row.TryGetProperty("sourceIp", out _));
+        Assert.False(row.TryGetProperty("endpoint", out _));
+        Assert.False(row.TryGetProperty("httpMethod", out _));
+        Assert.False(row.TryGetProperty("httpStatus", out _));
         Assert.DoesNotContain("203.0.113.11", json, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-value", json, StringComparison.Ordinal);
     }
@@ -86,9 +83,12 @@ public class AuditLogExportFormatterTests
         var csv = AuditLogExportFormatter.ToCsv(new[] { auditEvent });
 
         Assert.StartsWith(
-            "Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,Endpoint,HttpMethod,HttpStatus,JobId,ClientCorrelationId,RequestId,SanitizedData",
+            "Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,JobId,ClientCorrelationId,RequestId,SanitizedData",
             csv,
             StringComparison.Ordinal);
+        Assert.DoesNotContain("Endpoint", csv, StringComparison.Ordinal);
+        Assert.DoesNotContain("HttpMethod", csv, StringComparison.Ordinal);
+        Assert.DoesNotContain("HttpStatus", csv, StringComparison.Ordinal);
         Assert.Contains("\"Admin,Audit\"", csv, StringComparison.Ordinal);
         Assert.Contains("\"corr,\"\"quoted\"\"\nline\"", csv, StringComparison.Ordinal);
         Assert.Contains("[REDACTED]", csv, StringComparison.OrdinalIgnoreCase);

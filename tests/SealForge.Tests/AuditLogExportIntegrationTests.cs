@@ -123,24 +123,24 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var day2 = day3.AddDays(-1);
         var day1 = day3.AddDays(-2);
 
-        db.AuditEvents.Add(MakeEvent("InteractiveLoginFailure", "Failure", day1, "/login", 401, "corr-a"));
-        db.AuditEvents.Add(MakeEvent("InteractiveLoginFailure", "Failure", day1, "/login", 401, "corr-b"));
-        db.AuditEvents.Add(MakeEvent("InteractiveLoginSuccess", "Success", day1, "/login", 200, "corr-c"));
+        db.AuditEvents.Add(MakeEvent("InteractiveLoginFailure", "Failure", day1, "corr-a"));
+        db.AuditEvents.Add(MakeEvent("InteractiveLoginFailure", "Failure", day1, "corr-b"));
+        db.AuditEvents.Add(MakeEvent("InteractiveLoginSuccess", "Success", day1, "corr-c"));
 
-        db.AuditEvents.Add(MakeEvent("AuditExport", "Success", day2, "/admin/audit/export", 200, "corr-d"));
-        db.AuditEvents.Add(MakeEvent("AuditExport", "Failure", day2, "/admin/audit/export", 400, "corr-e"));
-        db.AuditEvents.Add(MakeEvent("JobSubmit", "Success", day2, "/api/v1/signing-jobs", 201, "corr-f"));
-        db.AuditEvents.Add(MakeEvent("CredentialCheck", "Failure", day2, "/api/check", 403, "corr-g"));
+        db.AuditEvents.Add(MakeEvent("AuditExport", "Success", day2, "corr-d"));
+        db.AuditEvents.Add(MakeEvent("AuditExport", "Failure", day2, "corr-e"));
+        db.AuditEvents.Add(MakeEvent("JobSubmit", "Success", day2, "corr-f"));
+        db.AuditEvents.Add(MakeEvent("CredentialCheck", "Failure", day2, "corr-g"));
 
-        db.AuditEvents.Add(MakeEvent("InteractiveLoginSuccess", "Success", day3, "/login", 200, "corr-h"));
-        db.AuditEvents.Add(MakeEvent("AuditExport", "Success", day3, "/admin/audit/export", 200, "corr-i"));
+        db.AuditEvents.Add(MakeEvent("InteractiveLoginSuccess", "Success", day3, "corr-h"));
+        db.AuditEvents.Add(MakeEvent("AuditExport", "Success", day3, "corr-i"));
 
         db.SaveChanges();
     }
 
     private static AuditEvent MakeEvent(
         string eventType, string outcome, DateTimeOffset occurredAt,
-        string endpoint, int httpStatus, string clientCorrelationId)
+        string clientCorrelationId)
     {
         var e = new AuditEvent(
             category: "Authentication",
@@ -150,9 +150,6 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
             actorUserId: Guid.NewGuid(),
             actorApiClientId: Guid.NewGuid(),
             sourceIp: "192.168.1.100",
-            endpoint: endpoint,
-            httpMethod: "POST",
-            httpStatus: httpStatus,
             jobId: Guid.NewGuid(),
             clientCorrelationId: clientCorrelationId,
             requestId: Guid.NewGuid().ToString("N"),
@@ -211,7 +208,7 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var r = await c.GetAsync("/admin/audit/export?format=csv");
         var csv = await r.Content.ReadAsStringAsync();
         Assert.StartsWith("Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,"
-            + "ActorUserId,ActorApiClientId,Endpoint,HttpMethod,HttpStatus,JobId,"
+            + "ActorUserId,ActorApiClientId,JobId,"
             + "ClientCorrelationId,RequestId,SanitizedData", csv, StringComparison.Ordinal);
     }
 
@@ -223,6 +220,17 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var csv = await r.Content.ReadAsStringAsync();
         Assert.DoesNotContain("SourceIp", csv, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("192.168.1.100", csv, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExportCsv_NoHttpMetadataColumns()
+    {
+        var c = CreateAdminClient();
+        var r = await c.GetAsync("/admin/audit/export?format=csv");
+        var csv = await r.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Endpoint", csv, StringComparison.Ordinal);
+        Assert.DoesNotContain("HttpMethod", csv, StringComparison.Ordinal);
+        Assert.DoesNotContain("HttpStatus", csv, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -317,6 +325,17 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var json = await r.Content.ReadAsStringAsync();
         Assert.DoesNotContain("\"sourceIp\"", json, StringComparison.Ordinal);
         Assert.DoesNotContain("192.168.1.100", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExportJson_NoHttpMetadata()
+    {
+        var c = CreateAdminClient();
+        var r = await c.GetAsync("/admin/audit/export?format=json");
+        var json = await r.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("\"endpoint\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"httpMethod\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"httpStatus\"", json, StringComparison.Ordinal);
     }
 
     [Fact]
