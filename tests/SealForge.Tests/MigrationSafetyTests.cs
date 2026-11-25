@@ -908,6 +908,9 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
     // rebuilds the schema shape the certificate-permission migration upgrades from.
     private const string PreviousMigrationId = "20260805130050_INFOFLOW003_AddSigningJobErrorCode";
 
+    // The last migration before audit HTTP metadata moves to access_events.
+    private const string AuditHttpMetadataPreviousMigrationId = "20261124154350_REALMS001_ExplicitProviderAndName";
+
     private readonly PostgreSqlContainer _container = PostgreSqlFixture.CreateContainer();
     private string _connectionString = null!;
 
@@ -1048,6 +1051,119 @@ public sealed class MigrationSafetyTestsPostgreSql : IAsyncLifetime
         db.RegisteredTokens.Add(second);
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    // ───────────────────────────────────────────────────────────────────
+    // Audit HTTP metadata moves to access_events and returns on rollback
+    // ───────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task AuditHttpMetadataMigration_CopiesLegacyRowsAndRollsBack()
+    {
+        var endpointOnlyId = Guid.NewGuid();
+        var methodOnlyId = Guid.NewGuid();
+        var statusOnlyId = Guid.NewGuid();
+        var noHttpMetadataId = Guid.NewGuid();
+
+        await MigrateToAsync(AuditHttpMetadataPreviousMigrationId);
+        await ExecuteSqlAsync($"""
+            INSERT INTO audit_events ("Id", "Category", "EventType", "Outcome", "ActorType", "SourceIp", "ClientCorrelationId", "RequestId", "SanitizedData", "OccurredAt", "Endpoint", "HttpMethod", "HttpStatus")
+            VALUES
+                ({endpointOnlyId}, 'LegacyAudit', 'legacy.endpoint', 'Success', 'User', '10.0.0.1', 'corr-endpoint', 'req-endpoint', 'legacy data', now(), '/api/legacy-endpoint', NULL, NULL),
+                ({methodOnlyId}, 'LegacyAudit', NULL, NULL, NULL, '10.0.0.2', 'corr-method', 'req-method', 'legacy data', now(), NULL, 'PATCH', NULL),
+                ({statusOnlyId}, 'LegacyAudit', 'legacy.status', 'Failure', 'System', '10.0.0.3', 'corr-status', 'req-status', 'legacy data', now(), NULL, NULL, 503),
+                ({noHttpMetadataId}, 'LegacyAudit', 'legacy.nohttp', 'Success', 'ApiClient', '10.0.0.4', 'corr-nohttp', 'req-nohttp', 'legacy data', now(), NULL, NULL, NULL)
+            """);
+
+        await MigrateToAsync(null);
+
+        // Only the three rows with HTTP metadata are copied; the original IDs travel with them.
+        Assert.Equal(3, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" IN ({endpointOnlyId}, {methodOnlyId}, {statusOnlyId}, {noHttpMetadataId})
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {endpointOnlyId}
+              AND "Endpoint" = '/api/legacy-endpoint'
+              AND "HttpMethod" IS NULL
+              AND "HttpStatus" IS NULL
+              AND "SourceIp" = '10.0.0.1'
+              AND "ClientCorrelationId" = 'corr-endpoint'
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {methodOnlyId}
+              AND "Endpoint" IS NULL
+              AND "HttpMethod" = 'PATCH'
+              AND "HttpStatus" IS NULL
+              AND "EventType" = 'LegacyAudit'
+              AND "Outcome" = 'Unknown'
+              AND "ActorType" = 'Unknown'
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {statusOnlyId}
+              AND "Endpoint" IS NULL
+              AND "HttpMethod" IS NULL
+              AND "HttpStatus" = 503
+            """));
+
+        // Audit rows stay, but the HTTP columns are gone.
+        Assert.Equal(4, await ScalarAsync($"""SELECT COUNT(*)::int AS "Value" FROM audit_events"""));
+        Assert.Equal(0, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_name = 'audit_events'
+              AND column_name IN ('Endpoint', 'HttpMethod', 'HttpStatus')
+            """));
+
+        await MigrateToAsync(AuditHttpMetadataPreviousMigrationId);
+
+        // Rollback restores audit values from the copied events and keeps access rows untouched.
+        Assert.Equal(3, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM information_schema.columns
+            WHERE table_name = 'audit_events'
+              AND column_name IN ('Endpoint', 'HttpMethod', 'HttpStatus')
+            """));
+        Assert.Equal(4, await ScalarAsync($"""SELECT COUNT(*)::int AS "Value" FROM audit_events"""));
+        Assert.Equal(3, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" IN ({endpointOnlyId}, {methodOnlyId}, {statusOnlyId}, {noHttpMetadataId})
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM audit_events
+            WHERE "Id" = {endpointOnlyId}
+              AND "Endpoint" = '/api/legacy-endpoint'
+              AND "HttpMethod" IS NULL
+              AND "HttpStatus" IS NULL
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM audit_events
+            WHERE "Id" = {methodOnlyId}
+              AND "Endpoint" IS NULL
+              AND "HttpMethod" = 'PATCH'
+              AND "HttpStatus" IS NULL
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM audit_events
+            WHERE "Id" = {statusOnlyId}
+              AND "Endpoint" IS NULL
+              AND "HttpMethod" IS NULL
+              AND "HttpStatus" = 503
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM audit_events
+            WHERE "Id" = {noHttpMetadataId}
+              AND "Endpoint" IS NULL
+              AND "HttpMethod" IS NULL
+              AND "HttpStatus" IS NULL
+            """));
+        Assert.Equal(1, await ScalarAsync($"""
+            SELECT COUNT(*)::int AS "Value" FROM access_events
+            WHERE "Id" = {methodOnlyId}
+              AND "HttpMethod" = 'PATCH'
+              AND "Outcome" = 'Unknown'
+            """));
     }
 
     // ───────────────────────────────────────────────────────────────────
