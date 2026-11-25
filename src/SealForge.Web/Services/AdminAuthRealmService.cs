@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Services;
@@ -13,15 +14,13 @@ namespace SealForge.Web.Services;
 /// <summary>Form values for creating an LDAP-backed authentication realm.</summary>
 public sealed record CreateLdapRealmRequest(
     string? Name,
-    string? DisplayName,
     string? LdapServer,
     string? Port,
     string? BaseDn,
     string? BindDn,
     string? BindSecret,
     string? SearchFilter,
-    bool Enabled = true,
-    bool LoginEnabled = true);
+    bool Enabled = true);
 
 /// <summary>
 /// Result of an LDAP realm create attempt. Field errors are keyed by form field
@@ -45,10 +44,66 @@ public sealed record LdapRealmCreationResult(
             : new Dictionary<string, string> { [field] = error });
 }
 
+/// <summary>Form values for editing an LDAP-backed authentication realm.</summary>
+public sealed record EditLdapRealmRequest(
+    string? Name,
+    string? LdapServer,
+    string? Port,
+    string? BindDn,
+    string? BindSecret);
+
+/// <summary>
+/// Result of an LDAP realm edit attempt. Field errors are keyed by form field
+/// name so the page can render them inline without duplicating validation rules.
+/// </summary>
+public sealed record LdapRealmEditResult(
+    bool Succeeded,
+    AuthRealm? Realm,
+    string? Error,
+    IReadOnlyDictionary<string, string> FieldErrors)
+{
+    private static readonly IReadOnlyDictionary<string, string> NoFieldErrors =
+        new Dictionary<string, string>();
+
+    public static LdapRealmEditResult Success(AuthRealm realm) =>
+        new(true, realm, null, NoFieldErrors);
+
+    public static LdapRealmEditResult Failure(string error, string? field = null) =>
+        new(false, null, error, field is null
+            ? NoFieldErrors
+            : new Dictionary<string, string> { [field] = error });
+}
+
+/// <summary>Live deletion impact for an LDAP realm.</summary>
+public sealed record LdapRealmDeletionImpact(
+    bool Succeeded,
+    int AccountsToDelete,
+    int AccountsLosingIdentity,
+    string? Error)
+{
+    public static LdapRealmDeletionImpact Success(int accountsToDelete, int accountsLosingIdentity) =>
+        new(true, accountsToDelete, accountsLosingIdentity, null);
+
+    public static LdapRealmDeletionImpact Failure(string error) =>
+        new(false, -1, -1, error);
+}
+
+/// <summary>Result of an LDAP realm deletion attempt.</summary>
+public sealed record LdapRealmDeletionResult(
+    bool Succeeded,
+    string? Error)
+{
+    public static LdapRealmDeletionResult Success() =>
+        new(true, null);
+
+    public static LdapRealmDeletionResult Failure(string error) =>
+        new(false, error);
+}
+
 /// <summary>
 /// Creates authentication realms. Creation is a high-risk admin action, so the
 /// service re-checks fresh MFA itself instead of trusting the caller, validates
-/// the reserved/local and unique-name rules, and audits without the bind secret.
+/// the unique-name rule, and audits without the bind secret.
 /// </summary>
 public sealed class AdminAuthRealmService
 {
@@ -67,17 +122,23 @@ public sealed class AdminAuthRealmService
     private readonly IAdminActionAuthorizationService _authorizationService;
     private readonly IAuditService _auditService;
     private readonly ISessionAuthorizationGuard _sessionGuard;
+    private readonly ILdapDirectoryService _ldapDirectoryService;
+    private readonly ISessionActivityStore _sessionStore;
 
     public AdminAuthRealmService(
         SealForgeDbContext db,
         IAdminActionAuthorizationService authorizationService,
         IAuditService auditService,
-        ISessionAuthorizationGuard sessionGuard)
+        ISessionAuthorizationGuard sessionGuard,
+        ILdapDirectoryService ldapDirectoryService,
+        ISessionActivityStore sessionStore)
     {
         _db = db;
         _authorizationService = authorizationService;
         _auditService = auditService;
         _sessionGuard = sessionGuard;
+        _ldapDirectoryService = ldapDirectoryService;
+        _sessionStore = sessionStore;
     }
 
     public async Task<LdapRealmCreationResult> CreateLdapRealmAsync(
@@ -97,24 +158,16 @@ public sealed class AdminAuthRealmService
             return LdapRealmCreationResult.Failure(AuthorizationError);
 
         var name = request.Name?.Trim() ?? string.Empty;
-        var displayName = request.DisplayName?.Trim() ?? string.Empty;
         var server = request.LdapServer?.Trim() ?? string.Empty;
         var baseDn = request.BaseDn?.Trim() ?? string.Empty;
-        var bindDn = request.BindDn?.Trim();
+        var bindDn = string.IsNullOrWhiteSpace(request.BindDn) ? null : request.BindDn.Trim();
         var filter = request.SearchFilter?.Trim();
         var errors = new Dictionary<string, string>();
 
         if (name.Length == 0)
             errors["Name"] = "Realm name is required.";
-        else if (name.Equals(AuthRealm.LocalRealmName, StringComparison.OrdinalIgnoreCase))
-            errors["Name"] = "The 'local' realm name is reserved.";
-        else if (name.Length > 100)
-            errors["Name"] = "Realm name must be 100 characters or fewer.";
-
-        if (displayName.Length == 0)
-            errors["DisplayName"] = "Display name is required.";
-        else if (displayName.Length > 255)
-            errors["DisplayName"] = "Display name must be 255 characters or fewer.";
+        else if (name.Length > 255)
+            errors["Name"] = "Realm name must be 255 characters or fewer.";
 
         if (server.Length == 0)
             errors["LdapServer"] = "LDAP server is required.";
@@ -151,10 +204,9 @@ public sealed class AdminAuthRealmService
                 "Please correct the highlighted fields.",
                 errors);
 
-        var realm = new AuthRealm(name, displayName, isBuiltIn: false);
+        var realm = new AuthRealm(name, AuthRealmProviderType.Ldap);
         realm.ConfigureLdap(server, port, baseDn, bindDn, request.BindSecret, filter);
         realm.SetEnabled(request.Enabled);
-        realm.SetLoginEnabled(request.LoginEnabled);
 
         // The name check, insert and audit share one serializable transaction on
         // relational providers; InMemory has no transactions and skips this
@@ -185,8 +237,7 @@ public sealed class AdminAuthRealmService
                         ["RealmName"] = realm.Name,
                         ["LdapServer"] = realm.LdapServer,
                         ["LdapPort"] = realm.LdapPort,
-                        ["Enabled"] = realm.Enabled,
-                        ["LoginEnabled"] = realm.LoginEnabled
+                        ["Enabled"] = realm.Enabled
                     }),
                     cancellationToken);
             }
@@ -235,14 +286,208 @@ public sealed class AdminAuthRealmService
     }
 
     /// <summary>
-    /// Enables or disables an LDAP realm, or shows/hides it on the login screen.
-    /// Same high-risk contract as creation: fresh MFA is re-checked here, the
-    /// built-in local realm is refused, and the change is audited.
+    /// Updates the visible name, LDAP connection endpoint, and bind identity of a
+    /// live LDAP realm. Same dual-authorization contract as create: fresh MFA is
+    /// re-checked, Local/non-LDAP/archived/missing realms are refused, and the
+    /// change is audited without the bind secret.
     /// </summary>
-    public async Task<LdapRealmCreationResult> SetRealmStateAsync(
+    public async Task<LdapRealmEditResult> UpdateLdapRealmAsync(
+        Guid realmId,
+        EditLdapRealmRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            AuditCategory,
+            requireAdmin: true,
+            requireMfaFresh: true,
+            cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return LdapRealmEditResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
+        var authorization = await _authorizationService.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh)
+            return LdapRealmEditResult.Failure(AuthorizationError);
+
+        var realm = await _db.AuthRealms.SingleOrDefaultAsync(r => r.Id == realmId, cancellationToken);
+        if (realm is null)
+            return LdapRealmEditResult.Failure("The authentication realm no longer exists.");
+
+        if (realm.IsLocal)
+            return LdapRealmEditResult.Failure(
+                "The built-in local realm cannot be edited.");
+
+        if (!realm.IsLdap)
+            return LdapRealmEditResult.Failure(
+                "Only live LDAP realms can be updated.");
+
+        if (realm.DeletedAt is not null)
+            return LdapRealmEditResult.Failure(
+                "Cannot edit an archived realm.");
+
+        var name = request.Name?.Trim() ?? string.Empty;
+        var server = request.LdapServer?.Trim() ?? string.Empty;
+        var bindDn = string.IsNullOrWhiteSpace(request.BindDn) ? null : request.BindDn.Trim();
+        var newSecret = request.BindSecret;
+        var errors = new Dictionary<string, string>();
+
+        if (name.Length == 0)
+            errors["Name"] = "Realm name is required.";
+        else if (name.Length > 255)
+            errors["Name"] = "Realm name must be 255 characters or fewer.";
+
+        if (server.Length == 0)
+            errors["LdapServer"] = "LDAP server is required.";
+        else if (server.Length > 255)
+            errors["LdapServer"] = "LDAP server must be 255 characters or fewer.";
+
+        if (!int.TryParse(request.Port?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+            port is < 1 or > 65535)
+            errors["Port"] = "Port must be between 1 and 65535.";
+
+        if (bindDn is { Length: > 500 })
+            errors["BindDn"] = "Bind DN must be 500 characters or fewer.";
+
+        if (newSecret is { } && Encoding.UTF8.GetByteCount(newSecret) > MaxBindSecretBytes)
+            errors["BindSecret"] = $"Bind secret must be {MaxBindSecretBytes} bytes or fewer.";
+
+        // Require a new explicit secret when the destination (host or port) or bind
+        // identity changes.  If endpoint and bind DN are unchanged and the secret
+        // input is empty, retain the stored secret silently.
+        var endpointChanged = server.Length > 0 &&
+            (server != realm.LdapServer ||
+             (request.Port is { } && int.TryParse(request.Port.Trim(), out var newPort) && newPort != realm.LdapPort));
+
+        var bindIdentityChanged = bindDn != realm.LdapBindDn;
+
+        // Require a new explicit secret only for a changed destination or bind
+        // identity; unchanged endpoint/bind keeps the stored secret when blank.
+        var hasNewSecret = !string.IsNullOrWhiteSpace(newSecret);
+        if (bindDn is not null && !hasNewSecret && (endpointChanged || bindIdentityChanged))
+            errors["BindSecret"] = endpointChanged
+                ? "Bind secret is required when the server or port changes."
+                : "Bind secret is required when the bind DN changes.";
+        if (bindDn is null && hasNewSecret)
+            errors["BindDn"] = "Bind DN is required when a bind secret is configured.";
+
+        if (errors.Count > 0)
+            return new LdapRealmEditResult(
+                false,
+                null,
+                "Please correct the highlighted fields.",
+                errors);
+
+        // An explicit new bind secret is always validated against its target,
+        // including a rotation on the same endpoint and bind identity.
+        if (hasNewSecret)
+        {
+            var probe = new AuthRealm("probe", AuthRealmProviderType.Ldap);
+            probe.ConfigureLdap(
+                server,
+                port,
+                realm.LdapBaseDn!,
+                bindDn,
+                newSecret,
+                null);
+
+            var testResult = await _ldapDirectoryService.TestConnectionAsync(probe, cancellationToken);
+            if (!testResult.Reachable)
+                return LdapRealmEditResult.Failure(
+                    testResult.Message ?? "Cannot connect to the LDAP server. Please check the host, port, and bind credentials.",
+                    "LdapServer");
+        }
+
+        // Determine which values actually change for the audit log.
+        var oldServer = realm.LdapServer;
+        var oldPort = realm.LdapPort;
+        var oldBindDn = realm.LdapBindDn;
+
+        var secretChanged = hasNewSecret || (bindDn is null && oldBindDn is not null);
+
+        IDbContextTransaction? transaction = null;
+        var committed = false;
+        if (_db.Database.IsRelational())
+            transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        try
+        {
+            if (await NameExistsAsync(name, cancellationToken, excludeRealmId: realm.Id))
+                return LdapRealmEditResult.Failure(DuplicateNameError, "Name");
+
+            // Apply name change only after the duplicate check so a rejected
+            // request cannot leave a mutated realm tracked in the circuit.
+            if (name.Length > 0 && name != realm.Name)
+            {
+                realm.SetName(name);
+            }
+
+            // Apply LDAP endpoint and bind identity change. Blank secret keeps the
+            // stored value only when the destination and bind identity are unchanged.
+            realm.UpdateLdap(server, port, bindDn,
+                hasNewSecret ? newSecret : (bindDn is null ? null : realm.LdapBindSecret));
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                AuditCategory,
+                AuditEventTypes.AuthRealmUpdated,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: Guid.TryParse(authorization.AdminUserId, out var adminUserId) ? adminUserId : null,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["RealmId"] = realm.Id,
+                    ["RealmName"] = realm.Name,
+                    ["PreviousLdapServer"] = oldServer,
+                    ["CurrentLdapServer"] = realm.LdapServer,
+                    ["PreviousLdapPort"] = oldPort,
+                    ["CurrentLdapPort"] = realm.LdapPort,
+                    ["PreviousLdapBindDn"] = oldBindDn,
+                    ["CurrentLdapBindDn"] = realm.LdapBindDn,
+                    ["BindSecretChanged"] = secretChanged
+                }),
+                cancellationToken);
+
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+            committed = true;
+        }
+        catch (DbUpdateException ex)
+            when (FindPostgresException(ex) is { SqlState: UniqueViolationSqlState })
+        {
+            return LdapRealmEditResult.Failure(DuplicateNameError, "Name");
+        }
+        catch (DbUpdateException ex)
+            when (FindPostgresException(ex) is { SqlState: SerializationFailureSqlState })
+        {
+            return LdapRealmEditResult.Failure(ConflictError);
+        }
+        catch (DbUpdateException)
+        {
+            return LdapRealmEditResult.Failure(SaveError);
+        }
+        catch (PostgresException ex) when (ex.SqlState == SerializationFailureSqlState)
+        {
+            return LdapRealmEditResult.Failure(ConflictError);
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+            if (!committed)
+                _db.ChangeTracker.Clear();
+        }
+
+        return LdapRealmEditResult.Success(realm);
+    }
+
+    /// <summary>
+    /// Enables or disables a live LDAP realm. Same high-risk contract as creation:
+    /// fresh MFA is re-checked here, Local, unknown and archived realms are refused,
+    /// and the change is audited without login-visibility bits.
+    /// </summary>
+    public async Task<LdapRealmCreationResult> SetRealmEnabledAsync(
         Guid realmId,
         bool enabled,
-        bool loginEnabled,
         CancellationToken cancellationToken = default)
     {
         var guardResult = await _sessionGuard.AuthorizeAsync(
@@ -265,19 +510,24 @@ public sealed class AdminAuthRealmService
             return LdapRealmCreationResult.Failure(
                 "The built-in local realm must stay enabled and visible on the login screen.");
 
+        if (realm.DeletedAt is not null)
+            return LdapRealmCreationResult.Failure(
+                "Cannot change the state of an archived realm.");
+
+        if (!realm.IsLdap)
+            return LdapRealmCreationResult.Failure(
+                "Only live LDAP realms can be enabled or disabled.");
+
         var previousEnabled = realm.Enabled;
-        var previousLoginEnabled = realm.LoginEnabled;
 
         try
         {
             realm.SetEnabled(enabled);
-            realm.SetLoginEnabled(loginEnabled);
             await _db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
             realm.SetEnabled(previousEnabled);
-            realm.SetLoginEnabled(previousLoginEnabled);
             return LdapRealmCreationResult.Failure(SaveError);
         }
 
@@ -292,9 +542,7 @@ public sealed class AdminAuthRealmService
                 ["RealmId"] = realm.Id,
                 ["RealmName"] = realm.Name,
                 ["PreviousEnabled"] = previousEnabled,
-                ["Enabled"] = realm.Enabled,
-                ["PreviousLoginEnabled"] = previousLoginEnabled,
-                ["LoginEnabled"] = realm.LoginEnabled
+                ["Enabled"] = realm.Enabled
             }), cancellationToken);
 
         return LdapRealmCreationResult.Success(realm);
@@ -311,11 +559,299 @@ public sealed class AdminAuthRealmService
         return null;
     }
 
-    private Task<bool> NameExistsAsync(string name, CancellationToken cancellationToken)
+    private Task<bool> NameExistsAsync(
+        string name,
+        CancellationToken cancellationToken,
+        Guid? excludeRealmId = null)
     {
-        var normalizedName = name.ToLowerInvariant();
+        var normalizedName = name.Trim().ToLowerInvariant();
         return _db.AuthRealms.AnyAsync(
-            realm => realm.Name.ToLower() == normalizedName,
+            realm => realm.DeletedAt == null &&
+                realm.Name.ToLower() == normalizedName &&
+                (excludeRealmId == null || realm.Id != excludeRealmId),
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Computes the live deletion impact for an LDAP realm. Dual fresh-MFA/admin
+    /// guard + live-lookup only. No writes.
+    /// </summary>
+    public async Task<LdapRealmDeletionImpact> GetDeletionImpactAsync(
+        Guid realmId,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            AuditCategory,
+            requireAdmin: true,
+            requireMfaFresh: true,
+            cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return LdapRealmDeletionImpact.Failure(guardResult.FailureReason ?? AuthorizationError);
+
+        var authorization = await _authorizationService.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh)
+            return LdapRealmDeletionImpact.Failure(AuthorizationError);
+
+        var realm = await _db.AuthRealms.SingleOrDefaultAsync(r => r.Id == realmId, cancellationToken);
+        if (realm is null || realm.IsLocal || !realm.IsLdap || realm.DeletedAt is not null)
+            return LdapRealmDeletionImpact.Failure(
+                realm is null
+                    ? "The authentication realm no longer exists."
+                    : realm.IsLocal
+                        ? "The built-in local realm cannot be deleted."
+                        : realm.DeletedAt is not null
+                            ? "Cannot delete an archived realm."
+                            : "Only LDAP realms can be deleted.");
+
+        var realmIdGuid = realm.Id;
+
+        var identities = await _db.UserIdentities
+            .Where(i => i.AuthRealmId == realmIdGuid && i.DeletedAt == null)
+            .Select(i => i.UserId)
+            .ToListAsync(cancellationToken);
+
+        if (identities.Count == 0)
+            return LdapRealmDeletionImpact.Success(0, 0);
+
+        var userIds = identities.ToArray();
+        var otherIdentities = await _db.UserIdentities
+            .Where(i => userIds.Contains(i.UserId) && i.AuthRealmId != realmIdGuid && i.DeletedAt == null)
+            .Select(i => i.UserId)
+            .ToListAsync(cancellationToken);
+
+        var otherUserSet = new HashSet<Guid>(otherIdentities);
+
+        var accountsToDelete = userIds.Count(u => !otherUserSet.Contains(u));
+        var accountsLosingIdentity = userIds.Count(u => otherUserSet.Contains(u));
+
+        return LdapRealmDeletionImpact.Success(accountsToDelete, accountsLosingIdentity);
+    }
+
+    public async Task<LdapRealmDeletionResult> DeleteLdapRealmAsync(
+        Guid realmId,
+        int expectedAccountsToDelete,
+        int expectedAccountsLosingIdentity,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            AuditCategory,
+            requireAdmin: true,
+            requireMfaFresh: true,
+            cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return LdapRealmDeletionResult.Failure(guardResult.FailureReason ?? AuthorizationError);
+
+        var authorization = await _authorizationService.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated || !authorization.IsMfaFresh)
+            return LdapRealmDeletionResult.Failure(AuthorizationError);
+
+        var adminUserId = Guid.TryParse(authorization.AdminUserId, out var parsed) ? parsed : Guid.Empty;
+
+        // Open serializable transaction on relational providers.
+        IDbContextTransaction? transaction = null;
+        var committed = false;
+        if (_db.Database.IsRelational())
+            transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
+        try
+        {
+            // Re-load realm inside transaction.
+            var realm = await _db.AuthRealms.SingleOrDefaultAsync(r => r.Id == realmId, cancellationToken);
+            if (realm is null)
+                return LdapRealmDeletionResult.Failure("The authentication realm no longer exists.");
+
+            if (realm.IsLocal)
+                return LdapRealmDeletionResult.Failure("The built-in local realm cannot be deleted.");
+
+            if (!realm.IsLdap)
+                return LdapRealmDeletionResult.Failure("Only LDAP realms can be deleted.");
+
+            if (realm.DeletedAt is not null)
+                return LdapRealmDeletionResult.Failure("Cannot delete an archived realm.");
+
+            // Recompute impact inside transaction. Allow empty realm (0/0).
+            var currentIdentities = await _db.UserIdentities
+                .Where(i => i.AuthRealmId == realmId && i.DeletedAt == null)
+                .Select(i => i.UserId)
+                .ToListAsync(cancellationToken);
+
+            var userIds = currentIdentities.ToArray();
+            var otherIdentities = await _db.UserIdentities
+                .Where(i => userIds.Contains(i.UserId) && i.AuthRealmId != realmId && i.DeletedAt == null)
+                .Select(i => i.UserId)
+                .ToListAsync(cancellationToken);
+
+            var otherUserSet = new HashSet<Guid>(otherIdentities);
+            var accountsToDelete = userIds.Count(u => !otherUserSet.Contains(u));
+            var accountsLosingIdentity = userIds.Count(u => otherUserSet.Contains(u));
+
+            var currentImpact = LdapRealmDeletionImpact.Success(accountsToDelete, accountsLosingIdentity);
+
+            // If counts differ from preview, refuse.
+            if (currentImpact.AccountsToDelete != expectedAccountsToDelete ||
+                currentImpact.AccountsLosingIdentity != expectedAccountsLosingIdentity)
+                return LdapRealmDeletionResult.Failure(
+                    "The realm's user impact changed. Review it and confirm again.");
+
+            // Determine pure-deleted user IDs before admin checks.
+            var pureDeletedUserIds = userIds.Where(u => !otherUserSet.Contains(u)).ToHashSet();
+
+            // Actor self-check: refuse if actor's own account would be deleted.
+            var actorHasIdentityInRealm = await _db.UserIdentities
+                .AnyAsync(i => i.DeletedAt == null && i.AuthRealmId == realmId && i.UserId == adminUserId, cancellationToken);
+            if (actorHasIdentityInRealm && !otherUserSet.Contains(adminUserId))
+                return LdapRealmDeletionResult.Failure("Your own account would be deleted. Aborting.");
+
+            // Admin-survival check: every enabled admin who loses an identity in
+            // this realm, and every admin account that would be deleted, must
+            // retain one usable identity in another active realm. A disabled
+            // identity or a disabled/archived realm is not a usable route.
+            var affectedAdminIds = await _db.Users
+                .Where(u => u.Enabled && u.IsAdmin &&
+                    (pureDeletedUserIds.Contains(u.Id) || userIds.Contains(u.Id)))
+                .Select(u => u.Id)
+                .ToListAsync(cancellationToken);
+
+            if (affectedAdminIds.Count > 0)
+            {
+                var adminsWithUsableIdentityAfter = await _db.UserIdentities
+                    .Where(i => affectedAdminIds.Contains(i.UserId) &&
+                        i.DeletedAt == null &&
+                        i.Enabled &&
+                        i.AuthRealm != null &&
+                        i.AuthRealm.Enabled &&
+                        i.AuthRealm.DeletedAt == null &&
+                        i.AuthRealm.Id != realmId &&
+                        (i.AuthRealm.ProviderType == AuthRealmProviderType.Local ||
+                         i.AuthRealm.ProviderType == AuthRealmProviderType.Ldap))
+                    .Select(i => i.UserId)
+                    .ToListAsync(cancellationToken);
+
+                var usableAdminSet = new HashSet<Guid>(adminsWithUsableIdentityAfter);
+                if (affectedAdminIds.Any(id => !usableAdminSet.Contains(id)))
+                    return LdapRealmDeletionResult.Failure(
+                        "Deletion would leave an administrator without a usable identity in an active realm. Aborting.");
+            }
+
+            // === Atomic effects ===
+
+            // 1. Archive the realm.
+            realm.Archive();
+
+            // 2. Collect all identities to delete (non-deleted ones in this realm).
+            var identitiesToDelete = await _db.UserIdentities
+                .Where(i => i.AuthRealmId == realmId && i.DeletedAt == null)
+                .ToListAsync(cancellationToken);
+
+            // 3. Delete all identities.
+            foreach (var identity in identitiesToDelete)
+                identity.Delete();
+
+            // 4. For pure-deleted users: soft-delete user, reset MFA, clean up codes.
+            var affectedUserIds = new HashSet<Guid>();
+
+            foreach (var userId in pureDeletedUserIds)
+            {
+                var user = await _db.Users.FindAsync([userId], cancellationToken);
+                if (user is null)
+                    continue;
+
+                user.Delete();
+                affectedUserIds.Add(userId);
+
+                var mfaState = await _db.MfaStates.SingleOrDefaultAsync(
+                    state => state.UserId == userId, cancellationToken);
+                if (mfaState is not null)
+                {
+                    mfaState.MarkResetRequired();
+                    mfaState.ClearRecoveryCodeReenrollRequired();
+                }
+
+                // Delete unused recovery codes.
+                var unusedRecoveryCodes = await _db.RecoveryCodes
+                    .Where(r => r.UserId == userId && r.UsedAt == null)
+                    .ToListAsync(cancellationToken);
+                if (unusedRecoveryCodes.Count > 0)
+                    _db.RecoveryCodes.RemoveRange(unusedRecoveryCodes);
+
+                // Mark unused password reset codes as used.
+                var unusedPasswordResetCodes = await _db.PasswordResetCodes
+                    .Where(p => p.UserId == userId && p.UsedAt == null)
+                    .ToListAsync(cancellationToken);
+                foreach (var prc in unusedPasswordResetCodes)
+                    prc.MarkUsed();
+
+                // Audit per-deleted-user.
+                await _auditService.RecordAuditAsync(new AuditRecord(
+                    AuditCategory,
+                    AuditEventTypes.UserDeleted,
+                    AuditOutcomes.Success,
+                    AuditActorTypes.AdminUser,
+                    ActorUserId: adminUserId,
+                    Metadata: new Dictionary<string, object?>
+                    {
+                        ["UserId"] = userId,
+                        ["Reason"] = "AuthRealmDeleted",
+                        ["RealmId"] = realmId,
+                        ["RealmName"] = realm.Name
+                    }),
+                    cancellationToken);
+            }
+
+            // 5. Save all changes.
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // 6. Audit realm deletion.
+            await _auditService.RecordAuditAsync(new AuditRecord(
+                AuditCategory,
+                AuditEventTypes.AuthRealmDeleted,
+                AuditOutcomes.Success,
+                AuditActorTypes.AdminUser,
+                ActorUserId: adminUserId,
+                Metadata: new Dictionary<string, object?>
+                {
+                    ["RealmId"] = realm.Id,
+                    ["RealmName"] = realm.Name,
+                    ["AccountsToDelete"] = accountsToDelete,
+                    ["AccountsLosingIdentity"] = accountsLosingIdentity
+                }),
+                cancellationToken);
+
+            // Commit transaction.
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+            committed = true;
+
+            // 7. Post-commit: revoke session activity for every affected user.
+            foreach (var userId in affectedUserIds)
+                _sessionStore.RevokeAllForUser(userId, "realm-deleted");
+
+            // Also revoke for mixed users (they keep their account but lose this identity).
+            var mixedUserIds = userIds.Except(pureDeletedUserIds).ToHashSet();
+            foreach (var userId in mixedUserIds)
+                _sessionStore.RevokeAllForUser(userId, "realm-deleted");
+
+            return LdapRealmDeletionResult.Success();
+        }
+        catch (DbUpdateException ex)
+            when (FindPostgresException(ex) is { SqlState: SerializationFailureSqlState })
+        {
+            return LdapRealmDeletionResult.Failure(ConflictError);
+        }
+        catch (DbUpdateException)
+        {
+            return LdapRealmDeletionResult.Failure(SaveError);
+        }
+        catch (PostgresException ex) when (ex.SqlState == SerializationFailureSqlState)
+        {
+            return LdapRealmDeletionResult.Failure(ConflictError);
+        }
+        finally
+        {
+            if (transaction is not null)
+                await transaction.DisposeAsync();
+            if (!committed)
+                _db.ChangeTracker.Clear();
+        }
     }
 }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
 
@@ -59,13 +60,13 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
-        var realm = ldap ? CreateLdapRealm() : new AuthRealm("local", "Local", isBuiltIn: true);
+        var realm = ldap ? CreateLdapRealm() : new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
         var audit = new StubAuditService();
         var service = CreateService(db, FreshAdmin(admin.Id), audit);
-        var created = await service.CreateUserAsync("Old User", "same.user", null, true, realm.Name,
+        var created = await service.CreateUserAsync("Old User", "same.user", null, true, realm.Id,
             ldap ? "CN=Same User,DC=corp,DC=test" : null);
         var oldUser = Assert.IsType<User>(created.User);
         var stamp = oldUser.SecurityStamp;
@@ -80,7 +81,7 @@ public sealed class AdminUserManagementServiceTests
         await db.SaveChangesAsync();
 
         var deleted = await service.DeleteAsync(oldUser.Id);
-        var recreated = await service.CreateUserAsync("New User", "SAME.USER", null, false, realm.Name,
+        var recreated = await service.CreateUserAsync("New User", "SAME.USER", null, false, realm.Id,
             ldap ? "CN=Same User,DC=corp,DC=test" : null);
 
         Assert.True(deleted.Succeeded);
@@ -114,7 +115,7 @@ public sealed class AdminUserManagementServiceTests
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
         var target = new User("Target");
-        var realm = ldap ? CreateLdapRealm() : new AuthRealm("local", "Local", isBuiltIn: true);
+        var realm = ldap ? CreateLdapRealm() : new AuthRealm("Local", AuthRealmProviderType.Local);
         target.AddIdentity(ldap
             ? new UserIdentity("target", realm, "CN=Target,DC=corp,DC=test", isLdap: true)
             : new UserIdentity("target", realm, "password-hash"));
@@ -267,7 +268,7 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
-        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
         db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
@@ -279,7 +280,7 @@ public sealed class AdminUserManagementServiceTests
             "  newuser  ",
             "Initial-password-123",
             isAdmin: true,
-            realmName: null);
+            realmId: localRealm.Id);
 
         Assert.True(result.Succeeded);
         Assert.True(result.Changed);
@@ -313,8 +314,9 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
-        db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+        db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
         var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
 
@@ -323,7 +325,7 @@ public sealed class AdminUserManagementServiceTests
             "reset.user",
             initialPassword: null,
             isAdmin: false,
-            realmName: AuthRealm.LocalRealmName);
+            realmId: localRealm.Id);
 
         Assert.True(result.Succeeded);
         Assert.NotNull(result.User);
@@ -346,7 +348,7 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
-        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
         db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
@@ -357,7 +359,7 @@ public sealed class AdminUserManagementServiceTests
             "directory.user",
             initialPassword: null,
             isAdmin: false,
-            realmName: "CORP");
+            realmId: Guid.NewGuid());
 
         Assert.False(result.Succeeded);
         Assert.Contains("not available", result.Error, StringComparison.OrdinalIgnoreCase);
@@ -371,8 +373,9 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
+        var corpRealm = CreateLdapRealm();
         db.Users.Add(admin);
-        db.AuthRealms.Add(CreateLdapRealm());
+        db.AuthRealms.Add(corpRealm);
         await db.SaveChangesAsync();
         var resolver = new StubLdapDirectoryService();
         var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService(), resolver);
@@ -382,7 +385,7 @@ public sealed class AdminUserManagementServiceTests
             "directory.user",
             initialPassword: "Initial-password-123",
             isAdmin: false,
-            realmName: "CORP");
+            realmId: corpRealm.Id);
 
         Assert.False(result.Succeeded);
         Assert.Contains("do not have a local password", result.Error, StringComparison.OrdinalIgnoreCase);
@@ -396,8 +399,9 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
+        var corpRealm = CreateLdapRealm();
         db.Users.Add(admin);
-        db.AuthRealms.Add(CreateLdapRealm());
+        db.AuthRealms.Add(corpRealm);
         await db.SaveChangesAsync();
         var resolver = new StubLdapDirectoryService
         {
@@ -410,7 +414,7 @@ public sealed class AdminUserManagementServiceTests
             "directory.user",
             initialPassword: null,
             isAdmin: false,
-            realmName: "CORP");
+            realmId: corpRealm.Id);
 
         Assert.False(result.Succeeded);
         Assert.Equal("No matching directory entry was found.", result.Error);
@@ -441,7 +445,7 @@ public sealed class AdminUserManagementServiceTests
             "directory.user",
             initialPassword: null,
             isAdmin: false,
-            realmName: "CORP");
+            realmId: ldapRealm.Id);
 
         Assert.True(result.Succeeded);
         Assert.NotNull(result.User);
@@ -455,7 +459,7 @@ public sealed class AdminUserManagementServiceTests
         Assert.Contains(audit.Records, record =>
             record.EventType == AuditEventTypes.UserCreated &&
             record.Metadata is not null &&
-            Equals(record.Metadata["AuthRealm"], "CORP"));
+            Equals(record.Metadata["AuthRealm"], ldapRealm.Name));
     }
 
     [Fact]
@@ -463,8 +467,9 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
-        db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+        db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
         var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
 
@@ -473,7 +478,7 @@ public sealed class AdminUserManagementServiceTests
             "   ",
             initialPassword: null,
             isAdmin: false,
-            realmName: null);
+            realmId: localRealm.Id);
 
         Assert.False(result.Succeeded);
         Assert.Contains("Username is required", result.Error, StringComparison.OrdinalIgnoreCase);
@@ -486,15 +491,16 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
-        db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+        db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
         var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
 
         var first = await service.CreateUserAsync(
-            "First User", "duplicate.user", initialPassword: null, isAdmin: false, realmName: null);
+            "First User", "duplicate.user", initialPassword: null, isAdmin: false, realmId: localRealm.Id);
         var second = await service.CreateUserAsync(
-            "Second User", "DUPLICATE.USER", initialPassword: null, isAdmin: false, realmName: null);
+            "Second User", "DUPLICATE.USER", initialPassword: null, isAdmin: false, realmId: localRealm.Id);
 
         Assert.True(first.Succeeded);
         Assert.False(second.Succeeded);
@@ -508,14 +514,14 @@ public sealed class AdminUserManagementServiceTests
     {
         await using var db = CreateDbContext();
         var admin = new User("Admin", isAdmin: true);
-        var localRealm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.Users.Add(admin);
         db.AuthRealms.Add(localRealm);
         await db.SaveChangesAsync();
         var service = CreateService(db, FreshAdmin(admin.Id), new StubAuditService());
 
         var result = await service.CreateUserAsync(
-            "Lookup User", "lookup.user", initialPassword: null, isAdmin: false, realmName: null);
+            "Lookup User", "lookup.user", initialPassword: null, isAdmin: false, realmId: localRealm.Id);
 
         Assert.True(result.Succeeded);
         var found = await db.Users.SingleAsync(user =>
@@ -596,7 +602,7 @@ public sealed class AdminUserManagementServiceTests
 
     private static AuthRealm CreateLdapRealm()
     {
-        var realm = new AuthRealm("CORP", "Corporate Directory", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate Directory", AuthRealmProviderType.Ldap);
         realm.ConfigureLdap(
             "ldap.corp.test",
             636,

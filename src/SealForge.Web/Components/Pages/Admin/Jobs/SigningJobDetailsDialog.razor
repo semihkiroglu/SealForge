@@ -11,7 +11,7 @@
     </TitleContent>
     <DialogContent>
         <div class="d-flex flex-column gap-4">
-            <MudPaper Class="pa-4" Outlined="true" data-testid="job-details-summary">
+            <MudPaper Class="pa-4" Outlined="true">
                 <MudText Typo="Typo.subtitle1" GutterBottom="true">Failure summary (L1)</MudText>
                 <MudGrid>
                     <MudItem xs="12" sm="6">
@@ -29,7 +29,7 @@
                 </MudGrid>
             </MudPaper>
 
-            <MudPaper Class="pa-4" Outlined="true" data-testid="job-details-diagnostic">
+            <MudPaper Class="pa-4" Outlined="true">
                 <MudText Typo="Typo.subtitle1" GutterBottom="true">Diagnostic detail (L2)</MudText>
                 @if (string.IsNullOrWhiteSpace(Job.FailureDetail))
                 {
@@ -41,7 +41,7 @@
                 }
             </MudPaper>
 
-            <MudPaper Class="pa-4" Outlined="true" data-testid="job-details-events">
+            <MudPaper Class="pa-4" Outlined="true">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-3">
                     <MudText Typo="Typo.subtitle1">Job events timeline</MudText>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">@JobEvents.Count event(s)</MudText>
@@ -72,7 +72,7 @@
                 }
             </MudPaper>
 
-            <MudPaper Class="pa-4" Outlined="true" data-testid="job-details-audit">
+            <MudPaper Class="pa-4" Outlined="true">
                 <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2">
                     <MudText Typo="Typo.subtitle1">Audit records for this job</MudText>
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">@AuditEvents.Count record(s)</MudText>

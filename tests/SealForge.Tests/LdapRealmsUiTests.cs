@@ -13,6 +13,7 @@ using MudBlazor.Extensions;
 using Npgsql;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Components.Layout;
@@ -29,7 +30,7 @@ namespace SealForge.Tests;
 public sealed class LdapRealmsUiTests
 {
     [Fact]
-    public async Task Page_ShowsTypeChipsAndFiltersByTypeEnabledAndLoginVisibility()
+    public async Task Page_ShowsTypeChipsAndFiltersByTypeAndEnabled()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -39,15 +40,15 @@ public sealed class LdapRealmsUiTests
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new GatedSessionGuard()));
         context.Services.AddScoped<AdminAuthRealmService>();
+        context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+        context.Services.AddSingleton<ISessionActivityStore>(new StubSessionActivityStore());
         using (var db = new SealForgeDbContext(options))
         {
-            var local = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
-            var visible = new AuthRealm("ldap-visible", "Visible LDAP", isBuiltIn: false);
-            var hidden = new AuthRealm("ldap-hidden", "Hidden LDAP", isBuiltIn: false);
-            hidden.SetLoginEnabled(false);
-            var disabled = new AuthRealm("ldap-disabled", "Disabled LDAP", isBuiltIn: false);
+            var local = new AuthRealm("Local", AuthRealmProviderType.Local);
+            var visible = new AuthRealm("Visible LDAP", AuthRealmProviderType.Ldap);
+            var disabled = new AuthRealm("Disabled LDAP", AuthRealmProviderType.Ldap);
             disabled.SetEnabled(false);
-            db.AuthRealms.AddRange(local, visible, hidden, disabled);
+            db.AuthRealms.AddRange(local, visible, disabled);
             db.SaveChanges();
         }
 
@@ -55,36 +56,31 @@ public sealed class LdapRealmsUiTests
         cut.WaitForAssertion(() => Assert.Contains("Visible LDAP", cut.Markup));
         Assert.Contains("Admin — Realms", cut.Markup);
 
-        var typeChips = cut.FindAll("[data-testid='ldap-realm-type']")
-            .Select(chip => chip.TextContent.Trim())
-            .ToList();
-        Assert.Contains("Local", typeChips);
-        Assert.Equal(3, typeChips.Count(chip => chip == "LDAP"));
+        var rowTexts = RowTexts(cut);
+        Assert.Equal(1, rowTexts.Count(text => text.Contains("Local", StringComparison.Ordinal)));
+        Assert.Equal(2, rowTexts.Count(text => text.Contains("LDAP", StringComparison.Ordinal)));
 
-        await cut.Find("[data-testid='ldap-realms-filter-toggle']").ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll("[data-testid='ldap-realms-filter-bar']"));
+        await FilterButton(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("true", FilterButton(cut).GetAttribute("aria-expanded"));
+            Assert.Contains(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Type");
+        });
 
         await SelectFilterAsync(cut, "Type", "ldap");
         cut.WaitForAssertion(() => Assert.DoesNotContain(RowTexts(cut), text => text.Contains("local", StringComparison.OrdinalIgnoreCase)));
         Assert.Contains(RowTexts(cut), text => text.Contains("Visible LDAP", StringComparison.Ordinal));
-        Assert.Contains(RowTexts(cut), text => text.Contains("Hidden LDAP", StringComparison.Ordinal));
         Assert.Contains(RowTexts(cut), text => text.Contains("Disabled LDAP", StringComparison.Ordinal));
 
         await SelectFilterAsync(cut, "Enabled", "disabled");
         cut.WaitForAssertion(() => Assert.DoesNotContain(RowTexts(cut), text => text.Contains("Visible LDAP", StringComparison.Ordinal)));
         Assert.Contains(RowTexts(cut), text => text.Contains("Disabled LDAP", StringComparison.Ordinal));
-        Assert.DoesNotContain(RowTexts(cut), text => text.Contains("Hidden LDAP", StringComparison.Ordinal));
 
         await SelectFilterAsync(cut, "Enabled", "all");
-        await SelectFilterAsync(cut, "Login", "hidden");
-        cut.WaitForAssertion(() => Assert.DoesNotContain(RowTexts(cut), text => text.Contains("Visible LDAP", StringComparison.Ordinal)));
-        Assert.Contains(RowTexts(cut), text => text.Contains("Hidden LDAP", StringComparison.Ordinal));
-        Assert.DoesNotContain(RowTexts(cut), text => text.Contains("Disabled LDAP", StringComparison.Ordinal));
-
-        await cut.Find("[data-testid='ldap-realms-filter-clear']").ClickAsync(new MouseEventArgs());
+        await FindButton(cut, "Clear").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains(RowTexts(cut), text => text.Contains("Visible LDAP", StringComparison.Ordinal)));
         Assert.Contains(RowTexts(cut), text => text.Contains("Disabled LDAP", StringComparison.Ordinal));
-        Assert.Contains("Filter", cut.Find("[data-testid='ldap-realms-filter-toggle']").TextContent);
+        Assert.StartsWith("Filter", FilterButton(cut).TextContent.Trim(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -105,22 +101,16 @@ public sealed class LdapRealmsUiTests
         });
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         Assert.False(page.CreateButton.HasAttribute("disabled"));
-        Assert.Single(page.Cut.FindAll("[data-testid='ldap-realm-create-dialog']"));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
     }
 
     [Fact]
-    public async Task CreateDialog_RejectsReservedLocalNameAndDuplicateName()
+    public async Task CreateDialog_RejectsDuplicateName()
     {
         await using var page = await PageFixture.CreateAsync(seedDuplicate: true);
         await page.OpenCreateDialogAsync();
 
-        await page.FillValidFormAsync(name: " Local ");
-        await page.ClickCreateAsync();
-        page.Cut.WaitForAssertion(() =>
-            Assert.Contains("The 'local' realm name is reserved.", page.Cut.Markup));
-        Assert.Equal(1, await page.CountLdapRealmsAsync());
-
-        await page.SetFieldAsync("Name", "CORP-EU");
+        await page.FillValidFormAsync(name: "Existing Corporate EU");
         await page.ClickCreateAsync();
         page.Cut.WaitForAssertion(() =>
             Assert.Contains("A realm with this name already exists.", page.Cut.Markup));
@@ -141,7 +131,7 @@ public sealed class LdapRealmsUiTests
         page.Cut.WaitForAssertion(() => Assert.Contains("Session was revoked", page.Cut.Markup));
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         Assert.Empty(page.Audit.AuditRecords);
-        Assert.Single(page.Cut.FindAll("[data-testid='ldap-realm-create-dialog']"));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
         Assert.Equal(1, page.Guard.CallCount);
     }
 
@@ -151,8 +141,7 @@ public sealed class LdapRealmsUiTests
         await using var page = await PageFixture.CreateAsync();
         await page.OpenCreateDialogAsync();
         await page.FillValidFormAsync(
-            name: " corp-eu ",
-            displayName: "Corporate EU",
+            name: "Corporate EU",
             server: "ldap.corp.example",
             port: "636",
             baseDn: "DC=corp,DC=example",
@@ -164,17 +153,14 @@ public sealed class LdapRealmsUiTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.Empty(page.Cut.FindAll("[data-testid='ldap-realm-create-dialog']"));
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
             Assert.Contains("LDAP realm created successfully.", page.Cut.Markup);
-            Assert.Contains("Corporate EU", page.Cut.Markup);
         });
 
         await using var db = new SealForgeDbContext(page.DbOptions);
-        var realm = await db.AuthRealms.AsNoTracking().SingleAsync(candidate => candidate.Name == "corp-eu");
-        Assert.Equal("Corporate EU", realm.DisplayName);
+        var realm = await db.AuthRealms.AsNoTracking().SingleAsync(candidate => candidate.Name == "Corporate EU");
         Assert.True(realm.IsLdap);
         Assert.True(realm.Enabled);
-        Assert.True(realm.LoginEnabled);
         Assert.Equal("ldap.corp.example", realm.LdapServer);
         Assert.Equal(636, realm.LdapPort);
         Assert.Equal("DC=corp,DC=example", realm.LdapBaseDn);
@@ -210,17 +196,17 @@ public sealed class LdapRealmsUiTests
 
         await page.ClickCreateAsync();
         page.Cut.WaitForAssertion(() =>
-            Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         Assert.Equal(0, await page.CountLdapRealmsAsync());
-        Assert.True(page.CreateButton.HasAttribute("disabled"));
+        Assert.True(FindButton(page.Cut, "Creating…").HasAttribute("disabled"));
 
         await page.CancelMfaAsync();
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
             Assert.False(page.CreateButton.HasAttribute("disabled"));
-            Assert.Single(page.Cut.FindAll("[data-testid='ldap-realm-create-dialog']"));
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
         });
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         Assert.Equal("retry-realm", page.Field("Name").GetState(x => x.Value));
@@ -230,7 +216,7 @@ public sealed class LdapRealmsUiTests
 
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.Empty(page.Cut.FindAll("[data-testid='ldap-realm-create-dialog']"));
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
             Assert.Contains("retry-realm", page.Cut.Markup);
         });
         Assert.Equal(1, await page.CountLdapRealmsAsync());
@@ -245,7 +231,7 @@ public sealed class LdapRealmsUiTests
 
         await page.ClickCreateAsync();
         page.Cut.WaitForAssertion(() =>
-            Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         var staleVerified = page.Cut
             .FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>()
             .Instance.OnVerified;
@@ -255,14 +241,14 @@ public sealed class LdapRealmsUiTests
             .Setup<MfaReVerificationClientResult>("SealForge.mfaReverify", _ => true)
             .SetResult(new MfaReVerificationClientResult(true, false, 0, 3, "ok"));
 
-        page.Cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
-        var modal = page.Cut.Find("[data-testid='mfa-reverification-modal']");
+        page.Cut.Find("[role='dialog'][aria-label='MFA verification'] input").Input("123456");
+        var modal = page.Cut.Find("[role='dialog'][aria-label='MFA verification']");
         await modal.QuerySelectorAll("button")
             .Single(button => button.TextContent.Trim() == "Verify")
             .ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() =>
-            Assert.Empty(page.Cut.FindAll("[data-testid='ldap-realm-create-dialog']")));
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']")));
         Assert.Equal(1, await page.CountLdapRealmsAsync());
         Assert.Equal(1, page.Guard.CallCount);
         Assert.Single(page.Audit.AuditRecords);
@@ -280,18 +266,23 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
-    public void LocalRealm_CannotBeDisabledOrHidden()
+    public void LocalRealm_CannotBeDisabled()
     {
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
 
         Assert.Throws<InvalidOperationException>(() => realm.SetEnabled(false));
-        Assert.Throws<InvalidOperationException>(() => realm.SetLoginEnabled(false));
         Assert.True(realm.Enabled);
-        Assert.True(realm.LoginEnabled);
     }
 
     private static List<string> RowTexts(IRenderedComponent<LdapRealmsPage> cut) =>
         cut.FindAll("tbody tr").Select(row => row.TextContent).ToList();
+
+    private static IElement FindButton(IRenderedComponent<LdapRealmsPage> cut, string text) =>
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
+
+    private static IElement FilterButton(IRenderedComponent<LdapRealmsPage> cut) =>
+        cut.FindAll("button").Single(button =>
+            button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal));
 
     private static async Task SelectFilterAsync(
         IRenderedComponent<LdapRealmsPage> cut,
@@ -310,6 +301,7 @@ public sealed class LdapRealmsUiTests
         }
 
         public BunitContext Context { get; private init; } = null!;
+        public IRenderedComponent<MudPopoverProvider> Popover { get; private set; } = null!;
         public DbContextOptions<SealForgeDbContext> DbOptions { get; private init; } = null!;
         public GatedAdminAuthorizationService AdminAuth { get; private init; } = new();
         public GatedSessionGuard Guard { get; private init; } = new();
@@ -317,7 +309,7 @@ public sealed class LdapRealmsUiTests
         public EnvelopeSecretProtector Protector { get; private init; } = null!;
         public Guid AdminId { get; private init; }
         public IRenderedComponent<LdapRealmsPage> Cut { get; private set; } = null!;
-        public IElement CreateButton => Cut.Find("[data-testid='ldap-realm-create-submit']");
+        public IElement CreateButton => FindButton(Cut, "Create");
 
         public static async Task<PageFixture> CreateAsync(
             bool freshMfa = true,
@@ -370,16 +362,19 @@ public sealed class LdapRealmsUiTests
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(fixture.Audit));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton(protector));
             fixture.Context.Services.AddScoped<AdminAuthRealmService>();
+            fixture.Context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+            fixture.Context.Services.AddSingleton<ISessionActivityStore>(new StubSessionActivityStore());
 
             await using (var db = new SealForgeDbContext(dbOptions))
             {
-                db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+                db.AuthRealms.Add(new AuthRealm("Local", AuthRealmProviderType.Local));
                 if (seedDuplicate)
-                    db.AuthRealms.Add(new AuthRealm("corp-eu", "Existing Corporate EU", isBuiltIn: false));
+                    db.AuthRealms.Add(new AuthRealm("Existing Corporate EU", AuthRealmProviderType.Ldap));
                 await db.SaveChangesAsync();
             }
 
             fixture.Cut = fixture.Context.Render<LdapRealmsPage>();
+            fixture.Popover = fixture.Context.Render<MudPopoverProvider>();
             fixture.Cut.WaitForAssertion(() => Assert.Contains("Local", fixture.Cut.Markup));
             return fixture;
         }
@@ -402,14 +397,17 @@ public sealed class LdapRealmsUiTests
 
         public async Task OpenCreateDialogAsync()
         {
-            await Cut.Find("[data-testid='ldap-realm-add']").ClickAsync(new MouseEventArgs());
+            await FindButton(Cut, "Add").ClickAsync(new MouseEventArgs());
+            Popover.WaitForAssertion(() =>
+                Assert.Single(Popover.FindAll(".mud-menu-item"), item => item.TextContent.Trim() == "LDAP"));
+            var item = Popover.FindAll(".mud-menu-item").Single(item => item.TextContent.Trim() == "LDAP");
+            await item.ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() =>
-                Assert.Single(Cut.FindAll("[data-testid='ldap-realm-create-dialog']")));
+                Assert.Single(Cut.FindAll("[role='dialog'][aria-label='Add Realm']")));
         }
 
         public async Task FillValidFormAsync(
-            string name = "corp-eu",
-            string displayName = "Corporate EU",
+            string name = "Corporate EU",
             string server = "ldap.corp.example",
             string port = "389",
             string baseDn = "DC=corp,DC=example",
@@ -418,7 +416,6 @@ public sealed class LdapRealmsUiTests
             string filter = "(uid={0})")
         {
             await SetFieldAsync("Name", name);
-            await SetFieldAsync("Display Name", displayName);
             await SetFieldAsync("LDAP Server", server);
             await SetFieldAsync("Port", port);
             await SetFieldAsync("Base DN", baseDn);
@@ -440,11 +437,11 @@ public sealed class LdapRealmsUiTests
                 .Instance;
 
         public Task ClickCreateAsync() =>
-            Cut.Find("[data-testid='ldap-realm-create-submit']").ClickAsync(new MouseEventArgs());
+            FindButton(Cut, "Create").ClickAsync(new MouseEventArgs());
 
         public async Task CancelMfaAsync()
         {
-            var modal = Cut.Find("[data-testid='mfa-reverification-modal']");
+            var modal = Cut.Find("[role='dialog'][aria-label='MFA verification']");
             await modal.QuerySelectorAll("button")
                 .Single(button => button.TextContent.Trim() == "Cancel")
                 .ClickAsync(new MouseEventArgs());
@@ -453,7 +450,7 @@ public sealed class LdapRealmsUiTests
         public async Task<int> CountLdapRealmsAsync()
         {
             await using var db = new SealForgeDbContext(DbOptions);
-            return await db.AuthRealms.CountAsync(realm => !realm.IsBuiltIn);
+            return await db.AuthRealms.CountAsync(realm => realm.ProviderType == AuthRealmProviderType.Ldap);
         }
 
         public async ValueTask DisposeAsync()
@@ -570,7 +567,6 @@ public sealed class AdminAuthRealmServiceTests
 
         var result = await fixture.Service.CreateLdapRealmAsync(new CreateLdapRealmRequest(
             Name: " ",
-            DisplayName: "",
             LdapServer: "",
             Port: "",
             BaseDn: "",
@@ -580,7 +576,6 @@ public sealed class AdminAuthRealmServiceTests
 
         Assert.False(result.Succeeded);
         Assert.Equal("Realm name is required.", result.FieldErrors["Name"]);
-        Assert.Equal("Display name is required.", result.FieldErrors["DisplayName"]);
         Assert.Equal("LDAP server is required.", result.FieldErrors["LdapServer"]);
         Assert.Equal("Port must be between 1 and 65535.", result.FieldErrors["Port"]);
         Assert.Equal("Base DN is required.", result.FieldErrors["BaseDn"]);
@@ -588,18 +583,13 @@ public sealed class AdminAuthRealmServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_RejectsReservedLocalNameAndDuplicateName()
+    public async Task CreateAsync_RejectsDuplicateName()
     {
         await using var fixture = await ServiceFixture.CreateAsync();
-        await fixture.SeedLdapRealmAsync("corp-eu");
-
-        var reserved = await fixture.Service.CreateLdapRealmAsync(
-            ServiceFixture.ValidRequest() with { Name = " LOCAL " });
-        Assert.False(reserved.Succeeded);
-        Assert.Equal("The 'local' realm name is reserved.", reserved.FieldErrors["Name"]);
+        await fixture.SeedLdapRealmAsync("CORP-EU");
 
         var duplicate = await fixture.Service.CreateLdapRealmAsync(
-            ServiceFixture.ValidRequest() with { Name = "CORP-EU " });
+            ServiceFixture.ValidRequest() with { Name = "corp-eu " });
         Assert.False(duplicate.Succeeded);
         Assert.Equal("A realm with this name already exists.", duplicate.FieldErrors["Name"]);
         Assert.Equal(1, await fixture.CountLdapRealmsAsync());
@@ -736,6 +726,23 @@ public sealed class AdminAuthRealmServiceTests
                 });
             var guard = new CountingSessionGuard(guardResult ?? new SessionGuardResult(true, null));
 
+            var services = new ServiceCollection();
+            services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+            services.AddSingleton<ISessionActivityStore>(new StubSessionActivityStore());
+            services.AddDbContext<SealForgeDbContext>((sp, opts) =>
+                opts.UseInternalServiceProvider(
+                    new ServiceCollection()
+                        .AddEntityFrameworkInMemoryDatabase()
+                        .BuildServiceProvider())
+                    .UseApplicationServiceProvider(
+                        new ServiceCollection()
+                            .AddSingleton(sp)
+                            .BuildServiceProvider())
+                    .UseInMemoryDatabase($"ldap-realms-service-2-{Guid.NewGuid():N}"));
+
+            var built = services.BuildServiceProvider();
+            var dbContext = built.GetRequiredService<SealForgeDbContext>();
+
             var fixture = new ServiceFixture
             {
                 DbOptions = options,
@@ -746,19 +753,20 @@ public sealed class AdminAuthRealmServiceTests
                     dbFactory?.Invoke(options) ?? new SealForgeDbContext(options),
                     adminAuth,
                     audit,
-                    guard)
+                    guard,
+                    built.GetRequiredService<ILdapDirectoryService>(),
+                    built.GetRequiredService<ISessionActivityStore>())
             };
             await using (var seed = new SealForgeDbContext(options))
             {
-                await seed.AuthRealms.AddAsync(new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true));
+                await seed.AuthRealms.AddAsync(new AuthRealm("Local", AuthRealmProviderType.Local));
                 await seed.SaveChangesAsync();
             }
             return fixture;
         }
 
         public static CreateLdapRealmRequest ValidRequest() => new(
-            Name: "corp-eu",
-            DisplayName: "Corporate EU",
+            Name: "Corporate EU",
             LdapServer: "ldap.corp.example",
             Port: "389",
             BaseDn: "DC=corp,DC=example",
@@ -769,14 +777,14 @@ public sealed class AdminAuthRealmServiceTests
         public async Task SeedLdapRealmAsync(string name)
         {
             await using var db = new SealForgeDbContext(DbOptions);
-            db.AuthRealms.Add(new AuthRealm(name, "Existing realm", isBuiltIn: false));
+            db.AuthRealms.Add(new AuthRealm(name, AuthRealmProviderType.Ldap));
             await db.SaveChangesAsync();
         }
 
         public async Task<int> CountLdapRealmsAsync()
         {
             await using var db = new SealForgeDbContext(DbOptions);
-            return await db.AuthRealms.CountAsync(realm => !realm.IsBuiltIn);
+            return await db.AuthRealms.CountAsync(realm => realm.ProviderType == AuthRealmProviderType.Ldap);
         }
 
         public async ValueTask DisposeAsync()

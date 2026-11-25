@@ -40,6 +40,14 @@
   `/health`, and a stale-lease startup sweep.
 
 ### Changed
+- **Realms are provider-neutral and fully manageable** — a persisted provider
+  type (`Local`/`LDAP`), one visible `Name`, and a single `Enabled` state replace
+  the technical name and login-visibility flags. `/admin/realms` has a generic
+  Add menu, inline LDAP edit, guarded deletion with account-impact confirmation,
+  and no provider-specific table columns. Realm selection and user creation use
+  IDs; deleted realms can no longer authenticate. Stored bind secrets are never
+  reused for a changed target. UI tests now use accessible roles, labels, and
+  visible text instead of test-only attributes.
 - **Release manifest is generated at release time** — the stale checked-in
   `install-manifest.sha256` is removed; `build-release.sh --check` emits the
   canonical manifest, and a signed build still requires it to be tracked at HEAD

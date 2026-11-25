@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,13 +33,25 @@ public sealed class AdminListUiConsistencyTests
         var cut = context.Render<UsersPage>();
         cut.WaitForAssertion(() => Assert.Contains("alice.user", cut.Markup));
 
-        await cut.Find("[data-testid='users-filter-toggle']").ClickAsync(new MouseEventArgs());
+        var filterToggle = cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal));
+        await filterToggle.ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("true", cut.FindAll("button")
+                .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+                .GetAttribute("aria-expanded"));
+            Assert.Single(cut.FindComponents<MudSelect<string>>(),
+                select => select.Instance.Label == "Realm");
+        });
 
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("alice"));
         cut.WaitForAssertion(() => Assert.DoesNotContain("bob.user", cut.Markup));
 
-        await cut.Find("[data-testid='users-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("bob.user", cut.Markup));
     }
 
@@ -56,16 +69,21 @@ public sealed class AdminListUiConsistencyTests
         var cut = context.Render<ApiClientsPage>();
         cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
 
-        await cut.Find("[data-testid='api-clients-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
 
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("ci"));
         cut.WaitForAssertion(() => Assert.DoesNotContain("Legacy Tool", cut.Markup));
 
-        await cut.Find("[data-testid='api-client-details']").ClickAsync(new MouseEventArgs());
+        var clientRow = cut.FindAll("tbody tr")
+            .Single(row => row.TextContent.Contains("CI Pipeline", StringComparison.Ordinal));
+        await clientRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Client — CI Pipeline", cut.Markup));
-        var dialog = cut.FindAll(".sf-dialog-card")
-            .Single(element => element.TextContent.Contains("Client — CI Pipeline", StringComparison.Ordinal));
+        var dialog = cut.Find("[role='dialog'][aria-label='Client — CI Pipeline']");
 
         Assert.Contains("Rotate Key", dialog.TextContent);
         Assert.Contains("Disable", dialog.TextContent);
@@ -92,16 +110,24 @@ public sealed class AdminListUiConsistencyTests
         var cut = context.Render<JobsPage>();
         cut.WaitForAssertion(() => Assert.Contains("job-other-002", cut.Markup));
 
-        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("job-admin-001"));
         cut.WaitForAssertion(() => Assert.DoesNotContain("job-other-002", cut.Markup));
 
-        await cut.Find("[data-testid='job-details']").ClickAsync(new MouseEventArgs());
+        var jobRow = cut.FindAll("tbody tr")
+            .Single(row => row.TextContent.Contains("job-admin-001", StringComparison.Ordinal));
+        await jobRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
         provider.WaitForAssertion(() => Assert.Contains("Signing job details", provider.Markup));
         Assert.Contains("job-admin-001", provider.Markup);
 
-        await cut.Find("[data-testid='jobs-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("job-other-002", cut.Markup));
     }
 
@@ -126,15 +152,25 @@ public sealed class AdminListUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
 
         Assert.Contains("Export Audit Log", cut.Markup);
-        Assert.Single(cut.FindAll("[data-testid='audit-details']"));
+        Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details");
 
-        await cut.Find("[data-testid='audit-filter-toggle']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='audit-filter-bar']")));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal("true", cut.FindAll("button")
+                .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+                .GetAttribute("aria-expanded"));
+            Assert.Contains(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Event type");
+        });
 
         var eventType = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Event type");
         await cut.InvokeAsync(() => eventType.Instance.ValueChanged.InvokeAsync("LoginSucceeded"));
 
-        await cut.Find("[data-testid='audit-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         Assert.Contains("LoginSucceeded", cut.Markup);
     }
 
@@ -152,14 +188,14 @@ public sealed class AdminListUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
 
         // Unified table: no dialog, unlock button is on the row
-        Assert.Single(cut.FindAll("[data-testid='login-limit-unlock']"));
+        Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Unlock");
         Assert.DoesNotContain("blocked-entry-dialog", cut.Markup);
 
         // Click should not throw. HTTP call goes to server; in bUnit it fails silently
         // and the catch block sets an error status — we just verify no crash.
         await cut.InvokeAsync(async () =>
         {
-            var button = cut.Find("[data-testid='login-limit-unlock']");
+            var button = cut.FindAll("button").Single(candidate => candidate.TextContent.Trim() == "Unlock");
             await button.ClickAsync(new MouseEventArgs());
         });
     }
@@ -184,12 +220,12 @@ public sealed class AdminListUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
 
         Assert.Contains("Rate Limit Type", cut.Markup);
-        Assert.Contains("Limit kind", cut.Markup);
+        Assert.Contains("Limit Kind", cut.Markup);
         Assert.Contains("Count", cut.Markup);
         Assert.Contains("Login · IP", cut.Markup);
-        Assert.Contains("Login · username", cut.Markup);
-        Assert.Contains("Reset-code use", cut.Markup);
-        Assert.Contains("Reset-code creation", cut.Markup);
+        Assert.Contains("Login · Username", cut.Markup);
+        Assert.Contains("Password Reset · Code use", cut.Markup);
+        Assert.Contains("Password Reset · Code creation", cut.Markup);
         Assert.Contains("10.0.0.10", cut.Markup);
         Assert.Contains("10.0.0.11", cut.Markup);
         Assert.Contains("alice.user", cut.Markup);
@@ -205,14 +241,14 @@ public sealed class AdminListUiConsistencyTests
         Assert.Equal(2, typeCells.Count(text => text == "Login"));
         Assert.Equal(2, typeCells.Count(text => text == "Password Reset"));
 
-        var kindCells = cut.FindAll("td[data-label='Limit kind']")
+        var kindCells = cut.FindAll("td[data-label='Limit Kind']")
             .Select(cell => cell.TextContent.Trim())
             .ToList();
         Assert.Equal(4, kindCells.Count);
         Assert.Single(kindCells, text => text == "Login · IP");
-        Assert.Single(kindCells, text => text == "Login · username");
-        Assert.Single(kindCells, text => text == "Reset-code use");
-        Assert.Single(kindCells, text => text == "Reset-code creation");
+        Assert.Single(kindCells, text => text == "Login · Username");
+        Assert.Single(kindCells, text => text == "Password Reset · Code use");
+        Assert.Single(kindCells, text => text == "Password Reset · Code creation");
 
         // Counts cover login failures and successful reset-code creations alike.
         var countCells = cut.FindAll("td[data-label='Count']")
@@ -226,12 +262,12 @@ public sealed class AdminListUiConsistencyTests
 
         // Each row pairs its key with the matching type and kind.
         AssertRow(cut, "10.0.0.9", "Login", "Login · IP");
-        AssertRow(cut, "alice.user", "Login", "Login · username");
-        AssertRow(cut, "10.0.0.10", "Password Reset", "Reset-code use");
-        AssertRow(cut, "10.0.0.11", "Password Reset", "Reset-code creation");
+        AssertRow(cut, "alice.user", "Login", "Login · Username");
+        AssertRow(cut, "10.0.0.10", "Password Reset", "Password Reset · Code use");
+        AssertRow(cut, "10.0.0.11", "Password Reset", "Password Reset · Code creation");
 
         // Unlock stays on every row.
-        Assert.Equal(4, cut.FindAll("[data-testid='login-limit-unlock']").Count);
+        Assert.Equal(4, cut.FindAll("button").Count(button => button.TextContent.Trim() == "Unlock"));
     }
 
     [Fact]
@@ -242,7 +278,7 @@ public sealed class AdminListUiConsistencyTests
         var options = UiRenderTestHelpers.AddDatabase(context);
         using (var db = new SealForgeDbContext(options))
         {
-            db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local authentication", AuthRealmProviderType.Local));
             db.SaveChanges();
         }
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
@@ -250,25 +286,29 @@ public sealed class AdminListUiConsistencyTests
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new UnusedSessionAuthorizationGuard()));
         context.Services.AddScoped<AdminAuthRealmService>();
+        context.Services.AddSingleton<ISessionActivityStore>(new StubSessionActivityStore());
 
         var cut = context.Render<LdapRealmsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Local authentication", cut.Markup));
 
-        await cut.Find("[data-testid='ldap-realms-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await FilterButton(cut).ClickAsync(new MouseEventArgs());
 
         var search = cut.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("does-not-exist"));
         cut.WaitForAssertion(() =>
             Assert.Contains("No authentication realms match the selected filters.", cut.Markup));
 
-        await cut.Find("[data-testid='ldap-realms-filter-clear']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("local", cut.Markup));
+        await FindButton(cut, "Clear").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Local authentication", cut.Markup));
 
-        await cut.Find("[data-testid='ldap-realm-details']").ClickAsync(new MouseEventArgs());
+        var row = cut.FindAll("tbody tr").Single(
+            element => element.TextContent.Contains("Local authentication", StringComparison.Ordinal));
+        await row.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Realm — Local authentication", cut.Markup));
-        var dialog = cut.Find("[data-testid='ldap-realm-dialog']");
-        Assert.Contains("Shown on login screen", dialog.TextContent);
-        Assert.Contains("Not configured", dialog.InnerHtml);
+        var dialog = cut.Find("[role='dialog'][aria-label^='Realm details']");
+        Assert.Contains("Built-in", dialog.TextContent);
         // Read-only surface: the dialog must not invent mutations.
         Assert.DoesNotContain("Unlock", dialog.TextContent);
         Assert.DoesNotContain("Save", dialog.TextContent);
@@ -276,6 +316,13 @@ public sealed class AdminListUiConsistencyTests
     }
 
     // ── helpers ─────────────────────────────────────────────
+
+    private static IElement FindButton(IRenderedComponent<LdapRealmsPage> cut, string text) =>
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
+
+    private static IElement FilterButton(IRenderedComponent<LdapRealmsPage> cut) =>
+        cut.FindAll("button").Single(button =>
+            button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal));
 
     private static void AssertRow(
         IRenderedComponent<LoginLimitPage> cut,
@@ -286,13 +333,13 @@ public sealed class AdminListUiConsistencyTests
         var row = cut.FindAll("tr").Single(
             element => element.QuerySelector("td[data-label='Key']")?.TextContent.Trim() == key);
         Assert.Equal(expectedType, row.QuerySelector("td[data-label='Rate Limit Type']")?.TextContent.Trim());
-        Assert.Equal(expectedKind, row.QuerySelector("td[data-label='Limit kind']")?.TextContent.Trim());
+        Assert.Equal(expectedKind, row.QuerySelector("td[data-label='Limit Kind']")?.TextContent.Trim());
     }
 
     private static void SeedUsers(Microsoft.EntityFrameworkCore.DbContextOptions<SealForgeDbContext> options)
     {
         using var db = new SealForgeDbContext(options);
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         var alice = new User("Alice Example", isAdmin: true);
         var bob = new User("Bob Example");
         alice.AddIdentity(new UserIdentity("alice.user", realm, "password-hash"));

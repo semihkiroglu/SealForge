@@ -2,9 +2,11 @@
 
 using Bunit;
 using System.Reflection;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,6 +22,7 @@ using SealForge.Web.Components;
 using SealForge.Web.Components.Layout;
 using SealForge.Web.Components.Pages;
 using SealForge.Web.Services;
+using QRCoder;
 using SignPage = SealForge.Web.Components.Pages.Jobs;
 using ApiDocsPage = SealForge.Web.Components.Pages.ApiDocs;
 using DashboardPage = SealForge.Web.Components.Pages.Dashboard;
@@ -145,7 +148,9 @@ public class UiLayoutSeparationTests
         cut.WaitForAssertion(() => Assert.Contains("Upload", cut.Markup));
         Assert.Empty(cut.FindAll("input[type='file']"));
         Assert.Contains("/api-docs", cut.Markup);
-        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New Job")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input[type='file']")));
     }
 
@@ -215,7 +220,7 @@ public class UiLayoutSeparationTests
         }
 
         var cut = context.Render<DashboardPage>();
-        cut.WaitForAssertion(() => Assert.Contains("dashboard-stat-total", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("aria-label=\"Total jobs\"", cut.Markup));
         foreach (var label in new[] { "Total jobs", "Ready", "In progress", "Failed", "Expired" })
             Assert.Contains(label, cut.Markup);
     }
@@ -427,20 +432,99 @@ public class UiLayoutSeparationTests
     public async Task MfaReenroll_GeneratesPngQrCodeDataUri()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        await using var db = new SealForgeDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        // Seed a non-local realm so the account label uses a real realm name.
+        var realm = new AuthRealm("corp", AuthRealmProviderType.Ldap);
+        var otherRealm = new AuthRealm("archive", AuthRealmProviderType.Ldap);
+        await db.AuthRealms.AddAsync(realm);
+        await db.AuthRealms.AddAsync(otherRealm);
+        await db.SaveChangesAsync();
+
+        // Put another realm first so a missing realm filter returns the wrong identity.
+        var user = new User("John Doe");
+        user.AddIdentity(new UserIdentity("archive-user", otherRealm, "uid=archive-user,dc=archive", isLdap: true));
+        user.AddIdentity(new UserIdentity("jdoe", realm, "uid=jdoe,ou=users,dc=corp,dc=com", isLdap: true));
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(new TestSecretProtector()));
         context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
-        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
         UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity([
-                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, userId.ToString()),
-                new System.Security.Claims.Claim(AuthConstants.DisplayNameClaim, "Test User")
+                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
+                new System.Security.Claims.Claim(AuthConstants.RealmIdClaim, realm.Id.ToString())
             ], "Test")));
 
         var cut = context.Render<MfaReenrollPage>();
         cut.WaitForAssertion(() => Assert.Contains("data:image/png;base64,", cut.Markup));
         Assert.Contains("TOTP QR Code", cut.Markup);
+
+        // Verify the QR encodes the correct otpauth URI by regenerating from the component's secret.
+        var generatedSecret = (string?)cut.Instance.GetType().GetField(
+            "generatedSecret", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        Assert.NotNull(generatedSecret);
+        var base64 = (string?)cut.Instance.GetType().GetField(
+            "qrCodeBase64", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        Assert.NotNull(base64);
+
+        var issuer = Uri.EscapeDataString("SealForge");
+        var account = Uri.EscapeDataString("jdoe@corp");
+        var expectedUri = $"otpauth://totp/{issuer}:{account}?secret={Uri.EscapeDataString(generatedSecret!)}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+
+        using var qrGenerator = new QRCoder.QRCodeGenerator();
+        using var qrData = qrGenerator.CreateQrCode(expectedUri, QRCoder.QRCodeGenerator.ECCLevel.M);
+        var qrCode = new PngByteQRCode(qrData);
+        var expectedBytes = qrCode.GetGraphic(4);
+        Assert.Equal(expectedBytes, Convert.FromBase64String(base64));
+    }
+
+    [Fact]
+    public async Task MfaReenroll_FailsClosed_WhenIdentityNotFound()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        await using var db = new SealForgeDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity([
+                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, userId.ToString()),
+                new System.Security.Claims.Claim(AuthConstants.RealmIdClaim, Guid.NewGuid().ToString())
+            ], "Test")));
+
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(new TestSecretProtector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
+
+        var cut = context.Render<MfaReenrollPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Could not find your account", cut.Markup));
+        Assert.DoesNotContain("data:image/png;base64,", cut.Markup);
+        Assert.DoesNotContain("Verify & Complete", cut.Markup);
+        Assert.DoesNotContain("Enter Verification Code", cut.Markup);
+    }
+
+    [Fact]
+    public async Task TotpQrGenerator_UrlHasCorrectContract()
+    {
+        var base64 = TotpQrGenerator.GenerateQrCodeBase64("alice", "local", "JBSWY3DPEHPK3PXP");
+        Assert.NotNull(base64);
+        Assert.StartsWith("iVBORw0KGgo", base64, StringComparison.Ordinal);
+
+        // Verify the QR encodes the correct otpauth URI by regenerating.
+        var issuer = Uri.EscapeDataString("SealForge");
+        var account = Uri.EscapeDataString("alice@local");
+        var expectedUri = $"otpauth://totp/{issuer}:{account}?secret=JBSWY3DPEHPK3PXP&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+
+        using var qrGenerator = new QRCoder.QRCodeGenerator();
+        using var qrData = qrGenerator.CreateQrCode(expectedUri, QRCoder.QRCodeGenerator.ECCLevel.M);
+        var qrCode = new PngByteQRCode(qrData);
+        var expectedBytes = qrCode.GetGraphic(4);
+        Assert.Equal(expectedBytes, Convert.FromBase64String(base64));
     }
 
     [Fact]
@@ -512,6 +596,39 @@ public class UiLayoutSeparationTests
         Assert.Equal("button", cut.Find("#components-reconnect-button").GetAttribute("type"));
     }
 
+    [Fact]
+    public async Task Setup_ProceedToTotpGeneratesCorrectQrCode()
+    {
+        await using var context = CreateSetupRenderContext(seedLocalRealm: true);
+
+        var cut = context.Render<Setup>();
+
+        await cut.InvokeAsync(() =>
+        {
+            typeof(Setup).GetProperty("DisplayName", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "Admin User");
+            typeof(Setup).GetProperty("AdminUsername", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "bootstrap-admin");
+            typeof(Setup).GetProperty("Password", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
+            typeof(Setup).GetProperty("ConfirmPassword", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
+            typeof(Setup).GetField("_activeIndex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, 1);
+        });
+
+        await cut.InvokeAsync(async () =>
+        {
+            var method = typeof(Setup).GetMethod("ProceedToTotpAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)method.Invoke(cut.Instance, null)!;
+        });
+
+        var secret = (string?)cut.Instance.GetType().GetProperty("TotpSecret", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        var qrBase64 = (string?)cut.Instance.GetType().GetProperty("TotpQrCodeBase64", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        Assert.NotNull(secret);
+        Assert.NotEmpty(secret);
+        Assert.NotNull(qrBase64);
+        Assert.StartsWith("iVBORw0KGgo", qrBase64, StringComparison.Ordinal);
+
+        var expected = TotpQrGenerator.GenerateQrCodeBase64("bootstrap-admin", "Local", secret!);
+        Assert.Equal(expected, qrBase64);
+    }
+
     private static BunitContext CreateSignRenderContext(bool isAdmin)
     {
         var context = UiRenderTestHelpers.CreateContext();
@@ -529,10 +646,16 @@ public class UiLayoutSeparationTests
         return context;
     }
 
-    private static BunitContext CreateSetupRenderContext()
+    private static BunitContext CreateSetupRenderContext(bool seedLocalRealm = false)
     {
         var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        if (seedLocalRealm)
+        {
+            using var db = new SealForgeDbContext(options);
+            db.AuthRealms.Add(new AuthRealm("Local", AuthRealmProviderType.Local));
+            db.SaveChanges();
+        }
         UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity()));
         var secretProtector = new TestSecretProtector();
@@ -552,7 +675,7 @@ public class UiLayoutSeparationTests
         var options = UiRenderTestHelpers.AddDatabase(context);
         using (var db = new SealForgeDbContext(options))
         {
-            db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local authentication", AuthRealmProviderType.Local));
             db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "true"));
             db.SaveChanges();
         }

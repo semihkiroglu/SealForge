@@ -59,7 +59,7 @@
                        AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter">
                 @foreach (var realm in LoginRealms)
                 {
-                    <MudSelectItem T="Guid" Value="@realm.Id">@realm.DisplayName</MudSelectItem>
+                    <MudSelectItem T="Guid" Value="@realm.Id">@realm.Name</MudSelectItem>
                 }
             </MudSelect>
 
@@ -164,7 +164,7 @@
     private bool _realmRestored;
 
     private string SelectedRealmDisplayName =>
-        LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.DisplayName
+        LoginRealms.FirstOrDefault(realm => realm.Id == SelectedRealmId)?.Name
         ?? "Authentication realm";
 
     private void OnTotpCodeChanged(string value)

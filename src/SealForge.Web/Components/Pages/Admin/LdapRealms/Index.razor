@@ -2,6 +2,7 @@
 <PageTitle>Realms — SealForge</PageTitle>
 @using Microsoft.EntityFrameworkCore
 @using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -15,22 +16,29 @@
 <MudText Typo="Typo.h4" GutterBottom="true">Admin — Realms</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
     <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Review the built-in local realm and the configured LDAP authentication realms.
+        Review and manage authentication realms.
     </MudText>
     <div class="d-flex flex-wrap align-center gap-2">
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)"
-                   data-testid="ldap-realms-filter-toggle">
+                   OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   StartIcon="@Icons.Material.Filled.Add"
-                   OnClick="@OpenCreateDialog"
-                   data-testid="ldap-realm-add">
-            Add LDAP Realm
-        </MudButton>
+        <MudMenu Class="d-inline-block">
+            <ActivatorContent Context="menuCtx">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Add"
+                           OnClick="@menuCtx.ToggleAsync">
+                    Add
+                </MudButton>
+            </ActivatorContent>
+            <ChildContent>
+                <MudMenuItem OnClick="@(() => OpenCreateDialog(AuthRealmProviderType.Ldap))">
+                    LDAP
+                </MudMenuItem>
+            </ChildContent>
+        </MudMenu>
     </div>
 </div>
 
@@ -43,10 +51,10 @@
 
 @if (_showFilters)
 {
-    <MudPaper Class="pa-3 mb-4" data-testid="ldap-realms-filter-bar">
+    <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
-                          Placeholder="Realm name or display name" Variant="Variant.Outlined"
+                          Placeholder="Realm name" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "realm-search" }' />
             <MudSelect T="string" @bind-Value="typeFilter" Label="Type"
@@ -61,16 +69,9 @@
                 <MudSelectItem T="string" Value="@("enabled")">Enabled</MudSelectItem>
                 <MudSelectItem T="string" Value="@("disabled")">Disabled</MudSelectItem>
             </MudSelect>
-            <MudSelect T="string" @bind-Value="loginFilter" Label="Login"
-                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
-                <MudSelectItem T="string" Value="@("all")">All</MudSelectItem>
-                <MudSelectItem T="string" Value="@("shown")">Shown</MudSelectItem>
-                <MudSelectItem T="string" Value="@("hidden")">Hidden</MudSelectItem>
-            </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
-                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
-                       data-testid="ldap-realms-filter-clear">
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear">
                 Clear
             </MudButton>
         </div>
@@ -95,21 +96,20 @@ else
             <MudTable Items="@FilteredRealms" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Name</MudTh>
-                    <MudTh>Display Name</MudTh>
                     <MudTh>Type</MudTh>
                     <MudTh>Enabled</MudTh>
-                    <MudTh>Login</MudTh>
-                    <MudTh>LDAP Server</MudTh>
-                    <MudTh>Base DN</MudTh>
                     <MudTh>Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="realm">
                     <MudTd DataLabel="Name">@realm.Name</MudTd>
-                    <MudTd DataLabel="Display Name">@realm.DisplayName</MudTd>
                     <MudTd DataLabel="Type">
-                        <MudChip T="string" Size="Size.Small" Color="@(realm.IsLdap ? Color.Info : Color.Default)"
-                                 data-testid="ldap-realm-type">
-                            @(realm.IsLdap ? "LDAP" : "Local")
+                        <MudChip T="string" Size="Size.Small" Color="@(realm.ProviderType == AuthRealmProviderType.Ldap ? Color.Info : Color.Default)">
+                            @(realm.ProviderType switch
+                            {
+                                AuthRealmProviderType.Ldap => "LDAP",
+                                AuthRealmProviderType.Local => "Local",
+                                _ => "Unsupported"
+                            })
                         </MudChip>
                     </MudTd>
                     <MudTd DataLabel="Enabled">
@@ -117,18 +117,10 @@ else
                             @if (realm.Enabled) { <span style="color:var(--mud-primary-color)">Yes</span> } else { <span>No</span> }
                         </MudTooltip>
                     </MudTd>
-                    <MudTd DataLabel="Login">
-                        <MudTooltip Text="Controls whether the realm appears in the login realm list. The local realm is always listed." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            @if (realm.LoginEnabled) { <span style="color:var(--mud-primary-color)">Yes</span> } else { <span>No</span> }
-                        </MudTooltip>
-                    </MudTd>
-                    <MudTd DataLabel="LDAP Server">@(realm.LdapServer ?? "—")</MudTd>
-                    <MudTd DataLabel="Base DN">@(realm.LdapBaseDn ?? "—")</MudTd>
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => OpenDetailsDialog(realm))"
-                                   data-testid="ldap-realm-details">
+                                   OnClick="@(() => OpenDetailsDialog(realm))">
                             Details
                         </MudButton>
                     </MudTd>
@@ -144,9 +136,9 @@ else
 @if (showCreateDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" data-testid="ldap-realm-create-dialog">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Add Realm">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Add LDAP Realm</MudText>
+                <MudText Typo="Typo.h5">Add Realm</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@_createBusy"
                                OnClick="@CloseCreateDialog"
@@ -156,7 +148,7 @@ else
             <div class="sf-modal__body">
             @if (!string.IsNullOrWhiteSpace(_createError))
             {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4" data-testid="ldap-realm-create-error">
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
                     @_createError
                 </MudAlert>
             }
@@ -164,57 +156,34 @@ else
             <MudForm>
                 <MudGrid Spacing="2">
                     <MudItem xs="12" md="6">
-                        <MudTooltip Text="Unique identifier, for example corp-eu." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudTextField @bind-Value="_createName" Label="Name"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
-                                          AdornmentAriaLabel="Name help"
-                                          Error="@(_nameError is not null)" ErrorText="@_nameError" />
-                        </MudTooltip>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createDisplayName" Label="Display Name"
+                        <MudTextField @bind-Value="_createName" Label="Name"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                      Error="@(_displayNameError is not null)" ErrorText="@_displayNameError" />
+                                      Error="@(_nameError is not null)" ErrorText="@_nameError" />
                     </MudItem>
                     <MudItem xs="12" md="8">
-                        <MudTooltip Text="Host name or IP only — no ldap:// prefix and no port." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudTextField @bind-Value="_createServer" Label="LDAP Server"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Placeholder="ldap.example.com"
-                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
-                                          AdornmentAriaLabel="LDAP server help"
-                                          Error="@(_serverError is not null)" ErrorText="@_serverError" />
-                        </MudTooltip>
+                        <MudTextField @bind-Value="_createServer" Label="LDAP Server"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Placeholder="ldap.example.com"
+                                      Error="@(_serverError is not null)" ErrorText="@_serverError" />
                     </MudItem>
                     <MudItem xs="12" md="4">
-                        <MudTooltip Text="389 for plain LDAP. TLS is used only on port 636." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudTextField @bind-Value="_createPort" Label="Port"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          InputType="InputType.Number"
-                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
-                                          AdornmentAriaLabel="Port help"
-                                          Error="@(_portError is not null)" ErrorText="@_portError" />
-                        </MudTooltip>
+                        <MudTextField @bind-Value="_createPort" Label="Port"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      InputType="InputType.Number"
+                                      HelperText="389 for plain LDAP, 636 for TLS"
+                                      Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTooltip Text="Search root, for example DC=example,DC=com." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudTextField @bind-Value="_createBaseDn" Label="Base DN"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Placeholder="DC=example,DC=com"
-                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
-                                          AdornmentAriaLabel="Base DN help"
-                                          Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
-                        </MudTooltip>
+                        <MudTextField @bind-Value="_createBaseDn" Label="Base DN"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Placeholder="DC=example,DC=com"
+                                      Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
-                        <MudTooltip Text="A bare account name is expanded to account@domain from the base DN. A full DN also works. Leave empty only when the directory allows anonymous search." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudTextField @bind-Value="_createBindDn" Label="Bind DN or account name"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
-                                          AdornmentAriaLabel="Bind identity help"
-                                          Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
-                        </MudTooltip>
+                        <MudTextField @bind-Value="_createBindDn" Label="Bind DN or account name"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      HelperText="Optional — leave empty for anonymous search"
+                                      Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudTextField @bind-Value="_createBindSecret" Label="Bind Secret"
@@ -225,23 +194,14 @@ else
                                       Error="@(_bindSecretError is not null)" ErrorText="@_bindSecretError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTooltip Text="Use {0} for the username. OpenLDAP: (uid={0}) · Active Directory: (sAMAccountName={0}) · eDirectory: (cn={0})" Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
-                            <MudTextField @bind-Value="_createFilter" Label="Search Filter"
-                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                          Placeholder="(sAMAccountName={0})"
-                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Outlined.Info"
-                                          AdornmentAriaLabel="Search filter help"
-                                          Error="@(_filterError is not null)" ErrorText="@_filterError" />
-                        </MudTooltip>
+                        <MudTextField @bind-Value="_createFilter" Label="Search Filter"
+                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                      Placeholder="(sAMAccountName={0})"
+                                      Error="@(_filterError is not null)" ErrorText="@_filterError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
                         <MudSwitch @bind-Value="_createEnabled" Color="Color.Primary" Disabled="@_createBusy">
                             Enabled
-                        </MudSwitch>
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudSwitch @bind-Value="_createLoginEnabled" Color="Color.Primary" Disabled="@_createBusy">
-                            Shown on login screen
                         </MudSwitch>
                     </MudItem>
                 </MudGrid>
@@ -249,8 +209,7 @@ else
 
             @if (!string.IsNullOrEmpty(_testMessage))
             {
-                <MudAlert Severity="@(_testSucceeded ? Severity.Success : Severity.Error)" Dense="true" Class="mt-4"
-                          data-testid="ldap-realm-test-result">
+                <MudAlert Severity="@(_testSucceeded ? Severity.Success : Severity.Error)" Dense="true" Class="mt-4">
                     @_testMessage
                 </MudAlert>
             }
@@ -260,8 +219,7 @@ else
                 <div class="sf-modal__secondary-actions">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
                            Disabled="@(_createBusy || _testBusy)"
-                           OnClick="@TestConnectionAsync"
-                           data-testid="ldap-realm-test">
+                           OnClick="@TestConnectionAsync">
                     @(_testBusy ? "Testing…" : "Test")
                 </MudButton>
                 </div>
@@ -273,8 +231,7 @@ else
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createBusy"
-                           OnClick="@CreateLdapRealmAsync"
-                           data-testid="ldap-realm-create-submit">
+                           OnClick="@CreateLdapRealmAsync">
                     @if (_createBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
@@ -292,75 +249,150 @@ else
 }
 
 <MfaReVerificationModal @bind-Visible="_showMfaReVerification"
-                         ActionDescription="@_mfaActionDescription"
-                         OnVerified="HandleMfaVerified"
-                         OnCancelled="HandleMfaCancelled" />
+                        ActionDescription="@_mfaActionDescription"
+                        OnVerified="HandleMfaVerified"
+                        OnCancelled="HandleMfaCancelled" />
 
 @if (showDetailsDialog && _selectedRealm is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" data-testid="ldap-realm-dialog">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@($"Realm details — {_selectedRealm.Name}")">
             <div class="sf-modal__header">
-                <MudText Typo="Typo.h5">Realm — @_selectedRealm.DisplayName</MudText>
+                <MudText Typo="Typo.h5">Realm — @_selectedRealm.Name</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="@CloseDetailsDialog" aria-label="Close realm details" />
             </div>
 
             <div class="sf-modal__body">
-            <MudGrid Spacing="3">
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedRealm.Name" Label="Name"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@_selectedRealm.DisplayName" Label="Display Name"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.IsBuiltIn ? "Yes" : "No")" Label="Built-in"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" Label="Enabled"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.LoginEnabled ? "Yes" : "No")" Label="Shown on login screen"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.CreatedAt.ToString("g"))" Label="Created At"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.LdapServer ?? "—")" Label="LDAP Server"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" Label="LDAP Port"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.LdapBindDn ?? "—")" Label="Bind DN"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudTextField T="string" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" Label="Bind Secret"
-                                  Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                </MudItem>
-            </MudGrid>
+            @if (_deleteConfirmMode)
+            {
+                @if (_deleteError is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+                        @(_deleteError)
+                    </MudAlert>
+                }
+
+                <MudPaper Class="pa-4 mb-4" Style="background-color:var(--mud-palette-error-lighter-opacity); border:1px solid var(--mud-palette-error);">
+                    <MudText Typo="Typo.subtitle1" Class="mud-text-error mb-2">
+                        <MudIcon Icon="@Icons.Material.Filled.Warning" Class="me-1" /> Warning: this action cannot be undone.
+                    </MudText>
+                    <MudText Typo="Typo.body1" Class="mb-2">
+                        Remove <strong>@_deleteImpact?.AccountsToDelete</strong> SealForge accounts.
+                    </MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                        <strong>@_deleteImpact?.AccountsLosingIdentity</strong> accounts will keep their SealForge account but will lose this sign-in method.
+                    </MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        Directory accounts in the LDAP server are not changed.
+                    </MudText>
+                </MudPaper>
+            }
+            else if (_editMode)
+            {
+                @if (!string.IsNullOrWhiteSpace(_editError))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+                        @_editError
+                    </MudAlert>
+                }
+
+                <MudForm>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_editName" Label="Name"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Error="@(_editNameError is not null)" ErrorText="@_editNameError" />
+                        </MudItem>
+                        <MudItem xs="12" md="8">
+                            <MudTextField @bind-Value="_editServer" Label="LDAP Server"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Placeholder="ldap.example.com"
+                                          Error="@(_editServerError is not null)" ErrorText="@_editServerError" />
+                        </MudItem>
+                        <MudItem xs="12" md="4">
+                            <MudTextField @bind-Value="_editPort" Label="Port"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Number"
+                                          HelperText="389 for plain LDAP, 636 for TLS"
+                                          Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_editBindDn" Label="Bind DN"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Error="@(_editBindDnError is not null)" ErrorText="@_editBindDnError" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudTextField @bind-Value="_editBindSecret" Label="Bind Secret"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Password"
+                                          HelperText="Leave blank to keep the current secret."
+                                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
+                                          Error="@(_editBindSecretError is not null)" ErrorText="@_editBindSecretError" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                    </MudGrid>
+                </MudForm>
+            }
+            else
+            {
+                <MudGrid Spacing="3">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Value="@_selectedRealm.Name" Label="Name"
+                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Value="@(_selectedRealm.IsLocal ? "Yes" : "No")" Label="Built-in"
+                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" Label="Enabled"
+                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Value="@(_selectedRealm.CreatedAt.ToString("g"))" Label="Created At"
+                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                    </MudItem>
+                    @if (_selectedRealm.IsLdap)
+                    {
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapServer ?? "—")" Label="LDAP Server"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" Label="LDAP Port"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapBindDn ?? "—")" Label="Bind DN"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" Label="Bind Secret"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__secondary-actions sf-detail-actions" @key="_selectedRealm.Id">
-                    @if (!_selectedRealm.IsLocal)
+                    @if (!_deleteConfirmMode && _selectedRealm.IsLdap)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
@@ -370,19 +402,63 @@ else
                             @(_selectedRealm.Enabled ? "Disable" : "Enable")
                         </MudButton>
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                   Color="@(Color.Primary)"
-                                   Disabled="@(_realmStateBusy || _createBusy)"
-                                   OnClick="@(() => ToggleRealmLoginAsync())">
-                            @_selectedRealm.LoginEnabled ? "Hide from login" : "Show on login"
+                                    Color="Color.Primary"
+                                    StartIcon="@Icons.Material.Filled.Edit"
+                                    Disabled="@_editMode"
+                                    OnClick="@OpenEditAsync">
+                            Edit
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                    Color="Color.Error"
+                                    StartIcon="@Icons.Material.Filled.Delete"
+                                    Disabled="@(_realmStateBusy || _createBusy)"
+                                    OnClick="@BeginDeleteAsync">
+                            Delete
                         </MudButton>
                     }
-                    else
+                    else if (!_deleteConfirmMode)
                     {
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">Built-in realm — availability cannot be changed.</MudText>
                     }
                 </div>
                 <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDetailsDialog">Close</MudButton>
+                    @if (_deleteConfirmMode)
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Default"
+                                   OnClick="@CancelDeleteAsync">
+                            Cancel
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Error"
+                                   Disabled="@(_realmStateBusy || _createBusy)"
+                                   OnClick="@ConfirmDeleteAsync">
+                            @if (_realmStateBusy || _createBusy)
+                            {
+                                <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                                <span>Deleting…</span>
+                            }
+                            else
+                            {
+                                <span>Delete</span>
+                            }
+                        </MudButton>
+                    }
+                    else if (_editMode)
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Default"
+                                   Disabled="@_realmStateBusy"
+                                   OnClick="@CancelEditAsync">
+                            Cancel
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   Disabled="@_realmStateBusy"
+                                   OnClick="@SaveRealmEditAsync">
+                            Save
+                        </MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDetailsDialog">Close</MudButton>
+                    }
                 </div>
             </div>
         </MudPaper>
@@ -395,14 +471,12 @@ else
     private string searchText = string.Empty;
     private string typeFilter = "all";
     private string enabledFilter = "all";
-    private string loginFilter = "all";
     private bool showDetailsDialog;
     private AuthRealm? _selectedRealm;
 
     private bool showCreateDialog;
     private bool _createBusy;
     private string _createName = string.Empty;
-    private string _createDisplayName = string.Empty;
     private string _createServer = string.Empty;
     private string _createPort = "389";
     private string _createBaseDn = string.Empty;
@@ -410,14 +484,12 @@ else
     private string _createBindSecret = string.Empty;
     private string _createFilter = AuthRealm.DefaultLdapFilter;
     private bool _createEnabled = true;
-    private bool _createLoginEnabled = true;
     private bool _testBusy;
     private bool _testSucceeded;
     private bool _realmStateBusy;
     private string? _testMessage;
     private string? _createError;
     private string? _nameError;
-    private string? _displayNameError;
     private string? _serverError;
     private string? _portError;
     private string? _baseDnError;
@@ -429,12 +501,27 @@ else
     private bool _showMfaReVerification;
     private string _mfaActionDescription = "creating this LDAP realm";
     private Func<Task>? _pendingCreateAction;
+    private bool _editMode;
+    private string _editName = string.Empty;
+    private string _editServer = string.Empty;
+    private string _editPort = "389";
+    private string _editBindDn = string.Empty;
+    private string _editBindSecret = string.Empty;
+    private string? _editError;
+    private string? _editNameError;
+    private string? _editServerError;
+    private string? _editPortError;
+    private string? _editBindDnError;
+    private string? _editBindSecretError;
+
+    private bool _deleteConfirmMode;
+    private LdapRealmDeletionImpact? _deleteImpact;
+    private string? _deleteError;
 
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +
         (typeFilter != "all" ? 1 : 0) +
-        (enabledFilter != "all" ? 1 : 0) +
-        (loginFilter != "all" ? 1 : 0);
+        (enabledFilter != "all" ? 1 : 0);
 
     private string GetFilterButtonText() => ActiveFilterCount > 0 ? $"Filter ({ActiveFilterCount})" : "Filter";
 
@@ -450,8 +537,7 @@ else
             if (search.Length > 0)
             {
                 filtered = filtered.Where(realm =>
-                    realm.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                    realm.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase));
+                    realm.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
             if (typeFilter == "local")
@@ -464,12 +550,7 @@ else
             else if (enabledFilter == "disabled")
                 filtered = filtered.Where(realm => !realm.Enabled);
 
-            if (loginFilter == "shown")
-                filtered = filtered.Where(realm => realm.LoginEnabled);
-            else if (loginFilter == "hidden")
-                filtered = filtered.Where(realm => !realm.LoginEnabled);
-
-            return filtered;
+            return filtered.Where(realm => realm.DeletedAt == null);
         }
     }
 
@@ -478,14 +559,23 @@ else
         searchText = string.Empty;
         typeFilter = "all";
         enabledFilter = "all";
-        loginFilter = "all";
     }
 
-    private void OpenCreateDialog()
+    private AuthRealmProviderType _createProviderType = AuthRealmProviderType.Ldap;
+
+    private void OpenCreateDialog(AuthRealmProviderType providerType)
     {
         if (_createBusy)
             return;
 
+        if (providerType != AuthRealmProviderType.Ldap)
+        {
+            _createError = $"Provider type '{providerType}' is not supported.";
+            showCreateDialog = true;
+            return;
+        }
+
+        _createProviderType = providerType;
         ResetCreateForm();
         showCreateDialog = true;
     }
@@ -502,7 +592,6 @@ else
     private void ResetCreateForm()
     {
         _createName = string.Empty;
-        _createDisplayName = string.Empty;
         _createServer = string.Empty;
         _createPort = "389";
         _createBaseDn = string.Empty;
@@ -510,7 +599,6 @@ else
         _createBindSecret = string.Empty;
         _createFilter = AuthRealm.DefaultLdapFilter;
         _createEnabled = true;
-        _createLoginEnabled = true;
         _testBusy = false;
         _testSucceeded = false;
         _testMessage = null;
@@ -521,7 +609,6 @@ else
     private void ClearFieldErrors()
     {
         _nameError = null;
-        _displayNameError = null;
         _serverError = null;
         _portError = null;
         _baseDnError = null;
@@ -548,8 +635,7 @@ else
         try
         {
             var name = string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
-            var displayName = string.IsNullOrWhiteSpace(_createDisplayName) ? name : _createDisplayName.Trim();
-            probe = new AuthRealm(name, displayName, isBuiltIn: false);
+            probe = new AuthRealm(name, AuthRealmProviderType.Ldap);
             probe.ConfigureLdap(
                 _createServer,
                 port,
@@ -585,7 +671,6 @@ else
 
     private async Task CreateLdapRealmAsync()
     {
-        // Lock before the first await so a queued click cannot start a second create.
         if (_createBusy)
             return;
 
@@ -627,15 +712,13 @@ else
     {
         var result = await RealmService.CreateLdapRealmAsync(new CreateLdapRealmRequest(
             _createName,
-            _createDisplayName,
             _createServer,
             _createPort,
             _createBaseDn,
             _createBindDn,
             _createBindSecret,
             _createFilter,
-            _createEnabled,
-            _createLoginEnabled));
+            _createEnabled));
 
         if (!result.Succeeded)
         {
@@ -655,7 +738,6 @@ else
     private void ApplyFieldErrors(IReadOnlyDictionary<string, string> errors)
     {
         _nameError = errors.GetValueOrDefault("Name");
-        _displayNameError = errors.GetValueOrDefault("DisplayName");
         _serverError = errors.GetValueOrDefault("LdapServer");
         _portError = errors.GetValueOrDefault("Port");
         _baseDnError = errors.GetValueOrDefault("BaseDn");
@@ -699,21 +781,150 @@ else
         _createBusy = false;
         _realmStateBusy = false;
 
-        // A cancelled re-verification must leave the table on stored state.
         return LoadRealmsAsync();
     }
 
-    /// <summary>
-    /// Persists a realm's availability from the table toggles. Toggling is a
-    /// high-risk action, so a stale MFA window routes through re-verification.
-    /// </summary>
-    private async Task SetRealmStateAsync(AuthRealm realm, bool enabled, bool loginEnabled)
+    private void OpenEditAsync()
     {
+        if (_selectedRealm is null || !_selectedRealm.IsLdap)
+            return;
+
+        _editMode = true;
+        _editName = _selectedRealm.Name;
+        _editServer = _selectedRealm.LdapServer ?? string.Empty;
+        _editPort = _selectedRealm.LdapPort?.ToString() ?? "389";
+        _editBindDn = _selectedRealm.LdapBindDn ?? string.Empty;
+        _editBindSecret = string.Empty;
+        _editError = null;
+        _editNameError = null;
+        _editServerError = null;
+        _editPortError = null;
+        _editBindDnError = null;
+        _editBindSecretError = null;
+    }
+
+    private void CancelEditAsync()
+    {
+        _editMode = false;
+        _editError = null;
+        _editNameError = null;
+        _editServerError = null;
+        _editPortError = null;
+        _editBindDnError = null;
+        _editBindSecretError = null;
+    }
+
+    private async Task SaveRealmEditAsync()
+    {
+        if (_selectedRealm is null || _editMode == false)
+            return;
+
+        var realmId = _selectedRealm.Id;
+
+        if (_realmStateBusy || _createBusy)
+            return;
+
+        _realmStateBusy = true;
+        _editError = null;
+        _editNameError = null;
+        _editServerError = null;
+        _editPortError = null;
+        _editBindDnError = null;
+        _editBindSecretError = null;
+
+        var editName = _editName;
+        var editServer = _editServer;
+        var editPort = _editPort;
+        var editBindDn = _editBindDn;
+        var editBindSecret = _editBindSecret;
+
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                _editError = "Current administrator authentication is no longer valid.";
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingCreateAction = () => SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret);
+                _mfaActionDescription = "editing this realm";
+                _showMfaReVerification = true;
+                return;
+            }
+
+            await SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret);
+        }
+        catch (Exception)
+        {
+            _editError = "Realm update failed. Please try again.";
+            await LoadRealmsAsync();
+            _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);
+            if (_selectedRealm is null)
+                showDetailsDialog = false;
+        }
+        finally
+        {
+            if (!_showMfaReVerification)
+                _realmStateBusy = false;
+        }
+    }
+
+    private async Task SaveRealmEditCoreAsync(Guid realmId, string editName, string editServer, string editPort, string editBindDn, string editBindSecret)
+    {
+        var result = await RealmService.UpdateLdapRealmAsync(realmId, new EditLdapRealmRequest(
+            editName,
+            editServer,
+            editPort,
+            editBindDn,
+            editBindSecret));
+
+        if (!result.Succeeded)
+        {
+            _editNameError = result.FieldErrors.GetValueOrDefault("Name");
+            _editServerError = result.FieldErrors.GetValueOrDefault("LdapServer");
+            _editPortError = result.FieldErrors.GetValueOrDefault("Port");
+            _editBindDnError = result.FieldErrors.GetValueOrDefault("BindDn");
+            _editBindSecretError = result.FieldErrors.GetValueOrDefault("BindSecret");
+            if (result.FieldErrors.Count == 0)
+                _editError = result.Error ?? "Realm update failed.";
+
+            // The service cleared its tracked entity on failure; refresh the
+            // selected object from stored state without closing the edit form.
+            await LoadRealmsAsync();
+            _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);
+            return;
+        }
+
+        _editMode = false;
+        await LoadRealmsAsync();
+        var refreshedList = realms;
+        var refreshedRealm = refreshedList?.FirstOrDefault(r => r.Id == realmId);
+        if (refreshedRealm != null)
+        {
+            _selectedRealm = refreshedRealm;
+            if (!showDetailsDialog)
+                showDetailsDialog = true;
+        }
+        StatusMessage = "Realm updated.";
+        StatusMessageIsError = false;
+    }
+
+    private async Task ToggleRealmEnabledAsync()
+    {
+        if (_selectedRealm is not { IsLdap: true } realm) return;
+
+        var realmId = realm.Id;
+        var enabled = !realm.Enabled;
+
         if (_realmStateBusy || _createBusy)
             return;
 
         _realmStateBusy = true;
         StatusMessage = null;
+        StatusMessageIsError = false;
 
         try
         {
@@ -728,19 +939,18 @@ else
 
             if (!authorization.IsMfaFresh)
             {
-                _pendingCreateAction = () => ApplyRealmStateAsync(realm.Id, enabled, loginEnabled);
+                _pendingCreateAction = () => ApplyRealmStateAsync(realmId, enabled);
                 _mfaActionDescription = "changing this realm's availability";
                 _showMfaReVerification = true;
                 return;
             }
 
-            await ApplyRealmStateAsync(realm.Id, enabled, loginEnabled);
+            await ApplyRealmStateAsync(realmId, enabled);
         }
         catch (Exception)
         {
             StatusMessage = "The realm could not be updated. Please try again.";
             StatusMessageIsError = true;
-            await LoadRealmsAsync();
         }
         finally
         {
@@ -749,24 +959,19 @@ else
         }
     }
 
-    private async Task ToggleRealmEnabledAsync()
+    private async Task ApplyRealmStateAsync(Guid realmId, bool enabled)
     {
-        if (_realmStateBusy || _selectedRealm is null) return;
-        await ApplyRealmStateAsync(_selectedRealm.Id, !_selectedRealm.Enabled, _selectedRealm.LoginEnabled);
-    }
+        var result = await RealmService.SetRealmEnabledAsync(realmId, enabled);
 
-    private async Task ToggleRealmLoginAsync()
-    {
-        if (_realmStateBusy || _selectedRealm is null) return;
-        await ApplyRealmStateAsync(_selectedRealm.Id, _selectedRealm.Enabled, !_selectedRealm.LoginEnabled);
-    }
-
-    private async Task ApplyRealmStateAsync(Guid realmId, bool enabled, bool loginEnabled)
-    {
-        var result = await RealmService.SetRealmStateAsync(realmId, enabled, loginEnabled);
-
-        // Reload either way: the switch must show the stored state, not the click.
         await LoadRealmsAsync();
+
+        var refreshedList = realms;
+        var refreshedRealm = refreshedList?.FirstOrDefault(r => r.Id == realmId);
+        if (_selectedRealm != null && refreshedRealm == null)
+        {
+            showDetailsDialog = false;
+            _selectedRealm = null;
+        }
 
         StatusMessageIsError = !result.Succeeded;
         StatusMessage = result.Succeeded
@@ -784,11 +989,157 @@ else
     {
         showDetailsDialog = false;
         _selectedRealm = null;
+        _editMode = false;
+        _deleteConfirmMode = false;
+        _deleteImpact = null;
+        _deleteError = null;
+    }
+
+    private void CancelDeleteAsync()
+    {
+        _deleteConfirmMode = false;
+        _deleteImpact = null;
+        _deleteError = null;
+    }
+
+    private async Task BeginDeleteAsync()
+    {
+        if (_realmStateBusy || _createBusy || _selectedRealm is null || !_selectedRealm.IsLdap)
+            return;
+
+        var realmId = _selectedRealm.Id;
+        _realmStateBusy = true;
+        _deleteError = null;
+        _deleteConfirmMode = false;
+        _deleteImpact = null;
+
+        try
+        {
+            var authorization = await AdminAuth.GetCurrentAsync();
+            if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            {
+                StatusMessage = "Current administrator authentication is no longer valid.";
+                StatusMessageIsError = true;
+                await LoadRealmsAsync();
+                return;
+            }
+
+            if (!authorization.IsMfaFresh)
+            {
+                _pendingCreateAction = () => LoadDeleteImpactAsync(realmId);
+                _mfaActionDescription = "preparing this realm's deletion";
+                _showMfaReVerification = true;
+                return;
+            }
+
+            await LoadDeleteImpactAsync(realmId);
+        }
+        catch (Exception)
+        {
+            StatusMessage = "Failed to load deletion impact. Please try again.";
+            StatusMessageIsError = true;
+        }
+        finally
+        {
+            if (!_showMfaReVerification)
+                _realmStateBusy = false;
+        }
+    }
+
+    private async Task LoadDeleteImpactAsync(Guid realmId)
+    {
+        try
+        {
+            var impact = await RealmService.GetDeletionImpactAsync(realmId);
+
+            if (!impact.Succeeded)
+            {
+                StatusMessage = impact.Error ?? "Failed to load deletion impact. Please try again.";
+                StatusMessageIsError = true;
+                _deleteConfirmMode = false;
+                _deleteImpact = null;
+                return;
+            }
+
+            _deleteImpact = impact;
+            _deleteConfirmMode = true;
+            _deleteError = null;
+        }
+        catch (Exception)
+        {
+            StatusMessage = "Failed to load deletion impact. Please try again.";
+            StatusMessageIsError = true;
+            _deleteConfirmMode = false;
+            _deleteImpact = null;
+        }
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (_realmStateBusy || _createBusy || _deleteImpact is null)
+            return;
+
+        var realmId = _selectedRealm?.Id;
+        if (realmId is null)
+            return;
+
+        var accountsDeleted = _deleteImpact.AccountsToDelete;
+        var accountsKept = _deleteImpact.AccountsLosingIdentity;
+
+        _realmStateBusy = true;
+        _deleteError = null;
+
+        try
+        {
+            var result = await RealmService.DeleteLdapRealmAsync(realmId.Value, accountsDeleted, accountsKept);
+
+            if (result.Succeeded)
+            {
+                showDetailsDialog = false;
+                _editMode = false;
+                _deleteConfirmMode = false;
+                _deleteImpact = null;
+                _deleteError = null;
+                _selectedRealm = null;
+                await LoadRealmsAsync();
+                StatusMessage = "Realm deleted.";
+                StatusMessageIsError = false;
+            }
+            else
+            {
+                _deleteConfirmMode = false;
+                _deleteImpact = null;
+                _deleteError = null;
+                StatusMessage = result.Error ?? "Realm deletion failed.";
+                StatusMessageIsError = true;
+                await LoadRealmsAsync();
+                _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);
+                if (_selectedRealm is null)
+                    showDetailsDialog = false;
+            }
+        }
+        catch (Exception)
+        {
+            _deleteConfirmMode = false;
+            _deleteImpact = null;
+            _deleteError = null;
+            StatusMessage = "An unexpected error occurred during realm deletion.";
+            StatusMessageIsError = true;
+            await LoadRealmsAsync();
+            _selectedRealm = realms?.FirstOrDefault(candidate => candidate.Id == realmId);
+            if (_selectedRealm is null)
+                showDetailsDialog = false;
+        }
+        finally
+        {
+            _realmStateBusy = false;
+        }
     }
 
     private async Task LoadRealmsAsync()
     {
         realms = await Db.AuthRealms
+            .Where(r => r.DeletedAt == null)
             .OrderBy(r => r.Name)
             .ToListAsync();
     }

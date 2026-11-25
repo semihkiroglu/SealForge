@@ -1135,6 +1135,7 @@ html[data-theme-mode="light"] {
 .sf-modal > .mud-dialog-title {
     flex-shrink: 0;
     padding: 0.75rem 1.5rem 0.375rem;
+    min-height: 56px;
     border-bottom: 1px solid var(--mud-palette-lines-default);
     background: var(--sf-soft);
 }

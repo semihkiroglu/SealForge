@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
@@ -32,7 +33,7 @@ public sealed class AdminJobsFilterTests
         // The older Alice job is outside the latest 100 loaded globally.
         Assert.DoesNotContain("job-alice-old", cut.Markup);
 
-        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await FilterToggle(cut).ClickAsync(new MouseEventArgs());
         await SelectOwnerAsync(cut, alice.Id, "Alice Admin", isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("job-alice-old", cut.Markup));
@@ -67,7 +68,7 @@ public sealed class AdminJobsFilterTests
         cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
         Assert.DoesNotContain("job-ci-old", cut.Markup);
 
-        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await FilterToggle(cut).ClickAsync(new MouseEventArgs());
         await SelectOwnerAsync(cut, ciClient.Id, "CI Pipeline", isApiClient: true);
 
         cut.WaitForAssertion(() => Assert.Contains("job-ci-old", cut.Markup));
@@ -75,11 +76,11 @@ public sealed class AdminJobsFilterTests
         var ownerRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("job-ci-old", StringComparison.Ordinal));
         Assert.Contains("CI Pipeline (client)", ownerRow.TextContent);
 
-        await cut.Find("[data-testid='jobs-filter-clear']").ClickAsync(new MouseEventArgs());
+        await ClearButton(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("job-recent-000", cut.Markup));
         Assert.DoesNotContain("job-ci-old", cut.Markup);
-        Assert.DoesNotContain("Filter (", cut.Find("[data-testid='jobs-filter-toggle']").TextContent);
+        Assert.DoesNotContain("Filter (", FilterToggle(cut).TextContent);
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public sealed class AdminJobsFilterTests
         var cut = context.Render<JobsPage>();
         cut.WaitForAssertion(() => Assert.Contains("No signing jobs found.", cut.Markup));
 
-        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await FilterToggle(cut).ClickAsync(new MouseEventArgs());
         await SelectOwnerAsync(cut, alice.Id, "Alice Admin", isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("No signing jobs found.", cut.Markup));
@@ -123,12 +124,19 @@ public sealed class AdminJobsFilterTests
         var cut = context.Render<JobsPage>();
         cut.WaitForAssertion(() => Assert.Contains("job-bob-001", cut.Markup));
 
-        await cut.Find("[data-testid='jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await FilterToggle(cut).ClickAsync(new MouseEventArgs());
         await SelectOwnerAsync(cut, alice.Id, "Alice Admin", isApiClient: false);
 
         cut.WaitForAssertion(() => Assert.Contains("No signing jobs match the selected filters.", cut.Markup));
         Assert.DoesNotContain("No signing jobs found.", cut.Markup);
     }
+
+    private static IElement FilterToggle(IRenderedComponent<JobsPage> cut) =>
+        cut.FindAll("button").Single(button =>
+            button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal));
+
+    private static IElement ClearButton(IRenderedComponent<JobsPage> cut) =>
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Clear");
 
     private static Task SelectOwnerAsync(
         IRenderedComponent<JobsPage> cut,

@@ -54,11 +54,14 @@ public sealed class AdminManagementUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
 
         var cut = context.Render<UsersPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='users-create-open']")));
-        var createButton = cut.Find("[data-testid='users-create-open']");
-        Assert.Equal("Create", createButton.TextContent.Trim());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
+            button => button.TextContent.Trim() == "Create User"));
+        var createButton = cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create User");
+        Assert.Equal("Create User", createButton.TextContent.Trim());
         await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("MFA enrollment is required on first login.", cut.Markup));
+        Assert.Single(cut.FindAll("[role='dialog'][aria-label='Create User']"));
 
         Assert.Contains("mud-overlay", cut.Markup);
         Assert.Contains("Initial Password", cut.Markup);
@@ -87,16 +90,20 @@ public sealed class AdminManagementUiContractTests
             new UiSigningAssignmentManagementService()));
 
         var cut = context.Render<AssignmentsPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-add']")));
-        Assert.Equal("Create", cut.Find("[data-testid='signing-permission-add']").TextContent.Trim());
-        Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']"));
-        await cut.Find("[data-testid='signing-permission-add']")
-            .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
+            button => button.TextContent.Trim() == "Create"));
+        var createButton = cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create");
+        Assert.Equal("Create", createButton.TextContent.Trim());
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']"));
+        await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Contains("User", cut.Markup);
         Assert.Contains("Client", cut.Markup);
 
-        await cut.Find("[data-testid='signing-permission-save']")
+        var permissionDialog = cut.Find("[role='dialog'][aria-label$='Permission']");
+        await permissionDialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Create")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("MFA verification", cut.Markup));
     }
@@ -130,7 +137,8 @@ public sealed class AdminManagementUiContractTests
             .Single(row => row.TextContent.Contains("CI Pipeline", StringComparison.Ordinal));
         Assert.Contains("1", clientRow.TextContent);
 
-        await cut.Find("[data-testid='api-client-details']")
+        await clientRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Client Info", cut.Markup));
         await cut.FindAll(".mud-tab")
@@ -141,7 +149,9 @@ public sealed class AdminManagementUiContractTests
         Assert.Contains("Windows signing", cut.Markup);
 
         var navigation = context.Services.GetRequiredService<NavigationManager>();
-        await cut.Find("[data-testid='api-client-grant-permission']")
+        var dialog = cut.Find("[role='dialog'][aria-label='Client — CI Pipeline']");
+        await dialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Add Permission")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Contains($"clientId={client.Id}", navigation.Uri);
     }
@@ -183,7 +193,8 @@ public sealed class AdminManagementUiContractTests
         cut.WaitForAssertion(() => Assert.Contains("Release Manager", cut.Markup));
         var releaseManagerRow = cut.FindAll("tbody tr")
             .Single(row => row.TextContent.Contains("Release Manager", StringComparison.Ordinal));
-        await releaseManagerRow.QuerySelector("[data-testid='users-details']")!
+        await releaseManagerRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Clients &amp; Permissions", cut.Markup));
 
@@ -194,10 +205,13 @@ public sealed class AdminManagementUiContractTests
         cut.WaitForAssertion(() => Assert.Contains("CI Pipeline", cut.Markup));
         Assert.Contains("Windows signing", cut.Markup);
         Assert.Contains("Owned clients", cut.Markup);
-        Assert.Single(cut.FindAll("[data-testid='user-add-signing-permission']"));
+        var detailsDialog = cut.Find("[role='dialog'][aria-label^='User Details']");
+        Assert.Single(detailsDialog.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Add Permission");
 
         var navigation = context.Services.GetRequiredService<NavigationManager>();
-        await cut.Find("[data-testid='user-create-client']")
+        await detailsDialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Create Client")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         Assert.Contains($"ownerId={user.Id}", navigation.Uri);
     }
@@ -217,7 +231,10 @@ public sealed class AdminManagementUiContractTests
 
         RegisterApiClientPageServices(context, new UiAuditService());
         var cut = context.Render<ApiClientsPage>();
-        await cut.Find("[data-testid='api-client-details']")
+        var clientRow = cut.FindAll("tbody tr")
+            .Single(row => row.TextContent.Contains("CI Pipeline", StringComparison.Ordinal));
+        await clientRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("Client Info", cut.Markup));
@@ -229,15 +246,22 @@ public sealed class AdminManagementUiContractTests
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Runtime access", cut.Markup));
         Assert.Contains("Save Settings", cut.Markup);
-        Assert.Single(cut.FindAll("[data-testid='api-client-edit-scopes']"));
-        Assert.Single(cut.FindAll("[data-testid='api-client-edit-ip-allowlist']"));
+        cut.FindComponents<MudSelect<ApiScope>>()
+            .Single(select => select.Instance.Label == "Scopes");
+        cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label == "IP Allowlist (semicolon-separated, optional)");
 
-        await cut.Find("[data-testid='api-client-delete']")
+        var dialog = cut.Find("[role='dialog'][aria-label='Client — CI Pipeline']");
+        await dialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Delete Client")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-client-delete-confirm']")));
-        await cut.Find("[data-testid='api-client-delete-cancel']")
+        cut.WaitForAssertion(() => Assert.Single(dialog.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Confirm delete"));
+        await dialog.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Cancel")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-client-delete']")));
+        cut.WaitForAssertion(() => Assert.Single(dialog.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Delete Client"));
     }
 
     [Fact]
@@ -291,7 +315,7 @@ public sealed class AdminManagementUiContractTests
         navigation.NavigateTo(navigation.GetUriWithQueryParameter("clientId", client.Id.ToString()));
         var cut = context.Render<AssignmentsPage>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         var clientSelect = cut.FindComponents<MudSelect<string>>()
             .Single(select => select.Instance.Label == "Client");
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.

@@ -32,8 +32,7 @@
             <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                        OnClick="RefreshAsync"
                        StartIcon="@Icons.Material.Filled.Refresh"
-                       Disabled="@_loading"
-                       data-testid="health-refresh">
+                       Disabled="@_loading">
                 @(_loading ? "Refreshing..." : "Refresh")
             </MudButton>
         </div>
@@ -57,7 +56,7 @@
             <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
-                          data-testid="health-card-postgres">
+                          role="region" aria-label="PostgreSQL">
                     <div class="sf-health-card__body"
                          @onclick="@(() => OpenPostgresDialogAsync())"
                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenPostgresDialogAsync))"
@@ -85,7 +84,7 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(WorkerEntry)" Elevation="0"
-                          data-testid="health-card-worker">
+                          role="region" aria-label="Worker">
                     <div class="sf-health-card__body"
                          @onclick="@(() => OpenWorkerDialogAsync())"
                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenWorkerDialogAsync))"
@@ -113,7 +112,7 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(DiskEntry)" Elevation="0"
-                          data-testid="health-card-disk">
+                          role="region" aria-label="Disk">
                     <div class="sf-health-card__body"
                          @onclick="@(() => OpenDiskDialogAsync())"
                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenDiskDialogAsync))"
@@ -141,7 +140,7 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0"
-                          data-testid="health-card-tls">
+                          role="region" aria-label="TLS certificate">
                     <div class="sf-health-card__body"
                          @onclick="@(() => OpenTlsDialogAsync())"
                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTlsDialogAsync))"
@@ -175,7 +174,7 @@
 
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetTsaCardClass()" Elevation="0"
-                          data-testid="health-card-tsa">
+                          role="region" aria-label="Timestamp authority">
                     <div class="sf-health-card__body"
                          @onclick="@(() => OpenTsaDialogAsync())"
                          @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
@@ -206,7 +205,7 @@
             <MudGrid Class="sf-health-grid" Spacing="3">
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper id="hardware-token-status" Class="@GetCardClass(TokenEntry)" Elevation="0"
-                              data-testid="health-card-token">
+                              role="region" aria-label="Token">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenTokenDialogAsync())"
                              @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTokenDialogAsync))"
@@ -240,7 +239,7 @@
 
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper Class="@GetSigningCertificatesCardClass()" Elevation="0"
-                              data-testid="health-card-signing-cert">
+                              role="region" aria-label="Signing certificates">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenSigningCertDialogAsync())"
                              @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenSigningCertDialogAsync))"
@@ -268,7 +267,7 @@
 
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper Class="@GetToolsCardClass()" Elevation="0"
-                              data-testid="health-card-tools">
+                              role="region" aria-label="Signing tools">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenToolsDialogAsync())"
                              @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenToolsDialogAsync))"
@@ -296,7 +295,7 @@
 
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper Class="@GetModulesCardClass()" Elevation="0"
-                              data-testid="health-card-pkcs11-modules">
+                              role="region" aria-label="PKCS#11 modules">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenModulesDialogAsync())"
                              @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenModulesDialogAsync))"
@@ -324,7 +323,7 @@
 
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper Class="@GetCardClass(TrustBundleEntry)" Elevation="0"
-                              data-testid="health-card-trust-bundle">
+                              role="region" aria-label="Trust bundle">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenTrustBundleDialogAsync())"
                              @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTrustBundleDialogAsync))"
@@ -353,7 +352,7 @@
         </section>
     }
 
-    <section class="sf-health-warnings" data-testid="health-warning-list">
+    <section class="sf-health-warnings">
         <div class="sf-health-section-header">
             <div>
                 <MudText Typo="Typo.h6">Health warnings</MudText>
@@ -371,19 +370,19 @@
 
         @if (_warningsFailed)
         {
-            <div data-testid="health-warning-error">
+            <div role="alert">
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
                     Health warnings could not be loaded.
                 </MudAlert>
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mt-3"
-                           OnClick="RetryWarningsAsync" data-testid="health-warning-retry">
+                           OnClick="RetryWarningsAsync">
                     Retry
                 </MudButton>
             </div>
         }
         else if (_warnings is null)
         {
-            <div class="mt-4" data-testid="health-warning-loading" role="status" aria-live="polite">
+            <div class="mt-4" role="status" aria-live="polite">
                 <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
                 <MudText Typo="Typo.body2" Class="mt-2 mud-text-secondary">Loading health warnings…</MudText>
             </div>

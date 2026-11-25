@@ -3,7 +3,7 @@ using SealForge.Application.Interfaces;
 namespace SealForge.Web.Ui;
 
 /// <summary>
-/// One entry in the rate-limit "Limit kind" filter. A null kind is the
+/// One entry in the rate-limit "Limit Kind" filter. A null kind is the
 /// "All kinds" option, so clearing the filter and choosing that option agree.
 /// </summary>
 public sealed record LimitKindOption(RateLimitKind? Kind, string Label)
@@ -14,9 +14,9 @@ public sealed record LimitKindOption(RateLimitKind? Kind, string Label)
     [
         All,
         new(RateLimitKind.LoginIp, "Login · IP"),
-        new(RateLimitKind.LoginUsername, "Login · username"),
-        new(RateLimitKind.PasswordResetConsume, "Reset-code use"),
-        new(RateLimitKind.PasswordResetGenerate, "Reset-code creation"),
+        new(RateLimitKind.LoginUsername, "Login · Username"),
+        new(RateLimitKind.PasswordResetConsume, "Password Reset · Code use"),
+        new(RateLimitKind.PasswordResetGenerate, "Password Reset · Code creation"),
     ];
 
     public static string LabelFor(RateLimitKind kind) =>

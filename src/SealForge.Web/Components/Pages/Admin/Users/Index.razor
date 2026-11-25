@@ -2,6 +2,7 @@
 <PageTitle>Users — SealForge</PageTitle>
 @using SealForge.Application.Interfaces
 @using Microsoft.EntityFrameworkCore
+@using SealForge.Domain.Enums
 @using SealForge.Domain.Entities
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
@@ -27,15 +28,13 @@
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)"
-                   data-testid="users-filter-toggle">
+                   OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.PersonAdd"
-                   OnClick="@OpenCreateUserDialog"
-                   data-testid="users-create-open">
-            Create
+                   OnClick="@OpenCreateUserDialog">
+            Create User
         </MudButton>
     </div>
 </div>
@@ -52,7 +51,7 @@
 @if (showCreateUserDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Create User">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Create User</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -77,14 +76,13 @@
                         </MudAlert>
                     </MudItem>
                     <MudItem xs="12">
-                        <MudSelect T="string" @bind-Value="_createRealmName" @bind-Value:after="OnCreateRealmChanged"
+                        <MudSelect T="Guid" @bind-Value="_createRealmId" @bind-Value:after="OnCreateRealmChanged"
                                    Label="Authentication Realm"
                                    Variant="Variant.Outlined" FullWidth="true"
-                                   Disabled="@_createUserBusy"
-                                   data-testid="users-create-realm">
+                                   Disabled="@_createUserBusy">
                             @foreach (var realm in _createRealms)
                             {
-                                <MudSelectItem T="string" Value="@realm.Name">@realm.DisplayName</MudSelectItem>
+                                <MudSelectItem T="Guid" Value="@realm.Id">@realm.Name</MudSelectItem>
                             }
                         </MudSelect>
                     </MudItem>
@@ -96,16 +94,14 @@
                                           Required="true" RequiredError="Username is required."
                                           Error="@(_createUsernameError is not null)"
                                           ErrorText="@_createUsernameError"
-                                          OnKeyDown="OnCreateUsernameKeyDown"
-                                          data-testid="users-create-username" />
+                                          OnKeyDown="OnCreateUsernameKeyDown" />
                             @if (IsCreateLdapRealm)
                             {
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
                                            Class="ml-2 flex-shrink-0 sf-field-icon-button"
                                            Disabled="@(_createUserBusy || _createLdapLookupBusy)"
                                            OnClick="@LookUpDistinguishedNameAsync"
-                                           aria-label="Look up directory account"
-                                           data-testid="users-create-ldap-lookup">
+                                           aria-label="Look up directory account">
                                     @if (_createLdapLookupBusy)
                                     {
                                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" />
@@ -125,8 +121,7 @@
                                       Required="true" RequiredError="Display name is required."
                                       Error="@(_createDisplayNameError is not null)"
                                       ErrorText="@_createDisplayNameError"
-                                      HelperText='@(IsCreateLdapRealm ? "Filled from the directory lookup." : null)'
-                                      data-testid="users-create-display-name" />
+                                      HelperText='@(IsCreateLdapRealm ? "Filled from the directory lookup." : null)' />
                     </MudItem>
                     @if (IsCreateLdapRealm)
                     {
@@ -136,8 +131,7 @@
                                           ReadOnly="true"
                                           HelperText="Filled from the directory lookup. A DN that does not match the directory account blocks sign-in."
                                           Error="@(_createDistinguishedNameError is not null)"
-                                          ErrorText="@_createDistinguishedNameError"
-                                          data-testid="users-create-distinguished-name" />
+                                          ErrorText="@_createDistinguishedNameError" />
                         </MudItem>
                     }
                     else
@@ -182,8 +176,7 @@
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            Disabled="@_createUserBusy"
-                           OnClick="@CreateUserAsync"
-                           data-testid="users-create-submit">
+                           OnClick="@CreateUserAsync">
                     @if (_createUserBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
@@ -202,15 +195,14 @@
 
 @if (_showFilters)
 {
-    <MudPaper Class="pa-3 mb-4" data-testid="users-filter-bar">
+    <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
                           Placeholder="Display name or username" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "user-search" }' />
             <MudSelect T="string" @bind-Value="realmFilter" Label="Realm"
-                       Variant="Variant.Outlined" Class="sf-filter-field--sm"
-                       data-testid="users-filter-realm">
+                       Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="string" Value="@string.Empty">All realms</MudSelectItem>
                 @foreach (var realm in AvailableRealms)
                 {
@@ -237,8 +229,7 @@
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
-                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
-                       data-testid="users-filter-clear">
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear">
                 Clear
             </MudButton>
         </div>
@@ -282,8 +273,7 @@ else
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => ShowDetailAsync(context))"
-                                   data-testid="users-details">
+                                   OnClick="@(() => ShowDetailAsync(context))">
                             Details
                         </MudButton>
                     </MudTd>
@@ -299,7 +289,7 @@ else
 @if (showDetailDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog">
+        <MudPaper Class="sf-modal sf-dialog-card-xl sf-user-details-dialog" role="dialog" aria-modal="true" aria-label="@($"User Details — {_selectedUser.DisplayName}")">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">User Details — @_selectedUser.DisplayName</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -404,8 +394,7 @@ else
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
                                    Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
-                                   OnClick="AddSigningPermission"
-                                   data-testid="user-add-signing-permission">
+                                   OnClick="AddSigningPermission">
                             Add Permission
                         </MudButton>
                     </div>
@@ -462,16 +451,14 @@ else
                             <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Key"
                                        Disabled="@_userActionBusy"
-                                       OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))"
-                                       data-testid="user-generate-reset-code">
+                                       OnClick="@(() => GenerateResetCode(_selectedUser.Id, _selectedUser.DisplayName))">
                                 Reset Password
                             </MudButton>
                         }
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Error"
                                    StartIcon="@Icons.Material.Filled.Delete"
                                    Disabled="@(_userActionBusy || IsSelectedUserSelf)"
-                                   OnClick="BeginDeleteUser"
-                                   data-testid="user-delete">
+                                   OnClick="BeginDeleteUser">
                             Delete User
                         </MudButton>
                     }
@@ -489,8 +476,7 @@ else
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Add"
                                    Disabled="@(_userActionBusy || _selectedUser.Enabled != true)"
-                                   OnClick="CreateApiClientForUser"
-                                   data-testid="user-create-client">
+                                   OnClick="CreateApiClientForUser">
                             Create Client
                         </MudButton>
                     }
@@ -507,7 +493,7 @@ else
 @if (showDeleteUserConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Delete User">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Delete User</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -528,7 +514,7 @@ else
                     <MudButton Variant="Variant.Text" Disabled="@_userActionBusy"
                                OnClick="@(() => showDeleteUserConfirmationDialog = false)">Cancel</MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@_userActionBusy"
-                               OnClick="ConfirmDeleteUserAsync" data-testid="user-delete-confirm">Delete</MudButton>
+                               OnClick="ConfirmDeleteUserAsync">Delete</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -538,7 +524,7 @@ else
 @if (showMfaConfirmationDialog && _selectedUser is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@($"Confirm {GetPendingMfaActionDescription()}")">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Confirm @GetPendingMfaActionDescription()</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -585,7 +571,7 @@ else
 @if (showResetCodeDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Password Reset Code Generated">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Password Reset Code Generated</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -623,7 +609,7 @@ else
 @if (generatedInitialPassword is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="User Created">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">User Created</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
@@ -640,8 +626,7 @@ else
             </MudText>
             <div class="mb-3">
                 <MudTextField Variant="Variant.Outlined" FullWidth="true"
-                              Value="@generatedInitialPassword" ReadOnly="true" Class="font-monospace"
-                              data-testid="generated-initial-password" />
+                              Value="@generatedInitialPassword" ReadOnly="true" Class="font-monospace" />
             </div>
             <MudText Typo="Typo.caption" Class="mud-text-secondary">
                 The user signs in with this password, then enrolls MFA.
@@ -649,8 +634,7 @@ else
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog"
-                           data-testid="generated-password-done">Done</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" @onclick="DismissGeneratedPasswordDialog">Done</MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -667,7 +651,7 @@ else
     private string _createUsername = string.Empty;
     private string _createPassword = string.Empty;
     private string _createConfirmPassword = string.Empty;
-    private string _createRealmName = AuthRealm.LocalRealmName;
+    private Guid _createRealmId = Guid.Empty;
     private string _createDistinguishedName = string.Empty;
     private List<AuthRealm> _createRealms = new();
     private bool _createLdapLookupBusy;
@@ -782,15 +766,16 @@ else
     {
         _createRealms = await Db.AuthRealms
             .AsNoTracking()
-            .Where(realm => realm.Enabled)
-            .OrderByDescending(realm => realm.IsBuiltIn)
-            .ThenBy(realm => realm.DisplayName)
+            .Where(realm => realm.Enabled && realm.DeletedAt == null
+                && (realm.ProviderType == AuthRealmProviderType.Local
+                    || realm.ProviderType == AuthRealmProviderType.Ldap))
+            .OrderByDescending(realm => realm.ProviderType == AuthRealmProviderType.Local)
+            .ThenBy(realm => realm.Name)
             .ToListAsync();
     }
 
     private bool IsCreateLdapRealm =>
-        _createRealms.FirstOrDefault(realm =>
-            string.Equals(realm.Name, _createRealmName, StringComparison.OrdinalIgnoreCase))?.IsLdap == true;
+        _createRealms.FirstOrDefault(realm => realm.Id == _createRealmId)?.IsLdap == true;
 
     // A directory identity is bound to whatever the lookup resolved: until that
     // succeeds there is nothing safe to edit or submit.
@@ -808,16 +793,16 @@ else
                 DisplayName = user.DisplayName,
                 Username = Db.UserIdentities
                     .Where(identity => identity.UserId == user.Id)
-                    .OrderByDescending(identity => identity.AuthRealm!.IsBuiltIn)
+                    .OrderByDescending(identity => identity.AuthRealm!.ProviderType == AuthRealmProviderType.Local)
                     .Select(identity => identity.Username)
                     .FirstOrDefault() ?? "—",
                 Realm = Db.UserIdentities
                     .Where(identity => identity.UserId == user.Id)
-                    .OrderByDescending(identity => identity.AuthRealm!.IsBuiltIn)
+                    .OrderByDescending(identity => identity.AuthRealm!.ProviderType == AuthRealmProviderType.Local)
                     .Select(identity => identity.AuthRealm!.Name)
                     .FirstOrDefault() ?? "—",
                 HasLocalIdentity = Db.UserIdentities.Any(identity => identity.UserId == user.Id &&
-                    identity.AuthRealm != null && identity.AuthRealm.IsBuiltIn),
+                    identity.AuthRealm != null && identity.AuthRealm.ProviderType == AuthRealmProviderType.Local),
                 Enabled = user.Enabled,
                 IsAdmin = user.IsAdmin,
                 MfaEnrolled = Db.MfaStates
@@ -850,7 +835,7 @@ else
         _createUsername = string.Empty;
         _createPassword = string.Empty;
         _createConfirmPassword = string.Empty;
-        _createRealmName = AuthRealm.LocalRealmName;
+        _createRealmId = _createRealms.FirstOrDefault(r => r.ProviderType == AuthRealmProviderType.Local)?.Id ?? Guid.Empty;
         _createDistinguishedName = string.Empty;
         _createIsAdmin = false;
         _createLdapLookupBusy = false;
@@ -895,7 +880,7 @@ else
                     ? null
                     : _createPassword,
                 _createIsAdmin,
-                _createRealmName,
+                _createRealmId,
                 isLdap && !string.IsNullOrWhiteSpace(_createDistinguishedName)
                     ? _createDistinguishedName.Trim()
                     : null);
@@ -942,6 +927,9 @@ else
 
         if (string.IsNullOrWhiteSpace(_createUsername))
             _createUsernameError = "Username is required.";
+
+        if (_createRealmId == Guid.Empty)
+            _createUserError = "Select an authentication realm.";
 
         if (!IsCreateLdapRealm)
         {
@@ -1002,9 +990,8 @@ else
             return;
 
         _createDistinguishedNameError = null;
-        var realm = _createRealms.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, _createRealmName, StringComparison.OrdinalIgnoreCase));
-        if (realm is null)
+        var realm = _createRealms.FirstOrDefault(candidate => candidate.Id == _createRealmId);
+        if (realm is null || !realm.IsLdap)
         {
             _createDistinguishedNameError = "Select an LDAP realm first.";
             return;

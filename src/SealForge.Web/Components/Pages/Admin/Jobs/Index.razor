@@ -20,8 +20,7 @@
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)"
-                   data-testid="jobs-filter-toggle">
+                   OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
     </div>
@@ -29,7 +28,7 @@
 
 @if (_showFilters)
 {
-    <MudPaper Class="pa-3 mb-4" data-testid="jobs-filter-bar">
+    <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
                           Placeholder="External job ID or file name" Variant="Variant.Outlined"
@@ -40,8 +39,7 @@
             <MudAutocomplete T="JobOwnerOption" @bind-Value="_ownerFilter" @bind-Value:after="LoadJobsAsync"
                              Label="Owner" Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchOwners" ToStringFunc="@(owner => owner?.DisplayLabel ?? string.Empty)"
-                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true"
-                             data-testid="jobs-filter-owner" />
+                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" />
             <MudSelect T="SigningJobStatus?" @bind-Value="statusFilter" Label="Status"
                        Variant="Variant.Outlined" Class="sf-filter-field--sm">
                 <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)null)">All statuses</MudSelectItem>
@@ -52,8 +50,7 @@
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
-                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
-                       data-testid="jobs-filter-clear">
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear">
                 Clear
             </MudButton>
         </div>
@@ -75,7 +72,7 @@ else
         }
         else
         {
-            <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table" data-testid="admin-jobs-table">
+            <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" OnRowClick="@OpenJobDetailsAsync" Class="sf-admin-jobs-table">
                 <HeaderContent>
                     <MudTh>External Job ID</MudTh>
                     <MudTh>File Name</MudTh>
@@ -101,8 +98,7 @@ else
                         <span @onclick:stopPropagation="true">
                             <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                        StartIcon="@Icons.Material.Filled.Visibility"
-                                       OnClick="@(() => ShowJobDetailsAsync(job))"
-                                       data-testid="job-details">
+                                       OnClick="@(() => ShowJobDetailsAsync(job))">
                                 Details
                             </MudButton>
                         </span>

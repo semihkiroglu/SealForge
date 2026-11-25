@@ -258,24 +258,25 @@ public class AuthRealmTests
     [Fact]
     public void AuthRealm_CreateLocalRealm()
     {
-        var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
-        Assert.Equal("local", realm.Name);
-        Assert.True(realm.IsBuiltIn);
+        var realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
+        Assert.Equal("Local Realm", realm.Name);
+        Assert.True(realm.IsLocal);
         Assert.True(realm.Enabled);
     }
 
     [Fact]
     public void AuthRealm_CreateLdapRealm()
     {
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
-        Assert.Equal("ldap-corp", realm.Name);
-        Assert.False(realm.IsBuiltIn);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
+        Assert.Equal("Corporate LDAP", realm.Name);
+        Assert.True(realm.IsLdap);
+        Assert.False(realm.IsLocal);
     }
 
     [Fact]
     public void UserIdentity_AdminCreatedLdapIdentityHasNoAutoProvision()
     {
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,OU=Users,DC=corp,DC=com", isLdap: true);
         Assert.Equal("jdoe", identity.Username);
         Assert.Equal(realm.Id, identity.AuthRealmId);
@@ -286,7 +287,7 @@ public class AuthRealmTests
     [Fact]
     public void UserIdentity_LocalUserStoresPasswordHash()
     {
-        var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         var identity = new UserIdentity("admin", realm, passwordHash: "hashed-password-value");
         Assert.NotNull(identity.PasswordHash);
     }
@@ -295,8 +296,8 @@ public class AuthRealmTests
     public void UserIdentity_LdapUsersNotAutoMergedWithLocalByUsername()
     {
         // This test proves there is no auto-merge behavior - identities are distinct
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
-        var ldapRealm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
+        var ldapRealm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
 
         var localIdentity = new UserIdentity("jdoe", localRealm, passwordHash: "hash1");
         var ldapIdentity = new UserIdentity("jdoe", ldapRealm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
@@ -309,7 +310,7 @@ public class AuthRealmTests
     [Fact]
     public void UserIdentity_LdapPasswordMustNotBeStored()
     {
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         Assert.Null(identity.PasswordHash);
     }
@@ -665,7 +666,7 @@ public class UserAddIdentityTests
     [Fact]
     public void User_AddIdentity_AssignsUserId()
     {
-        var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         var identity = new UserIdentity("jdoe", realm, passwordHash: "hash");
         Assert.Equal(Guid.Empty, identity.UserId);
 
@@ -678,7 +679,7 @@ public class UserAddIdentityTests
     [Fact]
     public void User_AddIdentity_AssignsUserIdForLdapIdentity()
     {
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         Assert.Equal(Guid.Empty, identity.UserId);
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Services;
@@ -51,7 +52,7 @@ public sealed class RateLimitBlockPersistenceTests : IAsyncLifetime
     public async Task LoginFailures_AreDurableAtTheTransition_AndSurviveAFreshLimiter()
     {
         await using var db = CreateInMemoryDb();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 

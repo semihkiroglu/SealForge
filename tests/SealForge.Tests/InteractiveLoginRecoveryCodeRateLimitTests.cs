@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
@@ -148,7 +149,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitTests
             .Options;
         var db = new SealForgeDbContext(options);
 
-        realm = new AuthRealm(AuthRealm.LocalRealmName, "Local Realm", isBuiltIn: true);
+        realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         db.SaveChanges();
 

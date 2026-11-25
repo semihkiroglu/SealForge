@@ -1,4 +1,5 @@
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Ldap;
 
 namespace SealForge.Tests;
@@ -11,7 +12,7 @@ public sealed class LdapBindNameTests
 {
     private static AuthRealm Realm(string baseDn)
     {
-        var realm = new AuthRealm("corp", "Corp", isBuiltIn: false);
+        var realm = new AuthRealm("Corp", AuthRealmProviderType.Ldap);
         realm.ConfigureLdap("dc1.corp.local", 389, baseDn, "svc-sealforge", "secret", null);
         return realm;
     }
@@ -77,7 +78,7 @@ public sealed class LdapBindNameTests
     [Fact]
     public void RealmWithoutBind_ProducesNoCredential()
     {
-        var realm = new AuthRealm("corp", "Corp", isBuiltIn: false);
+        var realm = new AuthRealm("Corp", AuthRealmProviderType.Ldap);
         realm.ConfigureLdap("dc1.corp.local", 389, "DC=c2tech,DC=local", null, null, null);
 
         Assert.Null(LdapConnectionFactory.CreateServiceCredential(realm));

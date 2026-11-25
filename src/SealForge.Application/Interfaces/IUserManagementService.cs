@@ -52,7 +52,7 @@ public interface IUserManagementService
         string username,
         string? initialPassword,
         bool isAdmin,
-        string? realmName,
+        Guid realmId,
         string? distinguishedName = null,
         CancellationToken cancellationToken = default);
 }

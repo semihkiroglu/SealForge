@@ -239,12 +239,31 @@ exists.
 ## Realm-based interactive authentication
 
 - Interactive authentication is selected per `AuthRealm` record; there is no
-  global local/LDAP mode switch.
-- The built-in `local` realm is created/validated at startup and must remain
-  enabled and visible on the login screen.
-- The login page lists only realms where both `Enabled` and `LoginEnabled`
-  are true. The selected realm ID is submitted to the server and
-  re-validated before authentication.
+  global local/LDAP mode switch. Each realm stores an explicit provider type:
+  `Local` or `Ldap`. Unknown provider values are refused, never treated as
+  either.
+- `AuthRealm.Id` is the identity used for selection, relationships, and
+  mutations. `Name` is the single human-readable label; renaming a realm does
+  not change its ID or unlink identities.
+- The built-in Local realm is created/validated at startup by provider type and
+  must remain enabled. It cannot be hidden, edited, disabled, or deleted.
+- The login page lists only realms that are enabled, not archived, and have a
+  supported provider. The selected realm ID is submitted to the server and
+  re-validated before authentication. There is no separate login-visibility
+  switch.
+- LDAP settings (host, port, bind identity, base DN, filter) are managed on the
+  same admin surface. Name, host, port, bind identity, and bind secret are
+  editable while identities remain linked. A changed destination or bind
+  identity requires an explicit new bind secret and a connection check before
+  saving; a stored secret is never sent to a different target implicitly. Base
+  DN and search filter remain fixed in this scope.
+- Deleting an LDAP realm archives it, clears its stored bind secret, and
+  retires its SealForge identities. Accounts with no other active identity are
+  soft-deleted; accounts with another realm identity keep their account and MFA
+  state. Sessions for affected users are revoked. The external directory is
+  never modified. The confirmation reports the affected account counts without
+  exposing persistence mechanics; changes are refused if those counts changed
+  since review or if the actor/last administrator would lose all usable access.
 - Local identities are verified with the ASP.NET Core password hash. LDAP
   identities are explicit records linked to an existing SealForge user and
   carry a distinguished name, never a directory password.

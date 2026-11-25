@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OtpNet;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 
@@ -195,7 +196,7 @@ public class InitialSetupService
     public static async Task<bool> HasInteractiveAdminAsync(SealForgeDbContext db)
     {
         var localRealm = await db.AuthRealms
-            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName);
+            .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
         if (localRealm == null)
             return false;
 
@@ -232,7 +233,7 @@ public class InitialSetupService
     {
         // Ensure the local realm exists
         var localRealm = await db.AuthRealms
-                           .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName)
+                           .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local)
                        ?? throw new InvalidOperationException("Local auth realm not found — has the database been initialized?");
 
         // Require a transaction for atomicity on production databases.

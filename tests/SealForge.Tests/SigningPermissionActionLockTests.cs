@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
 using SealForge.Application.Interfaces;
 using SealForge.Web.Services;
 using AssignmentsPage = SealForge.Web.Components.Pages.Admin.SigningAssignments.Index;
@@ -20,29 +21,29 @@ public sealed class SigningPermissionActionLockTests
         var cut = context.Render<AssignmentsPage>();
         await OpenDialog(cut);
 
-        var saveClick = FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
+        var saveClick = FindSaveButton(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() =>
         {
-            Assert.True(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-            Assert.True(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
-            Assert.True(FindByTestId(cut, "signing-permission-dialog-close").HasAttribute("disabled"));
+            Assert.True(FindSaveButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCloseButton(cut).HasAttribute("disabled"));
         });
 
         // A click queued before the first render must not start a second save.
-        FindByTestId(cut, "signing-permission-save").Click();
+        FindSaveButton(cut).Click();
 
         fixture.Authorization.Gate.SetResult();
         await fixture.Assignments.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() =>
         {
-            Assert.True(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-            Assert.True(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
+            Assert.True(FindSaveButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
         });
 
         fixture.Assignments.Gate.SetResult();
         await saveClick;
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         cut.WaitForAssertion(() => Assert.Contains("Permission granted successfully.", cut.Markup));
         Assert.Equal(1, fixture.Assignments.CreateCalls);
     }
@@ -57,20 +58,20 @@ public sealed class SigningPermissionActionLockTests
         var cut = context.Render<AssignmentsPage>();
         await OpenDialog(cut);
 
-        await FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='mfa-reverification-modal']")));
-        Assert.True(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-        Assert.True(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
+        await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+        Assert.True(FindSaveButton(cut).HasAttribute("disabled"));
+        Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
 
         await FindMfaButton(cut, "Cancel").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='mfa-reverification-modal']")));
-        Assert.False(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-        Assert.False(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+        Assert.False(FindSaveButton(cut).HasAttribute("disabled"));
+        Assert.False(FindCancelButton(cut).HasAttribute("disabled"));
 
         fixture.Authorization.Current = FreshAuthorization();
-        await FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
+        await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Equal(1, fixture.Assignments.CreateCalls);
     }
 
@@ -86,30 +87,31 @@ public sealed class SigningPermissionActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
         await OpenDialog(cut);
-        await FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
+        await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         fixture.Authorization.Current = FreshAuthorization();
         fixture.Assignments.Gate = new TaskCompletionSource();
         fixture.Assignments.Entered = new TaskCompletionSource();
 
-        cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
+        cut.Find("[role='dialog'][aria-label='MFA verification'] input").Input("123456");
         var verifyClick = FindMfaButton(cut, "Verify").ClickAsync(new MouseEventArgs());
         await fixture.Assignments.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Empty(cut.FindAll("[data-testid='mfa-reverification-modal']"));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
         cut.WaitForAssertion(() =>
         {
-            Assert.True(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-            Assert.True(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
+            Assert.True(FindSaveButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
         });
 
         fixture.Assignments.Gate.SetResult();
         await verifyClick;
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Equal(1, fixture.Assignments.CreateCalls);
-        Assert.False(FindByTestId(cut, "signing-permission-add").HasAttribute("disabled"));
+        Assert.False(cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -124,9 +126,9 @@ public sealed class SigningPermissionActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
         await OpenDialog(cut);
-        await FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
+        await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         var staleCancel = cut
             .FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>()
             .Instance.OnCancelled;
@@ -135,26 +137,26 @@ public sealed class SigningPermissionActionLockTests
         fixture.Assignments.Gate = new TaskCompletionSource();
         fixture.Assignments.Entered = new TaskCompletionSource();
 
-        cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
+        cut.Find("[role='dialog'][aria-label='MFA verification'] input").Input("123456");
         var verifyClick = FindMfaButton(cut, "Verify").ClickAsync(new MouseEventArgs());
         await fixture.Assignments.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Empty(cut.FindAll("[data-testid='mfa-reverification-modal']"));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
 
         await cut.InvokeAsync(() => staleCancel.InvokeAsync());
 
         cut.WaitForAssertion(() =>
         {
-            Assert.True(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-            Assert.True(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
+            Assert.True(FindSaveButton(cut).HasAttribute("disabled"));
+            Assert.True(FindCancelButton(cut).HasAttribute("disabled"));
         });
 
         // A stale cancel must not let a second save start while the first is held.
-        FindByTestId(cut, "signing-permission-save").Click();
+        FindSaveButton(cut).Click();
 
         fixture.Assignments.Gate.SetResult();
         await verifyClick;
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Equal(1, fixture.Assignments.CreateCalls);
     }
 
@@ -167,17 +169,17 @@ public sealed class SigningPermissionActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
         await OpenDialog(cut);
-        await FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
+        await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Contains("Permission name is already used.", cut.Markup));
-        Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']"));
-        Assert.False(FindByTestId(cut, "signing-permission-save").HasAttribute("disabled"));
-        Assert.False(FindByTestId(cut, "signing-permission-cancel").HasAttribute("disabled"));
+        Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']"));
+        Assert.False(FindSaveButton(cut).HasAttribute("disabled"));
+        Assert.False(FindCancelButton(cut).HasAttribute("disabled"));
 
         fixture.Assignments.Result = SigningAssignmentManagementResult.Success(Guid.NewGuid(), true);
-        await FindByTestId(cut, "signing-permission-save").ClickAsync(new MouseEventArgs());
+        await FindSaveButton(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Equal(2, fixture.Assignments.CreateCalls);
     }
 
@@ -196,25 +198,33 @@ public sealed class SigningPermissionActionLockTests
 
     private static async Task OpenDialog(IRenderedComponent<AssignmentsPage> cut)
     {
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-add']")));
-        var createButton = FindByTestId(cut, "signing-permission-add");
-        Assert.Equal("Create", createButton.TextContent.Trim());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
+            button => button.TextContent.Trim() == "Create"));
+        var createButton = cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create");
         await createButton.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
-        InputByTestId(cut, "permission-name", "CI signing");
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
+        await InputByLabel(cut, "Name", "CI signing");
     }
 
-    private static void InputByTestId(IRenderedComponent<AssignmentsPage> cut, string testId, string value)
+    private static Task InputByLabel(IRenderedComponent<AssignmentsPage> cut, string label, string value)
     {
-        var field = FindByTestId(cut, testId);
-        var control = field.TagName.Equals("input", StringComparison.OrdinalIgnoreCase)
-            ? field
-            : field.QuerySelector("input") ?? throw new InvalidOperationException($"No input inside {testId}");
-        control.Input(value);
+        var field = cut.FindComponents<MudTextField<string>>()
+            .Single(component => component.Instance.Label == label);
+        return cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(value));
     }
 
-    private static AngleSharp.Dom.IElement FindByTestId(IRenderedComponent<AssignmentsPage> cut, string testId)
-        => cut.Find($"[data-testid='{testId}']");
+    private static AngleSharp.Dom.IElement FindSaveButton(IRenderedComponent<AssignmentsPage> cut)
+        => cut.Find("[role='dialog'][aria-label$='Permission']")
+            .QuerySelectorAll(".sf-modal__primary-actions button").Last();
+
+    private static AngleSharp.Dom.IElement FindCancelButton(IRenderedComponent<AssignmentsPage> cut)
+        => cut.Find("[role='dialog'][aria-label$='Permission']")
+            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel");
+
+    private static AngleSharp.Dom.IElement FindCloseButton(IRenderedComponent<AssignmentsPage> cut)
+        => cut.Find("[role='dialog'][aria-label$='Permission']")
+            .QuerySelector("button[aria-label='Close signing permission dialog']")!;
 
     private static AngleSharp.Dom.IElement FindMfaButton(IRenderedComponent<AssignmentsPage> cut, string text)
         => cut.FindAll(".sf-mfa-modal button").Single(button => button.TextContent.Trim() == text);

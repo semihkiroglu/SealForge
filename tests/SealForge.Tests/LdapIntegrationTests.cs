@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Ldap;
 
 namespace SealForge.Tests;
@@ -53,7 +54,7 @@ public sealed class LdapIntegrationTests
     [LdapEnvironmentFact]
     public async Task DirectoryLookupAndAuthenticator_BindAgainstRealDirectory()
     {
-        var realm = new AuthRealm("integration-ldap", "LDAP Integration", isBuiltIn: false);
+        var realm = new AuthRealm("LDAP Integration", AuthRealmProviderType.Ldap);
         realm.ConfigureLdap(
             RequiredEnvironment("SF_LDAP_TEST_HOST"),
             int.TryParse(System.Environment.GetEnvironmentVariable("SF_LDAP_TEST_PORT"), out var port)

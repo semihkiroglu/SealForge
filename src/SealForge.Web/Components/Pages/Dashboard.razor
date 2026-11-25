@@ -39,7 +39,7 @@ else
 
     <MudGrid Class="sf-stat-grid" Spacing="3">
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" data-testid="dashboard-stat-total">
+            <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" role="region" aria-label="Total jobs">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
                         <span class="sf-stat-card__label">Total jobs</span>
@@ -55,7 +55,7 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" data-testid="dashboard-stat-progress">
+            <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" role="region" aria-label="In progress">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
                         <span class="sf-stat-card__label">In progress</span>
@@ -68,7 +68,7 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-ready">
+            <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" role="region" aria-label="Ready">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
                         <span class="sf-stat-card__label">Ready</span>
@@ -81,7 +81,7 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-failed">
+            <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" role="region" aria-label="Failed">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
                         <span class="sf-stat-card__label">Failed</span>
@@ -94,7 +94,7 @@ else
         </MudItem>
 
         <MudItem xs="12" sm="6" md="3">
-            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-expired">
+            <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="Expired">
                 <div class="sf-stat-card__body">
                     <div class="sf-stat-card__header">
                         <span class="sf-stat-card__label">Expired</span>
@@ -117,7 +117,7 @@ else
 
         <MudGrid Class="sf-stat-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" data-testid="dashboard-stat-system-total">
+                <MudPaper Class="sf-stat-card sf-stat-card--primary" Elevation="0" role="region" aria-label="All users — Total jobs">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
                             <span class="sf-stat-card__label">Total jobs</span>
@@ -133,7 +133,7 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" data-testid="dashboard-stat-system-progress">
+                <MudPaper Class="sf-stat-card sf-stat-card--warning" Elevation="0" role="region" aria-label="All users — In progress">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
                             <span class="sf-stat-card__label">In progress</span>
@@ -146,7 +146,7 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" data-testid="dashboard-stat-system-ready">
+                <MudPaper Class="sf-stat-card sf-stat-card--success" Elevation="0" role="region" aria-label="All users — Ready">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
                             <span class="sf-stat-card__label">Ready</span>
@@ -159,7 +159,7 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" data-testid="dashboard-stat-system-failed">
+                <MudPaper Class="sf-stat-card sf-stat-card--error" Elevation="0" role="region" aria-label="All users — Failed">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
                             <span class="sf-stat-card__label">Failed</span>
@@ -172,7 +172,7 @@ else
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" data-testid="dashboard-stat-system-expired">
+                <MudPaper Class="sf-stat-card sf-stat-card--secondary" Elevation="0" role="region" aria-label="All users — Expired">
                     <div class="sf-stat-card__body">
                         <div class="sf-stat-card__header">
                             <span class="sf-stat-card__label">Expired</span>
@@ -187,7 +187,7 @@ else
 
         @if (_health is not null)
         {
-            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" data-testid="dashboard-health-summary">
+            <MudPaper Class="sf-dashboard-token-card pa-5" Elevation="0" role="region" aria-label="System health">
                 <div class="d-flex justify-space-between align-center gap-3">
                     <div class="sf-dashboard-token-card__status">
                         <span class="sf-stat-card__icon"><MudIcon Icon="@HealthIcon" Size="Size.Small" /></span>
@@ -196,7 +196,7 @@ else
                             <MudText Typo="Typo.body2" Class="mud-text-secondary">@HealthDetail</MudText>
                         </div>
                     </div>
-                    <MudChip T="string" Color="@HealthColor" Size="Size.Small" data-testid="dashboard-health-status">@HealthLabel</MudChip>
+                    <MudChip T="string" Color="@HealthColor" Size="Size.Small">@HealthLabel</MudChip>
                 </div>
                 <div class="sf-dashboard-token-card__footer">
                     <MudText Typo="Typo.body2" Class="mud-text-secondary">

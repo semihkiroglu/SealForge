@@ -5,6 +5,7 @@ using MudBlazor;
 using MudBlazor.Extensions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Web.Auth;
 using SealForge.Web.Services;
 using UsersPage = SealForge.Web.Components.Pages.Admin.Users.Index;
@@ -16,26 +17,32 @@ public sealed class UiHeaderAndCreateFormTests
     [Fact]
     public async Task UsersCreateForm_ForLdapRealm_HidesLocalPasswordAndRequiresDirectoryIdentity()
     {
+        Guid ldapRealmId = Guid.Empty;
         await using var context = CreateUsersContext(seed: db =>
         {
-            var ldapRealm = new AuthRealm("corp", "Corp Directory", isBuiltIn: false);
+            var ldapRealm = new AuthRealm("Corp Directory", AuthRealmProviderType.Ldap);
             ldapRealm.ConfigureLdap("ldap.corp.test", 636, "dc=corp,dc=test",
                 "cn=svc,dc=corp,dc=test", "secret", "(uid={0})");
             db.AuthRealms.Add(ldapRealm);
+            ldapRealmId = ldapRealm.Id;
         });
         var cut = context.Render<UsersPage>();
         cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
 
-        await cut.Find("[data-testid='users-create-open']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create User")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("MFA enrollment is required on first login.", cut.Markup));
+        Assert.Single(cut.FindAll("[role='dialog'][aria-label='Create User']"));
 
-        var realmSelect = cut.FindComponents<MudSelect<string>>()
+        var realmSelect = cut.FindComponents<MudSelect<Guid>>()
             .Single(select => select.Instance.Label == "Authentication Realm");
-        await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync("corp"));
+        await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync(ldapRealmId));
 
         cut.WaitForAssertion(() => Assert.Contains("Look up", cut.Markup));
         Assert.Contains("MFA enrollment is required on first login.", cut.Markup);
-        var lookupButton = cut.Find("[data-testid='users-create-ldap-lookup']");
+        Assert.Single(cut.FindAll("button[aria-label='Look up directory account']"));
+        var lookupButton = cut.Find("button[aria-label='Look up directory account']");
         Assert.Contains("sf-field-icon-button", lookupButton.ClassList);
         Assert.Contains("align-center", lookupButton.ParentElement!.ClassList);
         Assert.DoesNotContain("Initial Password", cut.Markup);
@@ -70,20 +77,24 @@ public sealed class UiHeaderAndCreateFormTests
             ResolveResult = new LdapDirectoryResult(
                 true, null, "CN=Directory User,OU=People,DC=corp,DC=test", "Directory User")
         };
+        Guid ldapRealmId = Guid.Empty;
         await using var context = CreateUsersContext(seed: db =>
         {
-            var ldapRealm = new AuthRealm("corp", "Corp Directory", isBuiltIn: false);
+            var ldapRealm = new AuthRealm("Corp Directory", AuthRealmProviderType.Ldap);
             ldapRealm.ConfigureLdap("ldap.corp.test", 636, "dc=corp,dc=test",
                 "cn=svc,dc=corp,dc=test", "secret", "(uid={0})");
             db.AuthRealms.Add(ldapRealm);
+            ldapRealmId = ldapRealm.Id;
         }, ldap: ldap);
         var cut = context.Render<UsersPage>();
         cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
-        await cut.Find("[data-testid='users-create-open']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create User")
+            .ClickAsync(new MouseEventArgs());
 
-        var realmSelect = cut.FindComponents<MudSelect<string>>()
+        var realmSelect = cut.FindComponents<MudSelect<Guid>>()
             .Single(select => select.Instance.Label == "Authentication Realm");
-        await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync("corp"));
+        await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync(ldapRealmId));
 
         var displayName = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Display Name");
@@ -92,7 +103,7 @@ public sealed class UiHeaderAndCreateFormTests
         var username = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Username");
         await cut.InvokeAsync(() => username.Instance.ValueChanged.InvokeAsync("directory.user"));
-        await cut.Find("[data-testid='users-create-ldap-lookup']").ClickAsync(new MouseEventArgs());
+        await cut.Find("button[aria-label='Look up directory account']").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Equal(
             "Directory User", ValueOf(cut, "Display Name")));

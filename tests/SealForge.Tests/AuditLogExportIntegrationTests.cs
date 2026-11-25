@@ -114,7 +114,7 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         db.Database.EnsureCreated();
 
         // Seed setup-complete data so SetupRedirectMiddleware passes through.
-        db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+        db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
         db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
 
         // Use explicit DateTimeOffset construction to avoid any conversion issues

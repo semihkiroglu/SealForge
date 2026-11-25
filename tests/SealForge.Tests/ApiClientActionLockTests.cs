@@ -52,7 +52,7 @@ public sealed class ApiClientActionLockTests
         Assert.Equal(1, fixture.Credentials.CreateCalls);
         Assert.False(FindButton(cut, "Done").HasAttribute("disabled"));
 
-        await cut.Find("[data-testid='api-clients-create-open']").ClickAsync(new MouseEventArgs());
+        await FindButton(cut, "Create").ClickAsync(new MouseEventArgs());
         Assert.DoesNotContain("Expiry (optional)", cut.Markup);
     }
 
@@ -68,12 +68,12 @@ public sealed class ApiClientActionLockTests
         FillCreateName(cut);
 
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         Assert.True(CreateDialogPrimary(cut).HasAttribute("disabled"));
         Assert.True(FindCreateDialogButton(cut, "Cancel").HasAttribute("disabled"));
 
         await FindMfaButton(cut, "Cancel").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         Assert.False(CreateDialogPrimary(cut).HasAttribute("disabled"));
         Assert.False(FindCreateDialogButton(cut, "Cancel").HasAttribute("disabled"));
 
@@ -97,16 +97,16 @@ public sealed class ApiClientActionLockTests
         FillCreateName(cut);
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         fixture.Authorization.Current = FreshAuthorization(fixture.AdminUserId);
         fixture.Guard.Gate = new TaskCompletionSource();
         fixture.Guard.Entered = new TaskCompletionSource();
 
-        cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
+        cut.Find("[role='dialog'][aria-label='MFA verification'] input").Input("123456");
         var verifyClick = FindMfaButton(cut, "Verify").ClickAsync(new MouseEventArgs());
         await fixture.Guard.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Empty(cut.FindAll("[data-testid='mfa-reverification-modal']"));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
         cut.WaitForAssertion(() =>
         {
             Assert.True(CreateDialogPrimary(cut).HasAttribute("disabled"));
@@ -134,7 +134,7 @@ public sealed class ApiClientActionLockTests
         FillCreateName(cut);
 
         await CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         var staleCancel = cut
             .FindComponent<SealForge.Web.Components.Pages.Admin.MfaReVerificationModal>()
             .Instance.OnCancelled;
@@ -143,10 +143,10 @@ public sealed class ApiClientActionLockTests
         fixture.Guard.Gate = new TaskCompletionSource();
         fixture.Guard.Entered = new TaskCompletionSource();
 
-        cut.Find("[data-testid='mfa-reverification-modal'] input").Input("123456");
+        cut.Find("[role='dialog'][aria-label='MFA verification'] input").Input("123456");
         var verifyClick = FindMfaButton(cut, "Verify").ClickAsync(new MouseEventArgs());
         await fixture.Guard.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Empty(cut.FindAll("[data-testid='mfa-reverification-modal']"));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
 
         await cut.InvokeAsync(() => staleCancel.InvokeAsync());
 
@@ -256,8 +256,8 @@ public sealed class ApiClientActionLockTests
 
     private static async Task OpenCreateDialog(IRenderedComponent<ApiClientsPage> cut, Guid ownerId)
     {
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='api-clients-create-open']")));
-        var createButton = cut.Find("[data-testid='api-clients-create-open']");
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Create"));
+        var createButton = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Create");
         Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Expiry (optional)", cut.Markup));

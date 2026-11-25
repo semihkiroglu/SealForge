@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Services;
 
@@ -62,7 +63,7 @@ public class AdminPasswordResetService
 
         // Check for local identity
         var localRealm = await _db.AuthRealms
-            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+            .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
         if (localRealm == null)
             throw new InvalidOperationException("Local authentication realm not configured");
 
@@ -170,7 +171,7 @@ public class AdminPasswordResetService
 
         // Find the local identity for this user
         var localRealm = await _db.AuthRealms
-            .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+            .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
         if (localRealm == null)
             return new ConsumeResetCodeResult(false, "Local authentication realm not configured");
 

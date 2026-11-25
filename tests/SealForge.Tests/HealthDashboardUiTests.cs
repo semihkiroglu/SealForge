@@ -50,7 +50,7 @@ public sealed class HealthDashboardUiTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-warning-loading']"));
+            Assert.NotEmpty(cut.FindAll("[role='status']"));
             Assert.Contains("Loading health warnings", cut.Markup);
             Assert.NotEmpty(cut.FindAll(".mud-progress-linear"));
         });
@@ -65,7 +65,7 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("TOKEN_STATUS_UNAVAILABLE", cut.Markup);
-            Assert.Empty(cut.FindAll("[data-testid='health-warning-loading']"));
+            Assert.Empty(cut.FindAll("[role='status']"));
         });
     }
 
@@ -80,18 +80,18 @@ public sealed class HealthDashboardUiTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-warning-error']"));
+            Assert.Contains(cut.FindAll("[role='alert']"), _ => true);
             Assert.Contains("Health warnings could not be loaded", cut.Markup);
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-warning-retry']"));
+            Assert.Contains(cut.FindAll("button"), button => button.TextContent.Trim() == "Retry");
         });
 
-        cut.Find("[data-testid='health-warning-retry']").Click();
+        cut.FindAll("button").First(button => button.TextContent.Trim() == "Retry").Click();
 
         cut.WaitForAssertion(() =>
         {
             Assert.Equal(2, warningService.Calls);
             Assert.Contains("TOKEN_STATUS_UNAVAILABLE", cut.Markup);
-            Assert.Empty(cut.FindAll("[data-testid='health-warning-error']"));
+            Assert.Empty(cut.FindAll("[role='alert']"));
         });
     }
 
@@ -142,14 +142,14 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-tools']")));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing tools']")));
 
         const string tokenNote = "Signing token is not available.";
-        var tokenCard = Description(cut, "health-card-token");
-        var certificateCard = Description(cut, "health-card-signing-cert");
-        var toolsCard = Description(cut, "health-card-tools");
-        var modulesCard = Description(cut, "health-card-pkcs11-modules");
-        var tsaCard = Description(cut, "health-card-tsa");
+        var tokenCard = Description(cut, "Token");
+        var certificateCard = Description(cut, "Signing certificates");
+        var toolsCard = Description(cut, "Signing tools");
+        var modulesCard = Description(cut, "PKCS#11 modules");
+        var tsaCard = Description(cut, "Timestamp authority");
 
         // The token card keeps the composite token-health description.
         Assert.Contains(tokenNote, tokenCard);
@@ -196,12 +196,12 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-trust-bundle']")));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Trust bundle']")));
 
-        var cards = cut.FindAll("[data-testid^='health-card-']");
+        var cards = cut.FindAll("[role='region'][aria-label]");
         Assert.Equal(10, cards.Count);
         Assert.Equal(10, cut.FindAll(".sf-health-card__body").Count);
-        Assert.DoesNotContain(null, cards.Select(card => card.GetAttribute("data-testid")));
+        Assert.DoesNotContain(null, cards.Select(card => card.GetAttribute("aria-label")));
     }
 
     // ── Card badge correctness ───────────────────────────────
@@ -216,10 +216,10 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-signing-cert']")));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing certificates']")));
 
-        var card = cut.Find("[data-testid='health-card-signing-cert']");
-        Assert.Equal("Not reported", CardBadge(cut, "health-card-signing-cert"));
+        var card = cut.Find("[role='region'][aria-label='Signing certificates']");
+        Assert.Equal("Not reported", CardBadge(cut, "Signing certificates"));
         Assert.Contains("sf-health-card--neutral", card.ClassName);
         Assert.DoesNotContain("sf-health-card--healthy", card.ClassName);
         Assert.Contains("Certificate health is not reported", card.TextContent);
@@ -236,8 +236,8 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-signing-cert']")));
-        await cut.Find("[data-testid='health-card-signing-cert'] .sf-health-card__body")
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing certificates']")));
+        await cut.Find("[role='region'][aria-label='Signing certificates'] .sf-health-card__body")
             .ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => Assert.Contains("Signing certificates", provider.Markup));
@@ -256,11 +256,11 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-tsa']")));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
 
-        var tsa = cut.Find("[data-testid='health-card-tsa']");
-        Assert.Equal("Not reported", CardValue(cut, "health-card-tsa"));
-        Assert.Equal("Not reported", CardBadge(cut, "health-card-tsa"));
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Not reported", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Not reported", CardBadge(cut, "Timestamp authority"));
         Assert.Contains("Timestamp authority status was not reported", tsa.TextContent);
         Assert.DoesNotContain("not configured", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("unreachable", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
@@ -270,10 +270,10 @@ public sealed class HealthDashboardUiTests
         // "not reported" rather than inventing a configured-but-broken state.
         Assert.Contains(
             "Signing tools reported not ready",
-            cut.Find("[data-testid='health-card-tools']").TextContent);
+            cut.Find("[role='region'][aria-label='Signing tools']").TextContent);
         Assert.Contains(
             "Module discovery was not reported",
-            cut.Find("[data-testid='health-card-pkcs11-modules']").TextContent);
+            cut.Find("[role='region'][aria-label='PKCS#11 modules']").TextContent);
     }
 
     [Fact]
@@ -291,11 +291,11 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-tsa']")));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
 
-        var tsa = cut.Find("[data-testid='health-card-tsa']");
-        Assert.Equal("Not configured", CardValue(cut, "health-card-tsa"));
-        Assert.Equal("Not configured", CardBadge(cut, "health-card-tsa"));
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Not configured", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Not configured", CardBadge(cut, "Timestamp authority"));
         Assert.Contains("Timestamp authority is not configured", tsa.TextContent);
         Assert.DoesNotContain("unreachable", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("without reporting", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
@@ -316,13 +316,13 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-tsa']")));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
 
-        Assert.Equal("Unreachable", CardValue(cut, "health-card-tsa"));
-        Assert.Equal("Unreachable", CardBadge(cut, "health-card-tsa"));
+        Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Unreachable", CardBadge(cut, "Timestamp authority"));
         Assert.Contains(
             "Timestamp authority is unreachable",
-            cut.Find("[data-testid='health-card-tsa']").TextContent);
+            cut.Find("[role='region'][aria-label='Timestamp authority']").TextContent);
     }
 
     // ── Warning load lifecycle and ordering ──────────────────
@@ -339,10 +339,11 @@ public sealed class HealthDashboardUiTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-card-postgres']"));
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-warning-loading']"));
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']"));
+            Assert.NotEmpty(cut.FindAll("[role='status']"));
 
-            var refresh = cut.Find("[data-testid='health-refresh']");
+            var refresh = cut.FindAll("button")
+                .First(button => button.TextContent.TrimStart().StartsWith("Refresh"));
             Assert.False(refresh.HasAttribute("disabled"));
             Assert.DoesNotContain("Refreshing", refresh.TextContent);
         });
@@ -379,14 +380,14 @@ public sealed class HealthDashboardUiTests
         var cut = context.Render<HealthPage>();
 
         cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-warning-error']")));
+            Assert.NotEmpty(cut.FindAll("[role='alert']")));
 
-        cut.Find("[data-testid='health-warning-retry']").Click();
+        cut.FindAll("button").First(button => button.TextContent.Trim() == "Retry").Click();
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Empty(cut.FindAll("[data-testid='health-warning-error']"));
-            Assert.NotEmpty(cut.FindAll("[data-testid='health-warning-loading']"));
+            Assert.Empty(cut.FindAll("[role='alert']"));
+            Assert.NotEmpty(cut.FindAll("[role='status']"));
         });
 
         warningService.CompleteRetry(new HealthWarning
@@ -399,7 +400,7 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("TOKEN_STATUS_UNAVAILABLE", cut.Markup);
-            Assert.Empty(cut.FindAll("[data-testid='health-warning-loading']"));
+            Assert.Empty(cut.FindAll("[role='status']"));
         });
     }
 
@@ -531,16 +532,16 @@ public sealed class HealthDashboardUiTests
 
         var cut = context.Render<DashboardPage>();
         cut.WaitForAssertion(() =>
-            Assert.Contains("dashboard-stat-system-total", cut.Markup));
+            Assert.Contains("aria-label=\"All users — Total jobs\"", cut.Markup));
 
-        Assert.Equal("8", Value(cut, "dashboard-stat-total"));
-        Assert.Equal("3", Value(cut, "dashboard-stat-progress"));
-        Assert.Equal("1", Value(cut, "dashboard-stat-ready"));
-        Assert.Equal("2", Value(cut, "dashboard-stat-failed"));
-        Assert.Equal("2", Value(cut, "dashboard-stat-expired"));
-        Assert.Equal("10", Value(cut, "dashboard-stat-system-total"));
-        Assert.Equal("4", Value(cut, "dashboard-stat-system-progress"));
-        Assert.Equal("2", Value(cut, "dashboard-stat-system-ready"));
+        Assert.Equal("8", Value(cut, "Total jobs"));
+        Assert.Equal("3", Value(cut, "In progress"));
+        Assert.Equal("1", Value(cut, "Ready"));
+        Assert.Equal("2", Value(cut, "Failed"));
+        Assert.Equal("2", Value(cut, "Expired"));
+        Assert.Equal("10", Value(cut, "All users — Total jobs"));
+        Assert.Equal("4", Value(cut, "All users — In progress"));
+        Assert.Equal("2", Value(cut, "All users — Ready"));
     }
 
     [Fact]
@@ -760,14 +761,14 @@ public sealed class HealthDashboardUiTests
     private static int Read(object statistics, string property) =>
         (int)statistics.GetType().GetProperty(property)!.GetValue(statistics)!;
 
-    private static string Value(IRenderedComponent<DashboardPage> cut, string testId) =>
-        cut.Find($"[data-testid='{testId}'] .sf-stat-card__value").TextContent.Trim();
+    private static string Value(IRenderedComponent<DashboardPage> cut, string label) =>
+        cut.Find($"[role='region'][aria-label='{label}'] .sf-stat-card__value").TextContent.Trim();
 
-    private static string CardValue(IRenderedComponent<HealthPage> cut, string testId) =>
-        cut.Find($"[data-testid='{testId}'] .sf-health-card__value").TextContent.Trim();
+    private static string CardValue(IRenderedComponent<HealthPage> cut, string label) =>
+        cut.Find($"[role='region'][aria-label='{label}'] .sf-health-card__value").TextContent.Trim();
 
-    private static string CardBadge(IRenderedComponent<HealthPage> cut, string testId) =>
-        cut.Find($"[data-testid='{testId}'] .mud-chip").TextContent.Trim();
+    private static string CardBadge(IRenderedComponent<HealthPage> cut, string label) =>
+        cut.Find($"[role='region'][aria-label='{label}'] .mud-chip").TextContent.Trim();
 
     private static HealthWarning Warning(string code) => new()
     {
@@ -776,8 +777,8 @@ public sealed class HealthDashboardUiTests
         Severity = HealthWarningSeverity.Warning
     };
 
-    private static string Description(IRenderedComponent<HealthPage> cut, string testId) =>
-        cut.Find($"[data-testid='{testId}'] .sf-health-card__description")
+    private static string Description(IRenderedComponent<HealthPage> cut, string label) =>
+        cut.Find($"[role='region'][aria-label='{label}'] .sf-health-card__description")
             .TextContent.Trim();
 
     private sealed class ControlledHealthWarningService : IHealthWarningService

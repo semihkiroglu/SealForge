@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
@@ -187,7 +188,7 @@ public sealed class InteractiveLoginTwoStepTests
         var db = new SealForgeDbContext(new DbContextOptionsBuilder<SealForgeDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
-        var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         db.SaveChanges();
 

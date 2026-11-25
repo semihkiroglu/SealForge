@@ -9,6 +9,7 @@ using OtpNet;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Services;
@@ -193,7 +194,7 @@ public sealed class RecoveryCodeAtomicConsumptionTests : IAsyncLifetime
     private async Task<SeededRecoveryAccount> SeedRecoveryAccountAsync()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local Realm", isBuiltIn: true);
+        var realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         var user = new User("Recovery User", isAdmin: true);
         var hasher = new PasswordHasher<User>();
         var identity = new UserIdentity(

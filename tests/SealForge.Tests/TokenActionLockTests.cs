@@ -45,11 +45,11 @@ public sealed class TokenActionLockTests
 
         using var db = new SealForgeDbContext(page.DbOptions);
         Assert.Single(db.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
-        Assert.Empty(page.Cut.FindAll("[data-testid='tokens-reenable-card']"));
+        Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card"));
 
         // The refreshed details view remains usable after the source card closes.
         await OpenActionsTabAsync(page.Cut);
-        Assert.False(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class TokenActionLockTests
         // Retry succeeds once the admin session is valid again.
         page.Auth.Current = FreshAuthorization();
         await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='tokens-reenable-card']")));
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card")));
         using var afterRetry = new SealForgeDbContext(page.DbOptions);
         Assert.Single(afterRetry.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
     }
@@ -89,7 +89,7 @@ public sealed class TokenActionLockTests
         EnterConfirmationPhrase(page.Cut);
         await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
 
-        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         page.Cut.WaitForAssertion(() => Assert.True(ReEnableButton(page.Cut).HasAttribute("disabled")));
 
         page.Auth.Current = FreshAuthorization();
@@ -108,7 +108,7 @@ public sealed class TokenActionLockTests
 
         using var db = new SealForgeDbContext(page.DbOptions);
         Assert.Single(db.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
-        Assert.Empty(page.Cut.FindAll("[data-testid='tokens-reenable-card']"));
+        Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card"));
     }
 
     [Fact]
@@ -119,10 +119,10 @@ public sealed class TokenActionLockTests
         await OpenReEnableCardAsync(page.Cut);
         EnterConfirmationPhrase(page.Cut);
         await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
 
         await ClickModalCancelAsync(page.Cut);
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         Assert.False(ReEnableButton(page.Cut).HasAttribute("disabled"));
 
         // A queued verified callback from the cancelled modal is stale.
@@ -132,7 +132,7 @@ public sealed class TokenActionLockTests
 
         page.Auth.Current = FreshAuthorization();
         await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='tokens-reenable-card']")));
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card")));
         using var afterRetry = new SealForgeDbContext(page.DbOptions);
         Assert.Single(afterRetry.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
     }
@@ -143,33 +143,33 @@ public sealed class TokenActionLockTests
         await using var page = await CreatePageAsync(FreshAuthorization());
 
         await OpenRemoveActionsAsync(page.Cut);
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
 
         var gate = page.Auth.HoldNext();
-        var firstClick = page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        var firstClick = page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         await WaitUntilAsync(() => page.Auth.Calls == 2);
 
         // Queued confirm replay: the lock is held before the auth await, so
         // neither a re-arm nor a second confirm can start another removal.
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         Assert.Equal(2, page.Auth.Calls);
         Assert.Equal(0, page.TokenConfig.RemoveCalls);
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
-            Assert.Empty(page.Cut.FindAll("[data-testid='tokens-remove-cancel']"));
+            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
+            Assert.Empty(page.Cut.FindAll(".sf-token-remove-cancel"));
         });
 
         gate.SetResult(FreshAuthorization());
         await firstClick;
 
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='tokens-details-overlay']")));
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
         Assert.Contains("worker PIN was zeroized", page.Cut.Markup);
-        Assert.Empty(page.Cut.FindAll("[data-testid='tokens-table-row']"));
+        Assert.Empty(page.Cut.FindAll(".sf-token-row"));
     }
 
     [Fact]
@@ -178,17 +178,17 @@ public sealed class TokenActionLockTests
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
 
         await OpenRemoveActionsAsync(page.Cut);
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
 
-        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
-        Assert.True(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+        Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
         Assert.Equal(0, page.TokenConfig.RemoveCalls);
 
         await ClickModalCancelAsync(page.Cut);
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
-        Assert.False(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+        Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
         Assert.Contains("Fresh MFA verification is required", page.Cut.Markup);
 
         await ReplayVerifiedCallbackAsync(page.Cut);
@@ -197,9 +197,9 @@ public sealed class TokenActionLockTests
 
         // The details view accepts a fresh confirmation after the cancel.
         page.Auth.Current = FreshAuthorization();
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
     }
@@ -211,19 +211,19 @@ public sealed class TokenActionLockTests
         page.TokenConfig.RemoveResult = TokenConfigurationResult.Failure("Registration store unavailable.");
 
         await OpenRemoveActionsAsync(page.Cut);
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() => Assert.Contains("Registration store unavailable.", page.Cut.Markup));
-        Assert.False(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
-        Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
+        Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(0, page.PinHandler.ZeroizeCalls);
 
         page.TokenConfig.RemoveResult = TokenConfigurationResult.Success();
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         Assert.Equal(2, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
     }
@@ -234,11 +234,11 @@ public sealed class TokenActionLockTests
     public async Task ReEnableToken_PendingAuthRejectsStaleCloseAndTargetCallbacks(bool resumeAfterMfa)
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: !resumeAfterMfa));
-        var staleDetails = CaptureButtonClick(page.Cut, "tokens-details");
+        var staleDetails = CaptureDetailsClick(page.Cut);
         await OpenReEnableCardAsync(page.Cut);
         EnterConfirmationPhrase(page.Cut);
         var staleClose = CaptureCloseClick(page.Cut);
-        var staleReview = CaptureButtonClick(page.Cut, "tokens-key-review");
+        var staleReview = CaptureButtonClick(page.Cut, "sf-token-key-review");
 
         if (resumeAfterMfa)
             await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
@@ -253,12 +253,12 @@ public sealed class TokenActionLockTests
         {
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
             page.Cut.WaitForAssertion(() => Assert.True(
-                page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled")));
+                page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled")));
             await staleClose();
             await staleDetails();
             await staleReview();
-            Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
-            Assert.Single(page.Cut.FindAll("[data-testid='tokens-reenable-card']"));
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
+            Assert.Single(page.Cut.FindAll(".sf-token-reenable-card"));
             Assert.Equal(KeyAccessState.ReEnableConfirmationPhrase,
                 page.Cut.Find("input[placeholder^='Enter the required confirmation phrase']").GetAttribute("value"));
         }
@@ -270,8 +270,8 @@ public sealed class TokenActionLockTests
 
         using var db = new SealForgeDbContext(page.DbOptions);
         Assert.Single(db.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
-        Assert.Empty(page.Cut.FindAll("[data-testid='tokens-reenable-card']"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
+        Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card"));
+        Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
     }
 
     [Theory]
@@ -280,30 +280,30 @@ public sealed class TokenActionLockTests
     public async Task RemoveToken_PendingAuthRejectsStaleCloseAndTargetCallbacks(bool resumeAfterMfa)
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: !resumeAfterMfa));
-        var staleDetails = CaptureButtonClick(page.Cut, "tokens-details");
+        var staleDetails = CaptureDetailsClick(page.Cut);
         await OpenRemoveActionsAsync(page.Cut);
         var staleClose = CaptureCloseClick(page.Cut);
-        var staleRemove = CaptureButtonClick(page.Cut, "tokens-remove");
-        await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
+        await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         if (resumeAfterMfa)
-            await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
 
         page.Auth.Current = FreshAuthorization();
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
         var action = resumeAfterMfa
             ? ReplayVerifiedCallbackAsync(page.Cut)
-            : page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+            : page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         try
         {
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
             page.Cut.WaitForAssertion(() => Assert.True(
-                page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled")));
+                page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled")));
             await staleClose();
             await staleDetails();
             await staleRemove();
-            Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
-            Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-actions']"));
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
+            Assert.Single(page.Cut.FindAll(".sf-token-details-actions"));
             Assert.Equal(expectedCalls, page.Auth.Calls);
             Assert.Equal(0, page.TokenConfig.RemoveCalls);
         }
@@ -315,8 +315,8 @@ public sealed class TokenActionLockTests
 
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
-        Assert.Empty(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-add']").HasAttribute("disabled"));
+        Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
+        Assert.False(ButtonWithText(page.Cut, "Add Token").HasAttribute("disabled"));
     }
 
     [Theory]
@@ -328,8 +328,8 @@ public sealed class TokenActionLockTests
         if (removeToken)
         {
             await OpenRemoveActionsAsync(page.Cut);
-            await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
-            await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
+            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         }
         else
         {
@@ -348,7 +348,7 @@ public sealed class TokenActionLockTests
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
             await page.Cut.InvokeAsync(() => staleCancel.InvokeAsync());
             Assert.DoesNotContain("Fresh MFA verification is required before", page.Cut.Markup);
-            var source = removeToken ? page.Cut.Find("[data-testid='tokens-remove']") : ReEnableButton(page.Cut);
+            var source = removeToken ? page.Cut.Find(".sf-token-remove") : ReEnableButton(page.Cut);
             Assert.True(source.HasAttribute("disabled"));
             Assert.Equal(expectedCalls, page.Auth.Calls);
         }
@@ -381,7 +381,7 @@ public sealed class TokenActionLockTests
                 button.Markup.Contains("Re-enable Token", StringComparison.Ordinal)).Instance.OnClick;
         Assert.True(reEnable.HasDelegate);
         await OpenActionsTabAsync(page.Cut);
-        var staleRemove = CaptureButtonClick(page.Cut, "tokens-remove");
+        var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
         var action = page.Cut.InvokeAsync(() => reEnable.InvokeAsync(new MouseEventArgs()));
@@ -393,7 +393,7 @@ public sealed class TokenActionLockTests
             Assert.Equal(0, page.TokenConfig.RemoveCalls);
             Assert.Equal(0, page.PinHandler.ZeroizeCalls);
             Assert.Equal(expectedCalls, page.Auth.Calls);
-            Assert.True(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
         }
         finally
         {
@@ -413,32 +413,32 @@ public sealed class TokenActionLockTests
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
         await OpenRemoveActionsAsync(page.Cut);
-        var provision = CaptureButtonClick(page.Cut, "tokens-pin-provision");
+        var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
 
         if (removeToken)
         {
-            await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
             page.Cut.WaitForAssertion(() => Assert.Contains("Confirm remove", page.Cut.Markup));
-            await page.Cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+            await page.Cut.Find(".sf-token-remove").ClickAsync(new MouseEventArgs());
         }
         else
         {
             var keyAccessTab = page.Cut.FindAll(".mud-tab")
                 .First(tab => tab.TextContent.Contains("Key access"));
             await keyAccessTab.ClickAsync(new MouseEventArgs());
-            await page.Cut.Find("[data-testid='tokens-key-review']").ClickAsync(new MouseEventArgs());
+            await page.Cut.Find(".sf-token-key-review").ClickAsync(new MouseEventArgs());
             EnterConfirmationPhrase(page.Cut);
             await ReEnableButton(page.Cut).ClickAsync(new MouseEventArgs());
         }
 
-        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         var callsBefore = page.Auth.Calls;
 
         // A queued Provision callback from another tab must neither call auth
         // nor replace the registered MFA continuation.
         await provision();
         Assert.Equal(callsBefore, page.Auth.Calls);
-        Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']"));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
 
         page.Auth.Current = FreshAuthorization();
         await ReplayVerifiedCallbackAsync(page.Cut);
@@ -447,13 +447,13 @@ public sealed class TokenActionLockTests
         {
             Assert.Equal(1, page.TokenConfig.RemoveCalls);
             Assert.Equal(1, page.PinHandler.ZeroizeCalls);
-            Assert.Empty(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
+            Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
         }
         else
         {
             using var db = new SealForgeDbContext(page.DbOptions);
             Assert.Single(db.AuditEvents.Where(entry => entry.Category == "TokenReEnable"));
-            Assert.Empty(page.Cut.FindAll("[data-testid='tokens-reenable-card']"));
+            Assert.Empty(page.Cut.FindAll(".sf-token-reenable-card"));
         }
     }
 
@@ -468,9 +468,9 @@ public sealed class TokenActionLockTests
                 button.Markup.Contains("Re-enable Token", StringComparison.Ordinal)).Instance.OnClick;
         await OpenActionsTabAsync(page.Cut);
 
-        var provision = CaptureButtonClick(page.Cut, "tokens-pin-provision");
-        var staleDetails = CaptureButtonClick(page.Cut, "tokens-details");
-        var staleRemove = CaptureButtonClick(page.Cut, "tokens-remove");
+        var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
+        var staleDetails = CaptureDetailsClick(page.Cut);
+        var staleRemove = CaptureButtonClick(page.Cut, "sf-token-remove");
         var staleClose = CaptureCloseClick(page.Cut);
         var expectedCalls = page.Auth.Calls + 1;
         var gate = page.Auth.HoldNext();
@@ -480,10 +480,10 @@ public sealed class TokenActionLockTests
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
             page.Cut.WaitForAssertion(() =>
             {
-                Assert.True(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find("[data-testid='tokens-pin']").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
             });
 
             // Direct source callbacks bypass the rendered disabled state.
@@ -494,8 +494,8 @@ public sealed class TokenActionLockTests
             await staleClose();
             Assert.Equal(expectedCalls, page.Auth.Calls);
             Assert.DoesNotContain("Confirm remove", page.Cut.Markup);
-            Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
-            Assert.Contains("TestToken", page.Cut.Find("[data-testid='tokens-details-overlay']").TextContent);
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
+            Assert.Contains("TestToken", page.Cut.Find("[role='dialog'][aria-label='Token Details']").TextContent);
         }
         finally
         {
@@ -504,18 +504,18 @@ public sealed class TokenActionLockTests
         }
 
         page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin']").HasAttribute("disabled"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
-        Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
+        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find("#token-pin-input").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
 
         // The released lock accepts a retry through the same captured source.
         var retryBase = page.Auth.Calls;
         await provision();
         Assert.Equal(retryBase + 2, page.Auth.Calls);
         page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -523,29 +523,29 @@ public sealed class TokenActionLockTests
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
         await OpenRemoveActionsAsync(page.Cut);
-        var provision = CaptureButtonClick(page.Cut, "tokens-pin-provision");
+        var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
 
         await provision();
-        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         page.Cut.WaitForAssertion(() =>
         {
-            Assert.True(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
-            Assert.True(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
-            Assert.True(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+            Assert.True(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
+            Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
+            Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
         });
 
         var staleCancel = page.Cut.FindComponent<MfaModal>().Instance.OnCancelled;
         await ClickModalCancelAsync(page.Cut);
-        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
         Assert.Contains("Fresh MFA verification is required before provisioning the token PIN.", page.Cut.Markup);
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
 
         var callsAfterCancel = page.Auth.Calls;
         await ReplayVerifiedCallbackAsync(page.Cut);
         await page.Cut.InvokeAsync(() => staleCancel.InvokeAsync());
         Assert.Equal(callsAfterCancel, page.Auth.Calls);
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
 
         // Retry after cancel; a stale cancel from the previous modal must not
         // release the new action's lock.
@@ -555,9 +555,9 @@ public sealed class TokenActionLockTests
         try
         {
             await WaitUntilAsync(() => page.Auth.Calls == callsAfterCancel + 1);
-            Assert.True(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
+            Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
             await page.Cut.InvokeAsync(() => staleCancel.InvokeAsync());
-            Assert.True(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
+            Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
             Assert.Equal(callsAfterCancel + 1, page.Auth.Calls);
         }
         finally
@@ -567,7 +567,7 @@ public sealed class TokenActionLockTests
         }
 
         page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
     }
 
     [Fact]
@@ -575,11 +575,11 @@ public sealed class TokenActionLockTests
     {
         await using var page = await CreatePageAsync(Authorization(isMfaFresh: false));
         await OpenRemoveActionsAsync(page.Cut);
-        var provision = CaptureButtonClick(page.Cut, "tokens-pin-provision");
+        var provision = CaptureButtonClick(page.Cut, "sf-token-pin-provision");
         var staleClose = CaptureCloseClick(page.Cut);
 
         await provision();
-        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[data-testid='mfa-reverification-modal']")));
+        page.Cut.WaitForAssertion(() => Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
 
         page.Auth.Current = FreshAuthorization();
         var expectedCalls = page.Auth.Calls + 1;
@@ -590,16 +590,16 @@ public sealed class TokenActionLockTests
             await WaitUntilAsync(() => page.Auth.Calls == expectedCalls);
             page.Cut.WaitForAssertion(() =>
             {
-                Assert.True(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
-                Assert.True(page.Cut.Find("[data-testid='tokens-remove']").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
+                Assert.True(page.Cut.Find(".sf-token-remove").HasAttribute("disabled"));
             });
 
             await ReplayVerifiedCallbackAsync(page.Cut);
             await staleClose();
             await provision();
             Assert.Equal(expectedCalls, page.Auth.Calls);
-            Assert.Single(page.Cut.FindAll("[data-testid='tokens-details-overlay']"));
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
         }
         finally
         {
@@ -609,24 +609,39 @@ public sealed class TokenActionLockTests
 
         page.Cut.WaitForAssertion(() => Assert.Contains("Enter a PIN before provisioning", page.Cut.Markup));
         Assert.Equal(expectedCalls, page.Auth.Calls);
-        Assert.False(page.Cut.Find("[data-testid='tokens-pin-provision']").HasAttribute("disabled"));
-        Assert.False(page.Cut.Find("[data-testid='tokens-details-close']").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find(".sf-token-pin-provision").HasAttribute("disabled"));
+        Assert.False(page.Cut.Find("button[aria-label='Close token details']").HasAttribute("disabled"));
     }
 
-    private static Func<Task> CaptureButtonClick(IRenderedComponent<TokensPage> cut, string testId)
+    private static Func<Task> CaptureButtonClick(IRenderedComponent<TokensPage> cut, string className)
     {
         var callback = cut.FindComponents<MudBlazor.MudButton>()
-            .Single(button => button.Instance.UserAttributes?.TryGetValue("data-testid", out var value) == true &&
-                string.Equals(value?.ToString(), testId, StringComparison.Ordinal)).Instance.OnClick;
+            .Single(button => HasClass(button.Instance, className)).Instance.OnClick;
         Assert.True(callback.HasDelegate);
         return () => cut.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
     }
 
+    private static Func<Task> CaptureDetailsClick(IRenderedComponent<TokensPage> cut)
+    {
+        var callback = cut.FindComponents<MudBlazor.MudButton>()
+            .Single(button => button.Markup.Contains("Details", StringComparison.Ordinal)).Instance.OnClick;
+        Assert.True(callback.HasDelegate);
+        return () => cut.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
+    }
+
+    private static bool HasClass(MudBlazor.MudButton button, string className)
+        => (button.Class ?? string.Empty)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Contains(className, StringComparer.Ordinal);
+
+    private static AngleSharp.Dom.IElement ButtonWithText(IRenderedComponent<TokensPage> cut, string text)
+        => cut.FindAll("button").First(button => button.TextContent.Trim() == text);
+
     private static Func<Task> CaptureCloseClick(IRenderedComponent<TokensPage> cut)
     {
         var callback = cut.FindComponents<MudBlazor.MudIconButton>()
-            .Single(button => button.Instance.UserAttributes?.TryGetValue("data-testid", out var value) == true &&
-                string.Equals(value?.ToString(), "tokens-details-close", StringComparison.Ordinal)).Instance.OnClick;
+            .Single(button => button.Markup.Contains(
+                "aria-label=\"Close token details\"", StringComparison.Ordinal)).Instance.OnClick;
         Assert.True(callback.HasDelegate);
         return () => cut.InvokeAsync(() => callback.InvokeAsync(new MouseEventArgs()));
     }
@@ -678,17 +693,18 @@ public sealed class TokenActionLockTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
 
         var cut = context.Render<TokensPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll(".sf-token-table button"),
+            button => button.TextContent.Trim() == "Details"));
 
         return new PageFixture(context, cut, auth, tokenConfig, pinHandler, dbOptions);
     }
 
     private static async Task OpenReEnableCardAsync(IRenderedComponent<TokensPage> cut)
     {
-        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
-        await cut.Find("[data-testid='tokens-key-review']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-reenable-card']")));
+        await ButtonWithText(cut, "Details").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
+        await cut.Find(".sf-token-key-review").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-reenable-card")));
     }
 
     private static void EnterConfirmationPhrase(IRenderedComponent<TokensPage> cut)
@@ -699,12 +715,12 @@ public sealed class TokenActionLockTests
     }
 
     private static AngleSharp.Dom.IElement ReEnableButton(IRenderedComponent<TokensPage> cut)
-        => cut.Find("[data-testid='tokens-reenable-card'] button");
+        => cut.Find(".sf-token-reenable-card button");
 
     private static async Task OpenRemoveActionsAsync(IRenderedComponent<TokensPage> cut)
     {
-        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await ButtonWithText(cut, "Details").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
         await OpenActionsTabAsync(cut);
     }
 
@@ -712,14 +728,14 @@ public sealed class TokenActionLockTests
     {
         var actionsTab = cut.FindAll(".mud-tab").First(tab => tab.TextContent.Contains("Actions"));
         await actionsTab.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-actions']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-details-actions")));
     }
 
     private static async Task ClickModalCancelAsync(IRenderedComponent<TokensPage> cut)
     {
         var cancel = cut.FindAll("button").Single(button =>
             button.TextContent.Trim() == "Cancel" &&
-            button.Closest("[data-testid='mfa-reverification-modal']") is not null);
+            button.Closest("[role='dialog'][aria-label='MFA verification']") is not null);
         await cancel.ClickAsync(new MouseEventArgs());
     }
 

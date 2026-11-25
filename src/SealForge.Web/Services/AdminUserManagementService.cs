@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Services;
@@ -235,7 +236,7 @@ public sealed class AdminUserManagementService : IUserManagementService
         string username,
         string? initialPassword,
         bool isAdmin,
-        string? realmName,
+        Guid realmId,
         string? distinguishedName = null,
         CancellationToken cancellationToken = default)
     {
@@ -251,18 +252,18 @@ public sealed class AdminUserManagementService : IUserManagementService
         if (string.IsNullOrWhiteSpace(normalizedUsername))
             return UserManagementResult.Failure("Username is required.");
 
-        var requestedRealmName = string.IsNullOrWhiteSpace(realmName)
-            ? AuthRealm.LocalRealmName
-            : realmName.Trim();
-        var requestedRealmLookup = requestedRealmName.ToLowerInvariant();
         var realm = await _db.AuthRealms
             .SingleOrDefaultAsync(
-                candidate => candidate.Enabled && candidate.Name.ToLower() == requestedRealmLookup,
+                candidate => candidate.Id == realmId
+                    && candidate.Enabled
+                    && candidate.DeletedAt == null
+                    && (candidate.ProviderType == AuthRealmProviderType.Local
+                        || candidate.ProviderType == AuthRealmProviderType.Ldap),
                 cancellationToken);
         if (realm == null)
         {
             return UserManagementResult.Failure(
-                $"The '{requestedRealmName}' authentication realm is not available.");
+                "The requested authentication realm is not available.");
         }
 
         var usernameLookup = normalizedUsername.ToLowerInvariant();
