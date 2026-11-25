@@ -478,6 +478,92 @@ public sealed class MigrationSafetyTests
 }
 
 /// <summary>
+/// Contract test for the audit HTTP-metadata removal migration: historical
+/// audit rows that still carry transport fields must be copied into
+/// access_events before the audit_events columns are dropped. AccessEvent
+/// keeps its own HTTP schema.
+/// </summary>
+public sealed class AuditHttpMetadataMigrationTests
+{
+    private const string MigrationDirectory = "src/SealForge.Infrastructure/Persistence/Migrations";
+    private static readonly string[] DroppedAuditColumns = ["Endpoint", "HttpMethod", "HttpStatus"];
+
+    [Fact]
+    public void AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns()
+    {
+        var repoRoot = FindRepositoryRoot();
+        var migrationsDir = Path.Combine(repoRoot, MigrationDirectory);
+        var migrationFile = Directory.GetFiles(migrationsDir, "*.cs")
+            .Where(file => !file.EndsWith(".Designer.cs", StringComparison.Ordinal)
+                && !file.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal))
+            .FirstOrDefault(file =>
+            {
+                var text = File.ReadAllText(file);
+                return text.Contains("INSERT INTO access_events", StringComparison.OrdinalIgnoreCase)
+                    && DroppedAuditColumns.All(column =>
+                        Regex.IsMatch(text, DropColumnPattern(column)));
+            });
+
+        Assert.True(migrationFile is not null,
+            "No migration copies audit HTTP metadata into access_events and drops "
+            + "audit_events Endpoint, HttpMethod and HttpStatus.");
+
+        var migrationText = File.ReadAllText(migrationFile!);
+        var copyIndex = migrationText.IndexOf(
+            "INSERT INTO access_events", StringComparison.OrdinalIgnoreCase);
+
+        foreach (var column in DroppedAuditColumns)
+        {
+            var drop = Regex.Match(migrationText, DropColumnPattern(column));
+            Assert.True(drop.Success, $"DropColumn for audit_events.{column} not found.");
+            Assert.True(copyIndex < drop.Index,
+                $"audit_events.{column} is dropped before the access_events copy.");
+        }
+    }
+
+    [Fact]
+    public void AccessEventSchema_RetainsHttpMetadataColumns()
+    {
+        var snapshotContent = GetSnapshotFileContent();
+        var start = snapshotContent.IndexOf(
+            "modelBuilder.Entity(\"SealForge.Domain.Entities.AccessEvent\"",
+            StringComparison.Ordinal);
+        Assert.True(start >= 0, "AccessEvent entity missing from the model snapshot.");
+
+        var next = snapshotContent.IndexOf("modelBuilder.Entity(", start + 1, StringComparison.Ordinal);
+        var block = next < 0 ? snapshotContent[start..] : snapshotContent[start..next];
+
+        Assert.Contains("Property<string>(\"Endpoint\")", block, StringComparison.Ordinal);
+        Assert.Contains("Property<string>(\"HttpMethod\")", block, StringComparison.Ordinal);
+        Assert.Contains("Property<int?>(\"HttpStatus\")", block, StringComparison.Ordinal);
+        Assert.Contains("ToTable(\"access_events\"", block, StringComparison.Ordinal);
+    }
+
+    private static string DropColumnPattern(string column) =>
+        $@"migrationBuilder\.DropColumn\(\s+name:\s*""{column}""\s*,\s+table:\s*""audit_events""";
+
+    private static string GetSnapshotFileContent()
+    {
+        var migrationsDir = Path.Combine(FindRepositoryRoot(), MigrationDirectory);
+        var snapshotFile = Directory.GetFiles(migrationsDir, "*ModelSnapshot.cs").FirstOrDefault();
+        Assert.NotNull(snapshotFile);
+        return File.ReadAllText(snapshotFile);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir, "SealForge.sln")))
+                return dir;
+            dir = Path.GetDirectoryName(dir);
+        }
+        return Directory.GetCurrentDirectory();
+    }
+}
+
+/// <summary>
 /// Migration regression tests against real PostgreSQL containers: a clean
 /// deployment must migrate to the certificate-permission schema, and the new
 /// relational constraints must hold. Requires Docker (Testcontainers).
