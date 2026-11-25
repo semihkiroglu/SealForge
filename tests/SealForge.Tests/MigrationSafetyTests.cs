@@ -554,6 +554,17 @@ public sealed class AuditHttpMetadataMigrationTests
         Assert.NotNull(AuditHttpCopySql.FindProblem(sql));
         Assert.NotNull(AuditHttpCopySql.FindProblem(
             "/* INSERT INTO access_events (\"Endpoint\") SELECT \"Endpoint\" FROM audit_events; */"));
+
+        // PostgreSQL block comments nest, so this whole INSERT stays commented out.
+        var nested = """
+            /* outer /* inner */
+            INSERT INTO access_events ("Endpoint", "HttpMethod", "HttpStatus")
+            SELECT "Endpoint", "HttpMethod", "HttpStatus" FROM audit_events;
+            */
+            SELECT 1;
+            """;
+
+        Assert.NotNull(AuditHttpCopySql.FindProblem(nested));
     }
 
     [Fact]
@@ -850,10 +861,28 @@ internal static class AuditHttpCopySql
             }
             else if (current == '/' && next == '*')
             {
+                // PostgreSQL block comments nest, so track depth instead of
+                // stopping at the first closing marker.
+                var depth = 1;
                 index += 2;
-                while (index + 1 < sql.Length && !(sql[index] == '*' && sql[index + 1] == '/'))
-                    index++;
-                index++;
+                while (index < sql.Length && depth > 0)
+                {
+                    if (sql[index] == '/' && index + 1 < sql.Length && sql[index + 1] == '*')
+                    {
+                        depth++;
+                        index += 2;
+                    }
+                    else if (sql[index] == '*' && index + 1 < sql.Length && sql[index + 1] == '/')
+                    {
+                        depth--;
+                        index += 2;
+                    }
+                    else
+                    {
+                        index++;
+                    }
+                }
+                index--;
                 result.Append(' ');
             }
             else

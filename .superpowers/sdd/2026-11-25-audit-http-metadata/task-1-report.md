@@ -128,6 +128,65 @@ Build succeeded. The only failing test is migration discovery, as required; all 
 - The copy SQL is expected to read the same columns from `audit_events`. Task 3's migration must use explicit target columns and plain source columns, e.g. `SELECT "Endpoint", "HttpMethod", "HttpStatus" FROM audit_events`, or table-qualified equivalents.
 - SQL validation is intentionally strict: `COALESCE(...)`, casts, and `NULL` placeholders fail. If Task 3 needs an expression, the helper must be extended deliberately.
 
+## Fix round 3
+
+### Changed behavior
+
+`StripComments` now tracks PostgreSQL block-comment nesting depth. A `/*` inside an open block comment increments depth and a `*/` decrements it; the comment only ends when depth returns to zero. String and quoted-identifier handling and `--` line comments are unchanged.
+
+Added the reviewer's exact nested-comment case to `AuditHttpCopySql_RejectsCommentedOutCopy`:
+
+```sql
+/* outer /* inner */
+INSERT INTO access_events ("Endpoint", "HttpMethod", "HttpStatus")
+SELECT "Endpoint", "HttpMethod", "HttpStatus" FROM audit_events;
+*/
+SELECT 1;
+```
+
+Before the fix the inner `*/` ended the comment early, leaving the INSERT visible and the copy check passing (red). After the fix the whole statement is comment text, so no executable copy is found (green).
+
+### Red command and output
+
+```
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~AuditHttpCopySql_RejectsCommentedOutCopy" --logger "console;verbosity=minimal"
+```
+
+```
+[xUnit.net 00:00:04.20]     SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpCopySql_RejectsCommentedOutCopy [FAIL]
+  Failed SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpCopySql_RejectsCommentedOutCopy [88 ms]
+  Error Message:
+   Assert.NotNull() Failure: Value is null
+  Stack Trace:
+     at SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpCopySql_RejectsCommentedOutCopy() in .../MigrationSafetyTests.cs:line 567
+
+Failed!  - Failed:     1, Passed:     0, Skipped:     0, Total:     1, Duration: 161 ms - SealForge.Tests.dll (net10.0)
+```
+
+### Green command and output
+
+Same single-test filter after the fix:
+
+```
+Passed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1, Duration: 113 ms - SealForge.Tests.dll (net10.0)
+```
+
+### Focused suite
+
+```
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~AuditHttpMetadataMigration" --logger "console;verbosity=minimal"
+```
+
+```
+[xUnit.net 00:00:14.33]     SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns [FAIL]
+  Error Message:
+   No migration copies audit HTTP metadata into access_events before dropping audit_events Endpoint, HttpMethod and HttpStatus. Checked: InitialV1Create: ...; RATELIMIT001_AddActiveRateLimitBlocks: No SqlOperation inserts audit HTTP metadata into access_events.
+
+Failed!  - Failed:     1, Passed:     5, Skipped:     0, Total:     6, Duration: 2 s - SealForge.Tests.dll (net10.0)
+```
+
+Expected migration-discovery failure only; all 5 helper and snapshot tests pass.
+
 ## Report path
 
 `/home/semih/.local/share/opencode/worktree/926b0c/audit-http-metadata/.superpowers/sdd/2026-11-25-audit-http-metadata/task-1-report.md`
