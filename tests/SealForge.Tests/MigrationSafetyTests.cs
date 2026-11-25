@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
@@ -486,90 +487,95 @@ public sealed class MigrationSafetyTests
 public sealed class AuditHttpMetadataMigrationTests
 {
     private const string MigrationDirectory = "src/SealForge.Infrastructure/Persistence/Migrations";
-    private const string InsertAccessEventsPattern = @"INSERT\s+INTO\s+access_events\b";
-    private static readonly string[] DroppedAuditColumns = ["Endpoint", "HttpMethod", "HttpStatus"];
 
     [Fact]
     public void AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns()
     {
-        var repoRoot = FindRepositoryRoot();
-        var migrationsDir = Path.Combine(repoRoot, MigrationDirectory);
-        var migrationFile = Directory.GetFiles(migrationsDir, "*.cs")
-            .Where(file => !file.EndsWith(".Designer.cs", StringComparison.Ordinal)
-                && !file.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal))
-            .FirstOrDefault(file =>
-            {
-                var text = File.ReadAllText(file);
-                return Regex.IsMatch(text, InsertAccessEventsPattern, RegexOptions.IgnoreCase)
-                    && DroppedAuditColumns.All(column =>
-                        Regex.IsMatch(text, DropColumnPattern(column)));
-            });
+        var migrations = typeof(SealForgeDbContext).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(Migration).IsAssignableFrom(type))
+            .Select(type => Activator.CreateInstance(type) as Migration)
+            .Where(migration => migration is not null)
+            .Select(migration => migration!)
+            .ToList();
 
-        Assert.True(migrationFile is not null,
-            "No migration copies audit HTTP metadata into access_events and drops "
-            + "audit_events Endpoint, HttpMethod and HttpStatus.");
+        Assert.NotEmpty(migrations);
 
-        var migrationText = File.ReadAllText(migrationFile!);
-        var copy = FindAccessEventsCopy(migrationText);
-        Assert.True(copy is not null,
-            "Migration must INSERT INTO access_events with an explicit column list "
-            + "selecting from audit_events.");
+        var problems = migrations
+            .Select(migration => (migration.GetType().Name,
+                Problem: AuditHttpCopySql.ValidateOperations(migration.UpOperations)))
+            .ToList();
 
-        var (targetColumns, sourceFields) = copy!.Value;
-        foreach (var column in DroppedAuditColumns)
-        {
-            Assert.True(Regex.IsMatch(targetColumns, FieldPattern(column), RegexOptions.IgnoreCase),
-                $"access_events insert column list does not copy {column}.");
-            Assert.True(Regex.IsMatch(sourceFields, FieldPattern(column), RegexOptions.IgnoreCase),
-                $"access_events copy does not select audit_events.{column}.");
-        }
-
-        var copyIndex = Regex.Match(
-            migrationText, InsertAccessEventsPattern, RegexOptions.IgnoreCase).Index;
-
-        foreach (var column in DroppedAuditColumns)
-        {
-            var drop = Regex.Match(migrationText, DropColumnPattern(column));
-            Assert.True(drop.Success, $"DropColumn for audit_events.{column} not found.");
-            Assert.True(copyIndex < drop.Index,
-                $"audit_events.{column} is dropped before the access_events copy.");
-        }
+        var validated = problems.Where(entry => entry.Problem is null).ToList();
+        Assert.True(validated.Count > 0,
+            "No migration copies audit HTTP metadata into access_events before dropping "
+            + "audit_events Endpoint, HttpMethod and HttpStatus. Checked: "
+            + string.Join("; ", problems.Select(entry => $"{entry.Name}: {entry.Problem}")));
     }
 
-    /// <summary>
-    /// Extracts the INSERT INTO access_events statement and splits it into the
-    /// target column list and the SELECT expression list, requiring the source
-    /// table to be audit_events. Whitespace and casing are ignored.
-    /// </summary>
-    private static (string TargetColumns, string SourceFields)? FindAccessEventsCopy(string migrationText)
+    [Fact]
+    public void AuditHttpCopySql_AcceptsCopyOfAllThreeSourceColumns()
     {
-        var insert = Regex.Match(
-            migrationText, InsertAccessEventsPattern, RegexOptions.IgnoreCase);
-        if (!insert.Success)
-            return null;
+        var sql = """
+            INSERT INTO access_events ("Id", "Endpoint", "HttpMethod", "HttpStatus")
+            SELECT a."Id", a."Endpoint", a."HttpMethod", a."HttpStatus"
+            FROM audit_events AS a
+            WHERE a."Endpoint" IS NOT NULL
+               OR a."HttpMethod" IS NOT NULL
+               OR a."HttpStatus" IS NOT NULL;
+            """;
 
-        var statementEnd = migrationText.IndexOf(';', insert.Index);
-        if (statementEnd < 0)
-            return null;
-
-        var statement = migrationText[insert.Index..statementEnd];
-        var select = Regex.Match(statement, @"\bSELECT\b", RegexOptions.IgnoreCase);
-        if (!select.Success)
-            return null;
-
-        var from = Regex.Match(statement,
-            @"\bFROM\s+(?:(?:\w+|""[^""]+"")\s*\.\s*)?""?audit_events""?",
-            RegexOptions.IgnoreCase);
-        if (!from.Success || from.Index < select.Index)
-            return null;
-
-        var columnsStart = insert.Length;
-        return (
-            statement[columnsStart..select.Index],
-            statement[(select.Index + select.Length)..from.Index]);
+        Assert.Null(AuditHttpCopySql.FindProblem(sql));
     }
 
-    private static string FieldPattern(string column) => $@"\b{Regex.Escape(column)}\b";
+    [Fact]
+    public void AuditHttpCopySql_RejectsNullAliasesForMetadataColumns()
+    {
+        var sql = """
+            INSERT INTO access_events ("Endpoint", "HttpMethod", "HttpStatus")
+            SELECT NULL AS "Endpoint", NULL AS "HttpMethod", NULL AS "HttpStatus"
+            FROM audit_events;
+            """;
+
+        var problem = AuditHttpCopySql.FindProblem(sql);
+
+        Assert.NotNull(problem);
+        Assert.Contains("source column", problem, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AuditHttpCopySql_RejectsCommentedOutCopy()
+    {
+        var sql = """
+            -- INSERT INTO access_events ("Endpoint", "HttpMethod", "HttpStatus")
+            -- SELECT "Endpoint", "HttpMethod", "HttpStatus" FROM audit_events;
+            ALTER TABLE audit_events DROP COLUMN "Endpoint";
+            """;
+
+        Assert.NotNull(AuditHttpCopySql.FindProblem(sql));
+        Assert.NotNull(AuditHttpCopySql.FindProblem(
+            "/* INSERT INTO access_events (\"Endpoint\") SELECT \"Endpoint\" FROM audit_events; */"));
+    }
+
+    [Fact]
+    public void AuditHttpCopySql_RejectsCopyAfterDropColumn()
+    {
+        var operations = new List<MigrationOperation>
+        {
+            new DropColumnOperation { Name = "Endpoint", Table = "audit_events" },
+            new SqlOperation
+            {
+                Sql = """
+                    INSERT INTO access_events ("Endpoint", "HttpMethod", "HttpStatus")
+                    SELECT "Endpoint", "HttpMethod", "HttpStatus" FROM audit_events;
+                    """,
+            },
+        };
+
+        var problem = AuditHttpCopySql.ValidateOperations(operations);
+
+        Assert.NotNull(problem);
+        Assert.Contains("before", problem, StringComparison.OrdinalIgnoreCase);
+    }
 
     [Fact]
     public void AccessEventSchema_RetainsHttpMetadataColumns()
@@ -589,9 +595,6 @@ public sealed class AuditHttpMetadataMigrationTests
         Assert.Contains("ToTable(\"access_events\"", block, StringComparison.Ordinal);
     }
 
-    private static string DropColumnPattern(string column) =>
-        $@"migrationBuilder\.DropColumn\(\s+name:\s*""{column}""\s*,\s+table:\s*""audit_events""";
-
     private static string GetSnapshotFileContent()
     {
         var migrationsDir = Path.Combine(FindRepositoryRoot(), MigrationDirectory);
@@ -610,6 +613,256 @@ public sealed class AuditHttpMetadataMigrationTests
             dir = Path.GetDirectoryName(dir);
         }
         return Directory.GetCurrentDirectory();
+    }
+}
+
+/// <summary>
+/// Inspects executable EF migration operations, not migration source text: a
+/// valid audit HTTP-metadata copy must be a SqlOperation whose target column
+/// list names Endpoint, HttpMethod and HttpStatus and whose SELECT reads those
+/// same columns from audit_events. SQL comments are ignored, and NULL aliases
+/// are not accepted as source columns.
+/// </summary>
+internal static class AuditHttpCopySql
+{
+    internal static readonly string[] MetadataColumns = ["Endpoint", "HttpMethod", "HttpStatus"];
+
+    private const RegexOptions IgnoreCase = RegexOptions.IgnoreCase;
+    private const string FromAuditEventsPattern =
+        @"\bFROM\s+(?:(?:""[^""]+""|[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?""?audit_events""?";
+    private const string InsertAccessEventsPattern =
+        @"\bINSERT\s+INTO\s+(?:(?:""[^""]+""|[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?""?access_events""?";
+
+    /// <summary>
+    /// Returns null when <paramref name="operations"/> copy all three metadata
+    /// columns before any matching DropColumnOperation; otherwise a reason.
+    /// </summary>
+    public static string? ValidateOperations(IReadOnlyList<MigrationOperation> operations)
+    {
+        var copyIndex = -1;
+        string? lastSqlProblem = null;
+
+        for (var index = 0; index < operations.Count; index++)
+        {
+            if (operations[index] is not SqlOperation sqlOperation)
+                continue;
+
+            lastSqlProblem = FindProblem(sqlOperation.Sql);
+            if (lastSqlProblem is null)
+            {
+                copyIndex = index;
+                break;
+            }
+        }
+
+        if (copyIndex < 0)
+            return lastSqlProblem ?? "No SqlOperation inserts audit HTTP metadata into access_events.";
+
+        var missing = new List<string>();
+        foreach (var column in MetadataColumns)
+        {
+            var dropIndex = -1;
+            for (var index = 0; index < operations.Count; index++)
+            {
+                if (operations[index] is DropColumnOperation drop
+                    && string.Equals(drop.Table, "audit_events", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(drop.Name, column, StringComparison.OrdinalIgnoreCase))
+                {
+                    dropIndex = index;
+                    break;
+                }
+            }
+
+            if (dropIndex < 0)
+                missing.Add(column);
+            else if (dropIndex < copyIndex)
+                return $"audit_events.{column} is dropped before the access_events copy.";
+        }
+
+        return missing.Count == 0
+            ? null
+            : $"DropColumnOperation for audit_events.{string.Join(", ", missing)} not found.";
+    }
+
+    /// <summary>
+    /// Returns null when <paramref name="sql"/> is an INSERT INTO access_events
+    /// with explicit target columns and a SELECT of those actual columns from
+    /// audit_events. Comments are stripped first; NULL aliases are rejected.
+    /// </summary>
+    public static string? FindProblem(string sql)
+    {
+        var text = StripComments(sql);
+
+        var insert = Regex.Match(text, InsertAccessEventsPattern, IgnoreCase);
+        if (!insert.Success)
+            return "No INSERT INTO access_events statement.";
+
+        var statementEnd = text.IndexOf(';', insert.Index);
+        var statement = statementEnd < 0 ? text[insert.Index..] : text[insert.Index..statementEnd];
+
+        var select = Regex.Match(statement, @"\bSELECT\b", IgnoreCase);
+        if (!select.Success)
+            return "access_events insert has no SELECT.";
+
+        var columnsPart = statement[insert.Length..select.Index];
+        var open = columnsPart.IndexOf('(');
+        var close = columnsPart.LastIndexOf(')');
+        if (open < 0 || close <= open)
+            return "access_events insert has no explicit target column list.";
+
+        var targetColumns = ParseIdentifiers(columnsPart[(open + 1)..close]);
+        foreach (var column in MetadataColumns)
+        {
+            if (!targetColumns.Contains(column, StringComparer.OrdinalIgnoreCase))
+                return $"access_events insert target column list does not include {column}.";
+        }
+
+        var from = Regex.Match(statement, FromAuditEventsPattern, IgnoreCase);
+        if (!from.Success || from.Index < select.Index)
+            return "access_events copy does not select FROM audit_events.";
+
+        var selectList = statement[(select.Index + select.Length)..from.Index];
+        var expressions = SplitTopLevel(selectList);
+        foreach (var column in MetadataColumns)
+        {
+            if (!expressions.Any(expression => IsSourceColumnReference(expression, column)))
+                return $"access_events copy does not select audit_events.{column} as a source column.";
+        }
+
+        return null;
+    }
+
+    private static bool IsSourceColumnReference(string expression, string column)
+    {
+        var trimmed = expression.Trim();
+        if (trimmed.Length == 0)
+            return false;
+
+        // Aliases and literals are not column references.
+        if (Regex.IsMatch(trimmed, @"\b(NULL|AS)\b", IgnoreCase))
+            return false;
+
+        var pattern = @"^(?:(?:""[^""]+""|[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?""?"
+            + Regex.Escape(column) + @"""?$";
+        return Regex.IsMatch(trimmed, pattern, IgnoreCase);
+    }
+
+    private static List<string> ParseIdentifiers(string list) =>
+        Regex.Matches(list, @"""([^""]+)""|([A-Za-z_][A-Za-z0-9_]*)")
+            .Select(match => match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value)
+            .ToList();
+
+    private static List<string> SplitTopLevel(string list)
+    {
+        var parts = new List<string>();
+        var depth = 0;
+        var start = 0;
+        var singleQuoted = false;
+        var doubleQuoted = false;
+
+        for (var index = 0; index < list.Length; index++)
+        {
+            var current = list[index];
+            if (singleQuoted)
+            {
+                if (current == '\'')
+                    singleQuoted = false;
+                continue;
+            }
+
+            if (doubleQuoted)
+            {
+                if (current == '"')
+                    doubleQuoted = false;
+                continue;
+            }
+
+            switch (current)
+            {
+                case '\'':
+                    singleQuoted = true;
+                    break;
+                case '"':
+                    doubleQuoted = true;
+                    break;
+                case '(':
+                    depth++;
+                    break;
+                case ')':
+                    depth--;
+                    break;
+                case ',' when depth == 0:
+                    parts.Add(list[start..index]);
+                    start = index + 1;
+                    break;
+            }
+        }
+
+        parts.Add(list[start..]);
+        return parts;
+    }
+
+    /// <summary>
+    /// Removes line and block SQL comments while preserving quoted literals.
+    /// </summary>
+    private static string StripComments(string sql)
+    {
+        var result = new System.Text.StringBuilder(sql.Length);
+        var singleQuoted = false;
+        var doubleQuoted = false;
+
+        for (var index = 0; index < sql.Length; index++)
+        {
+            var current = sql[index];
+            var next = index + 1 < sql.Length ? sql[index + 1] : '\0';
+
+            if (singleQuoted)
+            {
+                result.Append(current);
+                if (current == '\'')
+                    singleQuoted = false;
+                continue;
+            }
+
+            if (doubleQuoted)
+            {
+                result.Append(current);
+                if (current == '"')
+                    doubleQuoted = false;
+                continue;
+            }
+
+            if (current == '\'')
+            {
+                singleQuoted = true;
+                result.Append(current);
+            }
+            else if (current == '"')
+            {
+                doubleQuoted = true;
+                result.Append(current);
+            }
+            else if (current == '-' && next == '-')
+            {
+                while (index < sql.Length && sql[index] != '\n')
+                    index++;
+                result.Append('\n');
+            }
+            else if (current == '/' && next == '*')
+            {
+                index += 2;
+                while (index + 1 < sql.Length && !(sql[index] == '*' && sql[index + 1] == '/'))
+                    index++;
+                index++;
+                result.Append(' ');
+            }
+            else
+            {
+                result.Append(current);
+            }
+        }
+
+        return result.ToString();
     }
 }
 

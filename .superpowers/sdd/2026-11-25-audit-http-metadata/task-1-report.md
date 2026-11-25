@@ -76,6 +76,58 @@ Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration:
 
 Build succeeded; the expected red is still the existing "no migration" assertion. `AccessEventSchema_RetainsHttpMetadataColumns` passes.
 
+## Fix round 2
+
+### Changed behavior
+
+Replaced all migration-source text scanning with executable EF migration inspection:
+
+- `AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns` now instantiates every `Migration` type in `SealForge.Infrastructure` and inspects `Migration.UpOperations`. No source regex and no `.Designer.cs`/`.ModelSnapshot.cs` scanning remains.
+- New internal helper `AuditHttpCopySql.ValidateOperations` requires:
+  - a `SqlOperation` whose SQL is a valid copy into `access_events`;
+  - a `DropColumnOperation` with `Table = "audit_events"` for `Endpoint`, `HttpMethod`, and `HttpStatus`;
+  - the `SqlOperation` index precedes every matching `DropColumnOperation` index.
+- New internal helper `AuditHttpCopySql.FindProblem` validates the SQL itself:
+  - strips `--` line and `/* */` block comments before matching, so a commented-out copy is not a copy;
+  - requires `INSERT INTO access_events` with an explicit parenthesized target column list containing all three metadata columns;
+  - requires `SELECT ... FROM audit_events`;
+  - splits the SELECT list on top-level commas and requires each metadata expression to be an actual column reference (bare, quoted, or table-qualified), with `NULL` and `AS` rejected, so `SELECT NULL AS "Endpoint"` fails.
+- Added focused helper tests:
+  - `AuditHttpCopySql_AcceptsCopyOfAllThreeSourceColumns` — valid statement passes.
+  - `AuditHttpCopySql_RejectsNullAliasesForMetadataColumns` — the reviewer's false-positive SQL now fails.
+  - `AuditHttpCopySql_RejectsCommentedOutCopy` — `--` and `/* */` copies fail.
+  - `AuditHttpCopySql_RejectsCopyAfterDropColumn` — copy ordered after a drop fails.
+- `AccessEventSchema_RetainsHttpMetadataColumns` snapshot assertions unchanged.
+- No database is contacted; `UpOperations` only builds operations from the compiled migration classes.
+
+### Command
+
+```
+dotnet test tests/SealForge.Tests/SealForge.Tests.csproj --no-restore -m:1 --filter "FullyQualifiedName~AuditHttpMetadataMigration" --logger "console;verbosity=minimal"
+```
+
+### Output
+
+```
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:04.97]     SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns [FAIL]
+  Failed SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns [338 ms]
+  Error Message:
+   No migration copies audit HTTP metadata into access_events before dropping audit_events Endpoint, HttpMethod and HttpStatus. Checked: InitialV1Create: ...; AddAuditFoundationAccessEvents: No INSERT INTO access_events statement.; ...; RATELIMIT001_AddActiveRateLimitBlocks: No SqlOperation inserts audit HTTP metadata into access_events.
+  Stack Trace:
+     at SealForge.Tests.AuditHttpMetadataMigrationTests.AuditHttpMetadataMigration_CopiesMetadataToAccessEventsBeforeDroppingColumns() in .../MigrationSafetyTests.cs:line 509
+
+Failed!  - Failed:     1, Passed:     5, Skipped:     0, Total:     6, Duration: 611 ms - SealForge.Tests.dll (net10.0)
+```
+
+Build succeeded. The only failing test is migration discovery, as required; all helper and snapshot tests pass.
+
+### Implementation notes
+
+- `Migration.UpOperations` is lazily built from the compiled `Up` method, so this inspects what EF would actually execute, not comments or dead code.
+- The copy SQL is expected to read the same columns from `audit_events`. Task 3's migration must use explicit target columns and plain source columns, e.g. `SELECT "Endpoint", "HttpMethod", "HttpStatus" FROM audit_events`, or table-qualified equivalents.
+- SQL validation is intentionally strict: `COALESCE(...)`, casts, and `NULL` placeholders fail. If Task 3 needs an expression, the helper must be extended deliberately.
+
 ## Report path
 
 `/home/semih/.local/share/opencode/worktree/926b0c/audit-http-metadata/.superpowers/sdd/2026-11-25-audit-http-metadata/task-1-report.md`
