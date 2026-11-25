@@ -45,7 +45,7 @@
                 <MudSelectItem T="string" Value="@LoginType">Login</MudSelectItem>
                 <MudSelectItem T="string" Value="@PasswordResetType">Password Reset</MudSelectItem>
             </MudSelect>
-            <MudAutocomplete T="LimitKindOption" @bind-Value="kindFilter" Label="Limit kind"
+            <MudAutocomplete T="LimitKindOption" @bind-Value="kindFilter" Label="Limit Kind"
                              Variant="Variant.Outlined" Class="sf-filter-field"
                              SearchFunc="SearchLimitKinds"
                              ToStringFunc="@(option => option?.Label ?? string.Empty)"
@@ -80,7 +80,7 @@ else
             <MudTable Items="@filteredEntries" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Rate Limit Type</MudTh>
-                    <MudTh>Limit kind</MudTh>
+                    <MudTh>Limit Kind</MudTh>
                     <MudTh>Key</MudTh>
                     <MudTh>Count</MudTh>
                     <MudTh>Blocked Until</MudTh>
@@ -88,7 +88,7 @@ else
                 </HeaderContent>
                 <RowTemplate Context="entry">
                     <MudTd DataLabel="Rate Limit Type">@GetKindLabel(entry.Kind)</MudTd>
-                    <MudTd DataLabel="Limit kind">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
+                    <MudTd DataLabel="Limit Kind">@LimitKindOption.LabelFor(entry.Kind)</MudTd>
                     <MudTd DataLabel="Key"><MudText Typo="Typo.body2"><code>@entry.Key</code></MudText></MudTd>
                     <MudTd DataLabel="Count">@entry.FailureCount</MudTd>
                     <MudTd DataLabel="Blocked Until">@entry.BlockedUntil.ToString("g")</MudTd>
@@ -115,8 +115,20 @@ else
 
     private List<IRateLimitEntry>? entries;
     private string entryFilter = string.Empty;
-    private string typeFilter = string.Empty;
+    private string _typeFilter = string.Empty;
     private LimitKindOption? kindFilter;
+
+    private string typeFilter
+    {
+        get => _typeFilter;
+        set
+        {
+            _typeFilter = value;
+            if (kindFilter?.Kind is { } kind && !TypeMatches(kind))
+                kindFilter = null;
+        }
+    }
+
     private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
@@ -149,10 +161,8 @@ else
                 filtered = filtered.Where(entry => entry.Key.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
 
-            if (typeFilter == LoginType)
-                filtered = filtered.Where(entry => entry.Kind is RateLimitKind.LoginIp or RateLimitKind.LoginUsername);
-            else if (typeFilter == PasswordResetType)
-                filtered = filtered.Where(entry => entry.Kind is RateLimitKind.PasswordResetConsume or RateLimitKind.PasswordResetGenerate);
+            if (!string.IsNullOrEmpty(typeFilter))
+                filtered = filtered.Where(entry => TypeMatches(entry.Kind));
 
             if (kindFilter?.Kind is { } kind)
                 filtered = filtered.Where(entry => entry.Kind == kind);
@@ -161,11 +171,20 @@ else
         }
     }
 
-    private static Task<IEnumerable<LimitKindOption>> SearchLimitKinds(
+    private bool TypeMatches(RateLimitKind kind) =>
+        typeFilter switch
+        {
+            LoginType => kind is RateLimitKind.LoginIp or RateLimitKind.LoginUsername,
+            PasswordResetType => kind is RateLimitKind.PasswordResetConsume or RateLimitKind.PasswordResetGenerate,
+            _ => true,
+        };
+
+    private Task<IEnumerable<LimitKindOption>> SearchLimitKinds(
         string value, CancellationToken cancellationToken)
     {
         var term = value?.Trim() ?? string.Empty;
         IEnumerable<LimitKindOption> matches = LimitKindOption.Options
+            .Where(option => option.Kind is null || TypeMatches(option.Kind.Value))
             .Where(option => option.Label.Contains(term, StringComparison.OrdinalIgnoreCase));
         return Task.FromResult(matches);
     }

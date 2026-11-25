@@ -85,14 +85,14 @@ public sealed class AdminLoginLimitFilterTests
 
         var options = await SearchKindsAsync(cut, string.Empty);
         Assert.Equal(
-            ["All kinds", "Login · IP", "Login · username", "Reset-code use", "Reset-code creation"],
+            ["All kinds", "Login · IP", "Login · Username", "Password Reset · Code use", "Password Reset · Code creation"],
             options.Select(option => option.Label));
     }
 
     [Theory]
-    [InlineData("LOGIN", "Login · IP", "Login · username")]
-    [InlineData("reset-code", "Reset-code use", "Reset-code creation")]
-    [InlineData("USERNAME", "Login · username")]
+    [InlineData("LOGIN", "Login · IP", "Login · Username")]
+    [InlineData("password reset", "Password Reset · Code use", "Password Reset · Code creation")]
+    [InlineData("USERNAME", "Login · Username")]
     public async Task LimitKindSearch_IsCaseInsensitiveAsTheUserTypes(
         string search, params string[] expectedLabels)
     {
@@ -209,21 +209,61 @@ public sealed class AdminLoginLimitFilterTests
     }
 
     [Fact]
-    public async Task ConflictingFilters_ReadAsNoMatch()
+    public async Task ChangingTypeToLogin_ClearsIncompatibleKind_AndShowsOnlyLoginEntries()
     {
         await using var context = CreateContext(LoginEntries, PasswordResetEntries);
         var cut = RenderPage(context);
         await OpenFiltersAsync(cut);
 
-        await SetTypeFilterAsync(cut, "Login");
+        await SetTypeFilterAsync(cut, "Password Reset");
         await SetKindFilterAsync(cut, RateLimitKind.PasswordResetConsume);
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("reset-consume", cut.Markup);
+            Assert.DoesNotContain("ip-login", cut.Markup);
+        });
+
+        await SetTypeFilterAsync(cut, "Login");
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("No blocked entries match the filter.", cut.Markup);
-            foreach (var key in AllKeys)
-                Assert.DoesNotContain(key, cut.Markup);
+            Assert.Contains("ip-login", cut.Markup);
+            Assert.Contains("username-login", cut.Markup);
+            Assert.DoesNotContain("reset-consume", cut.Markup);
+            Assert.DoesNotContain("reset-generate", cut.Markup);
+            Assert.Contains("Filter (1)", FilterToggle(cut).TextContent);
         });
+    }
+
+    [Fact]
+    public async Task LimitKindAutocomplete_OffersOnlyKindsOfSelectedType()
+    {
+        await using var context = CreateContext(LoginEntries, PasswordResetEntries);
+        var cut = RenderPage(context);
+        await OpenFiltersAsync(cut);
+
+        Assert.Equal(
+            ["All kinds", "Login · IP", "Login · Username", "Password Reset · Code use", "Password Reset · Code creation"],
+            (await SearchKindsAsync(cut, string.Empty)).Select(option => option.Label));
+
+        await SetTypeFilterAsync(cut, "Login");
+        Assert.Equal(
+            ["All kinds", "Login · IP", "Login · Username"],
+            (await SearchKindsAsync(cut, string.Empty)).Select(option => option.Label));
+        Assert.Equal(
+            ["Login · Username"],
+            (await SearchKindsAsync(cut, "USERNAME")).Select(option => option.Label));
+
+        await SetTypeFilterAsync(cut, "Password Reset");
+        Assert.Equal(
+            ["All kinds", "Password Reset · Code use", "Password Reset · Code creation"],
+            (await SearchKindsAsync(cut, string.Empty)).Select(option => option.Label));
+        Assert.Empty(await SearchKindsAsync(cut, "login"));
+
+        await SetTypeFilterAsync(cut, string.Empty);
+        Assert.Equal(
+            ["All kinds", "Login · IP", "Login · Username", "Password Reset · Code use", "Password Reset · Code creation"],
+            (await SearchKindsAsync(cut, string.Empty)).Select(option => option.Label));
     }
 
     [Fact]
@@ -292,7 +332,7 @@ public sealed class AdminLoginLimitFilterTests
     private static IRenderedComponent<MudAutocomplete<LimitKindOption>> KindAutocomplete(
         IRenderedComponent<LoginLimitPage> cut) =>
         cut.FindComponents<MudAutocomplete<LimitKindOption>>()
-            .Single(select => select.Instance.Label == "Limit kind");
+            .Single(select => select.Instance.Label == "Limit Kind");
 
     private static AngleSharp.Dom.IElement FilterToggle(IRenderedComponent<LoginLimitPage> cut) =>
         cut.Find("[data-testid='login-limits-filter-toggle']");

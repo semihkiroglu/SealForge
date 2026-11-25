@@ -184,12 +184,12 @@ public sealed class AdminListUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
 
         Assert.Contains("Rate Limit Type", cut.Markup);
-        Assert.Contains("Limit kind", cut.Markup);
+        Assert.Contains("Limit Kind", cut.Markup);
         Assert.Contains("Count", cut.Markup);
         Assert.Contains("Login · IP", cut.Markup);
-        Assert.Contains("Login · username", cut.Markup);
-        Assert.Contains("Reset-code use", cut.Markup);
-        Assert.Contains("Reset-code creation", cut.Markup);
+        Assert.Contains("Login · Username", cut.Markup);
+        Assert.Contains("Password Reset · Code use", cut.Markup);
+        Assert.Contains("Password Reset · Code creation", cut.Markup);
         Assert.Contains("10.0.0.10", cut.Markup);
         Assert.Contains("10.0.0.11", cut.Markup);
         Assert.Contains("alice.user", cut.Markup);
@@ -205,14 +205,14 @@ public sealed class AdminListUiConsistencyTests
         Assert.Equal(2, typeCells.Count(text => text == "Login"));
         Assert.Equal(2, typeCells.Count(text => text == "Password Reset"));
 
-        var kindCells = cut.FindAll("td[data-label='Limit kind']")
+        var kindCells = cut.FindAll("td[data-label='Limit Kind']")
             .Select(cell => cell.TextContent.Trim())
             .ToList();
         Assert.Equal(4, kindCells.Count);
         Assert.Single(kindCells, text => text == "Login · IP");
-        Assert.Single(kindCells, text => text == "Login · username");
-        Assert.Single(kindCells, text => text == "Reset-code use");
-        Assert.Single(kindCells, text => text == "Reset-code creation");
+        Assert.Single(kindCells, text => text == "Login · Username");
+        Assert.Single(kindCells, text => text == "Password Reset · Code use");
+        Assert.Single(kindCells, text => text == "Password Reset · Code creation");
 
         // Counts cover login failures and successful reset-code creations alike.
         var countCells = cut.FindAll("td[data-label='Count']")
@@ -226,9 +226,9 @@ public sealed class AdminListUiConsistencyTests
 
         // Each row pairs its key with the matching type and kind.
         AssertRow(cut, "10.0.0.9", "Login", "Login · IP");
-        AssertRow(cut, "alice.user", "Login", "Login · username");
-        AssertRow(cut, "10.0.0.10", "Password Reset", "Reset-code use");
-        AssertRow(cut, "10.0.0.11", "Password Reset", "Reset-code creation");
+        AssertRow(cut, "alice.user", "Login", "Login · Username");
+        AssertRow(cut, "10.0.0.10", "Password Reset", "Password Reset · Code use");
+        AssertRow(cut, "10.0.0.11", "Password Reset", "Password Reset · Code creation");
 
         // Unlock stays on every row.
         Assert.Equal(4, cut.FindAll("[data-testid='login-limit-unlock']").Count);
@@ -286,7 +286,7 @@ public sealed class AdminListUiConsistencyTests
         var row = cut.FindAll("tr").Single(
             element => element.QuerySelector("td[data-label='Key']")?.TextContent.Trim() == key);
         Assert.Equal(expectedType, row.QuerySelector("td[data-label='Rate Limit Type']")?.TextContent.Trim());
-        Assert.Equal(expectedKind, row.QuerySelector("td[data-label='Limit kind']")?.TextContent.Trim());
+        Assert.Equal(expectedKind, row.QuerySelector("td[data-label='Limit Kind']")?.TextContent.Trim());
     }
 
     private static void SeedUsers(Microsoft.EntityFrameworkCore.DbContextOptions<SealForgeDbContext> options)
