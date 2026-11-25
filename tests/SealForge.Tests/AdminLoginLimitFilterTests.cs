@@ -198,7 +198,7 @@ public sealed class AdminLoginLimitFilterTests
             Assert.DoesNotContain("ip-login", cut.Markup);
         });
 
-        await cut.Find("[data-testid='login-limits-filter-clear']").ClickAsync(new MouseEventArgs());
+        await FindButton(cut, "Clear").ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() =>
         {
@@ -302,12 +302,13 @@ public sealed class AdminLoginLimitFilterTests
     private static IRenderedComponent<LoginLimitPage> RenderPage(BunitContext context)
     {
         var cut = context.Render<LoginLimitPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='login-limits-filter-toggle']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
+            button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal)));
         return cut;
     }
 
     private static Task OpenFiltersAsync(IRenderedComponent<LoginLimitPage> cut) =>
-        cut.Find("[data-testid='login-limits-filter-toggle']").ClickAsync(new MouseEventArgs());
+        FilterToggle(cut).ClickAsync(new MouseEventArgs());
 
     private static Task SetTypeFilterAsync(IRenderedComponent<LoginLimitPage> cut, string value) =>
         cut.InvokeAsync(() => TypeSelect(cut).Instance.ValueChanged.InvokeAsync(value));
@@ -335,7 +336,11 @@ public sealed class AdminLoginLimitFilterTests
             .Single(select => select.Instance.Label == "Limit Kind");
 
     private static AngleSharp.Dom.IElement FilterToggle(IRenderedComponent<LoginLimitPage> cut) =>
-        cut.Find("[data-testid='login-limits-filter-toggle']");
+        cut.FindAll("button").Single(button =>
+            button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal));
+
+    private static AngleSharp.Dom.IElement FindButton(IRenderedComponent<LoginLimitPage> cut, string text) =>
+        cut.FindAll("button").Single(button => button.TextContent.Trim() == text);
 
     private sealed class FilterLoginRateLimiter(IReadOnlyList<BlockedEntry> entries) : IInteractiveLoginRateLimiter
     {

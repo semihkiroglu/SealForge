@@ -80,6 +80,24 @@ tests/SealForge.Tests/
 Test totals and duration are not hardcoded in this document. Read current results
 from each verification run's own output and delivery report.
 
+## UI test selectors
+
+Production markup carries no test-only attributes such as `data-testid`.
+Tests find controls the same way a user or assistive technology does:
+
+- Use role and accessible name (`button[name="Add"]`, `menuitem[name="LDAP"]`),
+  a form field's label, or visible row text.
+- Add `aria-label` only to controls that have no visible text, such as
+  icon-only buttons. It must describe the action for screen readers.
+- Scope repeated actions to their row, card, or dialog before selecting a
+  button with a common label such as `Details` or `Delete`.
+- Use existing semantic classes, or add a class that names the product region or
+  action (`sf-token-wizard-scan-next`) when text alone is ambiguous. Do not add
+  attributes or classes that exist only to encode test order.
+
+Prefer accessible names over positional CSS. A selector that breaks when the
+text changes should be reconsidered before the text is changed.
+
 ## Warning policy
 
 The target is **zero warnings**; a clean build reports `0 Warning(s)`.

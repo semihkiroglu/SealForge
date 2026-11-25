@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OtpNet;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
@@ -363,7 +364,7 @@ public class SetupNoReopenTests
     {
         var db = CreateEmptyDbContext();
         // Must have a local realm to check
-        db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+        db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
         db.SaveChanges();
 
         var result = await InitialSetupService.HasInteractiveAdminAsync(db);
@@ -385,7 +386,7 @@ public class SetupNoReopenTests
     public async Task IsSetupRequiredAsync_ReturnsTrue_WhenNotCompletedAndNoAdmin()
     {
         var db = CreateEmptyDbContext();
-        db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+        db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
         db.SaveChanges();
 
         var result = await InitialSetupService.IsSetupRequiredAsync(db);
@@ -397,7 +398,7 @@ public class SetupNoReopenTests
     public async Task IsSetupRequiredAsync_ReturnsFalse_WhenCompleted()
     {
         var db = CreateEmptyDbContext();
-        db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+        db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
         db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "true"));
         db.SaveChanges();
 
@@ -449,7 +450,7 @@ public class SetupNoReopenTests
     {
         var db = CreateEmptyDbContext();
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -671,7 +672,7 @@ public class CompleteSetupTests
         var db = new SealForgeDbContext(options);
 
         // Seed the local realm (required for any user creation)
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 

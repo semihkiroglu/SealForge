@@ -46,8 +46,9 @@ public sealed class HealthPkcs11ModulesUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var cut = context.Render<HealthPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
-        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
 
         Assert.Contains("2 loaded", card.TextContent);
         Assert.Contains("Healthy", card.TextContent);
@@ -81,8 +82,9 @@ public sealed class HealthPkcs11ModulesUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var cut = context.Render<HealthPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
-        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
 
         Assert.Contains("1 loaded", card.TextContent);
         Assert.Contains("1 failed", card.TextContent);
@@ -116,8 +118,9 @@ public sealed class HealthPkcs11ModulesUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var cut = context.Render<HealthPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
-        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
 
         Assert.Contains("None loaded", card.TextContent);
         Assert.Contains("2 failed", card.TextContent);
@@ -136,8 +139,9 @@ public sealed class HealthPkcs11ModulesUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var cut = context.Render<HealthPage>();
 
-        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
-        var card = cut.Find("[data-testid='health-card-pkcs11-modules']");
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
 
         Assert.Contains("Unavailable", card.TextContent);
         Assert.Contains("mud-chip-color-warning", card.InnerHtml);
@@ -170,9 +174,10 @@ public sealed class HealthPkcs11ModulesUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var provider = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<HealthPage>();
-        cut.WaitForAssertion(() => Assert.Contains("health-card-pkcs11-modules", cut.Markup));
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
 
-        await cut.Find("[data-testid='health-card-pkcs11-modules'] .sf-health-card__body")
+        await cut.Find("[role='region'][aria-label='PKCS#11 modules'] .sf-health-card__body")
             .ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => Assert.Contains("PKCS#11 modules", provider.Markup));

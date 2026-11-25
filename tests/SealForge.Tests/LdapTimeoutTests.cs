@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Ldap;
 
 namespace SealForge.Tests;
@@ -14,7 +15,7 @@ public sealed class LdapTimeoutTests
     [Fact]
     public async Task AuthenticateAsync_BlackholedServer_ReturnsUnavailableWithinBound()
     {
-        var realm = new AuthRealm("blackhole-ldap", "Blackhole LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Blackhole LDAP", AuthRealmProviderType.Ldap);
         // 192.0.2.0/24 is TEST-NET-1: routable-looking but never answers.
         realm.ConfigureLdap(
             "192.0.2.1", 389, "dc=example,dc=test", "cn=svc,dc=example,dc=test", "secret", "(uid={0})");

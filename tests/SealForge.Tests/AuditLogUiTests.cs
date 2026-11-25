@@ -34,10 +34,13 @@ public sealed class AuditLogUiTests
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
 
         // Header keeps the shared list order — Filter, then the primary action.
-        var headerActions = cut.FindAll("[data-testid='audit-filter-toggle'], [data-testid='audit-export-open']");
+        var headerActions = cut.FindAll("button")
+            .Where(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal)
+                || button.TextContent.Trim().StartsWith("Export", StringComparison.Ordinal))
+            .ToList();
         Assert.Equal(2, headerActions.Count);
-        Assert.Contains("Filter", headerActions[0].TextContent, StringComparison.Ordinal);
-        Assert.Contains("Export Audit Log", headerActions[1].TextContent, StringComparison.Ordinal);
+        Assert.StartsWith("Filter", headerActions[0].TextContent.Trim(), StringComparison.Ordinal);
+        Assert.StartsWith("Export", headerActions[1].TextContent.Trim(), StringComparison.Ordinal);
 
         // No header format select and no record-count/export caption on the list surface.
         Assert.Empty(cut.FindAll("#audit-format"));
@@ -45,9 +48,11 @@ public sealed class AuditLogUiTests
         Assert.DoesNotContain("limited to the latest", cut.Markup);
         Assert.DoesNotContain("Showing the latest", cut.Markup);
 
-        await cut.Find("[data-testid='audit-export-open']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Export", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll(".mud-overlay-scrim.mud-overlay-dark"));
-        var modal = cut.Find("[data-testid='audit-export-modal']");
+        var modal = cut.Find("[role='dialog'][aria-label='Export audit log']");
         Assert.Contains("10,000", modal.TextContent);
         Assert.Contains("UTC", modal.TextContent);
         Assert.Contains("redacted", modal.TextContent);
@@ -55,18 +60,24 @@ public sealed class AuditLogUiTests
         var format = cut.FindComponents<MudSelect<string>>()
             .Single(select => select.Instance.Label == "Export format");
         await cut.InvokeAsync(() => format.Instance.ValueChanged.InvokeAsync("json"));
-        await cut.Find("[data-testid='audit-export-confirm']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role='dialog'][aria-label='Export audit log'] button")
+            .Single(button => button.TextContent.Trim() == "Export")
+            .ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='audit-export-modal']")));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Export audit log']")));
         var exported = Assert.Single(navigation.History).Uri;
         Assert.Contains(AuditLogExportUrlBuilder.Endpoint, exported, StringComparison.Ordinal);
         Assert.Contains("format=json", exported, StringComparison.Ordinal);
 
-        await cut.Find("[data-testid='audit-export-open']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Export", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
         var reopenedFormat = cut.FindComponents<MudSelect<string>>()
             .Single(select => select.Instance.Label == "Export format");
         await cut.InvokeAsync(() => reopenedFormat.Instance.ValueChanged.InvokeAsync("csv"));
-        await cut.Find("[data-testid='audit-export-confirm']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role='dialog'][aria-label='Export audit log'] button")
+            .Single(button => button.TextContent.Trim() == "Export")
+            .ClickAsync(new MouseEventArgs());
         Assert.Contains("format=csv", navigation.History.First().Uri, StringComparison.Ordinal);
     }
 
@@ -84,9 +95,14 @@ public sealed class AuditLogUiTests
         var cut = context.Render<AuditPage>();
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
 
-        await cut.Find("[data-testid='audit-filter-toggle']").ClickAsync(new MouseEventArgs());
-        var bar = cut.Find("[data-testid='audit-filter-bar']");
-        Assert.DoesNotContain("Apply", bar.TextContent);
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        Assert.Equal("true", cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .GetAttribute("aria-expanded"));
+        Assert.Contains(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Event type");
+        Assert.DoesNotContain("Apply", cut.Markup);
 
         var eventType = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Event type");
         await cut.InvokeAsync(() => eventType.Instance.ValueChanged.InvokeAsync("LoginSucceeded"));
@@ -99,7 +115,9 @@ public sealed class AuditLogUiTests
         Assert.Contains("Client", cut.Find("tbody tr").TextContent);
         Assert.DoesNotContain("ApiClient", cut.Find("tbody tr").TextContent);
 
-        await cut.Find("[data-testid='audit-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
         Assert.Contains("LoginFailed", cut.Markup);
     }
@@ -114,7 +132,9 @@ public sealed class AuditLogUiTests
 
         var cut = context.Render<GatedAuditPage>();
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
-        await cut.Find("[data-testid='audit-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
 
         var eventType = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Event type");
         var outcome = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Outcome");
@@ -147,7 +167,9 @@ public sealed class AuditLogUiTests
 
         var cut = context.Render<AuditPage>();
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
-        await cut.Find("[data-testid='audit-filter-toggle']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
 
         var from = cut.FindComponents<MudDatePicker>().Single(picker => picker.Instance.Label == "From (UTC)");
         var to = cut.FindComponents<MudDatePicker>().Single(picker => picker.Instance.Label == "To (UTC)");
@@ -157,8 +179,12 @@ public sealed class AuditLogUiTests
         cut.WaitForAssertion(() => Assert.Contains("From date cannot be later than To date.", cut.Markup));
         Assert.Single(cut.FindAll("tbody tr"));
 
-        await cut.Find("[data-testid='audit-export-open']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='audit-export-confirm']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Export", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role='dialog'][aria-label='Export audit log'] button")
+            .Single(button => button.TextContent.Trim() == "Export")
+            .ClickAsync(new MouseEventArgs());
         Assert.Empty(navigation.History);
         Assert.Contains("From date cannot be later than To date.", cut.Markup);
     }
@@ -176,9 +202,11 @@ public sealed class AuditLogUiTests
         Assert.DoesNotContain("audit-payload-sentinel", cut.Markup);
         Assert.DoesNotContain("Sanitized Data", cut.Markup);
 
-        await cut.Find("[data-testid='audit-details']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll(".mud-overlay-scrim.mud-overlay-dark"));
-        var modal = cut.Find("[data-testid='audit-details-modal']");
+        var modal = cut.Find("[role='dialog'][aria-label='Audit event details']");
         var tabbedBody = modal.QuerySelector(".sf-modal__body--tabs");
         Assert.NotNull(tabbedBody);
         Assert.NotNull(tabbedBody!.QuerySelector(".mud-tabs .mud-tabs-tabbar"));
@@ -193,14 +221,15 @@ public sealed class AuditLogUiTests
         await dataTab.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains(
             "audit-payload-sentinel",
-            cut.Find("[data-testid='audit-details-modal']").TextContent));
+            cut.Find("[role='dialog'][aria-label='Audit event details']").TextContent));
 
-        modal = cut.Find("[data-testid='audit-details-modal']");
+        modal = cut.Find("[role='dialog'][aria-label='Audit event details']");
         Assert.Single(modal.QuerySelectorAll("pre code"));
         Assert.DoesNotContain("audit-payload-sentinel", cut.Find("tbody").TextContent);
 
-        await cut.Find("[data-testid='audit-details-close']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='audit-details-modal']")));
+        await cut.Find("[role='dialog'][aria-label='Audit event details'] button[aria-label='Close event details']")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Audit event details']")));
     }
 
     private static AuditEvent Event(string eventType, string outcome, string actorType, string data)

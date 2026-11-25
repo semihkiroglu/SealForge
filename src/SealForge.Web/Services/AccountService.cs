@@ -83,7 +83,7 @@ public sealed class AccountService
             user.Id,
             user.DisplayName,
             identity?.Username ?? principal.Identity?.Name ?? "—",
-            identity?.AuthRealm?.DisplayName
+            identity?.AuthRealm?.Name
                 ?? principal.FindFirst(AuthConstants.AuthRealmNameClaim)?.Value
                 ?? "—",
             user.IsAdmin,

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Web.Auth;
@@ -51,7 +52,7 @@ public static class AdminRecoveryCommand
             if (targetIdentifier != null)
             {
                 var localRealm = await db.AuthRealms
-                    .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+                    .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
 
                 if (localRealm != null)
                 {
@@ -79,7 +80,7 @@ public static class AdminRecoveryCommand
             {
                 // No target specified — auto-select or error
                 var localRealm = await db.AuthRealms
-                    .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+                    .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
 
                 if (localRealm == null)
                 {
@@ -139,7 +140,7 @@ public static class AdminRecoveryCommand
 
             // ── Verify local identity exists ───────────────────────
             var locateLocalRealm = await db.AuthRealms
-                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name == "local");
+                .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
 
             if (locateLocalRealm == null)
             {

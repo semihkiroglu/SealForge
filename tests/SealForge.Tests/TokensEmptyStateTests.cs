@@ -23,10 +23,10 @@ public sealed class TokensEmptyStateTests
         await using var context = CreateContext();
         var cut = context.Render<TokensPage>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty-note']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-empty .sf-empty-state")));
 
-        var note = cut.Find("[data-testid='tokens-empty-note']");
-        Assert.Single(cut.FindAll("[data-testid='tokens-empty']"));
+        var note = cut.Find(".sf-token-empty .sf-empty-state");
+        Assert.Single(cut.FindAll(".sf-token-empty"));
         Assert.Single(cut.FindAll(".sf-empty-state"));
         Assert.Contains("sf-empty-state", note.ClassList);
         Assert.Contains("text-center", note.ClassList);
@@ -37,8 +37,8 @@ public sealed class TokensEmptyStateTests
             cut.Markup.IndexOf(EmptyNoteText, StringComparison.Ordinal),
             cut.Markup.LastIndexOf(EmptyNoteText, StringComparison.Ordinal));
 
-        Assert.Empty(cut.FindAll("[data-testid='tokens-table']"));
-        var addButton = cut.Find("[data-testid='tokens-add']");
+        Assert.Empty(cut.FindAll(".sf-token-table"));
+        var addButton = cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token"));
         Assert.False(addButton.HasAttribute("disabled"));
         Assert.Contains("Add Token", addButton.TextContent);
     }
@@ -49,12 +49,12 @@ public sealed class TokensEmptyStateTests
         await using var context = CreateContext(Registration());
         var cut = context.Render<TokensPage>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
 
-        Assert.Empty(cut.FindAll("[data-testid='tokens-empty']"));
-        Assert.Empty(cut.FindAll("[data-testid='tokens-empty-note']"));
+        Assert.Empty(cut.FindAll(".sf-token-empty"));
+        Assert.Empty(cut.FindAll(".sf-token-empty .sf-empty-state"));
         Assert.Empty(cut.FindAll(".sf-empty-state"));
-        Assert.True(cut.Find("[data-testid='tokens-add']").HasAttribute("disabled"));
+        Assert.True(cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token")).HasAttribute("disabled"));
     }
 
     private static BunitContext CreateContext(TokenRegistration? registration = null)

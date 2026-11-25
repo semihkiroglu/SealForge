@@ -32,8 +32,9 @@ public sealed class TokenAutoRefreshUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        Assert.Empty(cut.FindAll("[data-testid='tokens-wizard-detected-list']"));
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token")).ClickAsync(new MouseEventArgs());
+        Assert.Empty(cut.FindAll(".sf-token-wizard-detected"));
+        cut.WaitForAssertion(() => Assert.Contains("no usable token slot", cut.Markup), TimeSpan.FromSeconds(10));
 
         response = SlotsWithOperableToken();
         var timers = context.Services.GetRequiredService<ManualPagePollingTimerFactory>();
@@ -41,9 +42,9 @@ public sealed class TokenAutoRefreshUiContractTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Single(cut.FindAll("[data-testid='tokens-wizard-detected-list']"));
+            Assert.Single(cut.FindAll(".sf-token-wizard-detected"));
             Assert.Contains("Hotplug token", cut.Markup);
-        });
+        }, TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -64,16 +65,16 @@ public sealed class TokenAutoRefreshUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-select']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-scan-next']").ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll("[data-testid='tokens-wizard-pin']"));
+        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token")).ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
+        Assert.Single(cut.FindAll("#token-wizard-pin-input"));
 
-        await cut.Find("[data-testid='tokens-wizard-pin-next']").ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll("[data-testid='tokens-wizard-summary']"));
-        await cut.Find("[data-testid='tokens-wizard-save']").ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-pin-next").ClickAsync(new MouseEventArgs());
+        Assert.Single(cut.FindAll(".sf-token-wizard-summary"));
+        await cut.Find(".sf-token-wizard-save").ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
     }
 
     private static TokenSlotsResponse EmptySlots() => new(

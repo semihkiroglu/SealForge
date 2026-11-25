@@ -1,3 +1,4 @@
+using SealForge.Domain.Enums;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SealForge.Domain.Entities;
@@ -6,40 +7,26 @@ namespace SealForge.Domain.Entities;
 /// An authentication realm record.
 ///
 /// SealForge uses realm-based authentication: the login flow selects one enabled
-/// realm instead of switching a global authentication mode. The only built-in
-/// realm in V1 is <c>local</c>; all other realms are LDAP-backed.
+/// realm instead of switching a global authentication mode. The built-in local
+/// realm is identified by <c>ProviderType == Local</c>; all other realms are
+/// LDAP-backed.
 /// </summary>
 public class AuthRealm
 {
-    public const string LocalRealmName = "local";
     public const string DefaultLdapFilter = "(uid={0})";
 
     public Guid Id { get; private set; }
     public string Name { get; private set; } = null!;
-    public string DisplayName { get; private set; } = null!;
-    public bool IsBuiltIn { get; private set; }
+    public AuthRealmProviderType ProviderType { get; private set; }
     public bool Enabled { get; private set; } = true;
-
-    /// <summary>
-    /// Whether this realm may be selected on the login screen.
-    /// The local realm is always login-enabled.
-    /// </summary>
-    public bool LoginEnabled { get; private set; } = true;
-
-    // Compatibility alias for the original database/property name. The logical
-    // contract name is LoginEnabled; persistence keeps the existing column until
-    // the next schema migration is intentionally introduced.
-    [NotMapped]
-    public bool ShowOnLogin => LoginEnabled;
 
     /// <summary>True only for the immutable V1 built-in local realm.</summary>
     [NotMapped]
-    public bool IsLocal => IsBuiltIn &&
-        string.Equals(Name, LocalRealmName, StringComparison.OrdinalIgnoreCase);
+    public bool IsLocal => ProviderType == AuthRealmProviderType.Local;
 
     /// <summary>True for V1 LDAP-backed realms.</summary>
     [NotMapped]
-    public bool IsLdap => !IsBuiltIn;
+    public bool IsLdap => ProviderType == AuthRealmProviderType.Ldap;
 
     public string? LdapServer { get; private set; }
     public int? LdapPort { get; private set; }
@@ -48,27 +35,24 @@ public class AuthRealm
     public string? LdapBaseDn { get; private set; }
     public string? LdapFilter { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
 
     private AuthRealm() { } // EF Core
 
-    public AuthRealm(string name, string displayName, bool isBuiltIn)
+    public AuthRealm(string name, AuthRealmProviderType providerType)
     {
         if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Realm name is required.", nameof(name));
 
-        if (string.IsNullOrWhiteSpace(displayName))
-            throw new ArgumentException("Realm display name is required.", nameof(displayName));
+        if (name.Length > 255)
+            throw new ArgumentException("Realm name must be 255 characters or fewer.", nameof(name));
 
-        if (isBuiltIn && !string.Equals(name, LocalRealmName, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The only built-in realm is 'local'.", nameof(name));
-
-        if (!isBuiltIn && string.Equals(name, LocalRealmName, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The 'local' realm must be built-in.", nameof(name));
+        if (!Enum.IsDefined(providerType))
+            throw new ArgumentOutOfRangeException(nameof(providerType), $"Undefined provider type: {providerType}");
 
         Id = Guid.NewGuid();
         Name = name;
-        DisplayName = displayName;
-        IsBuiltIn = isBuiltIn;
+        ProviderType = providerType;
         CreatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -84,17 +68,6 @@ public class AuthRealm
     }
 
     /// <summary>
-    /// Controls visibility on the login screen. The local realm cannot be hidden.
-    /// </summary>
-    public void SetLoginEnabled(bool enabled)
-    {
-        if (IsLocal && !enabled)
-            throw new InvalidOperationException("The built-in local realm must remain enabled on the login screen.");
-
-        LoginEnabled = enabled;
-    }
-
-    /// <summary>
     /// Configures an LDAP-backed realm. The built-in local realm must never carry
     /// LDAP connection settings.
     /// </summary>
@@ -106,7 +79,7 @@ public class AuthRealm
         string? bindSecret,
         string? filter)
     {
-        if (IsLocal)
+        if (!IsLdap)
             throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
 
         if (string.IsNullOrWhiteSpace(server))
@@ -128,6 +101,49 @@ public class AuthRealm
     }
 
     /// <summary>
+    /// Updates the LDAP connection endpoint and bind identity of a live LDAP realm.
+    /// The built-in local realm must never carry LDAP connection settings.
+    /// </summary>
+    public void UpdateLdap(
+        string server,
+        int port,
+        string? bindDn,
+        string? bindSecret)
+    {
+        if (!IsLdap)
+            throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
+
+        if (string.IsNullOrWhiteSpace(server))
+            throw new ArgumentException("LDAP server is required.", nameof(server));
+
+        if (port is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(port), "LDAP port must be between 1 and 65535.");
+
+        LdapServer = server.Trim();
+        LdapPort = port;
+        LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
+        // Plaintext stays on the entity; the DbContext converter protects it at rest.
+        LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;
+    }
+
+    /// <summary>
+    /// Sets the display name. The built-in local realm name is immutable.
+    /// </summary>
+    public void SetName(string name)
+    {
+        if (IsLocal)
+            throw new InvalidOperationException("The built-in local realm name is immutable.");
+
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Realm name is required.", nameof(name));
+
+        if (name.Length > 255)
+            throw new ArgumentException("Realm name must be 255 characters or fewer.", nameof(name));
+
+        Name = name;
+    }
+
+    /// <summary>
     /// Repairs the built-in realm invariant after loading legacy data.
     /// </summary>
     public void EnsureBuiltInAvailable()
@@ -136,6 +152,23 @@ public class AuthRealm
             return;
 
         Enabled = true;
-        LoginEnabled = true;
+    }
+
+    /// <summary>
+    /// Archives (soft-deletes) the realm. Sets <c>DeletedAt</c>, disables the realm,
+    /// and clears the LDAP bind secret. Endpoint, base DN and filter are preserved.
+    /// The built-in local realm cannot be archived. Already-archived realms are a no-op.
+    /// </summary>
+    public void Archive()
+    {
+        if (IsLocal)
+            throw new InvalidOperationException("The built-in local realm cannot be archived.");
+
+        if (DeletedAt is not null)
+            return;
+
+        DeletedAt = DateTimeOffset.UtcNow;
+        Enabled = false;
+        LdapBindSecret = null;
     }
 }

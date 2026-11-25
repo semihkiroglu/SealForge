@@ -11,6 +11,7 @@
 @using QRCoder
 @using SealForge.Application.Interfaces
 @using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Infrastructure.Security
 @using SealForge.Web.Services
@@ -405,7 +406,7 @@
         try
         {
             var localRealm = await Db.AuthRealms
-                .FirstOrDefaultAsync(r => r.IsBuiltIn && r.Name.ToLower() == AuthRealm.LocalRealmName);
+                .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
 
             if (localRealm != null)
             {

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
 using SealForge.Web.Components.Pages;
@@ -182,7 +183,7 @@ public sealed class SuccessfulTransitionLockTests
             var options = UiRenderTestHelpers.AddDatabase(_context);
             using (var db = new SealForgeDbContext(options))
             {
-                var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+                var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
                 var user = new User("Transition Test", isAdmin: true);
                 db.AuthRealms.Add(realm);
                 db.Users.Add(user);

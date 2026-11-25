@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 
 namespace SealForge.Tests;
@@ -78,7 +79,7 @@ public sealed class LoginSetupAccessTests
 
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-        db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+        db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
         db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
         db.SaveChanges();
 

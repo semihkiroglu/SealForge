@@ -36,11 +36,11 @@ public sealed class UserJobsUiTests
         }
 
         var cut = context.Render<JobsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("my-installer.exe", cut.Find("[data-testid='user-jobs-table']").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("my-installer.exe", cut.Find("tbody").TextContent));
         Assert.DoesNotContain("other-user.exe", cut.Markup);
         Assert.DoesNotContain("legacy-unowned.exe", cut.Markup);
-        Assert.Single(cut.FindAll("[data-testid='user-job-details']"));
-        Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']"));
+        Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details");
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']"));
     }
 
     [Fact]
@@ -57,14 +57,22 @@ public sealed class UserJobsUiTests
         }
         var cut = context.Render<JobsPage>();
         cut.WaitForAssertion(() => Assert.Contains("queued-installer.exe", cut.Markup));
-        Assert.Empty(cut.FindAll("[data-testid='user-jobs-filter-bar']"));
-        await cut.Find("[data-testid='user-jobs-filter-toggle']").ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll("[data-testid='user-jobs-filter-bar']"));
+        Assert.Equal("false", cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .GetAttribute("aria-expanded"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        Assert.Equal("true", cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .GetAttribute("aria-expanded"));
         var search = cut.FindComponents<MudTextField<string>>().Single(input => input.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("failed-library"));
-        cut.WaitForAssertion(() => Assert.DoesNotContain("queued-installer.exe", cut.Find("[data-testid='user-jobs-table']").TextContent));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("queued-installer.exe", cut.Find("tbody").TextContent));
         Assert.Contains("failed-library.dll", cut.Markup);
-        await cut.Find("[data-testid='user-jobs-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("queued-installer.exe", cut.Markup));
     }
 
@@ -81,10 +89,12 @@ public sealed class UserJobsUiTests
             db.SaveChanges();
         }
         var cut = context.Render<JobsPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='user-job-details']")));
-        await cut.Find("[data-testid='user-job-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-result-dialog']")));
-        var dialog = cut.Find("[data-testid='signing-result-dialog']").TextContent;
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Job Details']")));
+        var dialog = cut.Find("[role='dialog'][aria-label='Job Details']").TextContent;
         Assert.Contains("failed-library.dll", dialog);
         Assert.Contains("Safe failure reason", dialog);
         Assert.DoesNotContain("Admin-only diagnostic detail", cut.Markup);
@@ -101,15 +111,15 @@ public sealed class UserJobsUiTests
             db.SaveChanges();
         }
         var cut = context.Render<JobsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Queued", cut.Find("[data-testid='user-jobs-table']").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("Queued", cut.Find("tbody").TextContent));
         using (var db = new SealForgeDbContext(options))
         {
             (await db.SigningJobs.SingleAsync()).StartProcessing();
             await db.SaveChangesAsync();
         }
         context.Services.GetRequiredService<ManualPagePollingTimerFactory>().TickAll();
-        cut.WaitForAssertion(() => Assert.Contains("Processing", cut.Find("[data-testid='user-jobs-table']").TextContent));
-        Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']"));
+        cut.WaitForAssertion(() => Assert.Contains("Processing", cut.Find("tbody").TextContent));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']"));
     }
 
     [Fact]
@@ -137,16 +147,18 @@ public sealed class UserJobsUiTests
             db.SaveChanges();
         }
         var cut = context.Render<JobsPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='user-job-details']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
         using (var db = new SealForgeDbContext(options))
         {
             // Simulate stale UI data without going through the immutable domain API.
             db.Entry(db.SigningJobs.Single()).Property(item => item.UserId).CurrentValue = Guid.NewGuid();
             db.SaveChanges();
         }
-        await cut.Find("[data-testid='user-job-details']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("This job is no longer available", cut.Markup));
-        Assert.Empty(cut.FindAll("[data-testid='signing-result-dialog']"));
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Job Details']"));
         Assert.DoesNotContain("owner-snapshot.exe", cut.Markup);
     }
 
@@ -175,17 +187,21 @@ public sealed class UserJobsUiTests
             });
         }
         var cut = context.Render<JobsPage>();
-        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New Job")
+            .ClickAsync(new MouseEventArgs());
         var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");
         using (var db = new SealForgeDbContext(options))
             await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
         var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
         await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile()));
-        Assert.False(cut.Find("[data-testid='signing-request-submit']").HasAttribute("disabled"));
-        await cut.Find("[data-testid='signing-request-submit']").ClickAsync(new MouseEventArgs()).WaitAsync(TimeSpan.FromSeconds(5));
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']")));
-        Assert.Contains("new-installer.exe", cut.Find("[data-testid='user-jobs-table']").TextContent);
+        var submit = cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() is "Submit" or "Sign");
+        Assert.False(submit.HasAttribute("disabled"));
+        await submit.ClickAsync(new MouseEventArgs()).WaitAsync(TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']")));
+        Assert.Contains("new-installer.exe", cut.Find("tbody").TextContent);
         using (var db = new SealForgeDbContext(options))
         {
             var queued = Assert.Single(db.SigningJobs);

@@ -5,6 +5,7 @@ using OtpNet;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
 using SealForge.Web.Services;
@@ -14,17 +15,14 @@ namespace SealForge.Tests;
 public sealed class RealmAuthContractTests
 {
     [Fact]
-    public void BuiltInLocalRealm_CannotBeDisabledOrHidden()
+    public void BuiltInLocalRealm_CannotBeDisabled()
     {
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
 
         Assert.Throws<InvalidOperationException>(() => realm.SetEnabled(false));
-        Assert.Throws<InvalidOperationException>(() => realm.SetLoginEnabled(false));
 
         realm.SetEnabled(true);
-        realm.SetLoginEnabled(true);
         Assert.True(realm.Enabled);
-        Assert.True(realm.LoginEnabled);
         Assert.True(realm.IsLocal);
         Assert.False(realm.IsLdap);
     }
@@ -32,8 +30,8 @@ public sealed class RealmAuthContractTests
     [Fact]
     public void UserIdentity_Constructors_EnforceRealmAndCredentialInvariants()
     {
-        var local = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
-        var ldap = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var local = new AuthRealm("Local", AuthRealmProviderType.Local);
+        var ldap = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
 
         var localIdentity = new UserIdentity("local", local, "password-hash");
         Assert.False(localIdentity.IsLdap);
@@ -49,7 +47,7 @@ public sealed class RealmAuthContractTests
     [Fact]
     public void LdapLoginPolicy_MissingRealmNavigation_FailsClosed()
     {
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var user = new User("LDAP User");
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
@@ -66,57 +64,53 @@ public sealed class RealmAuthContractTests
     }
 
     [Fact]
-    public async Task Bootstrapper_CreatesAndRepairsBuiltInLocalRealm()
+    public async Task Bootstrapper_CreatesAndRepairsLocalRealm()
     {
         await using var db = CreateDbContext();
 
         var created = await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
 
-        Assert.True(created.IsBuiltIn);
+        Assert.True(created.IsLocal);
         Assert.True(created.Enabled);
-        Assert.True(created.LoginEnabled);
-        Assert.Equal(AuthRealm.LocalRealmName, created.Name);
+        Assert.False(created.IsLdap);
+        Assert.Equal("Local", created.Name);
         Assert.Single(await db.AuthRealms.ToListAsync());
 
-        // Simulate legacy data that was hidden/disabled and verify startup repairs it.
+        // Simulate legacy data that was disabled and verify startup repairs it.
         var enabledProperty = typeof(AuthRealm).GetProperty(nameof(AuthRealm.Enabled))!;
-        var loginEnabledProperty = typeof(AuthRealm).GetProperty(nameof(AuthRealm.LoginEnabled))!;
         enabledProperty.SetValue(created, false);
-        loginEnabledProperty.SetValue(created, false);
         await db.SaveChangesAsync();
 
         var repaired = await AuthRealmBootstrapper.EnsureLocalRealmAsync(db);
         Assert.True(repaired.Enabled);
-        Assert.True(repaired.LoginEnabled);
+        Assert.True(repaired.IsLocal);
         Assert.Single(await db.AuthRealms.ToListAsync());
     }
 
     [Fact]
-    public async Task LoginRealmList_ExcludesDisabledAndHiddenRealms()
+    public async Task LoginRealmList_ExcludesDisabledRealms()
     {
         await using var db = CreateDbContext();
-        var local = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
-        var visibleLdap = new AuthRealm("ldap-visible", "Visible LDAP", isBuiltIn: false);
-        var hiddenLdap = new AuthRealm("ldap-hidden", "Hidden LDAP", isBuiltIn: false);
-        var disabledLdap = new AuthRealm("ldap-disabled", "Disabled LDAP", isBuiltIn: false);
-        hiddenLdap.SetLoginEnabled(false);
+        var local = new AuthRealm("Local", AuthRealmProviderType.Local);
+        var visibleLdap = new AuthRealm("Visible LDAP", AuthRealmProviderType.Ldap);
+        var disabledLdap = new AuthRealm("Disabled LDAP", AuthRealmProviderType.Ldap);
         disabledLdap.SetEnabled(false);
-        db.AuthRealms.AddRange(local, visibleLdap, hiddenLdap, disabledLdap);
+        db.AuthRealms.AddRange(local, visibleLdap, disabledLdap);
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
         var realms = await service.GetLoginRealmsAsync();
 
         Assert.Equal(2, realms.Count);
-        Assert.Equal(AuthRealm.LocalRealmName, realms[0].Name);
-        Assert.Equal("ldap-visible", realms[1].Name);
+        Assert.Equal("Local", realms[0].Name);
+        Assert.Equal("Visible LDAP", realms[1].Name);
     }
 
     [Fact]
     public async Task LdapLogin_WhenProviderUnavailable_DoesNotFallbackToLocalPassword()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var user = AddUserWithLdapIdentity(db, realm, "jdoe", "CN=John Doe,DC=corp,DC=com");
         var authenticator = new RecordingLdapAuthenticator(LdapAuthenticationResult.Unavailable());
         var service = CreateService(db, authenticator);
@@ -137,7 +131,7 @@ public sealed class RealmAuthContractTests
     public async Task LdapLogin_ExistingIdentityAndProviderSuccess_StillRequiresMfa()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         AddUserWithLdapIdentity(db, realm, "jdoe", "CN=John Doe,DC=corp,DC=com");
         var authenticator = new RecordingLdapAuthenticator(
             LdapAuthenticationResult.Success("CN=John Doe,DC=corp,DC=com"));
@@ -154,7 +148,7 @@ public sealed class RealmAuthContractTests
     public async Task LdapLogin_DoesNotAutoProvisionMissingIdentity()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
         var authenticator = new RecordingLdapAuthenticator(
@@ -174,7 +168,7 @@ public sealed class RealmAuthContractTests
     public async Task SuccessfulLocalLogin_EmitsSelectedRealmClaims()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -214,7 +208,7 @@ public sealed class RealmAuthContractTests
     public async Task LdapLogin_NullUsernameIsRejectedBeforeDirectoryBind(bool recovery)
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         const string dn = "CN=John Doe,DC=corp,DC=com";
         AddUserWithLdapIdentity(db, realm, "jdoe", dn);
         var authenticator = new RecordingLdapAuthenticator(LdapAuthenticationResult.Success(dn));
@@ -237,7 +231,7 @@ public sealed class RealmAuthContractTests
     public async Task LdapRecovery_RequiresDirectoryAuthenticationBeforeConsumingCode(string outcome)
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         const string dn = "CN=John Doe,DC=corp,DC=com";
         var user = AddUserWithLdapIdentity(db, realm, "jdoe", dn);
         var state = new MfaState(user.Id);
@@ -280,7 +274,7 @@ public sealed class RealmAuthContractTests
     public async Task LdapAdminReset_AllowsLimitedReenrollment()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         const string dn = "CN=John Doe,DC=corp,DC=com";
         var user = AddUserWithLdapIdentity(db, realm, "jdoe", dn);
         var state = new MfaState(user.Id);

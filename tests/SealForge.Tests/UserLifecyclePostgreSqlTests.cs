@@ -36,12 +36,12 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
     {
         Assert.False(_db.Database.HasPendingModelChanges());
         var admin = new User("Administrator", true);
-        var realm = new AuthRealm(ldap ? "CORP" : "local", "Test Realm", isBuiltIn: !ldap);
+        var realm = new AuthRealm("Test Realm", ldap ? AuthRealmProviderType.Ldap : AuthRealmProviderType.Local);
         _db.AddRange(admin, realm);
         await _db.SaveChangesAsync();
         var sessions = new StubSessionActivityStore();
         var service = Service(admin.Id, new DefaultAuditService(_db), sessions);
-        var created = await service.CreateUserAsync("Old Account", "same.user", null, true, realm.Name,
+        var created = await service.CreateUserAsync("Old Account", "same.user", null, true, realm.Id,
             ldap ? "CN=Same User,DC=corp,DC=test" : null);
         var oldUser = Assert.IsType<User>(created.User);
         var oldStamp = oldUser.SecurityStamp;
@@ -57,7 +57,7 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
         Assert.True((await auth.AuthorizeJobAsync(job)).IsAuthorized);
 
         Assert.True((await service.DeleteAsync(oldUser.Id)).Succeeded);
-        var recreated = await service.CreateUserAsync("New Account", "SAME.USER", null, false, realm.Name,
+        var recreated = await service.CreateUserAsync("New Account", "SAME.USER", null, false, realm.Id,
             ldap ? "CN=Same User,DC=corp,DC=test" : null);
         var newUser = Assert.IsType<User>(recreated.User);
         _db.ChangeTracker.Clear();
@@ -83,7 +83,7 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
     [Fact]
     public async Task IdentityUniqueness_IsCaseInsensitiveAndStillReservesDisabledAccounts()
     {
-        var realm = new AuthRealm("local", "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         var first = new User("First");
         first.AddIdentity(new UserIdentity("Same.User", realm, "hash"));
         first.Disable();
@@ -105,7 +105,7 @@ public sealed class UserLifecyclePostgreSqlTests : IAsyncLifetime
     {
         var admin = new User("Administrator", true);
         var target = new User("Target");
-        target.AddIdentity(new UserIdentity("target", new AuthRealm("local", "Local", true), "hash"));
+        target.AddIdentity(new UserIdentity("target", new AuthRealm("Local", AuthRealmProviderType.Local), "hash"));
         _db.Users.AddRange(admin, target);
         await _db.SaveChangesAsync();
         var sessions = new StubSessionActivityStore();

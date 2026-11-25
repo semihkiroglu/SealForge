@@ -19,6 +19,7 @@ using Microsoft.Extensions.Options;
 using OtpNet;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Services;
@@ -471,7 +472,7 @@ public class LdapLoginPolicyTests
     public void LdapLoginPolicy_DisabledLocalUser_Fails()
     {
         var user = new User("John Doe");
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
 
@@ -500,7 +501,7 @@ public class LdapLoginPolicyTests
     public void LdapLoginPolicy_DisabledIdentity_Fails()
     {
         var user = new User("John Doe");
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
 
@@ -519,7 +520,7 @@ public class LdapLoginPolicyTests
     public void LdapLoginPolicy_EnabledUserAndIdentity_Succeeds()
     {
         var user = new User("John Doe");
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
         user.AddIdentity(identity);
 
@@ -533,7 +534,7 @@ public class LdapLoginPolicyTests
     public void LdapLoginPolicy_LocalIdentity_Rejected()
     {
         var user = new User("John Doe");
-        var realm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         var identity = new UserIdentity("jdoe", realm, passwordHash: "hashed-password");
         user.AddIdentity(identity);
 
@@ -548,7 +549,7 @@ public class LdapLoginPolicyTests
     public void LdapLoginPolicy_MissingDistinguishedName_Rejected()
     {
         var user = new User("John Doe");
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         // Create an LDAP identity with empty DistinguishedName
         var identity = new UserIdentity("jdoe", realm, distinguishedName: "", isLdap: true);
         user.AddIdentity(identity);
@@ -564,8 +565,8 @@ public class LdapLoginPolicyTests
     public void LdapLoginPolicy_SameUsernameDifferentRealms_NotAutoMerged()
     {
         var user = new User("John Doe");
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
-        var ldapRealm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
+        var ldapRealm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
 
         var localIdentity = new UserIdentity("jdoe", localRealm, passwordHash: "hash1");
         var ldapIdentity = new UserIdentity("jdoe", ldapRealm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
@@ -582,7 +583,7 @@ public class LdapLoginPolicyTests
     [Fact]
     public void LdapLoginPolicy_LdapPasswordNotPersisted()
     {
-        var realm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var realm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         var identity = new UserIdentity("jdoe", realm, "CN=John Doe,DC=corp,DC=com", isLdap: true);
 
         // LDAP password must never be stored
@@ -1146,7 +1147,7 @@ public class InteractiveLoginServiceContractTests
     {
         var db = CreateEmptyDbContext();
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -1181,7 +1182,7 @@ public class InteractiveLoginServiceContractTests
     {
         var db = CreateEmptyDbContext();
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -1597,7 +1598,7 @@ public class InteractiveLoginClaimsTests
     {
         var db = CreateEmptyDbContext();
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -1744,7 +1745,7 @@ public class SecurityStampClaimTests
             .Options;
         var db = new SealForgeDbContext(options);
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -2656,7 +2657,7 @@ public class AdminPasswordResetServiceTests
             .Options;
         var db = new SealForgeDbContext(options);
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -2894,7 +2895,7 @@ public class AdminRecoveryCommandTests
             .Options;
         var db = new SealForgeDbContext(options);
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
 
         var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<User>();
@@ -3058,7 +3059,7 @@ public class InteractiveLoginServicePasswordFlowTests
     {
         var db = CreateEmptyDbContext();
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -3092,7 +3093,7 @@ public class InteractiveLoginServicePasswordFlowTests
     {
         var db = CreateEmptyDbContext();
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 
@@ -3246,7 +3247,7 @@ public class InteractiveLoginServiceRecoveryCodeFlowTests
             .Options;
         var db = new SealForgeDbContext(options);
 
-        var localRealm = new AuthRealm("local", "Local Realm", isBuiltIn: true);
+        var localRealm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(localRealm);
         db.SaveChanges();
 

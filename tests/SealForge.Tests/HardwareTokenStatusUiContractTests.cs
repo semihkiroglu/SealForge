@@ -106,7 +106,7 @@ public sealed class HardwareTokenStatusUiContractTests
             Assert.Contains(row.Label, provider.Markup);
         Assert.DoesNotContain("PKCS#11 module", provider.Markup);
         Assert.DoesNotContain("Read-only", provider.Markup);
-        Assert.Contains("health-token-locked-instances", provider.Markup);
+        Assert.Contains("sf-health-locked-list", provider.Markup);
         Assert.DoesNotContain("Jsign", provider.Markup);
         Assert.DoesNotContain("Signing certificate", provider.Markup);
     }
@@ -152,11 +152,12 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        Assert.Single(cut.FindAll("[data-testid='tokens-add']"));
+        Assert.Single(cut.FindAll("button"), b => b.TextContent.Trim() == "Add Token");
         Assert.Contains("Add Token", cut.Markup);
 
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         foreach (var step in new[] { "Scan &amp; Select", "PIN", "Verify &amp; Save" })
             Assert.Contains(step, cut.Markup);
@@ -188,7 +189,7 @@ public sealed class HardwareTokenStatusUiContractTests
 
         var cut = context.Render<TokensPage>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
 
         // Row content — two-line cell: token label + registered certificate count
         Assert.Contains("TestToken", cut.Markup);
@@ -196,18 +197,18 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
 
         // PIN chip — provisioned
-        var pinChip = cut.Find("[data-testid='tokens-pin-state']");
+        var pinChip = cut.Find(".sf-token-pin-state");
         Assert.Contains("Provisioned", pinChip.TextContent);
 
         // Key access chip — healthy (no locked states in DB)
-        var keyAccessChip = cut.Find("[data-testid='tokens-key-access-state']");
+        var keyAccessChip = cut.Find(".sf-token-key-access-state");
         Assert.Contains("Healthy", keyAccessChip.TextContent);
 
         // Details button present
-        Assert.Single(cut.FindAll("[data-testid='tokens-details']"));
+        Assert.Single(cut.FindAll(".sf-token-table button"), b => b.TextContent.Trim() == "Details");
 
         // Empty state NOT rendered when selection exists
-        Assert.Empty(cut.FindAll("[data-testid='tokens-empty']"));
+        Assert.Empty(cut.FindAll(".sf-token-empty"));
     }
 
     [Fact]
@@ -227,11 +228,11 @@ public sealed class HardwareTokenStatusUiContractTests
 
         var cut = context.Render<TokensPage>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-empty']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-empty")));
 
         Assert.Equal(
             "No signing token is registered. Use Add Token to connect and enroll one.",
-            cut.Find("[data-testid='tokens-empty-note']").TextContent.Trim());
+            cut.Find(".sf-token-empty .sf-empty-state").TextContent.Trim());
     }
 
     [Fact]
@@ -258,15 +259,17 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
 
         var cut = context.Render<TokensPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-table button"),
+            b => b.TextContent.Trim() == "Details"));
 
         // Click Details → opens modal
-        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await cut.FindAll(".sf-token-table button").Single(b => b.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
         // Modal tabs present
-        Assert.Single(cut.FindAll("[data-testid='tokens-details-tabs']"));
-        Assert.Single(cut.FindAll("[data-testid='tokens-details-close']"));
+        Assert.Single(cut.FindAll(".sf-token-details-tabs"));
+        Assert.Single(cut.FindAll("button[aria-label='Close token details']"));
 
         // General tab content — token metadata + registered certificates table
         Assert.Contains("Token Details", cut.Markup);
@@ -275,7 +278,7 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains(RegistrationThumbprintSha1, cut.Markup);
 
         // PIN state chip in General tab
-        var pinChip = cut.Find("[data-testid='tokens-details-pin-state']");
+        var pinChip = Assert.Single(cut.FindAll(".sf-token-details-general .mud-chip"));
         Assert.Contains("Provisioned", pinChip.TextContent);
 
         // Key access and Actions tabs exist (header text)
@@ -286,7 +289,9 @@ public sealed class HardwareTokenStatusUiContractTests
         var keyAccessTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Key access"));
         Assert.NotNull(keyAccessTab);
         await keyAccessTab!.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-key-access-empty']")));
+        cut.WaitForAssertion(() => Assert.Contains(
+            "No token key access states found.",
+            cut.Find(".sf-token-details-key-access").TextContent));
     }
 
     [Fact]
@@ -318,25 +323,29 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
 
         var cut = context.Render<TokensPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-table button"),
+            b => b.TextContent.Trim() == "Details"));
 
         // Key access chip should show Soft-locked (not Healthy) because of locked state in DB
-        var keyAccessChip = cut.Find("[data-testid='tokens-key-access-state']");
+        var keyAccessChip = cut.Find(".sf-token-key-access-state");
         Assert.Contains("Soft-locked", keyAccessChip.TextContent);
 
         // Click Details → opens modal (default tab = Key access for soft-locked)
-        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await cut.FindAll(".sf-token-table button").Single(b => b.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
         // Key access tab content — states table renders
-        Assert.Single(cut.FindAll("[data-testid='tokens-key-access-states']"));
+        Assert.Single(cut.FindAll(".sf-token-key-states"));
 
         // Review button for locked key
-        Assert.Single(cut.FindAll("[data-testid='tokens-key-review']"));
+        Assert.Single(cut.FindAll(".sf-token-key-states button"),
+            b => b.TextContent.Trim() == "Review");
 
         // Click Review → re-enable card appears
-        await cut.Find("[data-testid='tokens-key-review']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-reenable-card']")));
+        await cut.FindAll(".sf-token-key-states button").Single(b => b.TextContent.Trim() == "Review")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-reenable-card")));
 
         // Confirmation phrase hint visible
         Assert.Contains(KeyAccessState.ReEnableConfirmationPhrase, cut.Markup);
@@ -366,11 +375,13 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
 
         var cut = context.Render<TokensPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-table button"),
+            b => b.TextContent.Trim() == "Details"));
 
         // Open Details modal
-        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await cut.FindAll(".sf-token-table button").Single(b => b.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
         // Switch to Actions tab by clicking it
         var actionsTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Actions"));
@@ -378,26 +389,32 @@ public sealed class HardwareTokenStatusUiContractTests
         await actionsTab!.ClickAsync(new MouseEventArgs());
 
         // Actions tab content
-        Assert.Single(cut.FindAll("[data-testid='tokens-details-actions']"));
+        Assert.Single(cut.FindAll(".sf-token-details-actions"));
 
         // Save/apply path: registrations are written by the Add Token wizard;
         // the Actions tab renders the Registration section instead of a save button.
         Assert.Contains("Registration", cut.Markup);
 
         // Remove button present
-        Assert.Single(cut.FindAll("[data-testid='tokens-remove']"));
+        Assert.Single(cut.FindAll(".sf-token-details-actions button"),
+            b => b.TextContent.Trim() == "Remove token");
         Assert.Contains("Remove token", cut.Markup);
 
         // PIN provision button present
-        Assert.Single(cut.FindAll("[data-testid='tokens-pin-provision']"));
+        Assert.Single(cut.FindAll(".sf-token-details-actions button"),
+            b => b.TextContent.Trim().StartsWith("Provision", StringComparison.Ordinal));
 
         // Click Remove → arms (two-step confirm)
-        await cut.Find("[data-testid='tokens-remove']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll(".sf-token-details-actions button")
+            .Single(b => b.TextContent.Trim() == "Remove token")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Confirm remove", cut.Markup));
-        Assert.Single(cut.FindAll("[data-testid='tokens-remove-cancel']"));
+        Assert.Single(cut.FindAll(".sf-token-details-actions button"),
+            b => b.TextContent.Trim() == "Cancel");
 
         // Click Cancel → unarms
-        await cut.Find("[data-testid='tokens-remove-cancel']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll(".sf-token-details-actions button").Single(b => b.TextContent.Trim() == "Cancel")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.DoesNotContain("Confirm remove", cut.Markup));
     }
 
@@ -450,14 +467,14 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(CreateClient())));
 
         var cut = context.Render<TokensPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-pin-state']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-pin-state")));
 
         // Not provisioned chip
-        var pinChip = cut.Find("[data-testid='tokens-pin-state']");
+        var pinChip = cut.Find(".sf-token-pin-state");
         Assert.Contains("Not provisioned", pinChip.TextContent);
 
         // Key access chip — Healthy (detected token, no locked key states)
-        var keyAccessChip = cut.Find("[data-testid='tokens-key-access-state']");
+        var keyAccessChip = cut.Find(".sf-token-key-access-state");
         Assert.Contains("Healthy", keyAccessChip.TextContent);
     }
 
@@ -530,9 +547,10 @@ public sealed class HardwareTokenStatusUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var provider = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<HealthPage>();
-        cut.WaitForAssertion(() => Assert.Contains("health-card-token", cut.Markup));
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='Token']")));
 
-        await cut.Find("[data-testid='health-card-token'] .sf-health-card__body")
+        await cut.Find("[role='region'][aria-label='Token'] .sf-health-card__body")
             .ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => Assert.Contains(
@@ -554,9 +572,10 @@ public sealed class HardwareTokenStatusUiContractTests
         await using var context = CreateHealthPageContext(snapshotService);
         var provider = context.Render<MudBlazor.MudDialogProvider>();
         var cut = context.Render<HealthPage>();
-        cut.WaitForAssertion(() => Assert.Contains("health-card-token", cut.Markup));
+        cut.WaitForAssertion(() => Assert.NotEmpty(
+            cut.FindAll("[role='region'][aria-label='Token']")));
 
-        await cut.Find("[data-testid='health-card-token'] .sf-health-card__body")
+        await cut.Find("[role='region'][aria-label='Token'] .sf-health-card__body")
             .ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => Assert.Contains("Signing readiness", provider.Markup));
@@ -694,11 +713,12 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        Assert.Single(cut.FindAll("[data-testid='tokens-add']"));
+        Assert.Single(cut.FindAll("button"), b => b.TextContent.Trim() == "Add Token");
 
         // Open wizard
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         // Wait for guidance
         cut.WaitForAssertion(() =>
@@ -735,8 +755,9 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         cut.WaitForAssertion(() =>
         {
@@ -771,8 +792,9 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         cut.WaitForAssertion(() =>
         {
@@ -812,8 +834,9 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         cut.WaitForAssertion(() =>
         {
@@ -848,8 +871,9 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         cut.WaitForAssertion(() =>
         {
@@ -887,8 +911,9 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         cut.WaitForAssertion(() =>
         {
@@ -936,8 +961,9 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Contains("tokens-wizard-scan-status", cut.Markup));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
         // Wait for the guidance message to appear. Each diagnostic produces
         // a distinct message; wait for any of them.

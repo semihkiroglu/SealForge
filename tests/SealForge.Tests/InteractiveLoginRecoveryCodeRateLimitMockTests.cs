@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
 
@@ -307,7 +308,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
     {
         // Arrange — an LDAP realm (non-built-in, non-local)
         await using var db = CreateRawDbContext();
-        var ldapRealm = new AuthRealm("ldap-corp", "Corporate LDAP", isBuiltIn: false);
+        var ldapRealm = new AuthRealm("Corporate LDAP", AuthRealmProviderType.Ldap);
         db.AuthRealms.Add(ldapRealm);
         await db.SaveChangesAsync();
 
@@ -350,7 +351,7 @@ public sealed class InteractiveLoginRecoveryCodeRateLimitMockTests
     {
         var db = CreateRawDbContext();
 
-        realm = new AuthRealm(AuthRealm.LocalRealmName, "Local Realm", isBuiltIn: true);
+        realm = new AuthRealm("Local Realm", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         db.SaveChanges();
 

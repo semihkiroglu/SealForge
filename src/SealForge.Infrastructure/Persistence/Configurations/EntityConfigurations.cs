@@ -79,14 +79,19 @@ public class AuthRealmConfiguration : IEntityTypeConfiguration<AuthRealm>
     {
         builder.ToTable("auth_realms");
         builder.HasKey(e => e.Id);
-        builder.Property(e => e.Name).HasMaxLength(100).IsRequired();
-        builder.HasIndex(e => e.Name).IsUnique();
-        builder.Property(e => e.DisplayName).HasMaxLength(255).IsRequired();
-        builder.Property(e => e.LoginEnabled)
-            // Keep the existing V1 database column while exposing the contract's
-            // LoginEnabled terminology in the domain/UI.
-            .HasColumnName("ShowOnLogin");
-        builder.Ignore(e => e.ShowOnLogin);
+        builder.Property(e => e.Name).HasMaxLength(255).IsRequired();
+        builder.Property<string>("NormalizedName")
+            .HasMaxLength(255)
+            .HasComputedColumnSql("lower(\"Name\")", stored: true);
+        builder.HasIndex("NormalizedName")
+            .IsUnique()
+            .HasFilter("\"DeletedAt\" IS NULL");
+        builder.Property(e => e.ProviderType).HasConversion<string>().HasMaxLength(20);
+        builder.HasIndex(e => e.ProviderType)
+            .IsUnique()
+            .HasFilter("\"ProviderType\" = 'Local'");
+        builder.Property(e => e.Enabled);
+        builder.Property(e => e.DeletedAt);
         builder.Ignore(e => e.IsLocal);
         builder.Ignore(e => e.IsLdap);
         builder.Property(e => e.LdapServer).HasMaxLength(255);

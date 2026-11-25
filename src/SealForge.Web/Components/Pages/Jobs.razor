@@ -38,12 +38,10 @@
         <MudButton Variant="Variant.Outlined" Color="@(_showFilters ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)"
-                   data-testid="user-jobs-filter-toggle">Filter</MudButton>
+                   OnClick="@(() => _showFilters = !_showFilters)">Filter</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add"
-                   OnClick="OpenRequestDialog"
-                   data-testid="signing-request-new">
+                   OnClick="OpenRequestDialog">
             New Job
         </MudButton>
     </div>
@@ -51,14 +49,14 @@
 
 @if (!string.IsNullOrWhiteSpace(_message))
 {
-    <MudAlert Severity="@_messageSeverity" Class="mb-4" data-testid="signing-request-message">
+    <MudAlert Severity="@_messageSeverity" Class="mb-4">
         @_message
     </MudAlert>
 }
 
 @if (_showFilters)
 {
-    <MudPaper Class="pa-3 mb-4" data-testid="user-jobs-filter-bar">
+    <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField T="string" @bind-Value="_searchText" Immediate="true" Label="Search"
                           Placeholder="Job ID or file name" Variant="Variant.Outlined" Clearable="true" Class="sf-filter-field" />
@@ -69,8 +67,7 @@
                     <MudSelectItem T="SigningJobStatus?" Value="@((SigningJobStatus?)status)">@SigningJobStatusText.Of(status)</MudSelectItem>
                 }
             </MudSelect>
-            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters"
-                       data-testid="user-jobs-filter-clear">Clear</MudButton>
+            <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ClearAll" OnClick="ClearFilters">Clear</MudButton>
         </div>
     </MudPaper>
 }
@@ -81,7 +78,7 @@
 }
 else
 {
-    <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6" data-testid="user-jobs-table">
+    <MudTable T="SigningJob" Items="@FilteredJobs" Hover="true" Striped="true" Breakpoint="Breakpoint.Sm" Class="mb-6">
         <HeaderContent>
             <MudTh>Job ID</MudTh><MudTh>File Name</MudTh><MudTh>Type</MudTh>
             <MudTh>Status</MudTh><MudTh>Created</MudTh><MudTh>Actions</MudTh>
@@ -94,7 +91,7 @@ else
             <MudTd DataLabel="Created">@job.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
-                           OnClick="@(() => OpenJobDetailsAsync(job.Id))" data-testid="user-job-details">Details</MudButton>
+                           OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? "You have no signing jobs yet. Use New Job to submit an artifact." : "No jobs match the selected filters.")</MudText></NoRecordsContent>
@@ -106,17 +103,16 @@ else
 @if (_showRequestDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-request-dialog">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="New Job">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">New Job</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                Disabled="@IsBusy"
                                OnClick="CloseRequestDialog"
-                               aria-label="Close new job dialog"
-                               data-testid="signing-request-close" />
+                               aria-label="Close new job dialog" />
             </div>
 
-            <div class="sf-modal__body" data-testid="signing-request-form">
+            <div class="sf-modal__body">
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                     Supported formats: .exe, .dll, .msi, and .nupkg. The artifact type is detected and validated from its content.
                 </MudText>
@@ -129,7 +125,7 @@ else
                     else
                     {
                         <MudSelect T="Guid?" @bind-Value="_assignmentId" Label="Signing Permission" Required="true" Variant="Variant.Outlined"
-                                   Disabled="@IsBusy" Class="mb-4" data-testid="signing-permission-selector">
+                                   Disabled="@IsBusy" Class="mb-4">
                             @foreach (var permission in _permissions)
                             {
                                 <MudSelectItem T="Guid?" Value="@((Guid?)permission.Id)">@permission.Name — @permission.TokenCertificate.Label (@permission.TokenCertificate.Thumbprint)</MudSelectItem>
@@ -184,14 +180,12 @@ else
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
                            Disabled="@IsBusy"
-                           OnClick="CloseRequestDialog"
-                           data-testid="signing-request-cancel">
+                           OnClick="CloseRequestDialog">
                     Cancel
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            OnClick="SubmitAsync"
-                           Disabled="@(!CanSubmit)"
-                           data-testid="signing-request-submit">
+                           Disabled="@(!CanSubmit)">
                     @if (IsBusy)
                     {
                         <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
@@ -212,13 +206,12 @@ else
 @if (_showResultDialog && _jobStatus is not null)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-result-dialog">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Job Details">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Job Details</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseResultDialog"
-                               aria-label="Close signing result dialog"
-                               data-testid="signing-result-close" />
+                               aria-label="Close signing result dialog" />
             </div>
 
             <div class="sf-modal__body">

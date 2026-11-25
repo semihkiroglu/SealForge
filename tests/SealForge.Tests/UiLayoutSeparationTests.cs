@@ -145,7 +145,9 @@ public class UiLayoutSeparationTests
         cut.WaitForAssertion(() => Assert.Contains("Upload", cut.Markup));
         Assert.Empty(cut.FindAll("input[type='file']"));
         Assert.Contains("/api-docs", cut.Markup);
-        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New Job")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input[type='file']")));
     }
 
@@ -215,7 +217,7 @@ public class UiLayoutSeparationTests
         }
 
         var cut = context.Render<DashboardPage>();
-        cut.WaitForAssertion(() => Assert.Contains("dashboard-stat-total", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("aria-label=\"Total jobs\"", cut.Markup));
         foreach (var label in new[] { "Total jobs", "Ready", "In progress", "Failed", "Expired" })
             Assert.Contains(label, cut.Markup);
     }
@@ -552,7 +554,7 @@ public class UiLayoutSeparationTests
         var options = UiRenderTestHelpers.AddDatabase(context);
         using (var db = new SealForgeDbContext(options))
         {
-            db.AuthRealms.Add(new AuthRealm(AuthRealm.LocalRealmName, "Local authentication", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local authentication", AuthRealmProviderType.Local));
             db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "true"));
             db.SaveChanges();
         }

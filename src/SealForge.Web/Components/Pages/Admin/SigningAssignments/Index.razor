@@ -4,6 +4,7 @@
 @using SealForge.Application.Interfaces
 @using SealForge.Application.Services
 @using SealForge.Domain.Entities
+@using SealForge.Domain.Enums
 @using SealForge.Infrastructure.Persistence
 @using SealForge.Web.Auth
 @using SealForge.Web.Services
@@ -20,14 +21,12 @@
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)"
-                   data-testid="signing-permissions-filter-toggle">
+                   OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Add"
-                   OnClick="@OpenCreateDialog"
-                   data-testid="signing-permission-add">
+                   OnClick="@OpenCreateDialog">
             Create
         </MudButton>
     </div>
@@ -35,7 +34,7 @@
 
 @if (_showFilters)
 {
-    <MudPaper Class="pa-3 mb-4" data-testid="signing-permissions-filter-bar">
+    <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="searchText" Immediate="true" Label="Search"
                           Placeholder="Name or principal" Variant="Variant.Outlined"
@@ -51,7 +50,7 @@
                 <MudSelectItem T="string" Value="@StateFilterEnabled">Enabled only</MudSelectItem>
                 <MudSelectItem T="string" Value="@StateFilterDisabled">Disabled only</MudSelectItem>
             </MudSelect>
-            <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="Certificate" Variant="Variant.Outlined" Class="sf-filter-field" data-testid="signing-permissions-filter-certificate">
+            <MudSelect T="Guid?" @bind-Value="certificateFilter" Label="Certificate" Variant="Variant.Outlined" Class="sf-filter-field">
                 <MudSelectItem T="Guid?" Value="@((Guid?)null)">All certificates</MudSelectItem>
                 @foreach (var certificate in availableCertificates)
                 {
@@ -60,8 +59,7 @@
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
-                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
-                       data-testid="signing-permissions-filter-clear">
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear">
                 Clear
             </MudButton>
         </div>
@@ -80,13 +78,12 @@
 @if (_showPermissionDialog)
 {
     <MudOverlay Visible="true" DarkBackground="true">
-        <MudPaper Class="sf-modal sf-dialog-card" data-testid="signing-permission-dialog">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="@(editingAssignmentId.HasValue ? "Edit Permission" : "New Permission")">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">@(editingAssignmentId.HasValue ? "Edit Permission" : "New Permission")</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
                                OnClick="CloseDialog"
                                aria-label="Close signing permission dialog"
-                               data-testid="signing-permission-dialog-close"
                                Disabled="@_saving" />
             </div>
 
@@ -101,16 +98,16 @@
 
             <MudGrid Spacing="2">
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="formName" Label="Name" Variant="Variant.Outlined" FullWidth="true" Immediate="true" data-testid="permission-name" />
+                    <MudTextField @bind-Value="formName" Label="Name" Variant="Variant.Outlined" FullWidth="true" Immediate="true" />
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudRadioGroup T="PermissionPrincipalKind" @bind-Value="principalKind" data-testid="permission-principal-kind">
+                    <MudRadioGroup T="PermissionPrincipalKind" @bind-Value="principalKind">
                         <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.User">User</MudRadio>
                         <MudRadio T="PermissionPrincipalKind" Value="PermissionPrincipalKind.ApiClient">Client</MudRadio>
                     </MudRadioGroup>
                     @if (principalKind == PermissionPrincipalKind.User)
                     {
-                        <MudSelect T="string" @bind-Value="formUserId" Label="User" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-user">
+                        <MudSelect T="string" @bind-Value="formUserId" Label="User" Required="true" Variant="Variant.Outlined" FullWidth="true">
                             @foreach (var user in availableUsers)
                             {
                                 <MudSelectItem T="string" Value="@user.Id.ToString()">@UserLabel(user)</MudSelectItem>
@@ -119,7 +116,7 @@
                     }
                     else
                     {
-                        <MudSelect T="string" @bind-Value="formApiClientId" Label="Client" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-api-client">
+                        <MudSelect T="string" @bind-Value="formApiClientId" Label="Client" Required="true" Variant="Variant.Outlined" FullWidth="true">
                             @foreach (var client in availableApiClients)
                             {
                                 <MudSelectItem T="string" Value="@client.Id.ToString()">@ApiClientLabel(client)</MudSelectItem>
@@ -128,7 +125,7 @@
                     }
                 </MudItem>
                 <MudItem xs="12" md="6">
-                    <MudSelect T="Guid?" @bind-Value="formCertificateId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true" data-testid="permission-certificate">
+                    <MudSelect T="Guid?" @bind-Value="formCertificateId" Label="Certificate" Required="true" Variant="Variant.Outlined" FullWidth="true">
                         @foreach (var certificate in availableCertificates)
                         {
                             <MudSelectItem T="Guid?" Value="@((Guid?)certificate.Id)" Disabled="@(!IsEligible(certificate) && certificate.Id != formCertificateId)">
@@ -138,14 +135,14 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12">
-                    <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" data-testid="permission-enabled" />
+                    <MudSwitch @bind-Value="formEnabled" Color="Color.Primary" Label="Enabled" />
                 </MudItem>
             </MudGrid>
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" data-testid="signing-permission-cancel" Disabled="@_saving">Cancel</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" data-testid="signing-permission-save" Disabled="@_saving">
+                <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseDialog" Disabled="@_saving">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@SaveAssignment" Disabled="@_saving">
                     @(_saving ? "Saving..." : editingAssignmentId.HasValue ? "Save" : "Create")
                 </MudButton>
                 </div>
@@ -188,8 +185,7 @@ else
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
-                                   OnClick="@(() => OpenEditDialog(assignment))"
-                                   data-testid="signing-permission-details">
+                                   OnClick="@(() => OpenEditDialog(assignment))">
                             Details
                         </MudButton>
                     </MudTd>
@@ -298,8 +294,7 @@ else
             .ToListAsync();
         userUsernames = await Db.UserIdentities
             .Where(identity => identity.AuthRealm != null &&
-                identity.AuthRealm.IsBuiltIn &&
-                identity.AuthRealm.Name.ToLower() == AuthRealm.LocalRealmName)
+                identity.AuthRealm.ProviderType == AuthRealmProviderType.Local)
             .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
 
         availableApiClients = await Db.ApiClients

@@ -10,7 +10,7 @@
        of the screen. .mud-overlay { height: 100vh } in app.css guarantees a
        full-viewport box + flex centering. *@
     <MudOverlay Visible="true" Class="sf-mfa-overlay">
-        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-mfa-modal" data-testid="mfa-reverification-modal">
+        <MudPaper Class="sf-modal sf-dialog-card sf-dialog-card--sm sf-mfa-modal" role="dialog" aria-modal="true" aria-label="MFA verification">
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">MFA verification</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close"

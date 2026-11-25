@@ -2,6 +2,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using SealForge.Application;
 using SealForge.Application.Interfaces;
 using SettingsPage = SealForge.Web.Components.Pages.Admin.Settings.Index;
@@ -27,16 +28,16 @@ public sealed class AdminSettingsUiContractTests
         var signingCategory = cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Signing");
         await signingCategory.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-timestamp-url']")));
+        cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "Timestamp authority URL (RFC 3161)")));
 
         // No TSA is injected by default; the field is editable and explains the
         // fail-closed behavior when empty.
-        Assert.Single(cut.FindAll("[data-testid='setting-pkcs11-modules']"));
+        Assert.Single(TextFields(cut, "Additional PKCS#11 modules (one absolute .so path per line)"));
         Assert.Contains("No default is applied", cut.Markup);
 
-        Input(cut, "setting-timestamp-url", "https://tsa.example.test/timestamp");
-        Input(cut, "setting-pkcs11-modules", "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so");
-        cut.Find("[data-testid='settings-save']").Click();
+        Input(cut, "Timestamp authority URL (RFC 3161)", "https://tsa.example.test/timestamp");
+        Input(cut, "Additional PKCS#11 modules (one absolute .so path per line)", "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so");
+        SaveButton(cut).Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -72,43 +73,49 @@ public sealed class AdminSettingsUiContractTests
             categories.Select(item => item.TextContent.Trim()));
         Assert.All(categories, item => Assert.NotNull(item.QuerySelector(".mud-icon-root")));
         Assert.Empty(cut.FindAll(".mud-tab"));
-        Assert.Single(cut.FindAll("[data-testid='setting-never-downloaded-ttl']"));
+        Assert.Single(NumericFields(cut, "Never-downloaded artifact TTL (minutes)"));
 
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Signing")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-timestamp-url']")));
+        cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "Timestamp authority URL (RFC 3161)")));
 
-        Input(cut, "setting-timestamp-url", "https://tsa.example.test/preserved");
-        Assert.False(cut.Find("[data-testid='settings-save']").HasAttribute("disabled"));
+        Input(cut, "Timestamp authority URL (RFC 3161)", "https://tsa.example.test/preserved");
+        Assert.False(SaveButton(cut).HasAttribute("disabled"));
 
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Authentication & MFA")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-mfa-freshness-window']")));
+        cut.WaitForAssertion(() => Assert.Single(NumericFields(cut, "MFA freshness window (minutes)")));
 
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Signing")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-timestamp-url']")));
+        cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "Timestamp authority URL (RFC 3161)")));
 
         var timestamp = cut.FindComponents<MudTextField<string>>()
             .Single(component => component.Instance.Label == "Timestamp authority URL (RFC 3161)");
-        Assert.Equal("https://tsa.example.test/preserved", timestamp.Instance.Value);
-        Assert.False(cut.Find("[data-testid='settings-save']").HasAttribute("disabled"));
+        Assert.Equal("https://tsa.example.test/preserved", timestamp.Instance.GetState(x => x.Value));
+        Assert.False(SaveButton(cut).HasAttribute("disabled"));
     }
 
-    private static void Input(IRenderedComponent<SettingsPage> cut, string testId, string value)
-    {
-        var field = cut.Find($"[data-testid='{testId}']");
-        var isControl = field.TagName.Equals("input", StringComparison.OrdinalIgnoreCase)
-            || field.TagName.Equals("textarea", StringComparison.OrdinalIgnoreCase);
-        var control = isControl
-            ? field
-            : field.QuerySelector("input, textarea")
-                ?? throw new InvalidOperationException($"No input control inside [data-testid='{testId}']");
-        control.Input(value);
-    }
+    private static IEnumerable<IRenderedComponent<MudTextField<string>>> TextFields(
+        IRenderedComponent<SettingsPage> cut,
+        string label)
+        => cut.FindComponents<MudTextField<string>>()
+            .Where(component => component.Instance.Label == label);
+
+    private static IEnumerable<IRenderedComponent<MudNumericField<int>>> NumericFields(
+        IRenderedComponent<SettingsPage> cut,
+        string label)
+        => cut.FindComponents<MudNumericField<int>>()
+            .Where(component => component.Instance.Label == label);
+
+    private static AngleSharp.Dom.IElement SaveButton(IRenderedComponent<SettingsPage> cut)
+        => cut.FindAll("button").Single(button => button.TextContent.TrimStart().StartsWith("Save", StringComparison.Ordinal));
+
+    private static void Input(IRenderedComponent<SettingsPage> cut, string label, string value)
+        => TextFields(cut, label).Single().Find("input, textarea").Input(value);
 
     private sealed class RecordingRuntimeConfigurationService : IRuntimeConfigurationService
     {

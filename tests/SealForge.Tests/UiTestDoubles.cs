@@ -133,7 +133,7 @@ internal sealed class UiUserManagementService : IUserManagementService
         string username,
         string? initialPassword,
         bool isAdmin,
-        string? realmName,
+        Guid realmId,
         string? distinguishedName = null,
         CancellationToken cancellationToken = default)
         => Task.FromResult(UserManagementResult.Failure("Not exercised by this render test."));

@@ -13,7 +13,7 @@
 @inject IJSRuntime JS
 @inject IPagePollingTimerFactory PagePollingTimerFactory
 
-<MudPaper id="hardware-token-status" Class="pa-6 mt-6" Elevation="1" data-testid="hardware-token-status">
+<MudPaper id="hardware-token-status" Class="pa-6 mt-6" Elevation="1">
     <div class="d-flex justify-space-between align-start gap-3">
         <div>
             <MudText Typo="Typo.h6">Hardware Token Status</MudText>
@@ -57,7 +57,7 @@
             </MudItem>
         </MudGrid>
 
-        <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="encrypted-pin-panel">
+        <MudPaper Class="pa-4 mt-4" Outlined="true">
             <MudText Typo="Typo.subtitle2">Token PIN</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary">
                 PIN is encrypted in the browser with WebCrypto; only an RSA-OAEP/AES-GCM envelope is sent to the server.

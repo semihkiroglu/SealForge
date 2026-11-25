@@ -47,8 +47,10 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<PermissionsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
 
-        await cut.Find("[data-testid='signing-permission-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
 
         // The certificate is chosen from the enrolled inventory select; ineligible
         // certificates stay visible but disabled, and nothing is preselected.
@@ -63,15 +65,16 @@ public sealed class CoreSigningUiConsistencyTests
             seed.ValidCertificateId,
             createOptions.Single(option => !option.Instance.Disabled).Instance.Value);
 
-        await cut.Find("[data-testid='signing-permission-dialog-close']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        await cut.Find("button[aria-label='Close signing permission dialog']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
 
         // Row-end Details opens the editable modal prefilled with this row's
         // permission — including its own certificate, even when ineligible.
         var sampleRow = cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Sample permission"));
-        await sampleRow.QuerySelector("button[data-testid='signing-permission-details']")!
+        await sampleRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-permission-dialog']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
 
         var nameField = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Name");
@@ -93,15 +96,22 @@ public sealed class CoreSigningUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
 
         // The filter bar narrows the list to matching permissions.
-        await cut.Find("[data-testid='signing-permissions-filter-toggle']").ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll("[data-testid='signing-permissions-filter-bar']"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Equal("true", cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .GetAttribute("aria-expanded")));
+        Assert.Single(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Principal");
 
         var search = cut.FindComponents<MudTextField<string>>()
             .Single(field => field.Instance.Label == "Search");
         await cut.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("CI pipeline"));
         cut.WaitForAssertion(() => Assert.DoesNotContain("Sample permission", cut.Markup));
 
-        await cut.Find("[data-testid='signing-permissions-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
 
         // Principal filter keeps only API-client permissions.
@@ -118,7 +128,9 @@ public sealed class CoreSigningUiConsistencyTests
         cut.WaitForAssertion(() =>
             Assert.Contains("No signing permissions match the selected filters.", cut.Markup));
 
-        await cut.Find("[data-testid='signing-permissions-filter-clear']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Sample permission", cut.Markup));
     }
 
@@ -151,8 +163,10 @@ public sealed class CoreSigningUiConsistencyTests
         var cut = context.Render<SignPage>();
         cut.WaitForAssertion(() => Assert.Contains("Jobs", cut.Markup));
 
-        await cut.Find("[data-testid='signing-request-new']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='signing-request-dialog']")));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New Job")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='New Job']")));
 
         // The permission selector is explicit: the page never preselects one for the
         // user, and every authorized permission is offered as an option.
@@ -167,8 +181,8 @@ public sealed class CoreSigningUiConsistencyTests
         Assert.Contains("href=\"/api-docs\"", cut.Markup);
 
         // Idle modal closes normally; results are reached through the details modal button.
-        await cut.Find("[data-testid='signing-request-close']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='signing-request-dialog']")));
+        await cut.Find("button[aria-label='Close new job dialog']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']")));
     }
 
     [Fact]
@@ -206,10 +220,13 @@ public sealed class CoreSigningUiConsistencyTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CoreUiHttp.Client(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-table-row']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-row")));
 
-        await cut.Find("[data-testid='tokens-details']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-details-overlay']")));
+        var tokenRow = cut.Find("tbody tr");
+        await tokenRow.QuerySelectorAll("button")
+            .Single(button => button.TextContent.Trim() == "Details")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
         // A registered token lock opens the modal on the key-access tab; the
         // General tab hosts the read-only certificate inventory.
@@ -223,13 +240,13 @@ public sealed class CoreSigningUiConsistencyTests
         // Key access shows the registered token's own lock only — never retired/historical locks.
         await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Key access"))
             .ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-key-access-states']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-key-states")));
         Assert.NotEmpty(cut.FindAll("table .sf-key-instance"));
         Assert.Contains($"token:{registeredTokenId:N}", cut.Markup);
         Assert.DoesNotContain($"token:{retiredTokenId:N}", cut.Markup);
 
-        await cut.Find("[data-testid='tokens-details-close']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='tokens-details-overlay']")));
+        await cut.Find("button[aria-label='Close token details']").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
     }
 
     [Fact]
@@ -243,12 +260,13 @@ public sealed class CoreSigningUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("Admin — Runtime Settings", cut.Markup));
 
         // A single configuration form is not a listing: no Add affordance.
-        Assert.Empty(cut.FindAll("[data-testid='settings-add']"));
+        Assert.DoesNotContain(cut.FindAll("button"), button => button.TextContent.Trim() == "Create");
 
         var pinCategory = cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Token PIN");
         await pinCategory.ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='setting-pin-persist']")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<MudSwitch<bool>>(),
+            component => component.Instance.Label == "Persist encrypted PIN/key across worker restart"));
         Assert.Contains("stored encrypted", cut.Markup);
         Assert.DoesNotContain("zarfı", cut.Markup);
         Assert.DoesNotContain("Kapalı", cut.Markup);
@@ -266,15 +284,17 @@ public sealed class CoreSigningUiConsistencyTests
             "/usr/lib/pkcs11/vendor.so", status, Certificates: []);
         AddWizardServices(context, candidate, new WizardRegistrationService([]));
         var cut = context.Render<TokensPage>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-wizard-select']")));
-        var select = cut.Find("[data-testid='tokens-wizard-select']");
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-select")));
+        var select = cut.Find("button.sf-token-wizard-select");
         Assert.Equal(!selectable, select.HasAttribute("disabled"));
         if (selectable)
         {
             await select.ClickAsync(new MouseEventArgs());
-            Assert.False(cut.Find("[data-testid='tokens-wizard-scan-next']").HasAttribute("disabled"));
-            await cut.Find("[data-testid='tokens-wizard-scan-next']").ClickAsync(new MouseEventArgs());
+            Assert.False(cut.Find(".sf-token-wizard-scan-next").HasAttribute("disabled"));
+            await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
             cut.WaitForAssertion(() => Assert.Contains("Provision the token PIN", cut.Markup));
         }
     }
@@ -307,17 +327,19 @@ public sealed class CoreSigningUiConsistencyTests
         }));
         AddWizardServices(context, candidate, registration, pinClient);
         var cut = context.Render<TokensPage>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='tokens-wizard-select']")));
-        await cut.Find("[data-testid='tokens-wizard-select']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-scan-next']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-pin-next']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-save']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-select")));
+        await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-pin-next").ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-save").ClickAsync(new MouseEventArgs());
         Assert.Equal(pinStorageSucceeds ? new[] { "pin-store", "enroll" } : new[] { "pin-store" }, events);
         if (!pinStorageSucceeds)
         {
-            Assert.NotEmpty(cut.FindAll("[data-testid='tokens-wizard-save-message']"));
-            Assert.Contains("PIN provisioning rejected.", cut.Markup);
+            Assert.Contains(cut.FindAll(".mud-alert"),
+                alert => alert.TextContent.Contains("PIN provisioning rejected."));
         }
     }
 

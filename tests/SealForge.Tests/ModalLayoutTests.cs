@@ -82,13 +82,15 @@ public sealed class ModalLayoutTests
             { BaseAddress = new Uri("http://localhost/") }, adminAuth));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.Find("[data-testid='tokens-add']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-select']").ClickAsync(new MouseEventArgs());
-        await cut.Find("[data-testid='tokens-wizard-scan-next']").ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Add Token")
+            .ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
+        await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll(".sf-modal__secondary-actions button"));
 
         await cut.Find(".sf-modal__secondary-actions button").ClickAsync(new MouseEventArgs());
-        Assert.Single(cut.FindAll("[data-testid='tokens-wizard-scan-next']"));
-        Assert.Empty(cut.FindAll("[data-testid='tokens-wizard-pin-next']"));
+        Assert.Single(cut.FindAll(".sf-token-wizard-scan-next"));
+        Assert.Empty(cut.FindAll(".sf-token-wizard-pin-next"));
     }
 }

@@ -15,8 +15,7 @@
         <MudButton Variant="Variant.Outlined" Color="@(ActiveFilterCount > 0 ? Color.Primary : Color.Default)"
                    StartIcon="@Icons.Material.Filled.FilterAlt"
                    aria-expanded="@_showFilters.ToString().ToLowerInvariant()"
-                   OnClick="@(() => _showFilters = !_showFilters)"
-                   data-testid="login-limits-filter-toggle">
+                   OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Default" OnClick="@RefreshAsync">Refresh</MudButton>
@@ -32,15 +31,14 @@
 
 @if (_showFilters)
 {
-    <MudPaper Class="pa-3 mb-4" data-testid="login-limits-filter-bar">
+    <MudPaper Class="pa-3 mb-4">
         <div class="d-flex flex-wrap align-center gap-3">
             <MudTextField @bind-Value="entryFilter" Immediate="true" Label="Search"
                           Placeholder="Key" Variant="Variant.Outlined"
                           Clearable="true" Class="sf-filter-field"
                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "login-limit-search" }' />
             <MudSelect T="string" @bind-Value="typeFilter" Label="Rate Limit Type"
-                       Variant="Variant.Outlined" Class="sf-filter-field"
-                       data-testid="login-limits-filter-type">
+                       Variant="Variant.Outlined" Class="sf-filter-field">
                 <MudSelectItem T="string" Value="@string.Empty">All types</MudSelectItem>
                 <MudSelectItem T="string" Value="@LoginType">Login</MudSelectItem>
                 <MudSelectItem T="string" Value="@PasswordResetType">Password Reset</MudSelectItem>
@@ -50,12 +48,10 @@
                              SearchFunc="SearchLimitKinds"
                              ToStringFunc="@(option => option?.Label ?? string.Empty)"
                              Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true"
-                             OpenOnFocus="true"
-                             data-testid="login-limits-filter-meaning" />
+                             OpenOnFocus="true" />
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
-                       OnClick="@ClearFilters" Class="sf-filter-bar__clear"
-                       data-testid="login-limits-filter-clear">
+                       OnClick="@ClearFilters" Class="sf-filter-bar__clear">
                 Clear
             </MudButton>
         </div>
@@ -95,8 +91,7 @@ else
                     <MudTd DataLabel="Actions">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning"
                                    StartIcon="@Icons.Material.Filled.LockOpen"
-                                   OnClick="@(() => UnlockEntryAsync(entry))"
-                                   data-testid="login-limit-unlock">
+                                   OnClick="@(() => UnlockEntryAsync(entry))">
                             Unlock
                         </MudButton>
                     </MudTd>

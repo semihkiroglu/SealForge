@@ -13,10 +13,11 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
-using SealForge.Domain.Entities;
 
 namespace SealForge.Tests;
 
@@ -369,7 +370,7 @@ public class HealthEndpointIntegrationTests
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
             db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
             db.SaveChanges();
         }
@@ -456,7 +457,7 @@ public class HealthEndpointIntegrationTests
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
             db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
             db.ApiClients.Add(new ApiClient(
                 "health-reader", healthPrefix, healthHash,

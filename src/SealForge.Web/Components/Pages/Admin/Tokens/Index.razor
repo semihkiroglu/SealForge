@@ -25,7 +25,7 @@
 
 <PageTitle>Tokens — SealForge</PageTitle>
 
-<div class="sf-token-page" data-testid="admin-tokens-page">
+<div class="sf-token-page">
     <MudText Typo="Typo.h4" GutterBottom="true">Admin — Tokens</MudText>
     <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
         <MudText Typo="Typo.body2" Class="mud-text-secondary">
@@ -38,8 +38,7 @@
                            Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
                            OnClick="AddTokenAsync"
-                           Disabled="@HasConfiguredToken"
-                           data-testid="tokens-add">
+                           Disabled="@HasConfiguredToken">
                     Add Token
                 </MudButton>
             </MudTooltip>
@@ -50,8 +49,7 @@
     {
         <MudAlert Severity="@(_messageIsError ? Severity.Error : Severity.Success)"
                   Dense="true"
-                  Class="mb-4"
-                  data-testid="tokens-message">
+                  Class="mb-4">
             @_message
             @if (_messageHasHardwareTokenLink)
             {
@@ -64,17 +62,16 @@
 
     @if (_persistedSelection is null)
     {
-        <MudPaper Class="mb-8" Elevation="1" data-testid="tokens-empty">
+        <MudPaper Class="mb-8 sf-token-empty" Elevation="1">
             <MudText Typo="Typo.body2"
-                     Class="mud-text-secondary pa-4 sf-empty-state text-center"
-                     data-testid="tokens-empty-note">
+                     Class="mud-text-secondary pa-4 sf-empty-state text-center">
                 No signing token is registered. Use Add Token to connect and enroll one.
             </MudText>
         </MudPaper>
     }
     else
     {
-        <MudPaper Class="mb-8" Elevation="1" data-testid="tokens-table">
+        <MudPaper Class="mb-8 sf-token-table" Elevation="1">
             <MudTable Items="@_tokenRows" Hover="true" Striped="true">
                 <HeaderContent>
                     <MudTh>Token / certificate</MudTh>
@@ -86,7 +83,7 @@
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd DataLabel="Token / certificate">
-                        <div data-testid="tokens-table-row">
+                        <div class="sf-token-row">
                             <MudText Typo="Typo.body1">@context.PrimaryLabel</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.SecondaryLabel</MudText>
                         </div>
@@ -98,12 +95,12 @@
                         <code class="sf-token-code">@context.SourceLib</code>
                     </MudTd>
                     <MudTd DataLabel="PIN">
-                        <MudChip T="string" Color="@context.PinColor" Size="Size.Small" data-testid="tokens-pin-state">
+                        <MudChip T="string" Color="@context.PinColor" Size="Size.Small" Class="sf-token-pin-state">
                             @context.PinState
                         </MudChip>
                     </MudTd>
                     <MudTd DataLabel="Key access">
-                        <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" data-testid="tokens-key-access-state">
+                        <MudChip T="string" Color="@context.KeyAccessColor" Size="Size.Small" Class="sf-token-key-access-state">
                             @context.KeyAccessState
                         </MudChip>
                         @if (context.LockedCount > 0)
@@ -119,8 +116,7 @@
                                    Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => ShowTokenDetails(context))"
-                                   Disabled="@IsTokenDetailsBusy"
-                                   data-testid="tokens-details">
+                                   Disabled="@IsTokenDetailsBusy">
                             Details
                         </MudButton>
                     </MudTd>
@@ -135,14 +131,13 @@
     @if (_showAddTokenWizard)
     {
         <MudOverlay Visible="true" Class="sf-token-wizard-overlay">
-            <MudPaper Class="sf-modal sf-token-wizard-dialog" data-testid="tokens-add-wizard">
+            <MudPaper Class="sf-modal sf-token-wizard-dialog" role="dialog" aria-modal="true" aria-label="Add Token">
                 <div class="sf-modal__header">
                     <MudText Typo="Typo.h5">Add Token</MudText>
                     <MudIconButton Icon="@Icons.Material.Filled.Close"
                                    Color="Color.Default"
                                    OnClick="CloseAddTokenWizardAsync"
-                                   aria-label="Close add token wizard"
-                                   data-testid="tokens-wizard-close" />
+                                   aria-label="Close add token wizard" />
                 </div>
 
             <div class="sf-modal__body">
@@ -164,7 +159,7 @@
                                 Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
                             </MudText>
 
-                            <div class="d-flex align-center flex-wrap gap-2 mb-2" data-testid="tokens-wizard-scan-status">
+                            <div class="d-flex align-center flex-wrap gap-2 mb-2 sf-token-wizard-scan-status">
                                 @if (_wizardScanning)
                                 {
                                     <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
@@ -192,8 +187,7 @@
                             {
                                 <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Warning)"
                                           Dense="true"
-                                          Class="mt-4"
-                                          data-testid="tokens-wizard-scan-message">
+                                          Class="mt-4">
                                     @_wizardMessage
                                 </MudAlert>
                             }
@@ -210,15 +204,15 @@
                             {
                                 @if (_wizardMessage is null)
                                 {
-                                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4" data-testid="tokens-wizard-no-token">
+                                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
                                         @GetNoTokenGuidance()
                                     </MudAlert>
                                 }
                             }
                             else
                             {
-                                <div data-testid="tokens-wizard-scan-list">
-                                    <MudTable Items="@_response.Tokens" Hover="true" Striped="true" data-testid="tokens-wizard-detected-list">
+                                <div>
+                                    <MudTable Items="@_response.Tokens" Hover="true" Striped="true" Class="sf-token-wizard-detected">
                                         <HeaderContent>
                                             <MudTh>Token label</MudTh>
                                             <MudTh>Serial</MudTh>
@@ -241,7 +235,7 @@
                                                            Color="Color.Primary"
                                                            OnClick="@(() => SelectWizardToken(context))"
                                                            Disabled="@(!CanEnrollToken(context))"
-                                                           data-testid="tokens-wizard-select">
+                                                           Class="sf-token-wizard-select">
                                                     @(IsWizardSelected(context) ? "Selected" : "Select")
                                                 </MudButton>
                                             </MudTd>
@@ -252,7 +246,7 @@
 
                             @if (_wizardSelectedToken is not null)
                             {
-                                <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="tokens-wizard-selection">
+                                <MudPaper Class="pa-4 mt-4 sf-token-wizard-selection" Outlined="true">
                                     <MudText Typo="Typo.subtitle2">Selected token</MudText>
                                     <MudGrid Class="mt-2">
                                         <MudItem xs="12" sm="6">
@@ -296,18 +290,16 @@
                                    type="password"
                                    autocomplete="new-password"
                                    class="mud-input-root mud-input mud-input-outlined w-100"
-                                   aria-describedby="token-wizard-pin-help"
-                                   data-testid="tokens-wizard-pin" />
+                                   aria-describedby="token-wizard-pin-help" />
                             <MudText id="token-wizard-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
                                 Leave empty to keep the current PIN provisioning state unchanged.
                             </MudText>
 
-                            <MudPaper Class="pa-4 mt-4" Outlined="true" data-testid="tokens-wizard-persist">
+                            <MudPaper Class="pa-4 mt-4 sf-token-wizard-persist" Outlined="true">
                                 <MudSwitch T="bool"
                                            @bind-Value="_wizardPinPersist"
                                            Color="Color.Warning"
-                                           Label="Persist encrypted PIN/key across worker restart"
-                                           data-testid="tokens-wizard-pin-persist" />
+                                           Label="Persist encrypted PIN/key across worker restart" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                     Off: the worker creates a new key after every restart and the PIN must be entered again.
                                     On: the encrypted PIN and RSA key remain in the owner-only secret volume.
@@ -319,14 +311,14 @@
 
                             @if (PersistedKeyNeedsRecreation)
                             {
-                                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4" data-testid="tokens-wizard-persisted-key-warning">
+                                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
                                     The persisted key is invalid or unavailable. A new key will be created when the PIN is provisioned.
                                 </MudAlert>
                             }
 
                             @if (_wizardHealth?.SwapActive == true)
                             {
-                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3" data-testid="tokens-wizard-swap-warning">
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
                                     Host swap is active — the PIN lease is kept in RAM, but host swap can page process memory to disk. Review the deployment documentation before continuing.
                                 </MudAlert>
                             }
@@ -343,8 +335,7 @@
                             {
                                 <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Warning)"
                                           Dense="true"
-                                          Class="mb-4"
-                                          data-testid="tokens-wizard-save-message">
+                                          Class="mb-4">
                                     @_wizardMessage
                                 </MudAlert>
                             }
@@ -355,7 +346,7 @@
                             }
                             else
                             {
-                                <MudPaper Class="pa-4" Outlined="true" data-testid="tokens-wizard-summary">
+                                <MudPaper Class="pa-4 sf-token-wizard-summary" Outlined="true">
                                     <MudGrid>
                                         <MudItem xs="12" sm="6">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Token label</MudText>
@@ -406,21 +397,21 @@
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(1))"
                                    Disabled="@(_wizardSaving || _wizardSelectedToken is null || _wizardScanning)"
-                                   data-testid="tokens-wizard-scan-next">Next</MudButton>
+                                   Class="sf-token-wizard-scan-next">Next</MudButton>
                     }
                     else if (_wizardStep == 1)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(2))"
                                    Disabled="@(_wizardSaving || _wizardSelectedToken is null)"
-                                   data-testid="tokens-wizard-pin-next">Next</MudButton>
+                                   Class="sf-token-wizard-pin-next">Next</MudButton>
                     }
                     else
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="SaveWizardAsync"
                                    Disabled="@(_wizardSelectedToken is null || _wizardSaving)"
-                                   data-testid="tokens-wizard-save">@(_wizardSaving ? "Saving..." : "Save")</MudButton>
+                                   Class="sf-token-wizard-save">@(_wizardSaving ? "Saving..." : "Save")</MudButton>
                     }
                 </div>
             </div>
@@ -463,7 +454,10 @@
 @if (_showTokenDetails && _selectedTokenRow is not null)
 {
     <MudOverlay Visible="true" Class="sf-token-details-overlay">
-        <MudPaper Class="sf-modal sf-token-details-dialog" data-testid="tokens-details-overlay">
+        <MudPaper Class="sf-modal sf-token-details-dialog"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Token Details">
             <div class="sf-modal__header">
                 <div>
                     <MudText Typo="Typo.h5">Token Details</MudText>
@@ -473,8 +467,7 @@
                                Color="Color.Default"
                                OnClick="CloseTokenDetailsAsync"
                                Disabled="@IsTokenDetailsBusy"
-                               aria-label="Close token details"
-                               data-testid="tokens-details-close" />
+                               aria-label="Close token details" />
             </div>
 
             <div class="sf-modal__body sf-modal__body--tabs">
@@ -482,8 +475,7 @@
             {
                 <MudAlert Severity="@(_detailsMessageIsError ? Severity.Error : Severity.Success)"
                           Dense="true"
-                          Class="mb-4"
-                          data-testid="tokens-details-message">
+                          Class="mb-4">
                     @_detailsMessage
                 </MudAlert>
             }
@@ -491,10 +483,9 @@
             <MudTabs @bind-ActivePanelIndex="_detailsTabIndex"
                      Rounded="true"
                      Elevation="0"
-                     Class="sf-token-details-tabs"
-                     data-testid="tokens-details-tabs">
+                     Class="sf-token-details-tabs">
                 <MudTabPanel Text="General">
-                    <div data-testid="tokens-details-general">
+                    <div class="sf-token-details-general">
                         @if (IsTokenWorkerUnavailable)
                         {
                             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
@@ -512,7 +503,7 @@
                             <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
                             <div>
                                 <span>PIN state</span>
-                                <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small" data-testid="tokens-details-pin-state">
+                                <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small">
                                     @_selectedTokenRow.PinState
                                 </MudChip>
                             </div>
@@ -544,7 +535,7 @@
                 </MudTabPanel>
 
                 <MudTabPanel Text="Key access">
-                    <div data-testid="tokens-details-key-access">
+                    <div class="sf-token-details-key-access">
                         <div class="d-flex align-center justify-space-between gap-3 mb-3">
                             <div>
                                 <MudText Typo="Typo.h6">Token key access</MudText>
@@ -559,17 +550,17 @@
 
                         @if (_keyStates is null)
                         {
-                            <MudProgressLinear Indeterminate="true" Class="my-4" data-testid="tokens-key-access-loading" />
+                            <MudProgressLinear Indeterminate="true" Class="my-4 sf-token-key-access-loading" role="status" />
                         }
                         else if (!_keyStates.Any())
                         {
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state" data-testid="tokens-key-access-empty">
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state">
                                 No token key access states found.
                             </MudText>
                         }
                         else
                         {
-                            <MudTable Items="@_keyStates" Hover="true" Striped="true" data-testid="tokens-key-access-states">
+                            <MudTable Items="@_keyStates" Hover="true" Striped="true" Class="sf-token-key-states">
                                 <HeaderContent>
                                     <MudTh>Key Instance</MudTh>
                                     <MudTh>Display Name</MudTh>
@@ -601,7 +592,7 @@
                                                            Color="Color.Warning"
                                                            OnClick="@(() => SelectLockedToken(context))"
                                                            Disabled="@IsTokenDetailsBusy"
-                                                           data-testid="tokens-key-review">
+                                                           Class="sf-token-key-review">
                                                     Review
                                                 </MudButton>
                                             }
@@ -620,7 +611,7 @@
 
                         @if (_selectedKeyState is not null && _selectedKeyState.IsLocked)
                         {
-                            <MudCard Class="mt-4" data-testid="tokens-reenable-card">
+                            <MudCard Class="mt-4 sf-token-reenable-card">
                                 <MudCardHeader>
                                     <CardHeaderContent>
                                         <MudText Typo="Typo.h5">Re-enable Token: @_selectedKeyState.DisplayName</MudText>
@@ -672,7 +663,7 @@
                 </MudTabPanel>
 
                 <MudTabPanel Text="Actions">
-                    <div data-testid="tokens-details-actions">
+                    <div class="sf-token-details-actions">
                         <MudText Typo="Typo.h6">Registration</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
                             PostgreSQL is the only runtime configuration source. Signing Permissions select certificates per request.
@@ -684,7 +675,7 @@
                         </MudText>
                         <div class="mt-3">
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Current state</MudText>
-                            <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small" data-testid="tokens-details-pin-state-action">
+                            <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small">
                                 @_selectedTokenRow.PinState
                             </MudChip>
                         </div>
@@ -697,8 +688,7 @@
                                autocomplete="off"
                                class="mud-input-root mud-input mud-input-outlined w-100"
                                aria-describedby="token-pin-help"
-                               disabled="@IsTokenDetailsBusy"
-                               data-testid="tokens-pin" />
+                               disabled="@IsTokenDetailsBusy" />
                         <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
                             Enter a PIN only when provisioning or re-provisioning the worker.
                         </MudText>
@@ -706,8 +696,7 @@
                                    Color="Color.Warning"
                                    OnClick="ProvisionTokenPinAsync"
                                    Disabled="@IsTokenDetailsBusy"
-                                   Class="mt-3"
-                                   data-testid="tokens-pin-provision">
+                                   Class="mt-3 sf-token-pin-provision">
                             @(_pinProvisioning ? "Provisioning..." : "Provision / re-provision PIN")
                         </MudButton>
 
@@ -722,7 +711,7 @@
                                        StartIcon="@Icons.Material.Filled.Delete"
                                        OnClick="RemoveTokenAsync"
                                        Disabled="@IsTokenDetailsBusy"
-                                       data-testid="tokens-remove">
+                                       Class="sf-token-remove">
                                 @(_removeArmed ? "Confirm remove" : "Remove token")
                             </MudButton>
                             @if (_removeArmed)
@@ -731,7 +720,7 @@
                                            Color="Color.Default"
                                            OnClick="CancelRemoveToken"
                                            Disabled="@IsTokenDetailsBusy"
-                                           data-testid="tokens-remove-cancel">
+                                           Class="sf-token-remove-cancel">
                                     Cancel
                                 </MudButton>
                             }

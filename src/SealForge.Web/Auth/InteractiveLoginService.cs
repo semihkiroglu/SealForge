@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
 using SealForge.Application.Policies;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Infrastructure.Services;
@@ -29,7 +30,7 @@ public record InteractiveCredentialValidationResult(
     bool RequiresMfaEnrollment = false);
 
 /// <summary>Safe realm option exposed to the login UI.</summary>
-public sealed record LoginRealmOption(Guid Id, string Name, string DisplayName);
+public sealed record LoginRealmOption(Guid Id, string Name);
 
 /// <summary>
 /// Result of a passkey (FIDO2) assertion attempt. **Future capability — NOT available in V1.0.0.**
@@ -236,43 +237,42 @@ public class InteractiveLoginService
     }
 
     /// <summary>
-    /// Returns only enabled, login-enabled realms. Bind settings and secrets are
+    /// Returns only enabled, available login realms. Bind settings and secrets are
+    /// deliberately not projected into this DTO.
+    /// </summary>
+    private IQueryable<AuthRealm> AvailableLoginRealms()
+        => _db.AuthRealms
+            .AsNoTracking()
+            .Where(r =>
+                r.Enabled &&
+                r.DeletedAt == null &&
+                (r.ProviderType == AuthRealmProviderType.Local || r.ProviderType == AuthRealmProviderType.Ldap));
+
+    /// <summary>
+    /// Returns only enabled, available login realms. Bind settings and secrets are
     /// deliberately not projected into this DTO.
     /// </summary>
     public async Task<IReadOnlyList<LoginRealmOption>> GetLoginRealmsAsync(
         CancellationToken cancellationToken = default)
     {
-        return await _db.AuthRealms
-            .AsNoTracking()
-            .Where(r => r.Enabled && r.LoginEnabled)
-            .OrderByDescending(r => r.IsBuiltIn)
-            .ThenBy(r => r.DisplayName)
-            .Select(r => new LoginRealmOption(r.Id, r.Name, r.DisplayName))
+        return await AvailableLoginRealms()
+            .OrderByDescending(r => r.ProviderType == AuthRealmProviderType.Local)
+            .ThenBy(r => r.Name)
+            .Select(r => new LoginRealmOption(r.Id, r.Name))
             .ToListAsync(cancellationToken);
     }
 
-    /// <summary>Compatibility name for callers that use the available-realms terminology.</summary>
-    public Task<IReadOnlyList<LoginRealmOption>> GetAvailableRealms(
-        CancellationToken cancellationToken = default)
-        => GetLoginRealmsAsync(cancellationToken);
-
-    private Task<AuthRealm?> FindLocalRealmAsync()
-        => _db.AuthRealms
-            .FirstOrDefaultAsync(r =>
-                r.IsBuiltIn &&
-                r.Name.ToLower() == AuthRealm.LocalRealmName &&
-                r.Enabled &&
-                r.LoginEnabled);
-
-    private Task<AuthRealm?> FindLoginRealmAsync(
+    private async Task<AuthRealm?> FindLoginRealmAsync(
         Guid realmId,
         CancellationToken cancellationToken)
-        => _db.AuthRealms
-            .FirstOrDefaultAsync(r =>
-                r.Id == realmId &&
-                r.Enabled &&
-                r.LoginEnabled,
-                cancellationToken);
+    {
+        return await AvailableLoginRealms()
+            .FirstOrDefaultAsync(r => r.Id == realmId, cancellationToken);
+    }
+
+    private Task<AuthRealm?> FindLocalRealmAsync()
+        => AvailableLoginRealms()
+            .FirstOrDefaultAsync(r => r.ProviderType == AuthRealmProviderType.Local);
 
     private async Task<CredentialValidation> ValidateCredentialsCoreAsync(
         Guid realmId,
@@ -289,21 +289,25 @@ public class InteractiveLoginService
         }
 
         var realm = await FindLoginRealmAsync(realmId, cancellationToken);
-        if (realm == null)
+        if (realm is not null)
         {
-            var failure = await RecordLoginFailureAndReturnAsync(
-                clientIp,
-                username,
-                null,
-                "RealmUnavailable",
-                "Selected authentication realm is unavailable",
-                cancellationToken, recoveryLogin);
-            return new CredentialValidation(false, failure.FailureReason, null, null);
+            switch (realm.ProviderType)
+            {
+                case AuthRealmProviderType.Local:
+                    return await ValidateLocalCredentialsAsync(realm, username, password, clientIp, cancellationToken, recoveryLogin);
+                case AuthRealmProviderType.Ldap:
+                    return await ValidateLdapCredentialsAsync(realm, username, password, clientIp, cancellationToken, recoveryLogin);
+            }
         }
 
-        return realm.IsLocal
-            ? await ValidateLocalCredentialsAsync(realm, username, password, clientIp, cancellationToken, recoveryLogin)
-            : await ValidateLdapCredentialsAsync(realm, username, password, clientIp, cancellationToken, recoveryLogin);
+        var failure = await RecordLoginFailureAndReturnAsync(
+            clientIp,
+            username,
+            null,
+            "RealmUnavailable",
+            "Selected authentication realm is unavailable",
+            cancellationToken, recoveryLogin);
+        return new CredentialValidation(false, failure.FailureReason, null, null);
     }
 
     private async Task<CredentialValidation> ValidateLocalCredentialsAsync(

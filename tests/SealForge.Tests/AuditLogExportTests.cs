@@ -175,7 +175,7 @@ public class AuditLogExportContractTests
 
         Assert.Contains("@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]", content, StringComparison.Ordinal);
         Assert.Contains("Export Audit Log", content, StringComparison.Ordinal);
-        Assert.Contains("data-testid=\"audit-export-modal\"", content, StringComparison.Ordinal);
+        Assert.Contains("role=\"dialog\" aria-modal=\"true\" aria-label=\"Export audit log\"", content, StringComparison.Ordinal);
         Assert.Contains("Export format", content, StringComparison.Ordinal);
         Assert.Contains("id=\"audit-export-format\"", content, StringComparison.Ordinal);
         Assert.DoesNotContain("id=\"audit-format\"", content, StringComparison.Ordinal);
@@ -187,7 +187,7 @@ public class AuditLogExportContractTests
         Assert.Contains("@bind-Value=\"eventTypeFilter\"", content, StringComparison.Ordinal);
         Assert.Contains("@bind-Value=\"outcomeFilter\"", content, StringComparison.Ordinal);
         Assert.Contains("OnClick=\"@ConfirmExport\"", content, StringComparison.Ordinal);
-        Assert.Contains("data-testid=\"audit-export-confirm\"", content, StringComparison.Ordinal);
+        Assert.Contains("<MudButton Variant=\"Variant.Filled\" Color=\"Color.Primary\" OnClick=\"@ConfirmExport\">", content, StringComparison.Ordinal);
         Assert.Contains("Navigation.NavigateTo(BuildExportUrl(exportFormat), forceLoad: true)", content, StringComparison.Ordinal);
         Assert.Contains("AuditLogExportUrlBuilder.Build", content, StringComparison.Ordinal);
         Assert.Contains("flex-wrap", content, StringComparison.Ordinal);

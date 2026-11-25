@@ -38,7 +38,7 @@
 
         @if (CardType == "token" && LockedInstances.Count > 0)
         {
-            <div class="sf-health-locked-list" data-testid="health-token-locked-instances">
+            <div class="sf-health-locked-list">
                 <div class="sf-health-locked-list__header">Locked key access details</div>
                 @foreach (var instance in LockedInstances)
                 {
@@ -76,7 +76,7 @@
 
         @if (CardType == "modules" && ModuleRows.Count > 0)
         {
-            <div class="sf-health-modules-table-wrap" data-testid="health-modules-table">
+            <div class="sf-health-modules-table-wrap">
                 <table class="sf-health-modules-table">
                     <thead>
                         <tr>

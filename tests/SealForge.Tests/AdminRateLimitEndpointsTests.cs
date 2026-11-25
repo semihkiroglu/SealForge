@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Services;
 using SealForge.Web.Auth;
@@ -352,7 +353,7 @@ public sealed class AdminRateLimitEndpointsTests
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.AuthRealms.Add(new AuthRealm("local", "Local Realm", isBuiltIn: true));
+            db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
             db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
             db.SaveChanges();
         }

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
 using SealForge.Web.Services;
@@ -16,7 +17,7 @@ public sealed class AccountServiceTests
     public async Task ChangePasswordAsync_UpdatesHashRotatesSessionsAndAuditsSuccess()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("local", "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         var user = new User("Alice Example");
         var identity = new UserIdentity(
             "alice",
@@ -53,7 +54,7 @@ public sealed class AccountServiceTests
     public async Task ChangePasswordAsync_WithWrongCurrentPasswordDoesNotMutateIdentity()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("local", "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         var user = new User("Alice Example");
         var identity = new UserIdentity(
             "alice",
@@ -84,7 +85,7 @@ public sealed class AccountServiceTests
     public async Task GetCurrentProfileAsync_ExposesIdentityUsernameWithoutPasswordHash()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm("local", "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         var user = new User("Alice Example", isAdmin: true);
         var identity = new UserIdentity(
             "alice",

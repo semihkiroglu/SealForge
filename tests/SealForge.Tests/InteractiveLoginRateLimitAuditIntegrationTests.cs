@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Infrastructure.Security;
 using SealForge.Web.Auth;
@@ -14,7 +15,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_WhenRateLimitIsHit_PublishesAuditEventForEachBlockedRequest()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -53,7 +54,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_WhenBlockIsCreated_PublishesClientIpUsernameDurationAndTimestamp()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -136,7 +137,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_NullClientIp_TreatsAsUnknown()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -167,7 +168,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_EmptyClientIp_TreatsAsUnknown()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -198,7 +199,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_NullUsername_DoesNotTrackUsername()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -233,7 +234,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_UsernameBlockIndependentFromIp()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -271,7 +272,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_BothIpAndUsernameBlocked_ProducesIpAndUsernameBlockType()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
@@ -314,7 +315,7 @@ public sealed class InteractiveLoginRateLimitAuditIntegrationTests
     public async Task LoginWithPasswordAsync_AlreadyBlocked_ReturnsImmediatelyWithoutCredentialCheck()
     {
         await using var db = CreateDbContext();
-        var realm = new AuthRealm(AuthRealm.LocalRealmName, "Local", isBuiltIn: true);
+        var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
         db.AuthRealms.Add(realm);
         await db.SaveChangesAsync();
 
