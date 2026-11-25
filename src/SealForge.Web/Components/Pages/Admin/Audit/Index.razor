@@ -39,9 +39,7 @@
             <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="To (UTC)" Class="sf-filter-field--sm" />
             <MudAutocomplete T="string" @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Event Type" Class="sf-filter-field"
                              SearchFunc="SearchEventTypes" ToStringFunc="@(s => s ?? string.Empty)"
-                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" OpenOnFocus="true">
-                <MudAutocompleteItem Value="@string.Empty">All event types</MudAutocompleteItem>
-            </MudAutocomplete>
+                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" OpenOnFocus="true" />
             <MudSelect @bind-Value="outcomeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Outcome" Class="sf-filter-field--sm">
                 <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
                 <MudSelectItem Value="@AuditOutcomes.Started">@AuditOutcomes.Started</MudSelectItem>
@@ -314,19 +312,18 @@ else
         return DisplayActorType(auditEvent.ActorType);
     }
 
-    private Task<IEnumerable<string>> SearchEventTypes(string search)
+    private async Task<IEnumerable<string>> SearchEventTypes(string search)
     {
         var query = Db.AuditEvents
             .AsNoTracking()
             .Where(e => e.EventType != null && e.EventType != string.Empty);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(e => e.EventType!.Contains(search));
-        return query
+        return await query
             .Select(e => e.EventType!)
             .Distinct()
             .OrderBy(e => e)
-            .ToListAsync()
-            .ContinueWith(t => t.Result.AsEnumerable(), TaskContinuationOptions.ExecuteSynchronously);
+            .ToListAsync();
     }
 
     protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
