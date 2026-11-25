@@ -286,6 +286,88 @@ public sealed class LdapRealmsUiTests
         Assert.True(realm.Enabled);
     }
 
+    [Fact]
+    public async Task DetailsDialog_LocalRealm_ShowsTypeLocalAndNoFooterNote()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        // Open the Details dialog for the Local realm.
+        var detailButtons = page.Cut.FindAll("button").Where(b => b.TextContent.Trim() == "Details").ToList();
+        Assert.Single(detailButtons);
+        await detailButtons[0].ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll(".sf-modal[role='dialog']")));
+
+        var dialog = page.Cut.Find(".sf-modal[role='dialog']");
+        var fields = dialog.FindAll(".sf-detail-grid > div").Where(d =>
+            d.QuerySelector("span") != null && d.QuerySelector("strong") != null).ToList();
+
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Name"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "Local");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Type"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "Local");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Enabled"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "Yes");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Created At");
+
+        // No "Built-in" or footer note text in the dialog.
+        Assert.DoesNotContain("Built-in", dialog.Markup);
+        Assert.DoesNotContain("availability cannot be changed", dialog.Markup);
+
+        // Close the dialog.
+        await FindButton(page.Cut, "Close").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Empty(page.Cut.FindAll(".sf-modal[role='dialog']")));
+    }
+
+    [Fact]
+    public async Task DetailsDialog_LdapRealm_ShowsTypeLdapAndLdapFields()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+
+        // Select the Details button for the seeded LDAP realm by finding its row.
+        var ldapRow = page.Cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Corporate EU", StringComparison.Ordinal));
+        var ldapDetailButton = ldapRow.FindAll("button").Single(b => b.TextContent.Trim() == "Details");
+        await ldapDetailButton.ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll(".sf-modal[role='dialog']")));
+
+        var dialog = page.Cut.Find(".sf-modal[role='dialog']");
+        var fields = dialog.FindAll(".sf-detail-grid > div").Where(d =>
+            d.QuerySelector("span") != null && d.QuerySelector("strong") != null).ToList();
+
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Name"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "Corporate EU");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Type"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "LDAP");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Enabled"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "Yes");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "LDAP Server"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "ldap.corp.example");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "LDAP Port"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "636");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Base DN"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "DC=corp,DC=example");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Bind DN"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "CN=svc-sealforge,DC=corp,DC=example");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Search Filter"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "(sAMAccountName={0})");
+        Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Bind Secret"
+            && f.QuerySelector("strong")!.TextContent.Trim() == "Configured (encrypted at rest)");
+
+        // Footer should show action buttons, not a "Built-in" note.
+        Assert.DoesNotContain("Built-in", dialog.Markup);
+        Assert.DoesNotContain("availability cannot be changed", dialog.Markup);
+        Assert.Contains("Edit", dialog.Markup);
+        Assert.Contains("Delete", dialog.Markup);
+
+        await FindButton(page.Cut, "Close").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Empty(page.Cut.FindAll(".sf-modal[role='dialog']")));
+    }
+
     private static List<string> RowTexts(IRenderedComponent<LdapRealmsPage> cut) =>
         cut.FindAll("tbody tr").Select(row => row.TextContent).ToList();
 
@@ -325,7 +407,8 @@ public sealed class LdapRealmsUiTests
 
         public static async Task<PageFixture> CreateAsync(
             bool freshMfa = true,
-            bool seedDuplicate = false)
+            bool seedDuplicate = false,
+            bool seedLdapRealm = false)
         {
             var protector = new EnvelopeSecretProtector();
             var services = new ServiceCollection();
@@ -382,6 +465,13 @@ public sealed class LdapRealmsUiTests
                 db.AuthRealms.Add(new AuthRealm("Local", AuthRealmProviderType.Local));
                 if (seedDuplicate)
                     db.AuthRealms.Add(new AuthRealm("Existing Corporate EU", AuthRealmProviderType.Ldap));
+                if (seedLdapRealm)
+                {
+                    var ldapRealm = new AuthRealm("Corporate EU", AuthRealmProviderType.Ldap);
+                    ldapRealm.ConfigureLdap("ldap.corp.example", 636, "DC=corp,DC=example",
+                        "CN=svc-sealforge,DC=corp,DC=example", "s3cr3t!", "(sAMAccountName={0})");
+                    db.AuthRealms.Add(ldapRealm);
+                }
                 await db.SaveChangesAsync();
             }
 

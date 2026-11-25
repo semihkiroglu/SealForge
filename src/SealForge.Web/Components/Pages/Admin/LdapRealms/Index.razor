@@ -341,51 +341,21 @@ else
             }
             else
             {
-                <MudGrid Spacing="3">
-                    <MudItem xs="12" sm="6">
-                        <MudTextField T="string" Value="@_selectedRealm.Name" Label="Name"
-                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                    </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <MudTextField T="string" Value="@(_selectedRealm.IsLocal ? "Yes" : "No")" Label="Built-in"
-                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                    </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <MudTextField T="string" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" Label="Enabled"
-                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                    </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <MudTextField T="string" Value="@(_selectedRealm.CreatedAt.ToString("g"))" Label="Created At"
-                                      Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                    </MudItem>
+                <div class="sf-detail-grid">
+                    <DetailField Label="Name" Value="@_selectedRealm.Name" />
+                    <DetailField Label="Type" Value="@(_selectedRealm.IsLocal ? "Local" : "LDAP")" />
+                    <DetailField Label="Enabled" Value="@(_selectedRealm.Enabled ? "Yes" : "No")" />
+                    <DetailField Label="Created At" Value="@_selectedRealm.CreatedAt.ToString("g")" />
                     @if (_selectedRealm.IsLdap)
                     {
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapServer ?? "—")" Label="LDAP Server"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" Label="LDAP Port"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapBindDn ?? "—")" Label="Bind DN"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" Label="Bind Secret"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
+                        <DetailField Label="LDAP Server" Value="@(_selectedRealm.LdapServer ?? "—")" />
+                        <DetailField Label="LDAP Port" Value="@(_selectedRealm.LdapPort?.ToString() ?? "—")" />
+                        <DetailField Label="Base DN" Value="@(_selectedRealm.LdapBaseDn ?? "—")" />
+                        <DetailField Label="Bind DN" Value="@(_selectedRealm.LdapBindDn ?? "—")" />
+                        <DetailField Label="Search Filter" Value="@(_selectedRealm.LdapFilter ?? "—")" />
+                        <DetailField Label="Bind Secret" Value="@(string.IsNullOrEmpty(_selectedRealm.LdapBindSecret) ? "Not configured" : "Configured (encrypted at rest)")" />
                     }
-                </MudGrid>
+                </div>
             }
             </div>
             <div class="sf-modal__footer">
@@ -413,10 +383,6 @@ else
                                     OnClick="@BeginDeleteAsync">
                             Delete
                         </MudButton>
-                    }
-                    else if (!_deleteConfirmMode)
-                    {
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Built-in realm — availability cannot be changed.</MudText>
                     }
                 </div>
                 <div class="sf-modal__primary-actions">
