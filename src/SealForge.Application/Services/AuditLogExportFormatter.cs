@@ -47,7 +47,7 @@ public static class AuditLogExportFormatter
     {
         var rows = CreateRows(events, maxRecords);
         var builder = new StringBuilder();
-        builder.AppendLine("Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,Endpoint,HttpMethod,HttpStatus,JobId,ClientCorrelationId,RequestId,SanitizedData");
+        builder.AppendLine("Id,OccurredAtUtc,Category,EventType,Outcome,ActorType,ActorUserId,ActorApiClientId,JobId,ClientCorrelationId,RequestId,SanitizedData");
 
         foreach (var row in rows)
         {
@@ -60,9 +60,6 @@ public static class AuditLogExportFormatter
                 CsvEscape(row.ActorType),
                 CsvEscape(row.ActorUserId?.ToString()),
                 CsvEscape(row.ActorApiClientId?.ToString()),
-                CsvEscape(row.Endpoint),
-                CsvEscape(row.HttpMethod),
-                CsvEscape(row.HttpStatus?.ToString(CultureInfo.InvariantCulture)),
                 CsvEscape(row.JobId?.ToString()),
                 CsvEscape(row.ClientCorrelationId),
                 CsvEscape(row.RequestId),
@@ -83,9 +80,6 @@ public static class AuditLogExportFormatter
             Sanitize(auditEvent.ActorType),
             auditEvent.ActorUserId,
             auditEvent.ActorApiClientId,
-            Sanitize(auditEvent.Endpoint),
-            Sanitize(auditEvent.HttpMethod),
-            auditEvent.HttpStatus,
             auditEvent.JobId,
             Sanitize(auditEvent.ClientCorrelationId),
             Sanitize(auditEvent.RequestId),
@@ -121,9 +115,6 @@ public sealed record AuditLogExportRow(
     string? ActorType,
     Guid? ActorUserId,
     Guid? ActorApiClientId,
-    string? Endpoint,
-    string? HttpMethod,
-    int? HttpStatus,
     Guid? JobId,
     string? ClientCorrelationId,
     string? RequestId,
