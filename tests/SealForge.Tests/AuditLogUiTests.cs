@@ -101,10 +101,10 @@ public sealed class AuditLogUiTests
         Assert.Equal("true", cut.FindAll("button")
             .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
             .GetAttribute("aria-expanded"));
-        Assert.Contains(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Event type");
+        Assert.Contains(cut.FindComponents<MudAutocomplete<string>>(), select => select.Instance.Label == "Event Type");
         Assert.DoesNotContain("Apply", cut.Markup);
 
-        var eventType = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Event type");
+        var eventType = cut.FindComponents<MudAutocomplete<string>>().Single(select => select.Instance.Label == "Event Type");
         await cut.InvokeAsync(() => eventType.Instance.ValueChanged.InvokeAsync("LoginSucceeded"));
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("tbody tr").Count));
         Assert.DoesNotContain("LoginFailed", cut.Markup);
@@ -136,7 +136,7 @@ public sealed class AuditLogUiTests
             .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
             .ClickAsync(new MouseEventArgs());
 
-        var eventType = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Event type");
+        var eventType = cut.FindComponents<MudAutocomplete<string>>().Single(select => select.Instance.Label == "Event Type");
         var outcome = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Outcome");
 
         // Hold both filter loads open, then finish the older one last.

@@ -37,17 +37,20 @@
         <div class="d-flex flex-wrap align-center gap-3">
             <MudDatePicker @bind-Date="fromDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="From (UTC)" Class="sf-filter-field--sm" />
             <MudDatePicker @bind-Date="toDate" @bind-Date:after="LoadEventsAsync" Variant="Variant.Outlined" Label="To (UTC)" Class="sf-filter-field--sm" />
-            <MudSelect @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Event type" Class="sf-filter-field">
-                <MudSelectItem Value="@string.Empty">All event types</MudSelectItem>
-                @foreach (var eventType in eventTypes)
-                {
-                    <MudSelectItem Value="@eventType">@eventType</MudSelectItem>
-                }
-            </MudSelect>
+            <MudAutocomplete T="string" @bind-Value="eventTypeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Event Type" Class="sf-filter-field"
+                             SearchFunc="SearchEventTypes" ToStringFunc="@(s => s ?? string.Empty)"
+                             Clearable="true" CoerceValue="false" ResetValueOnEmptyText="true" OpenOnFocus="true">
+                <MudAutocompleteItem Value="@string.Empty">All event types</MudAutocompleteItem>
+            </MudAutocomplete>
             <MudSelect @bind-Value="outcomeFilter" @bind-Value:after="LoadEventsAsync" Variant="Variant.Outlined" Label="Outcome" Class="sf-filter-field--sm">
                 <MudSelectItem Value="@string.Empty">All outcomes</MudSelectItem>
-                <MudSelectItem Value="@("Success")">Success</MudSelectItem>
-                <MudSelectItem Value="@("Failure")">Failure</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.Started">@AuditOutcomes.Started</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.Success">@AuditOutcomes.Success</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.Failure">@AuditOutcomes.Failure</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.Denied">@AuditOutcomes.Denied</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.Blocked">@AuditOutcomes.Blocked</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.NotFound">@AuditOutcomes.NotFound</MudSelectItem>
+                <MudSelectItem Value="@AuditOutcomes.RateLimited">@AuditOutcomes.RateLimited</MudSelectItem>
             </MudSelect>
             <MudButton Variant="Variant.Text" Color="Color.Default"
                        StartIcon="@Icons.Material.Filled.ClearAll"
@@ -87,7 +90,7 @@ else
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
             <MudTd DataLabel="Actor">@ActorLabel(context)</MudTd>
             <MudTd DataLabel="Actions">
-                <MudButton Variant="Variant.Text" Size="Size.Small"
+                <MudButton Variant="Variant.Outlined" Size="Size.Small"
                            OnClick="@(() => _selectedEvent = context)">
                     Details
                 </MudButton>
@@ -199,7 +202,6 @@ else
     private const int DisplayLimit = 200;
 
     private List<AuditEvent>? events;
-    private List<string> eventTypes = new();
     private bool _showFilters;
     private bool _showExportModal;
     private AuditEvent? _selectedEvent;
@@ -232,14 +234,6 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        eventTypes = await Db.AuditEvents
-            .AsNoTracking()
-            .Where(e => e.EventType != null && e.EventType != string.Empty)
-            .Select(e => e.EventType!)
-            .Distinct()
-            .OrderBy(e => e)
-            .ToListAsync();
-
         _userNames = await Db.Users
             .AsNoTracking()
             .Select(user => new { user.Id, user.DisplayName })
@@ -318,6 +312,21 @@ else
             return $"{clientName} (client)";
 
         return DisplayActorType(auditEvent.ActorType);
+    }
+
+    private Task<IEnumerable<string>> SearchEventTypes(string search)
+    {
+        var query = Db.AuditEvents
+            .AsNoTracking()
+            .Where(e => e.EventType != null && e.EventType != string.Empty);
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(e => e.EventType!.Contains(search));
+        return query
+            .Select(e => e.EventType!)
+            .Distinct()
+            .OrderBy(e => e)
+            .ToListAsync()
+            .ContinueWith(t => t.Result.AsEnumerable(), TaskContinuationOptions.ExecuteSynchronously);
     }
 
     protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
