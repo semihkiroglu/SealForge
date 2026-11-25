@@ -221,9 +221,9 @@ public sealed class AuditLogUiTests
         await dataTab.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains(
             "audit-payload-sentinel",
-            cut.Find("[role='dialog'][aria-label='Audit event details']").TextContent));
+            cut.Find("[data-testid='audit-details-modal']").TextContent));
 
-        modal = cut.Find("[role='dialog'][aria-label='Audit event details']");
+        modal = cut.Find("[data-testid='audit-details-modal']");
         Assert.Single(modal.QuerySelectorAll("pre code"));
         Assert.DoesNotContain("audit-payload-sentinel", cut.Find("tbody").TextContent);
 
