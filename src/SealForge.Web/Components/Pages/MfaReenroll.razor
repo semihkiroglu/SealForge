@@ -135,21 +135,36 @@
         if (!string.IsNullOrEmpty(generatedSecret))
             return;
 
+        var httpContext = HttpContextAccessor.HttpContext;
+        var realmIdStr = httpContext?.User.FindFirst(AuthConstants.RealmIdClaim)?.Value;
+        var userIdStr = httpContext?.User.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
+
+        if (string.IsNullOrEmpty(realmIdStr) || !Guid.TryParse(realmIdStr, out var realmId) ||
+            string.IsNullOrEmpty(userIdStr) || !Guid.TryParse(userIdStr, out var userId))
+        {
+            SetMessage("Could not determine your user identity. Please log in again.", true);
+            state = ReenrollState.Checking;
+            return;
+        }
+
+        var identity = await Db.UserIdentities
+            .Where(ui => ui.AuthRealmId == realmId && ui.UserId == userId && ui.DeletedAt == null)
+            .Select(ui => new { ui.Username, RealmName = ui.AuthRealm != null ? ui.AuthRealm.Name : (string?)null })
+            .FirstOrDefaultAsync();
+
+        if (identity == null || string.IsNullOrEmpty(identity.Username) || string.IsNullOrEmpty(identity.RealmName))
+        {
+            SetMessage("Could not find your account. Please log in again.", true);
+            state = ReenrollState.Checking;
+            return;
+        }
+
         var secretBytes = new byte[20];
         System.Security.Cryptography.RandomNumberGenerator.Fill(secretBytes);
         generatedSecret = OtpNet.Base32Encoding.ToString(secretBytes);
         plaintextSecret = generatedSecret;
 
-        var httpContext = HttpContextAccessor.HttpContext;
-        var displayName = httpContext?.User.FindFirst(AuthConstants.DisplayNameClaim)?.Value ?? "User";
-
-        var issuer = Uri.EscapeDataString("SealForge");
-        var accountName = Uri.EscapeDataString(displayName);
-        var otpauthUri = $"otpauth://totp/{issuer}:{accountName}?secret={plaintextSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
-        using var qrGenerator = new QRCoder.QRCodeGenerator();
-        using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCoder.QRCodeGenerator.ECCLevel.M);
-        using var qrCode = new QRCoder.PngByteQRCode(qrData);
-        qrCodeBase64 = Convert.ToBase64String(qrCode.GetGraphic(4));
+        qrCodeBase64 = TotpQrGenerator.GenerateQrCodeBase64(identity.Username, identity.RealmName!, plaintextSecret);
     }
 
     private async Task VerifyCode()

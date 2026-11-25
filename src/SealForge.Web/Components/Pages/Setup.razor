@@ -424,13 +424,11 @@
             var secretKey = KeyGeneration.GenerateRandomKey(20);
             TotpSecret = Base32Encoding.ToString(secretKey);
 
-            var issuer = Uri.EscapeDataString("SealForge");
-            var account = Uri.EscapeDataString(AdminUsername ?? "admin");
-            var otpauthUri = $"otpauth://totp/{issuer}:{account}?secret={TotpSecret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
-            using var qrGenerator = new QRCodeGenerator();
-            using var qrData = qrGenerator.CreateQrCode(otpauthUri, QRCodeGenerator.ECCLevel.M);
-            using var qrCode = new PngByteQRCode(qrData);
-            TotpQrCodeBase64 = Convert.ToBase64String(qrCode.GetGraphic(4));
+            var realmName = localRealm?.Name ?? AuthRealm.LocalRealmName;
+            TotpQrCodeBase64 = TotpQrGenerator.GenerateQrCodeBase64(
+                AdminUsername ?? "admin",
+                realmName,
+                TotpSecret);
 
             _activeIndex = 2;
             InfoMessage = "Scan the QR code with your authenticator app, or enter the secret key manually.";

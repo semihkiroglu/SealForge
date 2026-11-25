@@ -2,6 +2,7 @@
 
 using Bunit;
 using System.Reflection;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -20,6 +21,7 @@ using SealForge.Web.Components;
 using SealForge.Web.Components.Layout;
 using SealForge.Web.Components.Pages;
 using SealForge.Web.Services;
+using QRCoder;
 using SignPage = SealForge.Web.Components.Pages.Jobs;
 using ApiDocsPage = SealForge.Web.Components.Pages.ApiDocs;
 using DashboardPage = SealForge.Web.Components.Pages.Dashboard;
@@ -429,20 +431,97 @@ public class UiLayoutSeparationTests
     public async Task MfaReenroll_GeneratesPngQrCodeDataUri()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
-        UiRenderTestHelpers.AddDatabase(context);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        await using var db = new SealForgeDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        // Seed a non-local realm so the account label uses a real realm name.
+        var realm = new AuthRealm("corp", "CORP", isBuiltIn: false);
+        await db.AuthRealms.AddAsync(realm);
+        await db.SaveChangesAsync();
+
+        // Create a user aggregate and attach identity via AddIdentity (sets UserId internally).
+        var user = new User("John Doe");
+        var identity = new UserIdentity("jdoe", realm, "uid=jdoe,ou=users,dc=corp,dc=com", isLdap: true);
+        user.AddIdentity(identity);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(new TestSecretProtector()));
         context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
-        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
         UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity([
-                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, userId.ToString()),
-                new System.Security.Claims.Claim(AuthConstants.DisplayNameClaim, "Test User")
+                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, user.Id.ToString()),
+                new System.Security.Claims.Claim(AuthConstants.RealmIdClaim, realm.Id.ToString())
             ], "Test")));
 
         var cut = context.Render<MfaReenrollPage>();
         cut.WaitForAssertion(() => Assert.Contains("data:image/png;base64,", cut.Markup));
         Assert.Contains("TOTP QR Code", cut.Markup);
+
+        // Verify the QR encodes the correct otpauth URI by regenerating from the component's secret.
+        var generatedSecret = (string?)cut.Instance.GetType().GetField(
+            "generatedSecret", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        Assert.NotNull(generatedSecret);
+        var base64 = (string?)cut.Instance.GetType().GetField(
+            "qrCodeBase64", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
+        Assert.NotNull(base64);
+
+        var issuer = Uri.EscapeDataString("SealForge");
+        var account = Uri.EscapeDataString("jdoe@corp");
+        var expectedUri = $"otpauth://totp/{issuer}:{account}?secret={Uri.EscapeDataString(generatedSecret!)}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+
+        using var qrGenerator = new QRCoder.QRCodeGenerator();
+        using var qrData = qrGenerator.CreateQrCode(expectedUri, QRCoder.QRCodeGenerator.ECCLevel.M);
+        var qrCode = new PngByteQRCode(qrData);
+        var expectedBytes = qrCode.GetGraphic(4);
+        Assert.Equal(expectedBytes, Convert.FromBase64String(base64));
+    }
+
+    [Fact]
+    public async Task MfaReenroll_FailsClosed_WhenIdentityNotFound()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        await using var db = new SealForgeDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var userId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity([
+                new System.Security.Claims.Claim(AuthConstants.AdminUserIdClaim, userId.ToString()),
+                new System.Security.Claims.Claim(AuthConstants.RealmIdClaim, Guid.NewGuid().ToString())
+            ], "Test")));
+
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(new TestSecretProtector()));
+        context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
+
+        var cut = context.Render<MfaReenrollPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Could not find your account", cut.Markup));
+        Assert.DoesNotContain("data:image/png;base64,", cut.Markup);
+        Assert.DoesNotContain("Verify & Complete", cut.Markup);
+        Assert.DoesNotContain("Enter Verification Code", cut.Markup);
+    }
+
+    [Fact]
+    public async Task TotpQrGenerator_UrlHasCorrectContract()
+    {
+        var base64 = TotpQrGenerator.GenerateQrCodeBase64("alice", "local", "JBSWY3DPEHPK3PXP");
+        Assert.NotNull(base64);
+        Assert.StartsWith("iVBORw0KGgo", base64, StringComparison.Ordinal);
+
+        // Verify the QR encodes the correct otpauth URI by regenerating.
+        var issuer = Uri.EscapeDataString("SealForge");
+        var account = Uri.EscapeDataString("alice@local");
+        var expectedUri = $"otpauth://totp/{issuer}:{account}?secret=JBSWY3DPEHPK3PXP&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+
+        using var qrGenerator = new QRCoder.QRCodeGenerator();
+        using var qrData = qrGenerator.CreateQrCode(expectedUri, QRCoder.QRCodeGenerator.ECCLevel.M);
+        var qrCode = new PngByteQRCode(qrData);
+        var expectedBytes = qrCode.GetGraphic(4);
+        Assert.Equal(expectedBytes, Convert.FromBase64String(base64));
     }
 
     [Fact]
