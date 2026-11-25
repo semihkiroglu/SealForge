@@ -30,7 +30,7 @@ namespace SealForge.Tests;
 public sealed class LdapRealmsUiTests
 {
     [Fact]
-    public async Task Page_ShowsTypeChipsAndFiltersByTypeAndEnabled()
+    public async Task Page_ShowsTypeTextAndFiltersByTypeAndEnabled()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -59,6 +59,18 @@ public sealed class LdapRealmsUiTests
         var rowTexts = RowTexts(cut);
         Assert.Equal(1, rowTexts.Count(text => text.Contains("Local", StringComparison.Ordinal)));
         Assert.Equal(2, rowTexts.Count(text => text.Contains("LDAP", StringComparison.Ordinal)));
+
+        // Type column renders as plain text, not a MudChip — no chip markup in any cell.
+        var typeCells = cut.FindAll("tbody tr td:nth-child(2)");
+        Assert.Equal(3, typeCells.Count);
+        Assert.Equal(1, typeCells.Count(cell => cell.TextContent.Trim() == "Local"));
+        Assert.Equal(2, typeCells.Count(cell => cell.TextContent.Trim() == "LDAP"));
+        foreach (var cell in typeCells)
+        {
+            Assert.Empty(cell.QuerySelectorAll(".mud-chip"));
+        }
+        Assert.Contains("Visible LDAP", cut.Markup);
+        Assert.Contains("Disabled LDAP", cut.Markup);
 
         await FilterButton(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() =>

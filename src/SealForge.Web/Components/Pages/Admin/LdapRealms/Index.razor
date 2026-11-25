@@ -103,14 +103,12 @@ else
                 <RowTemplate Context="realm">
                     <MudTd DataLabel="Name">@realm.Name</MudTd>
                     <MudTd DataLabel="Type">
-                        <MudChip T="string" Size="Size.Small" Color="@(realm.ProviderType == AuthRealmProviderType.Ldap ? Color.Info : Color.Default)">
-                            @(realm.ProviderType switch
-                            {
-                                AuthRealmProviderType.Ldap => "LDAP",
-                                AuthRealmProviderType.Local => "Local",
-                                _ => "Unsupported"
-                            })
-                        </MudChip>
+                        @(realm.ProviderType switch
+                        {
+                            AuthRealmProviderType.Ldap => "LDAP",
+                            AuthRealmProviderType.Local => "Local",
+                            _ => "Unsupported"
+                        })
                     </MudTd>
                     <MudTd DataLabel="Enabled">
                         <MudTooltip Text="Disabled realms cannot sign anyone in. The local realm cannot be disabled." Arrow="true" Placement="Placement.Top" RootStyle="width: 100%" ShowOnClick="true">
