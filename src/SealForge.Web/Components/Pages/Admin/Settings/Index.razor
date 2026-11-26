@@ -122,10 +122,10 @@ else
                             <MudItem xs="12" md="6">
                                 <MudPaper Class="pa-3" Outlined="true">
                                     <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="Disable automatic artifact deletion" />
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                        Artifacts are kept; nothing is deleted automatically.
-                                    </MudText>
                                 </MudPaper>
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+                                    Recommended: off. Artifacts are kept and never deleted automatically.
+                                </MudText>
                             </MudItem>
                         </MudGrid>
                     </div>

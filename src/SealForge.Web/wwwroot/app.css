@@ -1366,22 +1366,11 @@ html[data-theme-mode="light"] {
 .sf-settings-panel__content {
     min-width: 0;
 }
-/* Input row: the recommended-value reset is an outlined icon button that
-   matches the outlined input height. */
-.sf-setting-field {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-}
+/* Reset row: the field grows, the outlined reset button keeps the outlined
+   field height (see .sf-field-icon-button). */
 .sf-setting-field__control {
     flex: 1 1 auto;
     min-width: 0;
-}
-.sf-setting-field__reset {
-    flex: 0 0 auto;
-    min-width: 3.5rem;
-    height: 3.5rem;
-    padding: 0;
 }
 .sf-settings-actions {
     flex-wrap: wrap;
