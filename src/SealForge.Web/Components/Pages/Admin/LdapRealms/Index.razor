@@ -279,10 +279,12 @@ else
                     </MudGrid>
                 </MudForm>
 
-                @if (string.IsNullOrWhiteSpace(_createBindDn) && string.IsNullOrEmpty(_createBindSecret))
+                @if (_testForEdit
+                    ? string.IsNullOrWhiteSpace(_editBindDn) && string.IsNullOrWhiteSpace(_editBindSecret)
+                    : string.IsNullOrWhiteSpace(_createBindDn) && string.IsNullOrWhiteSpace(_createBindSecret))
                 {
                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                        No service bind is configured. The supplied Username is used as a DN/UPN; Search Filter is not used.
+                        No service bind is configured. The supplied Username is used as a DN/UPN; Search Filter was not used.
                     </MudAlert>
                 }
 
@@ -422,6 +424,11 @@ else
                         </MudItem>
                     </MudGrid>
                 </MudForm>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                           Disabled="@(_realmStateBusy || _testBusy)"
+                           OnClick="@OpenEditTestCredentialModal">
+                    @(_testBusy ? "Testing…" : "Test")
+                </MudButton>
             }
             else
             {
@@ -537,6 +544,7 @@ else
     private bool _realmStateBusy;
     private string? _testMessage;
     private bool _showTestCredentialModal;
+    private bool _testForEdit;
     private string _testUsername = string.Empty;
     private string _testPassword = string.Empty;
     private string? _testError;
@@ -677,6 +685,18 @@ else
 
     private void OpenTestCredentialModal()
     {
+        _testForEdit = false;
+        OpenCredentialModal();
+    }
+
+    private void OpenEditTestCredentialModal()
+    {
+        _testForEdit = true;
+        OpenCredentialModal();
+    }
+
+    private void OpenCredentialModal()
+    {
         _testMessage = null;
         _testError = null;
         _testUsername = string.Empty;
@@ -711,24 +731,58 @@ else
                 return;
             }
 
-            if (!int.TryParse(_createPort.Trim(), out var port) || port is < 1 or > 65535)
+            var server = _testForEdit ? _editServer : _createServer;
+            var portText = _testForEdit ? _editPort : _createPort;
+            var baseDn = _testForEdit ? _selectedRealm?.LdapBaseDn : _createBaseDn;
+            var bindDn = _testForEdit ? _editBindDn : _createBindDn;
+            var bindSecret = _testForEdit ? _editBindSecret : _createBindSecret;
+            var filter = _testForEdit ? _editFilter : _createFilter;
+
+            if (!int.TryParse(portText.Trim(), out var port) || port is < 1 or > 65535)
             {
                 _testError = "Port must be between 1 and 65535.";
+                return;
+            }
+
+            var hasBindDn = !string.IsNullOrWhiteSpace(bindDn);
+            var hasBindSecret = !string.IsNullOrWhiteSpace(bindSecret);
+            if (hasBindDn != hasBindSecret && !(_testForEdit && hasBindDn && !hasBindSecret))
+            {
+                _testError = "Bind DN and Bind Secret must both be configured.";
+                return;
+            }
+
+            var normalizedServer = server.Trim();
+            var normalizedBindDn = hasBindDn ? bindDn!.Trim() : null;
+            if (_testForEdit && hasBindDn && !hasBindSecret
+                && (_selectedRealm is null
+                    || !string.Equals(normalizedServer, _selectedRealm.LdapServer, StringComparison.Ordinal)
+                    || port != _selectedRealm.LdapPort
+                    || !string.Equals(normalizedBindDn, _selectedRealm.LdapBindDn, StringComparison.Ordinal)))
+            {
+                _testError = "Enter a new Bind Secret when the server, port, or bind DN changes.";
                 return;
             }
 
             AuthRealm probe;
             try
             {
-                var name = string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
+                var configuredSecret = _testForEdit && hasBindDn && !hasBindSecret
+                        ? _selectedRealm?.LdapBindSecret
+                        : hasBindSecret ? bindSecret : null;
+                var name = _testForEdit
+                    ? (string.IsNullOrWhiteSpace(_editName) ? "connection-test" : _editName.Trim())
+                    : string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
                 probe = new AuthRealm(name, AuthRealmProviderType.Ldap);
                 probe.ConfigureLdap(
-                    _createServer,
+                    normalizedServer,
                     port,
-                    _createBaseDn,
-                    _createBindDn,
-                    _createBindSecret,
-                    _createFilter);
+                    baseDn,
+                    normalizedBindDn,
+                    configuredSecret,
+                    filter);
+                if (_testForEdit && _selectedRealm is { Enabled: false })
+                    probe.SetEnabled(false);
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
             {

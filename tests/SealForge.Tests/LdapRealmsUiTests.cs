@@ -976,7 +976,7 @@ public sealed class LdapRealmsUiTests
         await page.FillValidFormAsync(
             name: "direct-realm",
             bindDn: null,
-            bindSecret: null);
+            bindSecret: "   ");
 
         await page.ClickTestAsync();
 
@@ -1114,6 +1114,138 @@ public sealed class LdapRealmsUiTests
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         var protector = page.Protector;
         Assert.Empty(protector.ProtectedValues);
+    }
+
+    [Fact]
+    public async Task EditTest_UsesUnsavedValuesAndReusesStoredSecretOnlyForUnchangedBind()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+        var protectedValueCount = page.Protector.ProtectedValues.Count;
+        await page.SetFieldAsync("LDAP Server", "ldap.changed.example");
+        await page.SetFieldAsync("Bind DN", "CN=svc-new,DC=corp,DC=example");
+
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        await page.SetCredentialFieldAsync("Username", "edit-user");
+        await page.SetCredentialFieldAsync("Password", "edit-password");
+        await page.ClickTestCredentialAsync();
+        Assert.Contains("new Bind Secret", page.Cut.Markup);
+        Assert.Equal(0, page.Directory.ResolveCalls);
+        Assert.Equal(0, page.Authenticator.CallCount);
+
+        await page.CloseTestCredentialModalAsync();
+        await page.SetFieldAsync("LDAP Server", "ldap.corp.example");
+        await page.SetFieldAsync("Bind DN", "CN=svc-sealforge,DC=corp,DC=example");
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        await page.SetCredentialFieldAsync("Username", "edit-user");
+        await page.SetCredentialFieldAsync("Password", "edit-password");
+        await page.ClickTestCredentialAsync();
+
+        var realm = Assert.IsType<AuthRealm>(page.Authenticator.Realm);
+        Assert.Equal("ldap.corp.example", realm.LdapServer);
+        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindDn);
+        Assert.Equal("s3cr3t!", realm.LdapBindSecret);
+        Assert.Empty(page.Audit.AuditRecords);
+        Assert.Equal(protectedValueCount, page.Protector.ProtectedValues.Count);
+        Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
+            .Single(component => component.Instance.Label == "Password").Instance.Value);
+    }
+
+    [Theory]
+    [InlineData("LDAP Server", "ldap.changed.example")]
+    [InlineData("Port", "637")]
+    [InlineData("Bind DN", "CN=svc-new,DC=corp,DC=example")]
+    public async Task EditTest_ChangedBindFieldRequiresNewSecret(string field, string value)
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+        await page.SetFieldAsync(field, value);
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        await page.SetCredentialFieldAsync("Username", "edit-user");
+        await page.SetCredentialFieldAsync("Password", "edit-password");
+        await page.ClickTestCredentialAsync();
+
+        Assert.Contains("new Bind Secret", page.Cut.Markup);
+        Assert.Equal(0, page.Directory.ResolveCalls);
+        Assert.Equal(0, page.Authenticator.CallCount);
+    }
+
+    [Fact]
+    public async Task EditTest_WhitespaceAroundUnchangedBindReusesStoredSecret()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+        await page.SetFieldAsync("LDAP Server", " ldap.corp.example ");
+        await page.SetFieldAsync("Bind DN", " CN=svc-sealforge,DC=corp,DC=example ");
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        await page.SetCredentialFieldAsync("Username", "edit-user");
+        await page.SetCredentialFieldAsync("Password", "edit-password");
+        await page.ClickTestCredentialAsync();
+
+        var realm = Assert.IsType<AuthRealm>(page.Authenticator.Realm);
+        Assert.Equal("ldap.corp.example", realm.LdapServer);
+        Assert.Equal("CN=svc-sealforge,DC=corp,DC=example", realm.LdapBindDn);
+        Assert.Equal("s3cr3t!", realm.LdapBindSecret);
+        Assert.Equal(1, page.Authenticator.CallCount);
+    }
+
+    [Fact]
+    public async Task EditTest_SecretWithoutBindDnRejectedBeforeLdapCalls()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+        await page.SetFieldAsync("Bind DN", string.Empty);
+        await page.SetFieldAsync("Bind Secret", "orphan-secret");
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        await page.SetCredentialFieldAsync("Username", "edit-user");
+        await page.SetCredentialFieldAsync("Password", "edit-password");
+        await page.ClickTestCredentialAsync();
+
+        Assert.Contains("Bind DN and Bind Secret must both be configured", page.Cut.Markup);
+        Assert.Equal(0, page.Directory.ResolveCalls);
+        Assert.Equal(0, page.Authenticator.CallCount);
+    }
+
+    [Fact]
+    public async Task EditTest_DisabledRealmDoesNotCallLdap()
+    {
+        await using var page = await PageFixture.CreateAsync(
+            seedLdapRealm: true,
+            seedLdapRealmEnabled: false);
+        await page.OpenEditDialogAsync();
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        await page.SetCredentialFieldAsync("Username", "edit-user");
+        await page.SetCredentialFieldAsync("Password", "edit-password");
+        await page.ClickTestCredentialAsync();
+
+        Assert.Equal(0, page.Directory.ResolveCalls);
+        Assert.Equal(0, page.Authenticator.CallCount);
+    }
+
+    [Fact]
+    public async Task EditTest_DirectBindUsesUnsavedValuesAndDisclosesUnusedFilter()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+        await page.SetFieldAsync("LDAP Server", "ldap.edit.example");
+        await page.SetFieldAsync("Bind DN", string.Empty);
+        await page.SetFieldAsync("Search Filter", "(uid={0})");
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+
+        Assert.Contains("Search Filter was not used", page.Cut.Markup);
+        await page.SetCredentialFieldAsync("Username", "alice@corp.example");
+        await page.SetCredentialFieldAsync("Password", "direct-password");
+        await page.ClickTestCredentialAsync();
+
+        var realm = Assert.IsType<AuthRealm>(page.Authenticator.Realm);
+        var identity = Assert.IsType<UserIdentity>(page.Authenticator.Identity);
+        Assert.Equal("ldap.edit.example", realm.LdapServer);
+        Assert.Equal("(uid={0})", realm.LdapFilter);
+        Assert.Null(realm.LdapBindDn);
+        Assert.Equal("alice@corp.example", identity.DistinguishedName);
+        Assert.Equal("direct-password", page.Authenticator.Password);
+        Assert.Equal(string.Empty, page.Field("Password").Value);
+        Assert.Empty(page.Audit.AuditRecords);
     }
 
     private sealed class UiLdapDirectoryService : ILdapDirectoryService
