@@ -91,6 +91,55 @@ public sealed class AdminListUiConsistencyTests
     }
 
     [Fact]
+    public async Task ApiClientsPage_OwnerOptions_ShowLocalAndLdapUsernames_PreferringLocal()
+    {
+        await using var context = CreateApiClientsContext(out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            var localRealm = new AuthRealm("Local", AuthRealmProviderType.Local);
+            var ldapRealm = new AuthRealm("Corp LDAP", AuthRealmProviderType.Ldap);
+
+            var localOnly = new User("Local Owner");
+            localOnly.AddIdentity(new UserIdentity("local.name", localRealm, "password-hash"));
+
+            var ldapOnly = new User("Ldap Owner");
+            ldapOnly.AddIdentity(new UserIdentity("ldap.name", ldapRealm, "cn=ldap.name", isLdap: true));
+
+            var both = new User("Both Owner");
+            both.AddIdentity(new UserIdentity("both.ldap", ldapRealm, "cn=both.ldap", isLdap: true));
+            both.AddIdentity(new UserIdentity("both.local", localRealm, "password-hash"));
+
+            var multiLdap = new User("Multi Ldap Owner");
+            multiLdap.AddIdentity(new UserIdentity("zulu", ldapRealm, "cn=zulu", isLdap: true));
+            multiLdap.AddIdentity(new UserIdentity("Alpha", ldapRealm, "cn=Alpha", isLdap: true));
+
+            db.AuthRealms.AddRange(localRealm, ldapRealm);
+            db.Users.AddRange(localOnly, ldapOnly, both, multiLdap);
+            db.SaveChanges();
+        }
+
+        var provider = context.Render<MudPopoverProvider>();
+        var cut = context.Render<ApiClientsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("No clients configured", cut.Markup));
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+        var ownerInput = cut.FindAll("input").Single(input =>
+            input.ParentElement?.QuerySelector("legend")?.TextContent == "Owner");
+        await ownerInput.ParentElement!.QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Local Owner (local.name)", provider.Markup);
+            Assert.Contains("Ldap Owner (ldap.name)", provider.Markup);
+            Assert.Contains("Both Owner (both.local)", provider.Markup);
+            Assert.DoesNotContain("Both Owner (both.ldap)", provider.Markup);
+            Assert.Contains("Multi Ldap Owner (Alpha)", provider.Markup);
+        });
+    }
+
+    [Fact]
     public async Task JobsPage_FilterNarrowsRows_AndDetailsButtonOpensTheJobDialog()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

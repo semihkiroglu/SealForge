@@ -622,11 +622,29 @@ else
             .OrderBy(user => user.DisplayName)
             .ToListAsync();
 
-        ownerUsernames = await Db.UserIdentities
+        var ownerIdentityRows = await Db.UserIdentities
             .AsNoTracking()
-            .Where(identity => identity.AuthRealm != null &&
-                identity.AuthRealm.ProviderType == AuthRealmProviderType.Local)
-            .ToDictionaryAsync(identity => identity.UserId, identity => identity.Username);
+            .Where(identity => identity.AuthRealm != null)
+            .Select(identity => new
+            {
+                identity.UserId,
+                identity.Username,
+                ProviderType = identity.AuthRealm!.ProviderType
+            })
+            .ToListAsync();
+
+        // A user may own both a local and LDAP identity: keep the local username,
+        // otherwise pick one LDAP username deterministically.
+        ownerUsernames = ownerIdentityRows
+            .GroupBy(identity => identity.UserId)
+            .ToDictionary(
+                group => group.Key,
+                group => group
+                    .OrderBy(identity => identity.ProviderType == AuthRealmProviderType.Local ? 0 : 1)
+                    .ThenBy(identity => identity.Username, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(identity => identity.Username, StringComparer.Ordinal)
+                    .First()
+                    .Username);
 
         ownerOptions = availableOwners
             .Select(owner => new OwnerFilterOption(owner.Id, OwnerLabel(owner)))
