@@ -3,20 +3,19 @@
 
 <MudDialog Class="sf-modal sf-health-details-dialog">
     <TitleContent>
-        <MudText Typo="Typo.h6">@Title</MudText>
+        <MudText Typo="Typo.h5">@Title</MudText>
     </TitleContent>
     <DialogContent>
-        @if (StatusLabel is not null)
-        {
-            <div class="sf-health-details-dialog__badge-row">
-                <span class="sf-health-details-dialog__badge-label">Status</span>
-                <MudChip T="string" Color="@StatusColor" Size="Size.Small">@StatusLabel</MudChip>
-            </div>
-        }
-
-        @if (DetailItems.Count > 0)
+        @if (!string.IsNullOrWhiteSpace(StatusLabel) || DetailItems.Count > 0)
         {
             <div class="sf-health-detail-grid">
+                @if (!string.IsNullOrWhiteSpace(StatusLabel))
+                {
+                    <DetailField Label="Status"
+                                 Value="@StatusLabel"
+                                 ValueClass="@GetDetailValueClass(StatusColor)" />
+                }
+
                 @if (CardType == "worker")
                 {
                     <DetailField Full="true" Label="@DetailItems[0].Label" Value="@ValueOrNone(DetailItems[0].Value)" />

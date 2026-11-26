@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Linq.Expressions;
+using AngleSharp.Dom;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -242,8 +243,49 @@ public sealed class HealthDashboardUiTests
 
         provider.WaitForAssertion(() => Assert.Contains("Signing certificates", provider.Markup));
         var dialog = provider.Find(".sf-health-details-dialog");
-        Assert.Equal("Not reported", dialog.QuerySelector(".mud-chip")!.TextContent.Trim());
-        Assert.DoesNotContain("Healthy", dialog.QuerySelector(".mud-chip")!.TextContent);
+        Assert.Equal("Signing certificates", dialog.QuerySelector("h5")!.TextContent.Trim());
+        Assert.Null(dialog.QuerySelector("h6"));
+        Assert.Empty(dialog.QuerySelectorAll(".mud-chip"));
+        Assert.Equal("Not reported", DetailFieldValue(dialog, "Status"));
+    }
+
+    [Theory]
+    [InlineData("Disk", "Disk")]
+    [InlineData("Worker", "Worker")]
+    [InlineData("Signing certificates", "Signing certificates")]
+    public async Task HealthDetailsDialogs_UseStandardTitleAndStatusDetailRow(
+        string cardLabel,
+        string dialogTitle)
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var provider = context.Render<MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll($"[role='region'][aria-label='{cardLabel}']")));
+        await cut.Find($"[role='region'][aria-label='{cardLabel}'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() =>
+            Assert.NotEmpty(provider.FindAll(".sf-health-details-dialog")));
+        var dialog = provider.Find(".sf-health-details-dialog");
+
+        // Standard dialog heading, and the status is a detail row instead of a chip.
+        Assert.Equal(dialogTitle, dialog.QuerySelector("h5")!.TextContent.Trim());
+        Assert.Null(dialog.QuerySelector("h6"));
+        Assert.Empty(dialog.QuerySelectorAll(".mud-chip"));
+        Assert.Equal(CardBadge(cut, cardLabel), DetailFieldValue(dialog, "Status"));
+
+        if (cardLabel == "Worker")
+        {
+            Assert.Contains(dialog.QuerySelectorAll(".sf-health-detail-grid > div"),
+                row => row.QuerySelector("span")?.TextContent.Trim() == "Last heartbeat");
+            Assert.Contains(dialog.QuerySelectorAll(".sf-health-detail-grid > div"),
+                row => row.QuerySelector("span")?.TextContent.Trim() == "Active leases");
+        }
     }
 
     [Fact]
@@ -769,6 +811,11 @@ public sealed class HealthDashboardUiTests
 
     private static string CardBadge(IRenderedComponent<HealthPage> cut, string label) =>
         cut.Find($"[role='region'][aria-label='{label}'] .mud-chip").TextContent.Trim();
+
+    private static string DetailFieldValue(IElement dialog, string label) =>
+        dialog.QuerySelectorAll(".sf-health-detail-grid > div")
+            .Single(row => row.QuerySelector("span")?.TextContent.Trim() == label)
+            .QuerySelector("strong")?.TextContent.Trim() ?? "";
 
     private static HealthWarning Warning(string code) => new()
     {

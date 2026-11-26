@@ -84,21 +84,3 @@
         font-size: 0.625rem;
     }
 }
-
-/* ── Health detail dialog overrides ─────────────────────── */
-
-/* Badge row at top of content — full-width data row */
-.sf-health-details-dialog__badge-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.375rem 0;
-    margin-bottom: 1rem;
-}
-
-.sf-health-details-dialog__badge-label {
-    min-width: 7rem;
-    font-weight: 600;
-    color: var(--mud-palette-secondary);
-    white-space: nowrap;
-}
