@@ -7,6 +7,30 @@ namespace SealForge.Tests;
 
 public class InteractiveLoginRateLimiterTests
 {
+    [Fact]
+    public void BlockedEntry_UnknownType_ThrowsArgumentOutOfRangeException()
+    {
+        IRateLimitEntry entry = new BlockedEntry(
+            "192.0.2.1",
+            (BlockedEntryType)int.MaxValue,
+            DateTimeOffset.UtcNow,
+            1);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = entry.Kind);
+    }
+
+    [Fact]
+    public void PasswordResetBlockedEntry_UnknownType_ThrowsArgumentOutOfRangeException()
+    {
+        IRateLimitEntry entry = new PasswordResetBlockedEntry(
+            "192.0.2.1",
+            (PasswordResetLimitType)int.MaxValue,
+            DateTimeOffset.UtcNow,
+            1);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = entry.Kind);
+    }
+
     // ── Increment — IP ──────────────────────────────────────────
 
     [Fact]

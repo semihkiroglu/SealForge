@@ -62,6 +62,7 @@ public sealed record PasswordResetBlockedEntry(
     {
         PasswordResetLimitType.Consume => RateLimitKind.PasswordResetConsume,
         PasswordResetLimitType.Generate => RateLimitKind.PasswordResetGenerate,
+        _ => throw new ArgumentOutOfRangeException(nameof(Type), Type, "Unknown password-reset limit type."),
     };
 }
 

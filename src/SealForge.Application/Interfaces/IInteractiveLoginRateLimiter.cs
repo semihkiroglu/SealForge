@@ -85,5 +85,6 @@ public record BlockedEntry(
     {
         BlockedEntryType.Ip => RateLimitKind.LoginIp,
         BlockedEntryType.Username => RateLimitKind.LoginUsername,
+        _ => throw new ArgumentOutOfRangeException(nameof(Type), Type, "Unknown blocked-entry type."),
     };
 }
