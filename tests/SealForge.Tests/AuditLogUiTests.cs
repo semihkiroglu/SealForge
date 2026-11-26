@@ -123,6 +123,39 @@ public sealed class AuditLogUiTests
     }
 
     [Fact]
+    public async Task EventTypeAutocomplete_SearchesDistinctValuesAndHonorsCancellation()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        Seed(options,
+            Event("LoginSucceeded", "Success", "AdminUser", "first"),
+            Event("LoginSucceeded", "Failure", "ApiClient", "second"),
+            Event("LoginFailed", "Failure", "AdminUser", "third"));
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+
+        var autocomplete = cut.FindComponents<MudAutocomplete<string>>()
+            .Single(select => select.Instance.Label == "Event Type");
+        Assert.True(autocomplete.Instance.OpenOnFocus);
+
+        Func<string, CancellationToken, Task<IEnumerable<string>>> search =
+            autocomplete.Instance.SearchFunc!;
+        Assert.Equal(
+            new[] { "LoginFailed", "LoginSucceeded" },
+            await search(string.Empty, CancellationToken.None));
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => search(string.Empty, canceled.Token));
+    }
+
+    [Fact]
     public async Task OverlappingFilterLoads_OlderCompletionNeverOverwritesNewer()
     {
         await using var context = UiRenderTestHelpers.CreateContext();

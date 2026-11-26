@@ -312,7 +312,7 @@ else
         return DisplayActorType(auditEvent.ActorType);
     }
 
-    private async Task<IEnumerable<string>> SearchEventTypes(string search)
+    private async Task<IEnumerable<string>> SearchEventTypes(string search, CancellationToken cancellationToken = default)
     {
         var query = Db.AuditEvents
             .AsNoTracking()
@@ -323,7 +323,7 @@ else
             .Select(e => e.EventType!)
             .Distinct()
             .OrderBy(e => e)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
     protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
