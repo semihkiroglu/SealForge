@@ -7,6 +7,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 bash -n scripts/installer/sealforge-tui.sh
 bash scripts/installer/sealforge-tui.sh --self-test
 
+# Preflight: check_port function must be removed (Docker Compose handles port conflicts).
+grep -q '^check_port()' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port() still defined" >&2; exit 1; }
+grep -q 'check_port' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port still referenced" >&2; exit 1; }
+
+# Health probes: wait_health() and cmd_status() must build localhost /health
+# URLs from the selected port.
+count=$(grep -c 'local port="${VALUES\[SEALFORGE_HTTPS_PORT\]:-443}"' scripts/installer/sealforge-tui.sh)
+[[ "$count" -eq 2 ]] || { echo "FAIL: expected 2 'local port=\"\${VALUES[SEALFORGE_HTTPS_PORT]:-443}\"' assignments (wait_health + cmd_status), found $count" >&2; exit 1; }
+grep -q 'https://127.0.0.1:.*${port}/health' scripts/installer/sealforge-tui.sh || { echo "FAIL: no generated URL using \${port} for /health" >&2; exit 1; }
+
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 

@@ -263,8 +263,9 @@ dotnet run
 The `ConnectionStrings__SealForgeDb` env variable overrides `appsettings.json`.
 The default in `Program.cs` is `Host=localhost;...`; for the web app running
 from the host to reach PostgreSQL in Docker, port 5432 must be published to
-the host. The base Compose file publishes only nginx port 443 — it does not
-publish the PostgreSQL port. For the host `dotnet run` scenario, open 5432
+the host. The base Compose file publishes only the nginx host port
+(`SEALFORGE_HTTPS_PORT`, default `443`) — it does not publish the
+PostgreSQL port. For the host `dotnet run` scenario, open 5432
 with a small local override:
 
 ```bash

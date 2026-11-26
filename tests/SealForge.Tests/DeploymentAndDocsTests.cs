@@ -2252,7 +2252,7 @@ public class NginxConfigTemplateTests
         Assert.DoesNotContain("$proxy_add_x_forwarded_for", content);
         Assert.Contains("proxy_set_header X-Forwarded-For $remote_addr", content);
         Assert.Contains("$scheme", content);
-        Assert.Contains("$host", content);
+        Assert.Contains("$http_host", content);
     }
 
     [Fact]
@@ -2342,7 +2342,7 @@ public class NginxComposeIntegrationTests
     }
 
     [Fact]
-    public void Compose_NginxOnlyPort443()
+    public void Compose_NginxConfigurableHttpsHostPortDefault443()
     {
         var content = ReadCompose();
         var proxySection = GetNginxSection(content);
@@ -2350,11 +2350,8 @@ public class NginxComposeIntegrationTests
         // Must not have port 80
         Assert.DoesNotContain("\"80:", proxyText);
         Assert.DoesNotContain("\"80\"", proxyText);
-        // Must have port 443
-        Assert.True(
-            proxyText.Contains("\"443:443\"") || proxyText.Contains("443:443"),
-            "Nginx reverse proxy must expose port 443"
-        );
+        // Must use SEALFORGE_HTTPS_PORT env var with default 443 mapped to container 443
+        Assert.Contains("${SEALFORGE_HTTPS_PORT:-443}:443", proxyText);
     }
 
     [Fact]
@@ -2730,5 +2727,59 @@ public class SharedArtifactDeploymentConsistencyTests
         }
 
         return string.Join('\n', lines[start..end]);
+    }
+}
+
+public class NginxHostForwardingContractTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException(
+            "Could not locate repo root — expected to find src/SealForge.Web/");
+    }
+
+    [Theory]
+    [InlineData("deploy/nginx/default.conf.template")]
+    [InlineData("deploy/nginx/default.conf")]
+    public void Config_UsesHttpHostForProxyHost(string relativePath)
+    {
+        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+        Assert.Contains("proxy_set_header Host $http_host;", content);
+    }
+
+    [Theory]
+    [InlineData("deploy/nginx/default.conf.template")]
+    [InlineData("deploy/nginx/default.conf")]
+    public void Config_UsesHttpHostForXForwardedHost(string relativePath)
+    {
+        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+        Assert.Contains("proxy_set_header X-Forwarded-Host $http_host;", content);
+    }
+
+    [Theory]
+    [InlineData("deploy/nginx/default.conf.template")]
+    [InlineData("deploy/nginx/default.conf")]
+    public void Config_DoesNotForwardIncomingXForwardedHost(string relativePath)
+    {
+        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+        Assert.DoesNotContain("$http_x_forwarded_host", content);
+    }
+
+    [Theory]
+    [InlineData("deploy/nginx/default.conf.template")]
+    [InlineData("deploy/nginx/default.conf")]
+    public void Config_PreservesOtherProxyHeaders(string relativePath)
+    {
+        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), relativePath));
+        Assert.Contains("proxy_set_header X-Real-IP $remote_addr;", content);
+        Assert.Contains("proxy_set_header X-Forwarded-For $remote_addr;", content);
+        Assert.Contains("proxy_set_header X-Forwarded-Proto $scheme;", content);
     }
 }

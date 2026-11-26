@@ -19,6 +19,7 @@ CA_INIT = "sealforge-worker-ca-init"
 SECRET_INIT = "sealforge-secret-init"
 PCSCD = "sealforge-pcscd"
 WORKER_IMAGE_PREFIX = "docker.io/sealforge/worker-jsign:"
+NGINX = "nginx"
 
 failures: list[str] = []
 
@@ -203,6 +204,24 @@ def check_usb(config: dict[str, Any]) -> None:
     )
 
 
+def check_nginx_ports(config: dict[str, Any]) -> None:
+    nginx = service(config, NGINX)
+    ports = nginx.get("ports", [])
+    expect(len(ports) == 1, f"nginx must have exactly one port mapping, got {len(ports)}")
+    if not ports:
+        return
+    item = ports[0]
+    if isinstance(item, dict):
+        target = str(item.get("target", ""))
+        published = str(item.get("published", ""))
+    else:
+        parts = item.split(":")
+        expect(len(parts) == 2, f"nginx port mapping must be host:container, got {item}")
+        published, target = parts
+    expect(target == "443", f"nginx port mapping must target 443, got {target}")
+    expect(len(published) > 0, "nginx port mapping must specify a published host port")
+
+
 def check_production(config: dict[str, Any]) -> None:
     worker_images = set()
     for name in (WORKER, CA_INIT, SECRET_INIT, PCSCD):
@@ -225,6 +244,84 @@ def check_production_without_usb(config: dict[str, Any]) -> None:
         expect("build" not in item, f"production {name} must not retain a local build definition")
 
 
+def _compose_for_port(files: tuple[str, ...], env: dict[str, str]) -> dict[str, Any]:
+    command = ["docker", "compose"]
+    for file in files:
+        command.extend(("-f", file))
+    command.extend(("config", "--format", "json"))
+    result = subprocess.run(
+        command, cwd=ROOT, check=False, capture_output=True, text=True, env=env,
+    )
+    expect(result.returncode == 0, f"docker compose config failed for {files}")
+    return json.loads(result.stdout) if result.returncode == 0 else {}
+
+
+def _make_port_env(https_port: str | None = None) -> dict[str, str]:
+    env = os.environ.copy()
+    env.setdefault("POSTGRES_USER", "ci_probe_user")
+    env.setdefault("POSTGRES_PASSWORD", "ci_probe_password")
+    env.setdefault("WORKER_DB_PASSWORD", "ci_probe_worker_password")
+    env.setdefault("SEALFORGE_IMAGE_VERSION", "ci-structural-only")
+    for image in ("WEB", "WORKER", "NGINX"):
+        env.setdefault(f"SEALFORGE_{image}_IMAGE_DIGEST", "1" * 64)
+    if https_port is None:
+        env["SEALFORGE_HTTPS_PORT"] = ""
+    else:
+        env["SEALFORGE_HTTPS_PORT"] = https_port
+    return env
+
+
+def check_nginx_default_port() -> None:
+    env = _make_port_env(https_port=None)
+    cfg = _compose_for_port((BASE,), env)
+    if cfg:
+        check_nginx_ports(cfg)
+        nginx = service(cfg, NGINX)
+        ports = nginx.get("ports", [])
+        if not ports:
+            return
+        item = ports[0]
+        if isinstance(item, dict):
+            published = str(item.get("published", ""))
+        else:
+            published = item.split(":")[0]
+        expect(published == "443", f"default HTTPS host port must be 443, got {published}")
+
+
+def check_nginx_custom_port() -> None:
+    env = _make_port_env(https_port="8443")
+    cfg = _compose_for_port((BASE,), env)
+    if cfg:
+        check_nginx_ports(cfg)
+        nginx = service(cfg, NGINX)
+        ports = nginx.get("ports", [])
+        if not ports:
+            return
+        item = ports[0]
+        if isinstance(item, dict):
+            published = str(item.get("published", ""))
+        else:
+            published = item.split(":")[0]
+        expect(published == "8443", f"custom HTTPS host port must be 8443, got {published}")
+
+
+def check_nginx_port_overlay(files: tuple[str, ...], expected_host_port: str) -> None:
+    env = _make_port_env(https_port="8443")
+    cfg = _compose_for_port(files, env)
+    if cfg:
+        check_nginx_ports(cfg)
+        nginx = service(cfg, NGINX)
+        ports = nginx.get("ports", [])
+        if not ports:
+            return
+        item = ports[0]
+        if isinstance(item, dict):
+            published = str(item.get("published", ""))
+        else:
+            published = item.split(":")[0]
+        expect(published == expected_host_port, f"overlay {files}: host port must be {expected_host_port}, got {published}")
+
+
 base_without_usb = compose_config(BASE)
 expect(PCSCD not in base_without_usb.get("services", {}), "pcscd must be inactive in the base stack")
 base = compose_config(BASE, profiles=("usb",))
@@ -233,9 +330,15 @@ production = compose_config(BASE, PROD)
 production_usb = compose_config(BASE, PROD, USB)
 
 check_base(base)
+check_nginx_ports(base)
 check_usb(usb)
 check_production_without_usb(production)
 check_production(production_usb)
+
+check_nginx_default_port()
+check_nginx_custom_port()
+check_nginx_port_overlay((BASE, PROD), "8443")
+check_nginx_port_overlay((BASE, PROD, USB), "8443")
 
 if failures:
     print("Compose security contract FAILED:", file=sys.stderr)
@@ -243,4 +346,4 @@ if failures:
         print(f"  - {failure}", file=sys.stderr)
     raise SystemExit(1)
 
-print("Compose security contract passed (CA init, pcscd sidecar, USB passthrough, production images).")
+print("Compose security contract passed (CA init, pcscd sidecar, USB passthrough, production images, HTTPS port mapping, overlays).")
