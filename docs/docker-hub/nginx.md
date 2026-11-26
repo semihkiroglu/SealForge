@@ -15,7 +15,9 @@ SAN match prevents nginx from starting.
 
 ## What this image does
 
-- Publishes port `443` and is the only public-facing SealForge service.
+- Publishes the host port specified by `SEALFORGE_HTTPS_PORT` (default `443`,
+  range 1–65535 in TUI) mapped to container port `443`. This is the only
+  public-facing SealForge service.
 - Copies the validated certificate and key into a tmpfs runtime directory and
   serves from those copies; changes to the mounted input files require a
   container restart.

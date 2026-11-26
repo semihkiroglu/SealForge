@@ -11,7 +11,7 @@ services:
       dockerfile: deploy/nginx/Dockerfile
     restart: unless-stopped
     ports:
-      - "443:443"
+      - "${SEALFORGE_HTTPS_PORT:-443}:443"
     volumes:
       - ./certs:/etc/nginx/certs:ro
       - nginx-local-certs:/var/lib/sealforge/nginx-certs

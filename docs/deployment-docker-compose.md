@@ -49,7 +49,7 @@ publication, and digest recording are described in
 
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
-| `nginx` | Build (local) / immutable `docker.io/sealforge/nginx:<version>@sha256:<register-digest>` (production) | 443 (HTTPS) | TLS termination, routing to web |
+| `nginx` | Build (local) / immutable `docker.io/sealforge/nginx:<version>@sha256:<register-digest>` (production) | `${SEALFORGE_HTTPS_PORT:-443}` (host) → `443` (container) | TLS termination, routing to web |
 | `sealforge-web` | Build (local) / immutable `docker.io/sealforge/web:<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
 | `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
 | `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager, activated by the physical-token override |
@@ -724,6 +724,46 @@ The Web container caches TLS certificate metadata from the first trusted proxied
   docker compose restart nginx sealforge-web
   ```
 - Certificate expiry within 30 days also produces a warning in the health panel (non-blocking).
+
+## Host HTTPS Port
+
+The Nginx container listens on a **fixed internal port `443`**. The host-facing
+port is configurable via `SEALFORGE_HTTPS_PORT` in `.env`:
+
+| Item | Value |
+|------|-------|
+| Env var | `SEALFORGE_HTTPS_PORT` |
+| Default | `443` |
+| Valid range | `1`–`65535` (TUI validation range, not a general Compose constraint) |
+| Compose mapping | `${SEALFORGE_HTTPS_PORT:-443}:443` |
+
+**TUI behavior:** the TUI exposes `SEALFORGE_HTTPS_PORT` under **Advanced
+settings** during first install, and under **Update environment settings** on
+reconfigure. The TUI validates the port range (`1`–`65535`) but does not
+preflight the port — Docker Compose reports bind conflicts when the host port is
+already in use. The TUI writes the value to `.env` and applies it through Compose.
+
+**Changing HTTPS port:** updating `SEALFORGE_HTTPS_PORT` and redeploying
+recreates the Nginx container, which interrupts active connections. Plan
+maintenance windows accordingly.
+
+The Nginx container listen port is always `443` and cannot be changed. Only the
+host-published port varies.
+
+**Client configuration:**
+
+- **Direct clients** must connect to the custom host port (e.g.
+  `https://sealforge.example.com:8443`). `SEALFORGE_PUBLIC_URL` includes the
+  custom port only for direct custom-port access.
+- **Behind a proxy:** keep the external public URL unchanged and update the
+  proxy target port to the custom `SEALFORGE_HTTPS_PORT` instead of changing
+  `SEALFORGE_PUBLIC_URL`.
+
+**Certificate impact:** the local self-signed certificate SAN uses the hostname
+from `SEALFORGE_PUBLIC_URL` (without port). Changing only
+`SEALFORGE_HTTPS_PORT` does not require a new certificate. If you also change
+the hostname in `SEALFORGE_PUBLIC_URL`, you must provision a new certificate
+whose SAN matches the new hostname.
 
 ## Important Notes
 

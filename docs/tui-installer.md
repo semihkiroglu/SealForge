@@ -87,7 +87,8 @@ managed at runtime in the Admin UI.
 | `PKCS11_DIR` | `./pkcs11` | Host directory mounted read-only at `/usr/lib/pkcs11`. |
 | `TRUST_DIR` | `./trust` | Host CA directory imported into the worker trust store. |
 | `SEALFORGE_TLS_MODE` | `local-self-signed` | `external` uses `./certs`; `local-self-signed` is for lab/demo only. |
-| `SEALFORGE_PUBLIC_URL` | `https://localhost` | HTTPS URL used for SAN validation and generated links. |
+| `SEALFORGE_HTTPS_PORT` | `443` | Host HTTPS port; TUI validates 1–65535. Container listens on `443`. |
+| `SEALFORGE_PUBLIC_URL` | `https://localhost` | Client-facing URL. Custom port is needed for direct access. |
 | `SEALFORGE_TLS_CERT_FILE` | `/etc/nginx/certs/fullchain.pem` | Certificate path inside the nginx container. |
 | `SEALFORGE_TLS_KEY_FILE` | `/etc/nginx/certs/key.pem` | Private-key path inside the nginx container. |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024` | Upload limit in MiB, integer `1`–`4096`. The Web service receives the value with an `m` suffix. |
@@ -115,6 +116,25 @@ refuses to deploy when either file is missing. It also accepts
 
 `local-self-signed` generates a certificate inside the nginx volume. Use it
 only for a lab or an initial smoke test.
+
+### Changing HTTPS port
+
+`SEALFORGE_HTTPS_PORT` is exposed under **Advanced settings** during first install,
+and under **Update environment settings** on reconfigure. The TUI validates the
+port range (`1`–`65535`) but does not preflight the port — Docker Compose reports
+bind conflicts when the host port is already in use.
+
+The TUI writes the value to `.env` and applies it via Compose. Nginx container
+port is always `443`. Updating the host port and redeploying recreates the Nginx
+container and interrupts active connections.
+
+Direct clients must use the custom port. `SEALFORGE_PUBLIC_URL` must match the
+URL users access. If an upstream proxy owns the public URL on port `443`, leave
+that public URL unchanged and update the proxy target port to the new
+`SEALFORGE_HTTPS_PORT`.
+
+The local self-signed certificate SAN uses `DNS:<PUBLIC_URL_HOST>` (no port).
+Changing only `SEALFORGE_HTTPS_PORT` does not require a new certificate.
 
 ## Image sources and Compose overlays
 
@@ -175,14 +195,15 @@ name under **Advanced settings** to start clean.
 1. Preflight: Linux, architecture, Docker, Compose, required commands.
 2. Image source, TLS mode, public URL, PostgreSQL user, passwords and USB
    overlay. Docker Hub mode additionally asks for the release tag and digests.
-3. Optional **Advanced settings** review of all 16 values.
+3. Optional **Advanced settings** review of all 17 values.
 4. Confirmation and a review screen; secrets are never printed.
 5. Deployment files copied to the deployment directory; ownership fixed and
    group write removed.
 6. TLS inputs checked, `.env` written, state saved.
 7. `docker compose config --quiet`, then build or pull.
-8. Port 443 checked, `docker compose up -d --remove-orphans`, then up to
-   120 seconds of `/health` polling.
+8. `docker compose up -d --remove-orphans` (Docker enforces the
+   `SEALFORGE_HTTPS_PORT` port binding), then up to 120 seconds of `/health`
+   polling.
 9. Optional USB hotplug chain installation.
 10. First-run summary with the setup-code command.
 
@@ -227,8 +248,10 @@ containers or volumes.
   tag may be prerelease-only, or the manifest may not include the host
   architecture. Verify the protected release register first; otherwise use the
   local source build.
-- **Port 443 is in use** — stop the Compose project printed by the error, or
-  use another host. The TUI does not remap the HTTPS port.
+- **Port in use** — Docker Compose reports the bind conflict; stop the
+  conflicting service or choose another port. The TUI validates the port range
+  (1–65535) but does not preflight host availability. Changing the port
+  recreates the nginx container and interrupts active connections.
 - **`docker compose config` fails** — Docker Hub mode requires the tag and all
   three digests; production Compose also requires non-empty database
   credentials.

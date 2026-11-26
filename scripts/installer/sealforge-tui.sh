@@ -64,6 +64,7 @@ readonly ENV_KEYS=(
     SEALFORGE_WEB_IMAGE_DIGEST
     SEALFORGE_WORKER_IMAGE_DIGEST
     SEALFORGE_NGINX_IMAGE_DIGEST
+    SEALFORGE_HTTPS_PORT
 )
 
 # --- output ------------------------------------------------------------
@@ -343,19 +344,6 @@ check_arch() {
     esac
 }
 
-check_port() {
-    command -v ss >/dev/null 2>&1 || return 0
-    ss -H -ltn 'sport = :443' 2>/dev/null | grep -q . || return 0
-    local owner=""
-    owner="$(docker ps --filter publish=443 --format '{{.Label "com.docker.compose.project"}}' 2>/dev/null | head -n1 || true)"
-    if [[ -n "$owner" && "$owner" == "$PROJECT_NAME" ]]; then
-        return 0
-    fi
-    if [[ -n "$owner" ]]; then
-        die "TCP port 443 is already published by Compose project '$owner'. Stop it or choose another host before installing SealForge."
-    fi
-    die "TCP port 443 is already in use by a non-Compose process. Free the port before installing SealForge."
-}
 
 check_project_collision() {
     [[ "$DRY_RUN" != "true" && ! -f "$STATE_FILE" ]] || return 0
@@ -501,6 +489,7 @@ default_value() {
         SEALFORGE_MAX_UPLOAD_SIZE) printf '1024' ;;
         SEALFORGE_IMAGE_VERSION) printf '' ;;
         SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST|SEALFORGE_NGINX_IMAGE_DIGEST) printf '' ;;
+        SEALFORGE_HTTPS_PORT) printf '443' ;;
         *) printf '' ;;
     esac
 }
@@ -537,6 +526,7 @@ setting_label() {
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image digest' ;;
         SEALFORGE_WORKER_IMAGE_DIGEST) printf 'Worker image digest' ;;
         SEALFORGE_NGINX_IMAGE_DIGEST) printf 'Nginx image digest' ;;
+        SEALFORGE_HTTPS_PORT) printf 'HTTPS port' ;;
         *) printf '%s' "$1" ;;
     esac
 }
@@ -559,6 +549,7 @@ setting_help() {
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image index digest (64 lowercase hex).' ;;
         SEALFORGE_WORKER_IMAGE_DIGEST) printf 'Worker image index digest (64 lowercase hex).' ;;
         SEALFORGE_NGINX_IMAGE_DIGEST) printf 'Nginx image index digest (64 lowercase hex).' ;;
+        SEALFORGE_HTTPS_PORT) printf 'Host port for HTTPS traffic. Default 443; must be 1-65535.' ;;
         *) printf '%s' "$1" ;;
     esac
 }
@@ -615,6 +606,12 @@ validate_setting() {
             fi ;;
         SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST|SEALFORGE_NGINX_IMAGE_DIGEST)
             [[ "$value" =~ ^[0-9a-f]{64}$ ]] || { err "Use the 64-character lowercase SHA-256 index digest."; return 1; } ;;
+        SEALFORGE_HTTPS_PORT)
+            [[ "$value" =~ ^[0-9]+$ ]] || { err "Port must be a decimal number."; return 1; }
+            (( ${#value} > 6 )) && { err "Port value is too long."; return 1; }
+            local port_num
+            port_num=$(( 10#$value ))
+            (( port_num >= 1 && port_num <= 65535 )) || { err "Port must be between 1 and 65535."; return 1; } ;;
     esac
     return 0
 }
@@ -1037,7 +1034,8 @@ public_host() {
 }
 
 wait_health() {
-    local url="https://127.0.0.1/health"
+    local port="${VALUES[SEALFORGE_HTTPS_PORT]:-443}"
+    local url="https://127.0.0.1:${port}/health"
     local host
     host="$(public_host)"
     local attempt
@@ -1067,9 +1065,6 @@ Edit them under Update environment settings, or switch to the local build source
             }
         done
     fi
-    if [[ "$DRY_RUN" != "true" ]]; then
-        check_port
-    fi
     info "Validating the merged Compose model ..."
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would run docker compose config --quiet."
@@ -1091,9 +1086,6 @@ Edit them under Update environment settings, or switch to the local build source
         fi
     fi
 
-    if [[ "$DRY_RUN" != "true" ]]; then
-        check_port
-    fi
     info "Starting the stack ..."
     if ! run compose up -d --remove-orphans; then
         warn "Compose startup failed. Inspect the service logs from the main menu."
@@ -1241,7 +1233,8 @@ USB: $USB
 
 "
     text+="$(compose ps 2>&1 || true)"
-    if curl -kfsS --max-time 5 -H "Host: $(public_host)" "https://127.0.0.1/health" >/dev/null 2>&1; then
+    local port="${VALUES[SEALFORGE_HTTPS_PORT]:-443}"
+    if curl -kfsS --max-time 5 -H "Host: $(public_host)" "https://127.0.0.1:${port}/health" >/dev/null 2>&1; then
         text+=$'\n\nHealth: OK'
     else
         text+=$'\n\nHealth: NOT REPORTED'
@@ -1496,6 +1489,23 @@ self_test() {
         err "version_ge accepted an older patch version"
         failures=$((failures + 1))
     fi
+
+    # SEALFORGE_HTTPS_PORT validation: valid values
+    validate_setting SEALFORGE_HTTPS_PORT "443" || { err "default port 443 rejected"; failures=$((failures + 1)); }
+    validate_setting SEALFORGE_HTTPS_PORT "1" || { err "port 1 rejected"; failures=$((failures + 1)); }
+    validate_setting SEALFORGE_HTTPS_PORT "65535" || { err "port 65535 rejected"; failures=$((failures + 1)); }
+    validate_setting SEALFORGE_HTTPS_PORT "0443" || { err "leading-zero port 0443 rejected"; failures=$((failures + 1)); }
+    validate_setting SEALFORGE_HTTPS_PORT "00001" || { err "leading-zero port 00001 rejected"; failures=$((failures + 1)); }
+    validate_setting SEALFORGE_HTTPS_PORT "08" || { err "port 08 (leading zero, base-10) rejected"; failures=$((failures + 1)); }
+
+    # SEALFORGE_HTTPS_PORT validation: rejected values
+    local rejected
+    for rejected in "" "0" "65536" "-1" "abc" "443.0" " 443" "443 " "99999" "0065536" "100000" "00000000001"; do
+        if validate_setting SEALFORGE_HTTPS_PORT "$rejected"; then
+            err "port '$rejected' should have been rejected"
+            failures=$((failures + 1))
+        fi
+    done
 
     if ((failures > 0)); then
         err "Self-test failed with $failures problem(s)."
