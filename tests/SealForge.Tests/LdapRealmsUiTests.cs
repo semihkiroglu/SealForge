@@ -1060,6 +1060,301 @@ public sealed class AdminAuthRealmServiceTests
     }
 
     [Fact]
+    public async Task TestAuthenticationAsync_BoundRealmResolvesBeforeBindingUser()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await using var fixture = await ServiceFixture.CreateAsync(
+            new AdminActionAuthorization
+            {
+                IsAdmin = true,
+                IsMfaAuthenticated = true,
+                IsMfaFresh = false,
+                AdminUserId = Guid.NewGuid().ToString()
+            },
+            directoryResult: new LdapDirectoryResult(
+                true, null, "CN=Alice,DC=corp,DC=example"));
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+        const string password = "  Pa55 word  ";
+
+        var result = await fixture.Service.TestAuthenticationAsync(
+            realm,
+            " alice ",
+            password,
+            cancellation.Token);
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.True(result.SearchFilterUsed);
+        Assert.Equal(new[] { "resolve", "authenticate" }, fixture.LdapCalls);
+        Assert.Equal("alice", fixture.Directory.LastUsername);
+        Assert.Equal("CN=Alice,DC=corp,DC=example", fixture.Authenticator.LastIdentity!.DistinguishedName);
+        Assert.Equal("alice", fixture.Authenticator.LastIdentity.Username);
+        Assert.Null(fixture.Authenticator.LastIdentity.PasswordHash);
+        Assert.Equal(password, fixture.Authenticator.LastPassword);
+        Assert.Equal(cancellation.Token, fixture.Directory.LastCancellationToken);
+        Assert.Equal(cancellation.Token, fixture.Authenticator.LastCancellationToken);
+        Assert.False(fixture.Guard.LastRequireMfaFresh);
+        Assert.Empty(fixture.Audit.AuditRecords);
+        await using var db = new SealForgeDbContext(fixture.DbOptions);
+        Assert.Empty(db.UserIdentities);
+        Assert.DoesNotContain(password, result.Message);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_BoundLookupFailureSkipsUserBind()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync(
+            directoryResult: new LdapDirectoryResult(false, "Directory lookup failed.", null));
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("Directory lookup failed.", result.Message);
+        Assert.True(result.SearchFilterUsed);
+        Assert.Equal(new[] { "resolve" }, fixture.LdapCalls);
+        Assert.Equal(0, fixture.Authenticator.CallCount);
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_BoundEmptyDistinguishedNameSkipsUserBind()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync(
+            directoryResult: new LdapDirectoryResult(true, null, " "));
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("distinguished name", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(new[] { "resolve" }, fixture.LdapCalls);
+        Assert.Equal(0, fixture.Authenticator.CallCount);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_DirectBindSkipsLookupAndReportsFilterUnused()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realm = fixture.CreateUnsavedLdapRealm();
+
+        var result = await fixture.Service.TestAuthenticationAsync(
+            realm,
+            "  CN=Alice,OU=Users,DC=corp,DC=example  ",
+            "secret");
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.False(result.SearchFilterUsed);
+        Assert.Equal(0, fixture.Directory.CallCount);
+        Assert.Equal(new[] { "authenticate" }, fixture.LdapCalls);
+        Assert.Equal(
+            "CN=Alice,OU=Users,DC=corp,DC=example",
+            fixture.Authenticator.LastIdentity!.DistinguishedName);
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_DirectBindDoesNotValidateUnusedFilter()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realm = fixture.CreateUnsavedLdapRealm(searchFilter: "(uid=alice)");
+
+        var result = await fixture.Service.TestAuthenticationAsync(
+            realm,
+            "CN=Alice,DC=corp,DC=example",
+            "secret");
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.False(result.SearchFilterUsed);
+        Assert.Equal(0, fixture.Directory.CallCount);
+        Assert.Equal(1, fixture.Authenticator.CallCount);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_BoundRealmRejectsFilterWithoutPlaceholder()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realm = fixture.CreateUnsavedLdapRealm(
+            withServiceBind: true,
+            searchFilter: "(uid=alice)");
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("{0}", result.Message);
+        Assert.True(result.SearchFilterUsed);
+        Assert.Empty(fixture.LdapCalls);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_BoundRealmRejectsFilterOver500Characters()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realm = fixture.CreateUnsavedLdapRealm(
+            withServiceBind: true,
+            searchFilter: "(uid={0})" + new string('x', 492));
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("500", result.Message);
+        Assert.True(result.SearchFilterUsed);
+        Assert.Empty(fixture.LdapCalls);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_RejectsEmptyCredentialsBeforeLdapCalls()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+
+        var emptyUsername = await fixture.Service.TestAuthenticationAsync(realm, "   ", "secret");
+        var emptyPassword = await fixture.Service.TestAuthenticationAsync(realm, "alice", string.Empty);
+
+        Assert.False(emptyUsername.Succeeded);
+        Assert.Contains("Username", emptyUsername.Message);
+        Assert.False(emptyPassword.Succeeded);
+        Assert.Contains("Password", emptyPassword.Message);
+        Assert.Equal(0, fixture.Directory.CallCount);
+        Assert.Equal(0, fixture.Authenticator.CallCount);
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_RejectsDisabledAndLocalRealmsBeforeLdapCalls()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var disabledRealm = fixture.CreateUnsavedLdapRealm(
+            withServiceBind: true,
+            enabled: false);
+        await using var db = new SealForgeDbContext(fixture.DbOptions);
+        var localRealm = await db.AuthRealms
+            .Where(r => r.ProviderType == AuthRealmProviderType.Local)
+            .SingleOrDefaultAsync();
+
+        var disabled = await fixture.Service.TestAuthenticationAsync(
+            disabledRealm, "alice", "secret");
+        var local = await fixture.Service.TestAuthenticationAsync(localRealm!, "admin", "secret");
+
+        Assert.False(disabled.Succeeded);
+        Assert.Contains("disabled", disabled.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(local.Succeeded);
+        Assert.Contains("local", local.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(fixture.LdapCalls);
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_RequiresMfaAuthenticatedAdmin()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync(
+            new AdminActionAuthorization
+            {
+                IsAdmin = true,
+                IsMfaAuthenticated = false,
+                IsMfaFresh = false,
+                AdminUserId = Guid.NewGuid().ToString()
+            });
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("MFA", result.Message);
+        Assert.False(result.SearchFilterUsed);
+        Assert.Empty(fixture.LdapCalls);
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_GuardDenialSkipsLdapCalls()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync(
+            guardResult: new SessionGuardResult(false, "Session was revoked — sign in again."));
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Session was revoked — sign in again.", result.Message);
+        Assert.False(result.SearchFilterUsed);
+        Assert.False(fixture.Guard.LastRequireMfaFresh);
+        Assert.Equal(0, fixture.AdminAuth.CallCount);
+        Assert.Empty(fixture.LdapCalls);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_FailureDoesNotLeakPasswordOrAudit()
+    {
+        const string password = "Sup3r-Secret-Passw0rd";
+        await using var fixture = await ServiceFixture.CreateAsync(
+            authenticationResult: LdapAuthenticationResult.Failure("Invalid username or password"));
+        var realm = fixture.CreateUnsavedLdapRealm();
+
+        var result = await fixture.Service.TestAuthenticationAsync(
+            realm,
+            "CN=Alice,DC=corp,DC=example",
+            password);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Invalid username or password", result.Message);
+        Assert.DoesNotContain(password, result.Message);
+        Assert.Empty(fixture.Audit.AuditRecords);
+        await using var db = new SealForgeDbContext(fixture.DbOptions);
+        Assert.Empty(db.UserIdentities);
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_UsesUnsavedRealmWithoutDatabaseRow()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realm = fixture.CreateUnsavedLdapRealm(withServiceBind: true);
+
+        var ldapRealmCount = await fixture.CountLdapRealmsAsync();
+
+        var result = await fixture.Service.TestAuthenticationAsync(realm, "alice", "secret");
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.True(result.SearchFilterUsed);
+        Assert.Equal(new[] { "resolve", "authenticate" }, fixture.LdapCalls);
+        Assert.Equal(ldapRealmCount, await fixture.CountLdapRealmsAsync());
+    }
+
+    [Fact]
+    public async Task TestAuthenticationAsync_RejectsPartialBindConfiguration()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+
+        var realmWithDnOnly = new AuthRealm("Partial Bind DN", AuthRealmProviderType.Ldap);
+        realmWithDnOnly.ConfigureLdap(
+            "ldap.corp.example",
+            636,
+            "DC=corp,DC=example",
+            "CN=svc,DC=corp,DC=example",
+            null,
+            "(sAMAccountName={0})");
+
+        var realmWithSecretOnly = new AuthRealm("Partial Bind Secret", AuthRealmProviderType.Ldap);
+        realmWithSecretOnly.ConfigureLdap(
+            "ldap.corp.example",
+            636,
+            "DC=corp,DC=example",
+            null,
+            "s3cr3t!",
+            "(sAMAccountName={0})");
+
+        var dnOnlyResult = await fixture.Service.TestAuthenticationAsync(
+            realmWithDnOnly, "alice", "secret");
+        var secretOnlyResult = await fixture.Service.TestAuthenticationAsync(
+            realmWithSecretOnly, "alice", "secret");
+
+        Assert.False(dnOnlyResult.Succeeded);
+        Assert.Contains("Bind DN and Bind Secret must both be configured", dnOnlyResult.Message);
+        Assert.False(secretOnlyResult.Succeeded);
+        Assert.Contains("Bind DN and Bind Secret must both be configured", secretOnlyResult.Message);
+        Assert.Empty(fixture.LdapCalls);
+    }
+
+    [Fact]
     public async Task CreateAsync_MapsUniqueViolationToDuplicateName()
     {
         await using var fixture = await ServiceFixture.CreateAsync(dbFactory: options =>
@@ -1123,11 +1418,17 @@ public sealed class AdminAuthRealmServiceTests
         public UiAuditService Audit { get; private init; } = null!;
         public CountingSessionGuard Guard { get; private init; } = null!;
         public StubAdminAuthorizationService AdminAuth { get; private init; } = null!;
+        public RecordingLdapDirectoryService Directory { get; private init; } = null!;
+        public RecordingLdapAuthenticator Authenticator { get; private init; } = null!;
+        public List<string> LdapCalls { get; private init; } = null!;
 
         public static async Task<ServiceFixture> CreateAsync(
             AdminActionAuthorization? authorization = null,
             SessionGuardResult? guardResult = null,
-            Func<DbContextOptions<SealForgeDbContext>, SealForgeDbContext>? dbFactory = null)
+            Func<DbContextOptions<SealForgeDbContext>, SealForgeDbContext>? dbFactory = null,
+            LdapDirectoryResult? directoryResult = null,
+            LdapAuthenticationResult? authenticationResult = null,
+            List<string>? ldapCalls = null)
         {
             var options = new DbContextOptionsBuilder<SealForgeDbContext>()
                 .UseInMemoryDatabase($"ldap-realms-service-{Guid.NewGuid():N}")
@@ -1142,9 +1443,18 @@ public sealed class AdminAuthRealmServiceTests
                     AdminUserId = Guid.NewGuid().ToString()
                 });
             var guard = new CountingSessionGuard(guardResult ?? new SessionGuardResult(true, null));
+            var calls = ldapCalls ?? [];
+            var directory = new RecordingLdapDirectoryService(
+                calls,
+                directoryResult ?? new LdapDirectoryResult(
+                    true, null, "CN=Test User,DC=corp,DC=example"));
+            var authenticator = new RecordingLdapAuthenticator(
+                calls,
+                authenticationResult ?? LdapAuthenticationResult.Success(
+                    "CN=Test User,DC=corp,DC=example"));
 
             var services = new ServiceCollection();
-            services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+            services.AddSingleton<ILdapDirectoryService>(directory);
             services.AddSingleton<ISessionActivityStore>(new StubSessionActivityStore());
             services.AddDbContext<SealForgeDbContext>((sp, opts) =>
                 opts.UseInternalServiceProvider(
@@ -1166,13 +1476,17 @@ public sealed class AdminAuthRealmServiceTests
                 Audit = audit,
                 AdminAuth = adminAuth,
                 Guard = guard,
+                Directory = directory,
+                Authenticator = authenticator,
+                LdapCalls = calls,
                 Service = new AdminAuthRealmService(
                     dbFactory?.Invoke(options) ?? new SealForgeDbContext(options),
                     adminAuth,
                     audit,
                     guard,
                     built.GetRequiredService<ILdapDirectoryService>(),
-                    built.GetRequiredService<ISessionActivityStore>())
+                    built.GetRequiredService<ISessionActivityStore>(),
+                    authenticator)
             };
             await using (var seed = new SealForgeDbContext(options))
             {
@@ -1206,7 +1520,28 @@ public sealed class AdminAuthRealmServiceTests
             await db.SaveChangesAsync();
         }
 
-        public async Task<Guid> SeedConfiguredLdapRealmAsync()
+        public AuthRealm CreateUnsavedLdapRealm(
+            bool withServiceBind = false,
+            bool enabled = true,
+            string searchFilter = "(sAMAccountName={0})")
+        {
+            var realm = new AuthRealm("Corporate EU", AuthRealmProviderType.Ldap);
+            realm.ConfigureLdap(
+                "ldap.corp.example",
+                636,
+                "DC=corp,DC=example",
+                withServiceBind ? "CN=svc-sealforge,DC=corp,DC=example" : null,
+                withServiceBind ? "s3cr3t!" : null,
+                searchFilter);
+            if (!enabled)
+                realm.SetEnabled(false);
+            return realm;
+        }
+
+        public async Task<Guid> SeedConfiguredLdapRealmAsync(
+            bool withServiceBind = false,
+            bool enabled = true,
+            string searchFilter = "(sAMAccountName={0})")
         {
             await using var db = new SealForgeDbContext(DbOptions);
             var realm = new AuthRealm("Corporate EU", AuthRealmProviderType.Ldap);
@@ -1214,9 +1549,11 @@ public sealed class AdminAuthRealmServiceTests
                 "ldap.corp.example",
                 636,
                 "DC=corp,DC=example",
-                null,
-                null,
-                "(sAMAccountName={0})");
+                withServiceBind ? "CN=svc-sealforge,DC=corp,DC=example" : null,
+                withServiceBind ? "s3cr3t!" : null,
+                searchFilter);
+            if (!enabled)
+                realm.SetEnabled(false);
             db.AuthRealms.Add(realm);
             await db.SaveChangesAsync();
             return realm.Id;
@@ -1277,6 +1614,56 @@ public sealed class AdminAuthRealmServiceTests
             bool requireMfaFresh = true,
             CancellationToken cancellationToken = default)
             => AuthorizeAsync(category, requireAdmin, requireMfaFresh, cancellationToken);
+    }
+
+    private sealed class RecordingLdapDirectoryService(
+        List<string> calls,
+        LdapDirectoryResult result) : ILdapDirectoryService
+    {
+        public int CallCount { get; private set; }
+        public string? LastUsername { get; private set; }
+        public CancellationToken LastCancellationToken { get; private set; }
+
+        public Task<LdapConnectionTestResult> TestConnectionAsync(
+            AuthRealm realm,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new LdapConnectionTestResult(false, null));
+
+        public Task<LdapDirectoryResult> ResolveDistinguishedNameAsync(
+            AuthRealm realm,
+            string username,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            calls.Add("resolve");
+            LastUsername = username;
+            LastCancellationToken = cancellationToken;
+            return Task.FromResult(result);
+        }
+    }
+
+    private sealed class RecordingLdapAuthenticator(
+        List<string> calls,
+        LdapAuthenticationResult result) : ILdapAuthenticator
+    {
+        public int CallCount { get; private set; }
+        public UserIdentity? LastIdentity { get; private set; }
+        public string? LastPassword { get; private set; }
+        public CancellationToken LastCancellationToken { get; private set; }
+
+        public Task<LdapAuthenticationResult> AuthenticateAsync(
+            AuthRealm realm,
+            UserIdentity identity,
+            string password,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            calls.Add("authenticate");
+            LastIdentity = identity;
+            LastPassword = password;
+            LastCancellationToken = cancellationToken;
+            return Task.FromResult(result);
+        }
     }
 
     private sealed class FailingSaveDbContext(

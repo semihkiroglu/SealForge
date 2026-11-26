@@ -102,6 +102,22 @@ public sealed record LdapRealmDeletionResult(
 }
 
 /// <summary>
+/// Result of a transient LDAP test authentication. The message is safe to show
+/// to the administrator; the test password is never kept or echoed back.
+/// </summary>
+public sealed record LdapTestAuthenticationResult(
+    bool Succeeded,
+    string Message,
+    bool SearchFilterUsed)
+{
+    public static LdapTestAuthenticationResult Success(bool searchFilterUsed) =>
+        new(true, "LDAP authentication succeeded.", searchFilterUsed);
+
+    public static LdapTestAuthenticationResult Failure(string message, bool searchFilterUsed) =>
+        new(false, message, searchFilterUsed);
+}
+
+/// <summary>
 /// Creates authentication realms. Creation is a high-risk admin action, so the
 /// service re-checks fresh MFA itself instead of trusting the caller, validates
 /// the unique-name rule, and audits without the bind secret.
@@ -111,6 +127,8 @@ public sealed class AdminAuthRealmService
     private const string AuditCategory = "AuthRealmManagement";
     private const string AuthorizationError =
         "A fresh MFA-authenticated administrator session is required.";
+    private const string AuthenticationAuthorizationError =
+        "An MFA-authenticated administrator session is required.";
     private const string DuplicateNameError = "A realm with this name already exists.";
     private const string SaveError = "The LDAP realm could not be saved. Please try again.";
     private const string ConflictError =
@@ -125,6 +143,7 @@ public sealed class AdminAuthRealmService
     private readonly ISessionAuthorizationGuard _sessionGuard;
     private readonly ILdapDirectoryService _ldapDirectoryService;
     private readonly ISessionActivityStore _sessionStore;
+    private readonly ILdapAuthenticator? _ldapAuthenticator;
 
     public AdminAuthRealmService(
         SealForgeDbContext db,
@@ -132,7 +151,8 @@ public sealed class AdminAuthRealmService
         IAuditService auditService,
         ISessionAuthorizationGuard sessionGuard,
         ILdapDirectoryService ldapDirectoryService,
-        ISessionActivityStore sessionStore)
+        ISessionActivityStore sessionStore,
+        ILdapAuthenticator? ldapAuthenticator = null)
     {
         _db = db;
         _authorizationService = authorizationService;
@@ -140,6 +160,7 @@ public sealed class AdminAuthRealmService
         _sessionGuard = sessionGuard;
         _ldapDirectoryService = ldapDirectoryService;
         _sessionStore = sessionStore;
+        _ldapAuthenticator = ldapAuthenticator;
     }
 
     public async Task<LdapRealmCreationResult> CreateLdapRealmAsync(
@@ -560,6 +581,129 @@ public sealed class AdminAuthRealmService
             }), cancellationToken);
 
         return LdapRealmCreationResult.Success(realm);
+    }
+
+    /// <summary>
+    /// Tests LDAP credentials for a configured realm without provisioning, persisting
+    /// or auditing anything. A realm with service-bind credentials first resolves
+    /// the username through the directory; a realm without them treats the
+    /// entered username as the DN/UPN and skips the search filter.
+    /// </summary>
+    public async Task<LdapTestAuthenticationResult> TestAuthenticationAsync(
+        AuthRealm realm,
+        string? username,
+        string? password,
+        CancellationToken cancellationToken = default)
+    {
+        var guardResult = await _sessionGuard.AuthorizeAsync(
+            AuditCategory,
+            requireAdmin: true,
+            requireMfaFresh: false,
+            cancellationToken);
+        if (!guardResult.IsAuthorized)
+            return LdapTestAuthenticationResult.Failure(
+                guardResult.FailureReason ?? AuthenticationAuthorizationError,
+                searchFilterUsed: false);
+
+        var authorization = await _authorizationService.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+            return LdapTestAuthenticationResult.Failure(
+                AuthenticationAuthorizationError,
+                searchFilterUsed: false);
+
+        ArgumentNullException.ThrowIfNull(realm);
+
+        if (_ldapAuthenticator is null)
+            return LdapTestAuthenticationResult.Failure(
+                "LDAP authentication is unavailable.",
+                searchFilterUsed: false);
+
+        if (realm.IsLocal)
+            return LdapTestAuthenticationResult.Failure(
+                "The built-in local realm cannot be tested.",
+                searchFilterUsed: false);
+
+        if (!realm.IsLdap)
+            return LdapTestAuthenticationResult.Failure(
+                "Only LDAP realms can be tested.",
+                searchFilterUsed: false);
+
+        if (realm.DeletedAt is not null)
+            return LdapTestAuthenticationResult.Failure(
+                "Cannot test an archived realm.",
+                searchFilterUsed: false);
+
+        if (!realm.Enabled)
+            return LdapTestAuthenticationResult.Failure(
+                "Cannot test a disabled realm.",
+                searchFilterUsed: false);
+
+        var normalizedUsername = username?.Trim() ?? string.Empty;
+        if (normalizedUsername.Length == 0)
+            return LdapTestAuthenticationResult.Failure(
+                "Username is required.",
+                searchFilterUsed: false);
+
+        if (string.IsNullOrEmpty(password))
+            return LdapTestAuthenticationResult.Failure(
+                "Password is required.",
+                searchFilterUsed: false);
+
+        var hasBindDn = !string.IsNullOrWhiteSpace(realm.LdapBindDn);
+        var hasBindSecret = !string.IsNullOrEmpty(realm.LdapBindSecret);
+        if (hasBindDn != hasBindSecret)
+            return LdapTestAuthenticationResult.Failure(
+                "Bind DN and Bind Secret must both be configured or both be empty.",
+                searchFilterUsed: false);
+
+        var usesServiceBind = hasBindDn && hasBindSecret;
+
+        var distinguishedName = normalizedUsername;
+        if (usesServiceBind)
+        {
+            var filter = string.IsNullOrWhiteSpace(realm.LdapFilter)
+                ? AuthRealm.DefaultLdapFilter
+                : realm.LdapFilter;
+
+            if (filter.Length > 500)
+                return LdapTestAuthenticationResult.Failure(
+                    "Search filter must be 500 characters or fewer.",
+                    searchFilterUsed: true);
+
+            if (!filter.Contains("{0}", StringComparison.Ordinal))
+                return LdapTestAuthenticationResult.Failure(
+                    "Search filter must contain the {0} username placeholder.",
+                    searchFilterUsed: true);
+
+            var directoryResult = await _ldapDirectoryService.ResolveDistinguishedNameAsync(
+                realm,
+                normalizedUsername,
+                cancellationToken);
+            if (!directoryResult.Succeeded)
+                return LdapTestAuthenticationResult.Failure(
+                    directoryResult.FailureReason ?? "The LDAP directory lookup failed.",
+                    searchFilterUsed: true);
+
+            if (string.IsNullOrWhiteSpace(directoryResult.DistinguishedName))
+                return LdapTestAuthenticationResult.Failure(
+                    "The LDAP search did not return a distinguished name.",
+                    searchFilterUsed: true);
+
+            distinguishedName = directoryResult.DistinguishedName.Trim();
+        }
+
+        var identity = new UserIdentity(normalizedUsername, realm, distinguishedName, isLdap: true);
+        var authenticationResult = await _ldapAuthenticator.AuthenticateAsync(
+            realm,
+            identity,
+            password,
+            cancellationToken);
+
+        return authenticationResult.Succeeded
+            ? LdapTestAuthenticationResult.Success(usesServiceBind)
+            : LdapTestAuthenticationResult.Failure(
+                authenticationResult.FailureReason ?? "LDAP authentication failed.",
+                usesServiceBind);
     }
 
     private static PostgresException? FindPostgresException(Exception exception)
