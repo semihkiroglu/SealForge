@@ -113,8 +113,16 @@ public sealed class AdminListUiConsistencyTests
             multiLdap.AddIdentity(new UserIdentity("zulu", ldapRealm, "cn=zulu", isLdap: true));
             multiLdap.AddIdentity(new UserIdentity("Alpha", ldapRealm, "cn=Alpha", isLdap: true));
 
+            // A rotated local identity stays soft-deleted while the user keeps
+            // logging in through LDAP: the active LDAP username must win.
+            var rotated = new User("Rotated Owner");
+            var deletedLocal = new UserIdentity("rotated.local", localRealm, "password-hash");
+            rotated.AddIdentity(deletedLocal);
+            rotated.AddIdentity(new UserIdentity("rotated.ldap", ldapRealm, "cn=rotated.ldap", isLdap: true));
+            deletedLocal.Delete();
+
             db.AuthRealms.AddRange(localRealm, ldapRealm);
-            db.Users.AddRange(localOnly, ldapOnly, both, multiLdap);
+            db.Users.AddRange(localOnly, ldapOnly, both, multiLdap, rotated);
             db.SaveChanges();
         }
 
@@ -136,6 +144,8 @@ public sealed class AdminListUiConsistencyTests
             Assert.Contains("Both Owner (both.local)", provider.Markup);
             Assert.DoesNotContain("Both Owner (both.ldap)", provider.Markup);
             Assert.Contains("Multi Ldap Owner (Alpha)", provider.Markup);
+            Assert.Contains("Rotated Owner (rotated.ldap)", provider.Markup);
+            Assert.DoesNotContain("Rotated Owner (rotated.local)", provider.Markup);
         });
     }
 

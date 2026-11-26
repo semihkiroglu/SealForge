@@ -223,18 +223,61 @@ public sealed class AuditLogUiTests
 
         // Hold both filter loads open, then finish the older one last.
         var staleLoad = cut.InvokeAsync(() => eventType.Instance.ValueChanged.InvokeAsync("LoginSucceeded"));
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.Instance.QueryCalls));
+        await cut.Instance.WaitForQueryCallAsync(2);
         var freshLoad = cut.InvokeAsync(() => outcome.Instance.ValueChanged.InvokeAsync("Failure"));
-        cut.WaitForAssertion(() => Assert.Equal(3, cut.Instance.QueryCalls));
 
-        cut.Instance.Release(1, Event("FreshResult", "Failure", "AdminUser", "fresh"));
-        cut.WaitForAssertion(() => Assert.Contains("FreshResult", cut.Markup));
-
+        // Loads are serialized: the newer query cannot start while the older one
+        // is still awaiting PostgreSQL, so one DbContext operation runs at a time.
         cut.Instance.Release(0, Event("StaleResult", "Success", "AdminUser", "stale"));
+        await cut.Instance.WaitForQueryCallAsync(3);
+        cut.Instance.Release(1, Event("FreshResult", "Failure", "AdminUser", "fresh"));
+
         await staleLoad.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(freshLoad.IsCompleted, "fresh load did not finish");
+        await freshLoad.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, cut.Instance.MaxConcurrentQueries);
         Assert.Contains("FreshResult", cut.Markup);
         Assert.DoesNotContain("StaleResult", cut.Markup);
+    }
+
+    [Fact]
+    public async Task OverlappingFilterLoads_DoNotRunDbContextQueriesConcurrently()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        Seed(options, Event("LoginSucceeded", "Success", "AdminUser", "seed"));
+
+        var cut = context.Render<GatedAuditPage>();
+        cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+
+        var eventType = cut.FindComponents<MudAutocomplete<string>>().Single(select => select.Instance.Label == "Event Type");
+        var outcome = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Outcome");
+
+        // Hold the first load open. A second filter change queues behind it, so
+        // the shared scoped DbContext never runs two commands at the same time.
+        var firstLoad = cut.InvokeAsync(() => eventType.Instance.ValueChanged.InvokeAsync("LoginSucceeded"));
+        await cut.Instance.WaitForQueryCallAsync(2);
+
+        var secondLoad = cut.InvokeAsync(() => outcome.Instance.ValueChanged.InvokeAsync("Failure"));
+        // Flush the dispatcher so the second filter change has definitely started.
+        await cut.InvokeAsync(() => Task.CompletedTask);
+        Assert.Equal(2, cut.Instance.QueryCalls);
+        Assert.Equal(1, cut.Instance.MaxConcurrentQueries);
+
+        cut.Instance.Release(0, Event("FirstResult", "Success", "AdminUser", "first"));
+        await cut.Instance.WaitForQueryCallAsync(3);
+        Assert.Equal(1, cut.Instance.MaxConcurrentQueries);
+
+        cut.Instance.Release(1, Event("SecondResult", "Failure", "AdminUser", "second"));
+        await firstLoad.WaitAsync(TimeSpan.FromSeconds(5));
+        await secondLoad.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, cut.Instance.MaxConcurrentQueries);
+        Assert.Contains("SecondResult", cut.Markup);
+        Assert.DoesNotContain("FirstResult", cut.Markup);
     }
 
     [Fact]
@@ -366,18 +409,56 @@ public sealed class AuditLogUiTests
     private sealed class GatedAuditPage : AuditPage
     {
         private readonly ConcurrentQueue<TaskCompletionSource<List<AuditEvent>>> _gates = new();
+        private readonly ConcurrentDictionary<int, TaskCompletionSource> _queryStarted = new();
         private int _queryCalls;
+        private int _activeQueries;
+        private int _maxConcurrentQueries;
 
         public int QueryCalls => Volatile.Read(ref _queryCalls);
 
-        protected override Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
-        {
-            if (Interlocked.Increment(ref _queryCalls) == 1)
-                return base.QueryEventsAsync(query);
+        public int MaxConcurrentQueries => Volatile.Read(ref _maxConcurrentQueries);
 
-            var gate = new TaskCompletionSource<List<AuditEvent>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _gates.Enqueue(gate);
-            return gate.Task;
+        public Task WaitForQueryCallAsync(int call)
+        {
+            if (QueryCalls >= call)
+                return Task.CompletedTask;
+            return _queryStarted.GetOrAdd(call, _ => NewSignal()).Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        private static TaskCompletionSource NewSignal()
+            => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
+        {
+            var active = Interlocked.Increment(ref _activeQueries);
+            UpdateMaxConcurrent(active);
+            try
+            {
+                var call = Interlocked.Increment(ref _queryCalls);
+                _queryStarted.GetOrAdd(call, _ => NewSignal()).TrySetResult();
+                if (call == 1)
+                    return await base.QueryEventsAsync(query);
+
+                var gate = new TaskCompletionSource<List<AuditEvent>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _gates.Enqueue(gate);
+                return await gate.Task;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeQueries);
+            }
+        }
+
+        private void UpdateMaxConcurrent(int active)
+        {
+            var current = Volatile.Read(ref _maxConcurrentQueries);
+            while (active > current)
+            {
+                var observed = Interlocked.CompareExchange(ref _maxConcurrentQueries, active, current);
+                if (observed == current)
+                    return;
+                current = observed;
+            }
         }
 
         public void Release(int index, params AuditEvent[] events)

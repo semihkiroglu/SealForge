@@ -217,6 +217,11 @@ else
     private string? validationMessage;
     private bool isLoading;
     private int _loadVersion;
+    // The page shares the circuit's scoped DbContext with other operations.
+    // EF Core rejects overlapping commands on one context, so every database
+    // read on this page runs behind this gate; latest-wins still decides which
+    // completed load may publish rows.
+    private readonly SemaphoreSlim _dbGate = new(1, 1);
     private int _auditDetailsTabIndex;
 
     private int ActiveFilterCount =>
@@ -264,8 +269,14 @@ else
         }
 
         isLoading = true;
+        await _dbGate.WaitAsync();
         try
         {
+            // A newer keystroke may have arrived while this load waited for the
+            // gate. Its load will publish instead, so skip the stale query.
+            if (version != _loadVersion)
+                return;
+
             var query = Db.AuditEvents.AsNoTracking();
             if (!string.IsNullOrWhiteSpace(actorFilter))
             {
@@ -298,6 +309,7 @@ else
         }
         finally
         {
+            _dbGate.Release();
             if (version == _loadVersion)
                 isLoading = false;
         }
@@ -336,16 +348,24 @@ else
 
     private async Task<IEnumerable<string>> SearchEventTypes(string search, CancellationToken cancellationToken = default)
     {
-        var query = Db.AuditEvents
-            .AsNoTracking()
-            .Where(e => e.EventType != null && e.EventType != string.Empty);
-        if (!string.IsNullOrWhiteSpace(search))
-            query = query.Where(e => e.EventType!.Contains(search));
-        return await query
-            .Select(e => e.EventType!)
-            .Distinct()
-            .OrderBy(e => e)
-            .ToListAsync(cancellationToken);
+        await _dbGate.WaitAsync(cancellationToken);
+        try
+        {
+            var query = Db.AuditEvents
+                .AsNoTracking()
+                .Where(e => e.EventType != null && e.EventType != string.Empty);
+            if (!string.IsNullOrWhiteSpace(search))
+                query = query.Where(e => e.EventType!.Contains(search));
+            return await query
+                .Select(e => e.EventType!)
+                .Distinct()
+                .OrderBy(e => e)
+                .ToListAsync(cancellationToken);
+        }
+        finally
+        {
+            _dbGate.Release();
+        }
     }
 
     protected virtual Task<List<AuditEvent>> QueryEventsAsync(IQueryable<AuditEvent> query)
