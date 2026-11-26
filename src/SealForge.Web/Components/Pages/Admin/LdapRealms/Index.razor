@@ -98,7 +98,7 @@ else
                     <MudTh>Name</MudTh>
                     <MudTh>Type</MudTh>
                     <MudTh>Enabled</MudTh>
-                    <MudTh>Actions</MudTh>
+                    <MudTh Class="sf-table-actions-cell">Actions</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="realm">
                     <MudTd DataLabel="Name">@realm.Name</MudTd>
@@ -115,7 +115,7 @@ else
                             @if (realm.Enabled) { <span style="color:var(--mud-primary-color)">Yes</span> } else { <span>No</span> }
                         </MudTooltip>
                     </MudTd>
-                    <MudTd DataLabel="Actions">
+                    <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Visibility"
                                    OnClick="@(() => OpenDetailsDialog(realm))">

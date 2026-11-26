@@ -80,15 +80,16 @@ else
             <MudTh>Event type</MudTh>
             <MudTh>Outcome</MudTh>
             <MudTh>Actor</MudTh>
-            <MudTh>Actions</MudTh>
+            <MudTh Class="sf-table-actions-cell">Actions</MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Time (UTC)">@context.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture)</MudTd>
             <MudTd DataLabel="Event type">@(context.EventType ?? context.Category)</MudTd>
             <MudTd DataLabel="Outcome">@context.Outcome</MudTd>
             <MudTd DataLabel="Actor">@ActorLabel(context)</MudTd>
-            <MudTd DataLabel="Actions">
-                <MudButton Variant="Variant.Outlined" Size="Size.Small"
+            <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Visibility"
                            OnClick="@(() => _selectedEvent = context)">
                     Details
                 </MudButton>
