@@ -189,7 +189,7 @@ else
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => _selectedEvent = null)">Close</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="@(() => { _selectedEvent = null; _auditDetailsTabIndex = 0; })">Close</MudButton>
                 </div>
             </div>
         </MudPaper>
