@@ -1,11 +1,13 @@
-@* Input with a compact icon-only action for restoring the recommended value. *@
+@* Input with an outlined icon-only action for restoring the recommended value. *@
 <div class="sf-setting-field">
     <div class="sf-setting-field__control">
         @ChildContent
     </div>
     <MudTooltip Text="Reset to recommended">
-        <MudIconButton Icon="@Icons.Material.Filled.RestartAlt" Size="Size.Small" Color="Color.Default"
-                       OnClick="@OnReset" aria-label="@ResetLabel" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Default" Class="sf-setting-field__reset"
+                   OnClick="@OnReset" aria-label="@ResetLabel">
+            <MudIcon Icon="@Icons.Material.Filled.RestartAlt" Size="Size.Small" />
+        </MudButton>
     </MudTooltip>
 </div>
 

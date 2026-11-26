@@ -33,7 +33,7 @@ public sealed class AdminSettingsUiContractTests
         // No TSA is injected by default; the field is editable and explains the
         // fail-closed behavior when empty.
         Assert.Single(TextFields(cut, "Additional PKCS#11 modules (one absolute .so path per line)"));
-        Assert.Contains("No default is applied", cut.Markup);
+        Assert.Contains("Required. An empty value blocks signing.", cut.Markup);
 
         Input(cut, "Timestamp authority URL (RFC 3161)", "https://tsa.example.test/timestamp");
         Input(cut, "Additional PKCS#11 modules (one absolute .so path per line)", "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so");

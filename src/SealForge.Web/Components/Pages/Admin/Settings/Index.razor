@@ -42,7 +42,6 @@ else
 
     <div class="sf-settings-layout">
         <MudPaper Outlined="true" Elevation="0" Class="sf-settings-nav">
-            <MudText Typo="Typo.overline" Class="sf-settings-nav__title">Categories</MudText>
             <nav class="sf-settings-nav__list" aria-label="Runtime settings categories">
                 @for (var index = 0; index < SettingsCategories.Length; index++)
                 {
@@ -123,6 +122,9 @@ else
                             <MudItem xs="12" md="6">
                                 <MudPaper Class="pa-3" Outlined="true">
                                     <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="Disable automatic artifact deletion" />
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                        Artifacts are kept; nothing is deleted automatically.
+                                    </MudText>
                                 </MudPaper>
                             </MudItem>
                         </MudGrid>
@@ -146,8 +148,7 @@ else
                 case 2:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Worker signing policy: the RFC 3161 timestamp authority and additional PKCS#11 modules.
-                            Token module, slot and certificate selection happen on the Admin → Tokens page.
+                            Timestamp authority and additional PKCS#11 modules. Token selection is on Admin → Tokens.
                         </MudText>
 
                         <MudGrid>
@@ -156,8 +157,7 @@ else
                                               Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                               Placeholder="https://tsa.example.com" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                    No default is applied. Configure an absolute http(s) RFC 3161 endpoint. Timestamping is mandatory:
-                                    an empty value blocks signing and is reported as a critical health issue while a token is registered.
+                                    Required. An empty value blocks signing.
                                 </MudText>
                             </MudItem>
 
@@ -167,7 +167,7 @@ else
                                                   Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4" />
                                 </SettingField>
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                    Scanned together with the bundled OpenSC module. Example: /usr/lib/pkcs11/vendor-module.so
+                                    Scanned with the bundled OpenSC module.
                                 </MudText>
                             </MudItem>
                         </MudGrid>
