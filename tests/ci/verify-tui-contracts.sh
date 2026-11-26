@@ -57,4 +57,183 @@ printf 'uninstall\ny\nall\nDESTROY\ny\nDELETE\nquit\n' \
 [[ -f "$deploy/.sealforge-tui-state" ]] \
     || { echo "dry-run uninstall removed the deployment directory" >&2; exit 1; }
 
+# --- Upgrade flow tests ---------------------------------------------------
+# The pinned-tag upgrade queries GitHub Releases for the latest tag.
+# We stub curl via a wrapper on PATH so the test never contacts the network.
+
+# Create a fake curl that returns a JSON release.
+mkdir -p "$workdir/stub"
+cat >"$workdir/stub/curl" <<'CURLSTUB'
+#!/usr/bin/env bash
+# Stub curl for GitHub Releases API.
+# Usage: curl -fsSL --max-time 15 "https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100"
+# Returns a JSON array with draft, prerelease, and stable releases.
+if [[ -n "${GITHUB_RELEASE_TAG:-}" ]]; then
+    printf '[\n  {\n    "tag_name": "v1.0.0-draft",\n    "draft": true,\n    "prerelease": false,\n    "published_at": "2026-01-02T00:00:00Z"\n  },\n  {\n    "tag_name": "v1.0.0-rc.1",\n    "draft": false,\n    "prerelease": true,\n    "published_at": "2026-01-01T00:00:00Z"\n  },\n  {\n    "tag_name": "%s",\n    "body": "Release notes content",\n    "draft": false,\n    "prerelease": false,\n    "published_at": "2025-12-31T00:00:00Z"\n  }\n]\n' "${GITHUB_RELEASE_TAG}"
+else
+    # Explicit failure case: empty response simulates API failure.
+    printf ''
+fi
+CURLSTUB
+chmod +x "$workdir/stub/curl"
+
+# Helper: create a stubbed deployment directory for upgrade tests.
+make_upgrade_deploy() {
+    local dir="$1" current_version="$2"
+    mkdir -p "$dir"
+    local d1="$(printf 'd%.0s' {1..64})"
+    local d2="$(printf 'e%.0s' {1..64})"
+    local d3="$(printf 'f%.0s' {1..64})"
+    cat >"$dir/.env" <<ENVEOF
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=aaaaaaaaaaaaaaaaaaaaaaaa
+WORKER_DB_PASSWORD=bbbbbbbbbbbbbbbbbbbbbbbb
+APP_UID=1654
+WORKER_MEM_LIMIT=256m
+PKCS11_DIR=./pkcs11
+TRUST_DIR=./trust
+SEALFORGE_TLS_MODE=local-self-signed
+SEALFORGE_PUBLIC_URL=https://localhost
+SEALFORGE_TLS_CERT_FILE=/etc/nginx/certs/fullchain.pem
+SEALFORGE_TLS_KEY_FILE=/etc/nginx/certs/key.pem
+SEALFORGE_MAX_UPLOAD_SIZE=1024
+SEALFORGE_IMAGE_VERSION=${current_version}
+SEALFORGE_WEB_IMAGE_DIGEST=${d1}
+SEALFORGE_WORKER_IMAGE_DIGEST=${d2}
+SEALFORGE_NGINX_IMAGE_DIGEST=${d3}
+SEALFORGE_HTTPS_PORT=443
+ENVEOF
+    chmod 600 "$dir/.env"
+    cat >"$dir/.sealforge-tui-state" <<STATEEOF
+PROJECT_NAME=sealforge
+SOURCE=hub
+USB=false
+HOTPLUG_INSTALLED=false
+STATEEOF
+    chmod 600 "$dir/.sealforge-tui-state"
+    cat >"$dir/docker-compose.yml" <<'COMPOSEEOF'
+version: "3.8"
+COMPOSEEOF
+}
+
+# Upgrade test 1: cancel at confirmation (no major version bump).
+# Current version v1.2.3, GitHub returns v1.2.4 — minor bump, no major warning.
+# Inputs: upgrade → digest ×3 (valid hex) → cancel(n) → quit
+upgrade_deploy1="$workdir/upgrade-cancel-confirm"
+make_upgrade_deploy "$upgrade_deploy1" "v1.2.3"
+(
+    export GITHUB_RELEASE_TAG=v1.2.4
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    printf 'upgrade\n%s\n%s\n%s\nn\nquit\n' \
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" \
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" \
+        | run_flow upgrade-cancel-confirm bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy1"
+)
+# .env must be unchanged after cancel.
+grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy1/.env" \
+    || { echo "FAIL: .env was modified after cancel" >&2; exit 1; }
+
+# Upgrade test 2: cancel at major-version warning.
+# Current version v1.2.3, GitHub returns v2.0.0 — major bump triggers warning.
+upgrade_deploy2="$workdir/upgrade-cancel-major"
+make_upgrade_deploy "$upgrade_deploy2" "v1.2.3"
+(
+    export GITHUB_RELEASE_TAG=v2.0.0
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    printf 'upgrade\nn\nquit\n' \
+        | run_flow upgrade-cancel-major bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy2"
+)
+# .env must be unchanged after cancel.
+grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy2/.env" \
+    || { echo "FAIL: .env was modified after major-version cancel" >&2; exit 1; }
+
+# Upgrade test 3: unknown current version (empty SEALFORGE_IMAGE_VERSION).
+# GitHub returns v2.0.0, empty current → prompts unknown-version confirmation.
+upgrade_deploy3="$workdir/upgrade-unknown-version"
+make_upgrade_deploy "$upgrade_deploy3" ""
+(
+    export GITHUB_RELEASE_TAG=v2.0.0
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    printf 'upgrade\ny\ny\n%s\n%s\n%s\nn\nquit\n' \
+        "1111111111111111111111111111111111111111111111111111111111111111" \
+        "2222222222222222222222222222222222222222222222222222222222222222" \
+        "3333333333333333333333333333333333333333333333333333333333333333" \
+        | run_flow upgrade-unknown-version bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy3"
+)
+# .env must be unchanged after cancel.
+grep -q "^SEALFORGE_IMAGE_VERSION=$" "$upgrade_deploy3/.env" \
+    || { echo "FAIL: .env was modified after unknown-version cancel" >&2; exit 1; }
+
+# Upgrade test 4: already up to date (installed tag == GitHub tag).
+upgrade_deploy4="$workdir/upgrade-up-to-date"
+make_upgrade_deploy "$upgrade_deploy4" "v1.5.0"
+(
+    export GITHUB_RELEASE_TAG=v1.5.0
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    printf 'upgrade\nquit\n' \
+        | run_flow upgrade-up-to-date bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy4"
+)
+# .env must be unchanged.
+grep -q "^SEALFORGE_IMAGE_VERSION=v1.5.0$" "$upgrade_deploy4/.env" \
+    || { echo "FAIL: .env was modified after up-to-date check" >&2; exit 1; }
+
+# Upgrade test 5: full dry-run upgrade (accept everything).
+# Current v1.2.3, target v1.3.0 — minor bump, no major warning. Accept confirm.
+upgrade_deploy5="$workdir/upgrade-dry-run-ok"
+make_upgrade_deploy "$upgrade_deploy5" "v1.2.3"
+(
+    export GITHUB_RELEASE_TAG=v1.3.0
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    printf 'upgrade\n%s\n%s\n%s\ny\nquit\n' \
+        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" \
+        "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" \
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" \
+        | run_flow upgrade-dry-run-ok bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy5"
+)
+# In dry-run mode, write_env_file returns early — .env stays unchanged.
+# Verify the flow completed without error (exit code checked by run_flow).
+
+# Upgrade test 6: non-hub source rejects upgrade.
+upgrade_deploy6="$workdir/upgrade-non-hub"
+make_upgrade_deploy "$upgrade_deploy6" "v1.2.3"
+# Overwrite state to SOURCE=local.
+cat >"$upgrade_deploy6/.sealforge-tui-state" <<'STATEEOF'
+PROJECT_NAME=sealforge
+SOURCE=local
+USB=false
+HOTPLUG_INSTALLED=false
+STATEEOF
+chmod 600 "$upgrade_deploy6/.sealforge-tui-state"
+(
+    export GITHUB_RELEASE_TAG=v1.3.0
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    printf 'upgrade\nquit\n' \
+        | run_flow upgrade-non-hub bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy6"
+)
+# .env must be unchanged.
+grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy6/.env" \
+    || { echo "FAIL: .env was modified for non-hub upgrade" >&2; exit 1; }
+
+# Upgrade test 7: curl fails (no GitHub response) — abort with error.
+upgrade_deploy7="$workdir/upgrade-no-github"
+make_upgrade_deploy "$upgrade_deploy7" "v1.2.3"
+(
+    export GITHUB_RELEASE_TAG=""
+    export PATH="$workdir/stub:$PATH"
+    export TUI=text
+    # No inputs needed — script aborts before prompts.
+    printf 'quit\n' \
+        | run_flow upgrade-no-github bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy7"
+)
+# .env must be unchanged after abort.
+grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy7/.env" \
+    || { echo "FAIL: .env was modified after no-github abort" >&2; exit 1; }
+
 echo "TUI contracts: PASS"

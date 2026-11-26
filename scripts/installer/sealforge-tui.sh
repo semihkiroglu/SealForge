@@ -369,7 +369,7 @@ preflight() {
 Run the TUI from a SealForge checkout or an extracted release bundle."
     local missing=()
     local command_name
-    for command_name in curl openssl tar grep sed awk sort mktemp; do
+    for command_name in curl openssl tar grep sed awk sort mktemp python3; do
         command -v "$command_name" >/dev/null 2>&1 || missing+=("$command_name")
     done
     ((${#missing[@]} == 0)) || die "Missing required command(s): ${missing[*]}"
@@ -1401,6 +1401,281 @@ The code is a bootstrap secret. Only run this on a trusted terminal." || return 
     tui_text "Initial setup code" "$output"
 }
 
+cmd_upgrade() {
+    # Update running SealForge stack from Docker Hub using a pinned release tag.
+    # Requires SOURCE=hub, explicit confirmation, and operator-provided digests.
+    #
+    # Flow: query GitHub Releases for latest stable tag → compare versions →
+    # prompt operator for three digests from protected register → validate → deploy.
+    #
+    # We never write SEALFORGE_IMAGE_VERSION=latest. The target SemVer tag is
+    # written to .env so that normal TUI actions (reconfigure, redeploy) use it.
+
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    assert_deploy_trust
+    preflight
+    init_values
+
+    # 1. Hub-mode gate.
+    if [[ "$SOURCE" != "hub" ]]; then
+        tui_msg "Upgrade unavailable" "Upgrade from Docker Hub is only available for Docker Hub deployments.
+
+Current source: $SOURCE
+
+Switch to Docker Hub under Update environment settings first."
+        return 0
+    fi
+
+    # 2. Current version from .env.
+    local current_version="${VALUES[SEALFORGE_IMAGE_VERSION]:-}"
+
+    # 3. Query GitHub Releases API for latest stable release tag.
+    # Pick first published, non-draft release from the JSON array.
+    local github_release_tag=""
+    local gh_body
+    gh_body="$(curl -fsSL --max-time 15 \
+        "https://api.github.com/repos/SealForgeProject/sealforge/releases?per_page=100" 2>/dev/null || true)"
+    if [[ -n "$gh_body" ]]; then
+        github_release_tag="$(printf '%s' "$gh_body" \
+            | python3 -c '
+import json, sys
+try:
+    releases = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+for r in releases:
+    if r.get("draft") or not r.get("published_at"):
+        continue
+    tag = r.get("tag_name", "")
+    if tag and not r.get("prerelease"):
+        print(tag)
+        sys.exit(0)
+sys.exit(1)
+' 2>/dev/null || true)"
+    fi
+    # Abort on API failure — no target_tag=unknown.
+    if [[ -z "$github_release_tag" ]]; then
+        tui_msg "GitHub API error" "Could not query GitHub Releases API.
+Check network connectivity and retry.
+No changes were made to your deployment."
+        return 1
+    fi
+
+    # 4. If target tag equals installed version, report current and exit.
+    if [[ -n "$current_version" && -n "$github_release_tag" && "$current_version" == "$github_release_tag" ]]; then
+        tui_msg "Already up to date" "Your deployment is already on the latest release tag.
+
+Current version: $current_version
+Latest release:  $github_release_tag
+
+No update is available."
+        return 0
+    fi
+
+    # 5. Validate SemVer and check for downgrade.
+    if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/tests/ci/version-grammar.sh" ]]; then
+        # shellcheck disable=SC1091
+        . "$SCRIPT_DIR/tests/ci/version-grammar.sh"
+    fi
+    if [[ -n "$current_version" ]] && declare -F is_strict_semver >/dev/null 2>&1; then
+        is_strict_semver "$current_version" || current_version=""
+    elif [[ -n "$current_version" ]]; then
+        local semver_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+        [[ "$current_version" =~ $semver_pattern ]] || current_version=""
+    fi
+    if [[ -n "$github_release_tag" ]] && declare -F is_strict_semver >/dev/null 2>&1; then
+        if ! is_strict_semver "$github_release_tag"; then
+            tui_msg "Invalid release tag" "GitHub returned an invalid tag: $github_release_tag
+Expected format: v<MAJOR>.<MINOR>.<PATCH>
+No changes were made."
+            return 1
+        fi
+    elif [[ -n "$github_release_tag" ]]; then
+        local semver_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+        if [[ ! "$github_release_tag" =~ $semver_pattern ]]; then
+            tui_msg "Invalid release tag" "GitHub returned an invalid tag: $github_release_tag
+Expected format: v<MAJOR>.<MINOR>.<PATCH>
+No changes were made."
+            return 1
+        fi
+    fi
+
+    # Reject downgrade when we can compare.
+    if [[ -n "$current_version" ]]; then
+        if ! version_ge "${github_release_tag#v}" "${current_version#v}"; then
+            tui_msg "Downgrade detected" "The GitHub release tag ($github_release_tag) is older than your
+installed version ($current_version).
+
+Only newer releases are offered. No changes were made."
+            return 0
+        fi
+    fi
+
+    # Major version bump warning (only when first SemVer number increases).
+    if [[ -n "$current_version" ]]; then
+        local current_major="${current_version#v}"
+        current_major="${current_major%%.*}"
+        local latest_major="${github_release_tag#v}"
+        latest_major="${latest_major%%.*}"
+
+        if [[ -n "$latest_major" && "$latest_major" != "$current_major" ]] && \
+           (( 10#$latest_major > 10#$current_major )); then
+            if ! tui_yesno "Major version bump detected" \
+                "Current version: $current_version
+Latest GitHub release: $github_release_tag
+
+This is a major version bump. Review the release notes before proceeding.
+
+Release notes: https://github.com/SealForgeProject/sealforge/releases/tag/$github_release_tag
+Changelog: https://github.com/SealForgeProject/sealforge/blob/main/CHANGELOG.md
+
+Do you want to continue with the upgrade?" ; then
+                tui_msg "Upgrade cancelled" "No changes were made."
+                return 0
+            fi
+        fi
+    elif [[ -z "$current_version" ]]; then
+        if ! tui_yesno "Version unknown" "Current release tag is not recorded in .env.
+
+We cannot compare versions. The upgrade will still update images to the latest
+available release. Review the release notes at
+https://github.com/SealForgeProject/sealforge/releases/tag/$github_release_tag
+
+Continue?"; then
+            tui_msg "Upgrade cancelled" "No changes were made."
+            return 0
+        fi
+    fi
+
+    # 6. Save original values for rollback BEFORE any prompting.
+    local orig_version="${VALUES[SEALFORGE_IMAGE_VERSION]:-}"
+    local orig_web_digest="${VALUES[SEALFORGE_WEB_IMAGE_DIGEST]:-}"
+    local orig_worker_digest="${VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]:-}"
+    local orig_nginx_digest="${VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]:-}"
+
+    local target_tag="${github_release_tag}"
+    tui_msg "Digest collection" "The latest release tag is: $target_tag
+
+The protected release register is not publicly accessible. Please provide
+the three SHA-256 digests from the protected register for this release.
+
+Target tag is locked to: $target_tag"
+
+    # Lock the target tag in .env.
+    VALUES[SEALFORGE_IMAGE_VERSION]="$target_tag"
+
+    # Prompt digests (reuse the same validation as prompt_hub_inputs).
+    # Digest inputs blank by default.
+    local key digest
+    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST SEALFORGE_NGINX_IMAGE_DIGEST; do
+        while :; do
+            local current_val="${VALUES[$key]:-}"
+            digest=$(tui_input "$(setting_label "$key")" "$(setting_help "$key")
+
+Target tag: $target_tag
+
+Enter the digest from the protected register." "") || return 1
+            validate_setting "$key" "$digest" && break
+        done
+        VALUES["$key"]="$digest"
+    done
+
+    # 7. Validate via verify_hub_images() before deploying.
+    if ! verify_hub_images; then
+        tui_msg "Digest validation failed" "The provided digests did not pass the production preflight.
+
+No changes were made to your deployment. Check the digests and retry."
+        # Restore original values on failure.
+        VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
+        VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
+        VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
+        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
+        return 0
+    fi
+
+    # 8. Show what will change and require confirmation.
+    local diff_lines="The following images will be updated:
+"
+    diff_lines+="  target tag: ${orig_version:-unknown} -> $target_tag
+"
+    if [[ -n "$orig_web_digest" ]]; then
+        diff_lines+="  web:    ${orig_web_digest:0:16}… -> ${VALUES[SEALFORGE_WEB_IMAGE_DIGEST]:0:16}…
+"
+    fi
+    if [[ -n "$orig_worker_digest" ]]; then
+        diff_lines+="  worker: ${orig_worker_digest:0:16}… -> ${VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]:0:16}…
+"
+    fi
+    if [[ -n "$orig_nginx_digest" ]]; then
+        diff_lines+="  nginx:  ${orig_nginx_digest:0:16}… -> ${VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]:0:16}…
+"
+    fi
+    diff_lines+="
+
+This will pull new images and redeploy the stack. Your .env credentials,
+certificates, PKCS#11 modules, CA trust files, project name and volumes
+are preserved. Containers will be briefly interrupted."
+
+    if ! tui_yesno "Confirm upgrade" "$diff_lines" ; then
+        tui_msg "Upgrade cancelled" "No changes were made."
+        # Restore original values.
+        VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
+        VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
+        VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
+        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
+        return 0
+    fi
+
+    # 9. Backup .env before making changes.
+    backup_env
+
+    # 10. Write .env with new tag + digests.
+    write_env_file
+    save_state
+
+    # 11. Pull and redeploy. Roll back .env on any failure.
+    info "Pulling new images from Docker Hub ..."
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would pull and redeploy with updated images."
+        ok "Dry run upgrade complete. No host changes were made."
+        return 0
+    fi
+
+    if ! run compose pull; then
+        warn "Image pull failed. Rolling back .env to the previous state."
+        VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
+        VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
+        VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
+        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
+        write_env_file
+        save_state
+        warn "Check Docker Hub access and credentials, then retry."
+        return 1
+    fi
+
+    info "Redeploying the stack ..."
+    if ! run compose up -d --remove-orphans; then
+        warn "Compose redeploy failed. Rolling back .env to the previous state."
+        VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
+        VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
+        VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
+        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
+        write_env_file
+        save_state
+        warn "Check the logs and retry."
+        return 1
+    fi
+
+    if wait_health; then
+        ok "Upgrade complete. Running version: ${VALUES[SEALFORGE_IMAGE_VERSION]:-unknown}"
+    else
+        warn "Health check did not pass after upgrade. Recent service status:"
+        compose ps || true
+        warn "Inspect logs from the main menu. The deployment was kept for troubleshooting."
+        return 1
+    fi
+}
+
 # --- main menu ---------------------------------------------------------
 
 main_menu() {
@@ -1414,6 +1689,7 @@ main_menu() {
 Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         install "$install_label" \
         settings "Update environment settings" \
+        upgrade "Upgrade from Docker Hub (pinned tag)" \
         status "Status and health" \
         logs "Show logs" \
         setupcode "Show initial setup code" \
@@ -1424,6 +1700,7 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
     case "$choice" in
         install) cmd_install ;;
         settings) cmd_settings ;;
+        upgrade) cmd_upgrade ;;
         status) cmd_status ;;
         logs) cmd_logs ;;
         setupcode) cmd_show_setup_code ;;
@@ -1471,7 +1748,7 @@ self_test() {
     for fn in tui_msg tui_yesno tui_input tui_password tui_menu tui_text \
         preflight init_values settings_menu write_env_file deploy_stack \
         prompt_hub_inputs assert_separate_dirs check_project_collision \
-        assert_deploy_trust sync_deploy_files cmd_uninstall; do
+        assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 
