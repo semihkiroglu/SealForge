@@ -101,14 +101,15 @@ public class AuthRealm
     }
 
     /// <summary>
-    /// Updates the LDAP connection endpoint and bind identity of a live LDAP realm.
-    /// The built-in local realm must never carry LDAP connection settings.
+    /// Updates the LDAP connection endpoint, bind identity and search filter of a
+    /// live LDAP realm. The built-in local realm must never carry LDAP connection settings.
     /// </summary>
     public void UpdateLdap(
         string server,
         int port,
         string? bindDn,
-        string? bindSecret)
+        string? bindSecret,
+        string? filter)
     {
         if (!IsLdap)
             throw new InvalidOperationException("The built-in local realm cannot be configured as an LDAP realm.");
@@ -124,6 +125,7 @@ public class AuthRealm
         LdapBindDn = string.IsNullOrWhiteSpace(bindDn) ? null : bindDn.Trim();
         // Plaintext stays on the entity; the DbContext converter protects it at rest.
         LdapBindSecret = string.IsNullOrEmpty(bindSecret) ? null : bindSecret;
+        LdapFilter = string.IsNullOrWhiteSpace(filter) ? DefaultLdapFilter : filter.Trim();
     }
 
     /// <summary>

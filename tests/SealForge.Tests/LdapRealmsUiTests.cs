@@ -368,7 +368,7 @@ public sealed class LdapRealmsUiTests
         Assert.Equal("DC=corp,DC=example", baseDn.GetState(x => x.Value));
 
         var filter = page.Field("Search Filter");
-        Assert.True(filter.ReadOnly);
+        Assert.False(filter.ReadOnly);
         Assert.Equal("(sAMAccountName={0})", filter.GetState(x => x.Value));
 
         Assert.True(string.IsNullOrEmpty(page.Field("Port").HelperText));
@@ -378,6 +378,49 @@ public sealed class LdapRealmsUiTests
         Assert.Contains("blank", bindSecret.HelperText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("server, port, and bind DN", bindSecret.HelperText);
         Assert.Contains("unchanged", bindSecret.HelperText);
+    }
+
+    [Fact]
+    public async Task EditDialog_SearchFilter_IsEditableShowsStoredValueAndMaxLength()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+
+        await page.OpenEditDialogAsync();
+
+        var filterField = page.Field("Search Filter");
+        Assert.False(filterField.ReadOnly);
+        Assert.Equal("(sAMAccountName={0})", filterField.GetState(x => x.Value));
+        Assert.Equal(500, filterField.MaxLength);
+        Assert.Contains("{0}", filterField.HelperText);
+        Assert.Contains("sAMAccountName", filterField.HelperText);
+        Assert.Contains("uid", filterField.HelperText);
+
+        var filterInput = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(component => component.Instance.Label == "Search Filter")
+            .Find("input");
+        Assert.Equal("text", filterInput.GetAttribute("type"));
+        Assert.Equal("500", filterInput.GetAttribute("maxlength"));
+    }
+
+    [Fact]
+    public async Task EditDialog_SavesChangedSearchFilter()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+
+        await page.SetFieldAsync("Search Filter", "(uid={0})");
+        await FindButton(page.Cut, "Save").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() => Assert.Contains("Realm updated.", page.Cut.Markup));
+
+        await using var db = new SealForgeDbContext(page.DbOptions);
+        var realm = await db.AuthRealms.AsNoTracking()
+            .SingleAsync(candidate => candidate.Name == "Corporate EU");
+        Assert.Equal("(uid={0})", realm.LdapFilter);
+
+        var audit = Assert.Single(page.Audit.AuditRecords, record => record.EventType == "AuthRealmUpdated");
+        Assert.Equal("(sAMAccountName={0})", audit.Metadata!["PreviousLdapFilter"]);
+        Assert.Equal("(uid={0})", audit.Metadata["CurrentLdapFilter"]);
     }
 
     [Fact]
@@ -921,6 +964,102 @@ public sealed class AdminAuthRealmServiceTests
     }
 
     [Fact]
+    public async Task CreateAsync_RejectsSearchFilterWithoutPlaceholder()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+
+        var result = await fixture.Service.CreateLdapRealmAsync(ServiceFixture.ValidRequest() with
+        {
+            SearchFilter = "(uid=user)"
+        });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("{0}", result.FieldErrors["SearchFilter"]);
+        Assert.Equal(0, await fixture.CountLdapRealmsAsync());
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsSearchFilterOver500Characters()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+
+        var result = await fixture.Service.CreateLdapRealmAsync(ServiceFixture.ValidRequest() with
+        {
+            SearchFilter = "(uid={0})" + new string('x', 492)
+        });
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("500", result.FieldErrors["SearchFilter"]);
+        Assert.Equal(0, await fixture.CountLdapRealmsAsync());
+        Assert.Empty(fixture.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_RejectsInvalidSearchFilter()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realmId = await fixture.SeedConfiguredLdapRealmAsync();
+
+        var missingPlaceholder = await fixture.Service.UpdateLdapRealmAsync(
+            realmId,
+            ServiceFixture.ValidEditRequest("(uid=user)"));
+        Assert.False(missingPlaceholder.Succeeded);
+        Assert.Contains("{0}", missingPlaceholder.FieldErrors["SearchFilter"]);
+
+        var tooLong = await fixture.Service.UpdateLdapRealmAsync(
+            realmId,
+            ServiceFixture.ValidEditRequest("(uid={0})" + new string('x', 492)));
+        Assert.False(tooLong.Succeeded);
+        Assert.Contains("500", tooLong.FieldErrors["SearchFilter"]);
+
+        Assert.Empty(fixture.Audit.AuditRecords);
+        await using var db = new SealForgeDbContext(fixture.DbOptions);
+        var realm = await db.AuthRealms.AsNoTracking().SingleAsync(candidate => candidate.Id == realmId);
+        Assert.Equal("(sAMAccountName={0})", realm.LdapFilter);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_PersistsSearchFilterAndAudits()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realmId = await fixture.SeedConfiguredLdapRealmAsync();
+
+        var result = await fixture.Service.UpdateLdapRealmAsync(
+            realmId,
+            ServiceFixture.ValidEditRequest("  (uid={0})  "));
+
+        Assert.True(result.Succeeded, result.Error);
+        await using var db = new SealForgeDbContext(fixture.DbOptions);
+        var realm = await db.AuthRealms.AsNoTracking().SingleAsync(candidate => candidate.Id == realmId);
+        Assert.Equal("(uid={0})", realm.LdapFilter);
+
+        var audit = Assert.Single(fixture.Audit.AuditRecords, record => record.EventType == "AuthRealmUpdated");
+        Assert.Equal("(sAMAccountName={0})", audit.Metadata!["PreviousLdapFilter"]);
+        Assert.Equal("(uid={0})", audit.Metadata["CurrentLdapFilter"]);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_BlankSearchFilterResetsToDefault()
+    {
+        await using var fixture = await ServiceFixture.CreateAsync();
+        var realmId = await fixture.SeedConfiguredLdapRealmAsync();
+
+        var result = await fixture.Service.UpdateLdapRealmAsync(
+            realmId,
+            ServiceFixture.ValidEditRequest("   "));
+
+        Assert.True(result.Succeeded, result.Error);
+        await using var db = new SealForgeDbContext(fixture.DbOptions);
+        var realm = await db.AuthRealms.AsNoTracking().SingleAsync(candidate => candidate.Id == realmId);
+        Assert.Equal(AuthRealm.DefaultLdapFilter, realm.LdapFilter);
+
+        var audit = Assert.Single(fixture.Audit.AuditRecords, record => record.EventType == "AuthRealmUpdated");
+        Assert.Equal("(sAMAccountName={0})", audit.Metadata!["PreviousLdapFilter"]);
+        Assert.Equal(AuthRealm.DefaultLdapFilter, audit.Metadata["CurrentLdapFilter"]);
+    }
+
+    [Fact]
     public async Task CreateAsync_MapsUniqueViolationToDuplicateName()
     {
         await using var fixture = await ServiceFixture.CreateAsync(dbFactory: options =>
@@ -1052,11 +1191,35 @@ public sealed class AdminAuthRealmServiceTests
             BindSecret: null,
             SearchFilter: null);
 
+        public static EditLdapRealmRequest ValidEditRequest(string searchFilter) => new(
+            Name: "Corporate EU",
+            LdapServer: "ldap.corp.example",
+            Port: "636",
+            BindDn: null,
+            BindSecret: null,
+            SearchFilter: searchFilter);
+
         public async Task SeedLdapRealmAsync(string name)
         {
             await using var db = new SealForgeDbContext(DbOptions);
             db.AuthRealms.Add(new AuthRealm(name, AuthRealmProviderType.Ldap));
             await db.SaveChangesAsync();
+        }
+
+        public async Task<Guid> SeedConfiguredLdapRealmAsync()
+        {
+            await using var db = new SealForgeDbContext(DbOptions);
+            var realm = new AuthRealm("Corporate EU", AuthRealmProviderType.Ldap);
+            realm.ConfigureLdap(
+                "ldap.corp.example",
+                636,
+                "DC=corp,DC=example",
+                null,
+                null,
+                "(sAMAccountName={0})");
+            db.AuthRealms.Add(realm);
+            await db.SaveChangesAsync();
+            return realm.Id;
         }
 
         public async Task<int> CountLdapRealmsAsync()

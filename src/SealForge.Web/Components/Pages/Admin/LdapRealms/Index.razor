@@ -328,8 +328,12 @@ else
                                           Error="@(_editBindSecretError is not null)" ErrorText="@_editBindSecretError" />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
+                            <MudTextField @bind-Value="_editFilter" Label="Search Filter"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Placeholder="(sAMAccountName={0})"
+                                          HelperText="Use {0} for the username. Examples: (sAMAccountName={0}) or (uid={0})"
+                                          MaxLength="500"
+                                          Error="@(_editFilterError is not null)" ErrorText="@_editFilterError" />
                         </MudItem>
                     </MudGrid>
                 </MudForm>
@@ -466,12 +470,14 @@ else
     private string _editPort = "389";
     private string _editBindDn = string.Empty;
     private string _editBindSecret = string.Empty;
+    private string _editFilter = AuthRealm.DefaultLdapFilter;
     private string? _editError;
     private string? _editNameError;
     private string? _editServerError;
     private string? _editPortError;
     private string? _editBindDnError;
     private string? _editBindSecretError;
+    private string? _editFilterError;
 
     private bool _deleteConfirmMode;
     private LdapRealmDeletionImpact? _deleteImpact;
@@ -754,12 +760,14 @@ else
         _editPort = _selectedRealm.LdapPort?.ToString() ?? "389";
         _editBindDn = _selectedRealm.LdapBindDn ?? string.Empty;
         _editBindSecret = string.Empty;
+        _editFilter = _selectedRealm.LdapFilter ?? AuthRealm.DefaultLdapFilter;
         _editError = null;
         _editNameError = null;
         _editServerError = null;
         _editPortError = null;
         _editBindDnError = null;
         _editBindSecretError = null;
+        _editFilterError = null;
     }
 
     private void CancelEditAsync()
@@ -771,6 +779,7 @@ else
         _editPortError = null;
         _editBindDnError = null;
         _editBindSecretError = null;
+        _editFilterError = null;
     }
 
     private async Task SaveRealmEditAsync()
@@ -790,12 +799,14 @@ else
         _editPortError = null;
         _editBindDnError = null;
         _editBindSecretError = null;
+        _editFilterError = null;
 
         var editName = _editName;
         var editServer = _editServer;
         var editPort = _editPort;
         var editBindDn = _editBindDn;
         var editBindSecret = _editBindSecret;
+        var editFilter = _editFilter;
 
         try
         {
@@ -808,13 +819,13 @@ else
 
             if (!authorization.IsMfaFresh)
             {
-                _pendingCreateAction = () => SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret);
+                _pendingCreateAction = () => SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter);
                 _mfaActionDescription = "editing this realm";
                 _showMfaReVerification = true;
                 return;
             }
 
-            await SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret);
+            await SaveRealmEditCoreAsync(realmId, editName, editServer, editPort, editBindDn, editBindSecret, editFilter);
         }
         catch (Exception)
         {
@@ -831,14 +842,15 @@ else
         }
     }
 
-    private async Task SaveRealmEditCoreAsync(Guid realmId, string editName, string editServer, string editPort, string editBindDn, string editBindSecret)
+    private async Task SaveRealmEditCoreAsync(Guid realmId, string editName, string editServer, string editPort, string editBindDn, string editBindSecret, string editFilter)
     {
         var result = await RealmService.UpdateLdapRealmAsync(realmId, new EditLdapRealmRequest(
             editName,
             editServer,
             editPort,
             editBindDn,
-            editBindSecret));
+            editBindSecret,
+            editFilter));
 
         if (!result.Succeeded)
         {
@@ -847,6 +859,7 @@ else
             _editPortError = result.FieldErrors.GetValueOrDefault("Port");
             _editBindDnError = result.FieldErrors.GetValueOrDefault("BindDn");
             _editBindSecretError = result.FieldErrors.GetValueOrDefault("BindSecret");
+            _editFilterError = result.FieldErrors.GetValueOrDefault("SearchFilter");
             if (result.FieldErrors.Count == 0)
                 _editError = result.Error ?? "Realm update failed.";
 

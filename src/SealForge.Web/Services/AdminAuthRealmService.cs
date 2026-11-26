@@ -50,7 +50,8 @@ public sealed record EditLdapRealmRequest(
     string? LdapServer,
     string? Port,
     string? BindDn,
-    string? BindSecret);
+    string? BindSecret,
+    string? SearchFilter);
 
 /// <summary>
 /// Result of an LDAP realm edit attempt. Field errors are keyed by form field
@@ -161,7 +162,7 @@ public sealed class AdminAuthRealmService
         var server = request.LdapServer?.Trim() ?? string.Empty;
         var baseDn = request.BaseDn?.Trim() ?? string.Empty;
         var bindDn = string.IsNullOrWhiteSpace(request.BindDn) ? null : request.BindDn.Trim();
-        var filter = request.SearchFilter?.Trim();
+        var filter = string.IsNullOrWhiteSpace(request.SearchFilter) ? null : request.SearchFilter.Trim();
         var errors = new Dictionary<string, string>();
 
         if (name.Length == 0)
@@ -196,6 +197,8 @@ public sealed class AdminAuthRealmService
 
         if (filter is { Length: > 500 })
             errors["SearchFilter"] = "Search filter must be 500 characters or fewer.";
+        else if (filter is not null && !filter.Contains("{0}", StringComparison.Ordinal))
+            errors["SearchFilter"] = "Search filter must contain the {0} username placeholder.";
 
         if (errors.Count > 0)
             return new LdapRealmCreationResult(
@@ -286,10 +289,10 @@ public sealed class AdminAuthRealmService
     }
 
     /// <summary>
-    /// Updates the visible name, LDAP connection endpoint, and bind identity of a
-    /// live LDAP realm. Same dual-authorization contract as create: fresh MFA is
-    /// re-checked, Local/non-LDAP/archived/missing realms are refused, and the
-    /// change is audited without the bind secret.
+    /// Updates the visible name, LDAP connection endpoint, bind identity, and
+    /// search filter of a live LDAP realm. Same dual-authorization contract as
+    /// create: fresh MFA is re-checked, Local/non-LDAP/archived/missing realms are
+    /// refused, and the change is audited without the bind secret.
     /// </summary>
     public async Task<LdapRealmEditResult> UpdateLdapRealmAsync(
         Guid realmId,
@@ -328,6 +331,7 @@ public sealed class AdminAuthRealmService
         var server = request.LdapServer?.Trim() ?? string.Empty;
         var bindDn = string.IsNullOrWhiteSpace(request.BindDn) ? null : request.BindDn.Trim();
         var newSecret = request.BindSecret;
+        var filter = string.IsNullOrWhiteSpace(request.SearchFilter) ? null : request.SearchFilter.Trim();
         var errors = new Dictionary<string, string>();
 
         if (name.Length == 0)
@@ -349,6 +353,11 @@ public sealed class AdminAuthRealmService
 
         if (newSecret is { } && Encoding.UTF8.GetByteCount(newSecret) > MaxBindSecretBytes)
             errors["BindSecret"] = $"Bind secret must be {MaxBindSecretBytes} bytes or fewer.";
+
+        if (filter is { Length: > 500 })
+            errors["SearchFilter"] = "Search filter must be 500 characters or fewer.";
+        else if (filter is not null && !filter.Contains("{0}", StringComparison.Ordinal))
+            errors["SearchFilter"] = "Search filter must contain the {0} username placeholder.";
 
         // Require a new explicit secret when the destination (host or port) or bind
         // identity changes.  If endpoint and bind DN are unchanged and the secret
@@ -400,6 +409,7 @@ public sealed class AdminAuthRealmService
         var oldServer = realm.LdapServer;
         var oldPort = realm.LdapPort;
         var oldBindDn = realm.LdapBindDn;
+        var oldFilter = realm.LdapFilter;
 
         var secretChanged = hasNewSecret || (bindDn is null && oldBindDn is not null);
 
@@ -420,10 +430,12 @@ public sealed class AdminAuthRealmService
                 realm.SetName(name);
             }
 
-            // Apply LDAP endpoint and bind identity change. Blank secret keeps the
-            // stored value only when the destination and bind identity are unchanged.
+            // Apply LDAP endpoint, bind identity and search filter change. Blank
+            // secret keeps the stored value only when the destination and bind
+            // identity are unchanged.
             realm.UpdateLdap(server, port, bindDn,
-                hasNewSecret ? newSecret : (bindDn is null ? null : realm.LdapBindSecret));
+                hasNewSecret ? newSecret : (bindDn is null ? null : realm.LdapBindSecret),
+                filter);
 
             await _db.SaveChangesAsync(cancellationToken);
 
@@ -443,6 +455,8 @@ public sealed class AdminAuthRealmService
                     ["CurrentLdapPort"] = realm.LdapPort,
                     ["PreviousLdapBindDn"] = oldBindDn,
                     ["CurrentLdapBindDn"] = realm.LdapBindDn,
+                    ["PreviousLdapFilter"] = oldFilter,
+                    ["CurrentLdapFilter"] = realm.LdapFilter,
                     ["BindSecretChanged"] = secretChanged
                 }),
                 cancellationToken);
