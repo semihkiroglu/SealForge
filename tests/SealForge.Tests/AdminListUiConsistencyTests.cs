@@ -162,10 +162,10 @@ public sealed class AdminListUiConsistencyTests
             Assert.Equal("true", cut.FindAll("button")
                 .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
                 .GetAttribute("aria-expanded"));
-            Assert.Contains(cut.FindComponents<MudSelect<string>>(), select => select.Instance.Label == "Event type");
+            Assert.Contains(cut.FindComponents<MudAutocomplete<string>>(), select => select.Instance.Label == "Event Type");
         });
 
-        var eventType = cut.FindComponents<MudSelect<string>>().Single(select => select.Instance.Label == "Event type");
+        var eventType = cut.FindComponents<MudAutocomplete<string>>().Single(select => select.Instance.Label == "Event Type");
         await cut.InvokeAsync(() => eventType.Instance.ValueChanged.InvokeAsync("LoginSucceeded"));
 
         await cut.FindAll("button")
@@ -308,7 +308,9 @@ public sealed class AdminListUiConsistencyTests
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Realm — Local authentication", cut.Markup));
         var dialog = cut.Find("[role='dialog'][aria-label^='Realm details']");
-        Assert.Contains("Built-in", dialog.TextContent);
+        Assert.Contains("Type", dialog.TextContent);
+        Assert.Contains("Local", dialog.TextContent);
+        Assert.DoesNotContain("Built-in", dialog.TextContent);
         // Read-only surface: the dialog must not invent mutations.
         Assert.DoesNotContain("Unlock", dialog.TextContent);
         Assert.DoesNotContain("Save", dialog.TextContent);

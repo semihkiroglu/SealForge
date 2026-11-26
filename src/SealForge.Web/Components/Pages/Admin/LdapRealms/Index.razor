@@ -733,7 +733,7 @@ else
 
             var server = _testForEdit ? _editServer : _createServer;
             var portText = _testForEdit ? _editPort : _createPort;
-            var baseDn = _testForEdit ? _selectedRealm?.LdapBaseDn : _createBaseDn;
+            var baseDn = _testForEdit ? (_selectedRealm?.LdapBaseDn ?? string.Empty) : _createBaseDn;
             var bindDn = _testForEdit ? _editBindDn : _createBindDn;
             var bindSecret = _testForEdit ? _editBindSecret : _createBindSecret;
             var filter = _testForEdit ? _editFilter : _createFilter;

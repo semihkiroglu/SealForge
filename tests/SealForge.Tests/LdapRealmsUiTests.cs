@@ -323,7 +323,7 @@ public sealed class LdapRealmsUiTests
         await page.OpenCreateDialogAsync();
 
         var dialog = page.Cut.Find("[role='dialog'][aria-label='Add Realm']");
-        Assert.DoesNotContain("mud-switch", dialog.Markup);
+        Assert.DoesNotContain("mud-switch", dialog.InnerHtml);
         Assert.DoesNotContain("389 for plain LDAP, 636 for TLS", dialog.TextContent);
     }
 
@@ -501,7 +501,7 @@ public sealed class LdapRealmsUiTests
             Assert.Single(page.Cut.FindAll(".sf-modal[role='dialog']")));
 
         var dialog = page.Cut.Find(".sf-modal[role='dialog']");
-        var fields = dialog.FindAll(".sf-detail-grid > div").Where(d =>
+        var fields = dialog.QuerySelectorAll(".sf-detail-grid > div").Where(d =>
             d.QuerySelector("span") != null && d.QuerySelector("strong") != null).ToList();
 
         Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Name"
@@ -513,8 +513,8 @@ public sealed class LdapRealmsUiTests
         Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Created At");
 
         // No "Built-in" or footer note text in the dialog.
-        Assert.DoesNotContain("Built-in", dialog.Markup);
-        Assert.DoesNotContain("availability cannot be changed", dialog.Markup);
+        Assert.DoesNotContain("Built-in", dialog.TextContent);
+        Assert.DoesNotContain("availability cannot be changed", dialog.TextContent);
 
         // Close the dialog.
         await FindButton(page.Cut, "Close").ClickAsync(new MouseEventArgs());
@@ -529,14 +529,14 @@ public sealed class LdapRealmsUiTests
 
         // Select the Details button for the seeded LDAP realm by finding its row.
         var ldapRow = page.Cut.FindAll("tbody tr").Single(row => row.TextContent.Contains("Corporate EU", StringComparison.Ordinal));
-        var ldapDetailButton = ldapRow.FindAll("button").Single(b => b.TextContent.Trim() == "Details");
+        var ldapDetailButton = ldapRow.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Details");
         await ldapDetailButton.ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() =>
             Assert.Single(page.Cut.FindAll(".sf-modal[role='dialog']")));
 
         var dialog = page.Cut.Find(".sf-modal[role='dialog']");
-        var fields = dialog.FindAll(".sf-detail-grid > div").Where(d =>
+        var fields = dialog.QuerySelectorAll(".sf-detail-grid > div").Where(d =>
             d.QuerySelector("span") != null && d.QuerySelector("strong") != null).ToList();
 
         Assert.Contains(fields, f => f.QuerySelector("span")!.TextContent.Trim() == "Name"
@@ -559,10 +559,10 @@ public sealed class LdapRealmsUiTests
             && f.QuerySelector("strong")!.TextContent.Trim() == "Configured (encrypted at rest)");
 
         // Footer should show action buttons, not a "Built-in" note.
-        Assert.DoesNotContain("Built-in", dialog.Markup);
-        Assert.DoesNotContain("availability cannot be changed", dialog.Markup);
-        Assert.Contains("Edit", dialog.Markup);
-        Assert.Contains("Delete", dialog.Markup);
+        Assert.DoesNotContain("Built-in", dialog.TextContent);
+        Assert.DoesNotContain("availability cannot be changed", dialog.TextContent);
+        Assert.Contains("Edit", dialog.TextContent);
+        Assert.Contains("Delete", dialog.TextContent);
 
         await FindButton(page.Cut, "Close").ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() =>
@@ -721,7 +721,7 @@ public sealed class LdapRealmsUiTests
         {
             var ldapRow = Cut.FindAll("tbody tr")
                 .Single(row => row.TextContent.Contains("Corporate EU", StringComparison.Ordinal));
-            await ldapRow.FindAll("button")
+            await ldapRow.QuerySelectorAll("button")
                 .Single(button => button.TextContent.Trim() == "Details")
                 .ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() =>
@@ -804,7 +804,7 @@ public sealed class LdapRealmsUiTests
         public async Task ClickTestCredentialAsync()
         {
             var dialog = Cut.Find("[role='dialog'][aria-label='Test LDAP Authentication']");
-            var testBtn = dialog.FindAll("button")
+            var testBtn = dialog.QuerySelectorAll("button")
                 .Single(b => b.TextContent.Trim() == "Test");
             await testBtn.ClickAsync(new MouseEventArgs());
         }
@@ -812,7 +812,7 @@ public sealed class LdapRealmsUiTests
         public async Task CloseTestCredentialModalAsync()
         {
             var dialog = Cut.Find("[role='dialog'][aria-label='Test LDAP Authentication']");
-            var closeBtn = dialog.FindAll("button")
+            var closeBtn = dialog.QuerySelectorAll("button")
                 .Single(b => b.TextContent.Trim() == "Close");
             await closeBtn.ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() =>
@@ -962,7 +962,7 @@ public sealed class LdapRealmsUiTests
         Assert.Equal("b1ndS3cr3t", authenticatedRealm.LdapBindSecret);
         Assert.Equal("(sAMAccountName={0})", authenticatedRealm.LdapFilter);
         Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
-            .Single(c => c.Instance.Label == "Password").Instance.Value);
+            .Single(c => c.Instance.Label == "Password").Instance.GetState(x => x.Value));
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         Assert.Empty(page.Audit.AuditRecords);
     }
@@ -1010,8 +1010,8 @@ public sealed class LdapRealmsUiTests
 
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
             .Single(c => c.Instance.Label == "Password");
-        Assert.Equal(string.Empty, passwordField.Instance.Value);
-        Assert.Equal("preserved-realm", page.Field("Name").Value);
+        Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
+        Assert.Equal("preserved-realm", page.Field("Name").GetState(x => x.Value));
     }
 
     [Fact]
@@ -1032,7 +1032,7 @@ public sealed class LdapRealmsUiTests
         await page.ClickTestAsync();
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
             .Single(c => c.Instance.Label == "Password");
-        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
     }
 
     [Fact]
@@ -1053,7 +1053,7 @@ public sealed class LdapRealmsUiTests
 
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
             .Single(c => c.Instance.Label == "Password");
-        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
         Assert.Equal(1, page.Authenticator.CallCount);
 
         page.Authenticator.Result = LdapAuthenticationResult.Success();
@@ -1062,7 +1062,7 @@ public sealed class LdapRealmsUiTests
 
         Assert.Equal(2, page.Authenticator.CallCount);
         Assert.Equal("second-password", page.Authenticator.Password);
-        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
     }
 
     [Fact]
@@ -1083,7 +1083,7 @@ public sealed class LdapRealmsUiTests
 
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
             .Single(c => c.Instance.Label == "Password");
-        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
         Assert.Contains("LDAP authentication test failed", page.Cut.Markup);
     }
 
@@ -1148,7 +1148,7 @@ public sealed class LdapRealmsUiTests
         Assert.Empty(page.Audit.AuditRecords);
         Assert.Equal(protectedValueCount, page.Protector.ProtectedValues.Count);
         Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
-            .Single(component => component.Instance.Label == "Password").Instance.Value);
+            .Single(component => component.Instance.Label == "Password").Instance.GetState(x => x.Value));
     }
 
     [Theory]
@@ -1244,7 +1244,7 @@ public sealed class LdapRealmsUiTests
         Assert.Null(realm.LdapBindDn);
         Assert.Equal("alice@corp.example", identity.DistinguishedName);
         Assert.Equal("direct-password", page.Authenticator.Password);
-        Assert.Equal(string.Empty, page.Field("Password").Value);
+        Assert.Equal(string.Empty, page.Field("Password").GetState(x => x.Value));
         Assert.Empty(page.Audit.AuditRecords);
     }
 
