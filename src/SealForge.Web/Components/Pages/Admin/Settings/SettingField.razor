@@ -1,0 +1,18 @@
+@* Input with a compact icon-only action for restoring the recommended value. *@
+<div class="sf-setting-field">
+    <div class="sf-setting-field__control">
+        @ChildContent
+    </div>
+    <MudTooltip Text="Reset to recommended">
+        <MudIconButton Icon="@Icons.Material.Filled.RestartAlt" Size="Size.Small" Color="Color.Default"
+                       OnClick="@OnReset" aria-label="@ResetLabel" />
+    </MudTooltip>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    [Parameter] public EventCallback OnReset { get; set; }
+
+    [Parameter] public string ResetLabel { get; set; } = "Reset to recommended";
+}

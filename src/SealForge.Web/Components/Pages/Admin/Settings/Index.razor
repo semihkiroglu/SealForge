@@ -66,62 +66,63 @@ else
                 case 0:
                     <div class="sf-settings-panel__content">
                         <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                            Configure cleanup behavior for output and input artifacts. Debug retention disables automatic deletion.
+                            Configure cleanup behavior for output and input artifacts.
                         </MudText>
 
                         <MudGrid>
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_neverDownloadedTtl" Label="Never-downloaded artifact TTL (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes" />
+                                <SettingField OnReset="@ResetNeverDownloadedTtl" ResetLabel="Reset never-downloaded artifact TTL to recommended">
+                                    <MudNumericField T="int" @bind-Value="_neverDownloadedTtl" Label="Never-downloaded artifact TTL (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="1440 (24 hours)" Min="@RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetNeverDownloadedTtl">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_postDownloadTtl" Label="Post-download artifact TTL (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
+                                <SettingField OnReset="@ResetPostDownloadTtl" ResetLabel="Reset post-download artifact TTL to recommended">
+                                    <MudNumericField T="int" @bind-Value="_postDownloadTtl" Label="Post-download artifact TTL (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="60 (1 hour)" Min="@RuntimeConfigurationDefaults.PostDownloadTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.PostDownloadTtlMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPostDownloadTtl">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_failedInputTtl" Label="Failed-input artifact TTL (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes" />
+                                <SettingField OnReset="@ResetFailedInputTtl" ResetLabel="Reset failed-input artifact TTL to recommended">
+                                    <MudNumericField T="int" @bind-Value="_failedInputTtl" Label="Failed-input artifact TTL (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="1440 (24 hours)" Min="@RuntimeConfigurationDefaults.FailedInputTtlMinimumMinutes" Max="@RuntimeConfigurationDefaults.FailedInputTtlMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetFailedInputTtl">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_perJobPostDownloadExpiry" Label="Per-job post-download expiry (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
+                                <SettingField OnReset="@ResetPerJobPostDownloadExpiry" ResetLabel="Reset per-job post-download expiry to recommended">
+                                    <MudNumericField T="int" @bind-Value="_perJobPostDownloadExpiry" Label="Per-job post-download expiry (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="30" Min="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMinimumMinutes" Max="@RuntimeConfigurationDefaults.PerJobPostDownloadExpiryMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPerJobPostDownloadExpiry">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_sweepInterval" Label="Retention sweep interval (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
+                                <SettingField OnReset="@ResetSweepInterval" ResetLabel="Reset retention sweep interval to recommended">
+                                    <MudNumericField T="int" @bind-Value="_sweepInterval" Label="Retention sweep interval (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SweepIntervalMinimumMinutes" Max="@RuntimeConfigurationDefaults.SweepIntervalMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetSweepInterval">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
                                 <MudPaper Class="pa-3" Outlined="true">
-                                    <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="Debug retention" />
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                        Recommended: Off. When enabled, automatic artifact deletion is skipped.
-                                    </MudText>
-                                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetDebugRetention">Reset to recommended</MudButton>
+                                    <MudSwitch T="bool" @bind-Value="_debugRetention" Color="Color.Warning" Label="Disable automatic artifact deletion" />
                                 </MudPaper>
                             </MudItem>
                         </MudGrid>
@@ -138,7 +139,6 @@ else
                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                 When disabled, the worker creates a new key after every restart and the admin must re-enter the PIN. Default: Disabled.
                             </MudText>
-                            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPinPersist">Reset to recommended</MudButton>
                         </MudPaper>
                     </div>
                     break;
@@ -162,12 +162,13 @@ else
                             </MudItem>
 
                             <MudItem xs="12">
-                                <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="Additional PKCS#11 modules (one absolute .so path per line)"
-                                              Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4" />
+                                <SettingField OnReset="@ResetPkcs11Modules" ResetLabel="Reset additional PKCS#11 modules to recommended">
+                                    <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="Additional PKCS#11 modules (one absolute .so path per line)"
+                                                  Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4" />
+                                </SettingField>
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                     Scanned together with the bundled OpenSC module. Example: /usr/lib/pkcs11/vendor-module.so
                                 </MudText>
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetPkcs11Modules">Reset to recommended</MudButton>
                             </MudItem>
                         </MudGrid>
                     </div>
@@ -181,30 +182,33 @@ else
 
                         <MudGrid>
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_sessionIdleTimeout" Label="Session idle timeout (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
+                                <SettingField OnReset="@ResetSessionIdleTimeout" ResetLabel="Reset session idle timeout to recommended">
+                                    <MudNumericField T="int" @bind-Value="_sessionIdleTimeout" Label="Session idle timeout (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="15" Min="@RuntimeConfigurationDefaults.SessionIdleTimeoutMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionIdleTimeoutMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetSessionIdleTimeout">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_sessionAbsoluteLifetime" Label="Session absolute lifetime (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
+                                <SettingField OnReset="@ResetSessionAbsoluteLifetime" ResetLabel="Reset session absolute lifetime to recommended">
+                                    <MudNumericField T="int" @bind-Value="_sessionAbsoluteLifetime" Label="Session absolute lifetime (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="60 (1 hour)" Min="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMinimumMinutes" Max="@RuntimeConfigurationDefaults.SessionAbsoluteLifetimeMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetSessionAbsoluteLifetime">Reset to recommended</MudButton>
                             </MudItem>
 
                             <MudItem xs="12" md="6">
-                                <MudNumericField T="int" @bind-Value="_mfaFreshnessWindow" Label="MFA freshness window (minutes)"
-                                                 Variant="Variant.Outlined" FullWidth="true" Immediate="true"
-                                                 Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes"
-                                                 Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
+                                <SettingField OnReset="@ResetMfaFreshnessWindow" ResetLabel="Reset MFA freshness window to recommended">
+                                    <MudNumericField T="int" @bind-Value="_mfaFreshnessWindow" Label="MFA freshness window (minutes)"
+                                                     Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                                     Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes"
+                                                     Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
+                                </SettingField>
                                 <SettingHint Recommended="5" Min="@RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes" Max="@RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes" />
-                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@ResetMfaFreshnessWindow">Reset to recommended</MudButton>
                             </MudItem>
                         </MudGrid>
                     </div>

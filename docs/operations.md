@@ -67,7 +67,7 @@ docker compose logs --follow sealforge-web
 
 Back up the database regularly through Admin → Backup & Restore or `pg_dump`; verify restoration into a separate temporary database. DB backups exclude artifact/secret volumes; protect protector, DataProtection, and any required Worker key/blob backups separately. Restoring an old database into a new installation does not make its old signing state usable. `down -v` on live volumes is not a maintenance shortcut.
 
-Manage retention/session thresholds in Admin → Settings. Debug retention stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).
+Manage retention/session thresholds in Admin → Settings. "Disable automatic artifact deletion" (runtime key `artifacts.debug_retention`) stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).
 
 ### Admin recovery
 
