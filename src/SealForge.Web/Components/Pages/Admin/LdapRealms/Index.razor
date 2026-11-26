@@ -293,7 +293,7 @@ else
 
                 <MudForm>
                     <MudGrid Spacing="2">
-                        <MudItem xs="12" md="6">
+                        <MudItem xs="12">
                             <MudTextField @bind-Value="_editName" Label="Name"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Error="@(_editNameError is not null)" ErrorText="@_editNameError" />
@@ -308,8 +308,11 @@ else
                             <MudTextField @bind-Value="_editPort" Label="Port"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Number"
-                                          HelperText="389 for plain LDAP, 636 for TLS"
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
+                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                         <MudItem xs="12" md="6">
                             <MudTextField @bind-Value="_editBindDn" Label="Bind DN"
@@ -320,15 +323,11 @@ else
                             <MudTextField @bind-Value="_editBindSecret" Label="Bind Secret"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
-                                          HelperText="Leave blank to keep the current secret."
+                                          HelperText="Leave blank to keep the current secret only when the server, port, and bind DN stay unchanged."
                                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'
                                           Error="@(_editBindSecretError is not null)" ErrorText="@_editBindSecretError" />
                         </MudItem>
-                        <MudItem xs="12" sm="6">
-                            <MudTextField T="string" Value="@(_selectedRealm.LdapBaseDn ?? "—")" Label="Base DN"
-                                          Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
-                        </MudItem>
-                        <MudItem xs="12" sm="6">
+                        <MudItem xs="12">
                             <MudTextField T="string" Value="@(_selectedRealm.LdapFilter ?? "—")" Label="Search Filter"
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
