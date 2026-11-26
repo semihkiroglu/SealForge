@@ -14,6 +14,7 @@ bundle, then launches this TUI.
 - Linux on `x86_64`, `aarch64` or `arm64`.
 - `bash` 4+, Docker Engine, Docker Compose 2.24.4+.
 - `curl`, `openssl`, `tar`, `grep`, `sed`, `awk`, `sort`, `mktemp`.
+- `python3` (required for both the bootstrap and direct TUI runs).
 - Root access (the script re-executes itself with `sudo` when needed).
 - Optional: `whiptail` or `dialog` for full-screen menus. Without either, the
   same flow runs as plain line prompts.
@@ -69,7 +70,65 @@ starting services. It still reads Docker state for the preflight.
 | Show initial setup code | Print the one-time bootstrap code from the Web logs. |
 | Restart nginx + web | Apply replaced TLS certificates without restarting the worker. |
 | Sync deployment files | Copy the current Compose files, Dockerfiles and source into the deployment directory. `.env`, `certs/`, `pkcs11/` and `trust/` are never touched. |
+| Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using GitHub Releases metadata and protected-register digests. |
 | Uninstall / remove data | Remove containers, optionally volumes, the hotplug chain and the deployment directory. |
+
+## Upgrade from Docker Hub
+
+Select **Upgrade from Docker Hub (pinned tag)** from the main menu when
+`SOURCE=hub` in `.sealforge-tui-state`. The TUI queries GitHub Releases for the
+latest stable release tag, prompts the operator for the digest-pinned images from
+the protected register, validates them, and redeploys.
+
+### How it works
+
+1. Queries the GitHub Releases API for the latest stable release tag.
+2. Compares the current `SEALFORGE_IMAGE_VERSION` from `.env` with the GitHub
+   release tag. If they match, the deployment is current and the TUI reports
+   "Already up to date".
+3. If the GitHub release major version number is greater than the current version's major number, the TUI
+   shows a major-version warning with a link to the release notes and asks for
+   confirmation.
+4. If `SEALFORGE_IMAGE_VERSION` is empty in `.env`, the TUI warns that the
+   current version is unknown and asks for confirmation.
+5. Prompts the operator for the three SHA-256 index digests (web, worker, nginx)
+   from the protected release register for the target tag.
+6. Runs the production image preflight (`verify-production-images.sh`) to verify
+   the tag and digests cover the host architecture.
+7. Shows the digest differences, requires confirmation, backs up `.env`, updates
+   `SEALFORGE_IMAGE_VERSION` and the three `*_IMAGE_DIGEST` values, pulls the
+   new images, and redeploys.
+8. On pull or compose failure, the TUI restores the original digests and version
+   in `.env` (rollback). On health-check failure, the stack is left in place for
+   troubleshooting but `.env` is not rolled back.
+
+### What is preserved
+
+- All `.env` credentials, certificates, PKCS#11 modules, CA trust files.
+- Compose project name, volumes, and the deployment directory.
+- The hotplug chain (if installed).
+
+### What changes
+
+- `SEALFORGE_IMAGE_VERSION` is updated to the new release tag.
+- The three image digests in `.env` are updated to the new release digests.
+- Containers are briefly interrupted during the pull and redeploy.
+- Docker images are pulled from Docker Hub; the host must have network access.
+
+### Error handling
+
+| Scenario | TUI behavior |
+| --- | --- |
+| Installed tag == GitHub tag | "Already up to date" — no changes. |
+| GitHub API fails | Upgrade aborts immediately; no changes to `.env` or deployment. |
+| Major version change | Warning with release notes link; user must confirm. |
+| Unknown current version | Conservative warning; user must confirm. |
+| Digest preflight fails | "Digest validation failed" — no changes; prompts for new digests. |
+| Pull fails | Rollback of `.env` (version + digests); returns error. |
+| Compose up fails | Rollback of `.env` (version + digests); returns error. |
+| Health check fails | No rollback; stack left for troubleshooting; returns error. |
+| SOURCE != hub | "Upgrade unavailable" — switch to Hub first. |
+| User cancels at any prompt | No changes to `.env` or the deployment. |
 
 ## Deployment inputs
 
