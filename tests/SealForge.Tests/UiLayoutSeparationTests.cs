@@ -4,6 +4,7 @@ using Bunit;
 using System.Reflection;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
@@ -74,6 +75,54 @@ public class UiLayoutSeparationTests
         var fullPath = Path.Combine(WebProjectDir, relativePath);
         Assert.True(File.Exists(fullPath), $"Expected file not found: {fullPath}");
         return File.ReadAllText(fullPath);
+    }
+
+    public static TheoryData<string> ListPagesWithActionsColumn => new()
+    {
+        "Components/Pages/Jobs.razor",
+        "Components/Pages/Admin/Jobs/Index.razor",
+        "Components/Pages/Admin/SigningAssignments/Index.razor",
+        "Components/Pages/Admin/Audit/Index.razor",
+        "Components/Pages/Admin/LdapRealms/Index.razor",
+        "Components/Pages/Admin/Users/Index.razor",
+        "Components/Pages/Admin/LoginLimit/Index.razor",
+        "Components/Pages/Admin/ApiClients/Index.razor",
+        "Components/Pages/Admin/Tokens/Index.razor"
+    };
+
+    [Theory]
+    [MemberData(nameof(ListPagesWithActionsColumn))]
+    public void EveryListActionsHeaderAndCell_UsesSharedCompactCellClass(string relativePath)
+    {
+        var content = ReadFileFromWeb(relativePath);
+
+        var headers = Regex.Matches(content, "<MudTh\\b[^>]*>\\s*Actions\\s*</MudTh>");
+        var header = Assert.Single(headers.Cast<Match>());
+        Assert.Contains("sf-table-actions-cell", ClassTokens(header.Value), StringComparer.Ordinal);
+
+        var cells = Regex.Matches(content, "<MudTd\\b[^>]*DataLabel=\"Actions\"[^>]*>");
+        var cell = Assert.Single(cells.Cast<Match>());
+        Assert.Contains("sf-table-actions-cell", ClassTokens(cell.Value), StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void SharedActionsCellCss_StaysNarrowRightAlignedAndNonWrapping()
+    {
+        var css = ReadFileFromWeb("wwwroot/app.css");
+        var rule = Regex.Match(css, "\\.sf-table-actions-cell\\s*\\{([^}]*)\\}");
+        Assert.True(rule.Success, "Expected a .sf-table-actions-cell rule in app.css");
+
+        var declarations = rule.Groups[1].Value;
+        Assert.Matches("white-space\\s*:\\s*nowrap\\s*;", declarations);
+        Assert.Matches("width\\s*:\\s*1%\\s*;", declarations);
+        Assert.Matches("text-align\\s*:\\s*right\\s*;", declarations);
+    }
+
+    private static string[] ClassTokens(string tag)
+    {
+        var classAttribute = Regex.Match(tag, "\\bClass=\"([^\"]*)\"");
+        Assert.True(classAttribute.Success, $"Expected a Class attribute on: {tag}");
+        return classAttribute.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
     }
 
     [Fact]

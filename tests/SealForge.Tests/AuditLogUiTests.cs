@@ -268,6 +268,29 @@ public sealed class AuditLogUiTests
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='Audit event details']")));
     }
 
+    [Fact]
+    public async Task DetailsAction_UsesStandardCompactListButton()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        Seed(options, Event("LoginSucceeded", "Success", "AdminUser", "details-button"));
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
+
+        var details = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Details");
+        Assert.Equal(Variant.Outlined, details.Instance.Variant);
+        Assert.Equal(Size.Small, details.Instance.Size);
+        Assert.Equal(Color.Primary, details.Instance.Color);
+        Assert.Equal(Icons.Material.Filled.Visibility, details.Instance.StartIcon);
+
+        var actionsCell = cut.Find("td.sf-table-actions-cell");
+        Assert.Single(actionsCell.QuerySelectorAll("button"),
+            button => button.TextContent.Trim() == "Details");
+    }
+
     private static AuditEvent Event(string eventType, string outcome, string actorType, string data)
         => new("Authentication", eventType: eventType, outcome: outcome, actorType: actorType, data: data);
 
