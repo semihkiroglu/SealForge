@@ -153,7 +153,7 @@ else
 
             <MudForm>
                 <MudGrid Spacing="2">
-                    <MudItem xs="12" md="6">
+                    <MudItem xs="12">
                         <MudTextField @bind-Value="_createName" Label="Name"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Error="@(_nameError is not null)" ErrorText="@_nameError" />
@@ -168,7 +168,6 @@ else
                         <MudTextField @bind-Value="_createPort" Label="Port"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Number"
-                                      HelperText="389 for plain LDAP, 636 for TLS"
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
@@ -195,12 +194,9 @@ else
                         <MudTextField @bind-Value="_createFilter" Label="Search Filter"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Placeholder="(sAMAccountName={0})"
+                                      HelperText="Use {0} for the username. Examples: (sAMAccountName={0}) or (uid={0})"
+                                      MaxLength="500"
                                       Error="@(_filterError is not null)" ErrorText="@_filterError" />
-                    </MudItem>
-                    <MudItem xs="12" md="6">
-                        <MudSwitch @bind-Value="_createEnabled" Color="Color.Primary" Disabled="@_createBusy">
-                            Enabled
-                        </MudSwitch>
                     </MudItem>
                 </MudGrid>
             </MudForm>

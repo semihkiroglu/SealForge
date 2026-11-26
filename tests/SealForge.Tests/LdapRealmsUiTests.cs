@@ -278,6 +278,56 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
+    public async Task AddDialog_NameField_FullWidth()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        await page.OpenCreateDialogAsync();
+
+        var nameField = page.Field("Name");
+        Assert.True(nameField.FullWidth);
+
+        var dialog = page.Cut.Find("[role='dialog'][aria-label='Add Realm']");
+        var nameItem = dialog.QuerySelector(".mud-grid .mud-grid-item");
+        Assert.NotNull(nameItem);
+        var nameItemClass = nameItem!.GetAttribute("class") ?? string.Empty;
+        Assert.Contains("mud-grid-item-xs-12", nameItemClass);
+        Assert.DoesNotContain("mud-grid-item-md-6", nameItemClass);
+    }
+
+    [Fact]
+    public async Task AddDialog_SearchFilter_HasHelperTextAndMaxLength()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        await page.OpenCreateDialogAsync();
+
+        var filterField = page.Field("Search Filter");
+        Assert.Contains("{0}", filterField.HelperText);
+        Assert.Contains("sAMAccountName", filterField.HelperText);
+        Assert.Contains("uid", filterField.HelperText);
+        Assert.Equal(500, filterField.MaxLength);
+
+        var filterInput = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(component => component.Instance.Label == "Search Filter")
+            .Find("input");
+        Assert.Equal("text", filterInput.GetAttribute("type"));
+        Assert.Equal("500", filterInput.GetAttribute("maxlength"));
+    }
+
+    [Fact]
+    public async Task AddDialog_NoEnabledSwitch()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        await page.OpenCreateDialogAsync();
+
+        var dialog = page.Cut.Find("[role='dialog'][aria-label='Add Realm']");
+        Assert.DoesNotContain("mud-switch", dialog.Markup);
+        Assert.DoesNotContain("389 for plain LDAP, 636 for TLS", dialog.TextContent);
+    }
+
+    [Fact]
     public void LocalRealm_CannotBeDisabled()
     {
         var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
