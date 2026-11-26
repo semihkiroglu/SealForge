@@ -13,6 +13,7 @@ public sealed record AuditLogExportQuery(
     DateTimeOffset? EndDateExclusiveUtc,
     string? EventType,
     string? Outcome,
+    string? Actor,
     int Limit,
     int Offset)
 {
@@ -22,6 +23,7 @@ public sealed record AuditLogExportQuery(
         string? endDate,
         string? eventType,
         string? outcome,
+        string? actor,
         string? limit,
         string? offset,
         out AuditLogExportQuery? query,
@@ -89,12 +91,16 @@ public sealed record AuditLogExportQuery(
             endDateExclusiveUtc,
             NormalizeOptional(eventType),
             normalizedOutcome,
+            NormalizeOptional(actor),
             parsedLimit,
             parsedOffset);
         return true;
     }
 
-    public IQueryable<AuditEvent> ApplyTo(IQueryable<AuditEvent> source)
+    public IQueryable<AuditEvent> ApplyTo(
+        IQueryable<AuditEvent> source,
+        IReadOnlyCollection<Guid>? actorUserIds = null,
+        IReadOnlyCollection<Guid>? actorApiClientIds = null)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -106,6 +112,7 @@ public sealed record AuditLogExportQuery(
             source = source.Where(e => e.EventType == EventType);
         if (Outcome is not null)
             source = source.Where(e => e.Outcome == Outcome);
+        source = AuditActorFilter.Apply(source, Actor, actorUserIds, actorApiClientIds);
 
         return source
             .OrderByDescending(e => e.OccurredAt)
@@ -174,4 +181,32 @@ public sealed record AuditLogExportQuery(
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+/// <summary>
+/// Shared free-text actor filter for the interactive audit list and the export
+/// endpoint. Audit events store only an actor id and type, so callers resolve
+/// matching <c>User.DisplayName</c> and <c>ApiClient.Name</c> ids first and pass
+/// them in; actor type text is matched directly.
+/// </summary>
+public static class AuditActorFilter
+{
+    public static IQueryable<AuditEvent> Apply(
+        IQueryable<AuditEvent> source,
+        string? actor,
+        IReadOnlyCollection<Guid>? actorUserIds = null,
+        IReadOnlyCollection<Guid>? actorApiClientIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (string.IsNullOrWhiteSpace(actor))
+            return source;
+
+        var needle = actor.Trim().ToLower();
+        var userIds = actorUserIds ?? Array.Empty<Guid>();
+        var clientIds = actorApiClientIds ?? Array.Empty<Guid>();
+        return source.Where(e =>
+            (e.ActorUserId != null && userIds.Contains(e.ActorUserId.Value)) ||
+            (e.ActorApiClientId != null && clientIds.Contains(e.ActorApiClientId.Value)) ||
+            (e.ActorType != null && e.ActorType.ToLower().Contains(needle)));
+    }
 }

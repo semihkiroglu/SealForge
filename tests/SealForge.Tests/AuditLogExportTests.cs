@@ -133,10 +133,11 @@ public class AuditLogExportUrlBuilderTests
             new DateTime(2026, 7, 24),
             new DateTime(2026, 7, 25),
             "Admin Audit/Export",
-            "Failure");
+            "Failure",
+            "Alice Admin");
 
         Assert.Equal(
-            "/admin/audit/export?format=json&startDate=2026-07-24&endDate=2026-07-25&eventType=Admin%20Audit%2FExport&outcome=Failure",
+            "/admin/audit/export?format=json&startDate=2026-07-24&endDate=2026-07-25&eventType=Admin%20Audit%2FExport&outcome=Failure&actor=Alice%20Admin",
             url);
     }
 
@@ -146,7 +147,8 @@ public class AuditLogExportUrlBuilderTests
         var url = AuditLogExportUrlBuilder.Build(
             "csv",
             eventType: " ",
-            outcome: null);
+            outcome: null,
+            actor: " ");
 
         Assert.Equal("/admin/audit/export?format=csv", url);
     }
@@ -186,6 +188,7 @@ public class AuditLogExportContractTests
         Assert.Contains("@bind-Date=\"toDate\"", content, StringComparison.Ordinal);
         Assert.Contains("@bind-Value=\"eventTypeFilter\"", content, StringComparison.Ordinal);
         Assert.Contains("@bind-Value=\"outcomeFilter\"", content, StringComparison.Ordinal);
+        Assert.Contains("@bind-Value=\"actorFilter\"", content, StringComparison.Ordinal);
         Assert.Contains("OnClick=\"@ConfirmExport\"", content, StringComparison.Ordinal);
         Assert.Contains("<MudButton Variant=\"Variant.Filled\" Color=\"Color.Primary\" OnClick=\"@ConfirmExport\">", content, StringComparison.Ordinal);
         Assert.Contains("Navigation.NavigateTo(BuildExportUrl(exportFormat), forceLoad: true)", content, StringComparison.Ordinal);
@@ -210,6 +213,7 @@ public class AuditLogExportContractTests
         Assert.Contains("request.Query[\"to\"]", content, StringComparison.Ordinal);
         Assert.Contains("request.Query[\"eventType\"]", content, StringComparison.Ordinal);
         Assert.Contains("request.Query[\"outcome\"]", content, StringComparison.Ordinal);
+        Assert.Contains("request.Query[\"actor\"]", content, StringComparison.Ordinal);
         Assert.Contains("AuditLogExportQuery.TryParse", content, StringComparison.Ordinal);
         Assert.Contains("Take(AuditLogExportFormatter.MaxExportRecords)", content, StringComparison.Ordinal);
         Assert.Contains("Results.File", content, StringComparison.Ordinal);

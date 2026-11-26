@@ -15,6 +15,7 @@ public class AuditLogExportQueryTests
             endDate: "2026-07-03",
             eventType: "InteractiveLoginFailure",
             outcome: "failure",
+            actor: null,
             limit: null,
             offset: null,
             out var query,
@@ -40,6 +41,7 @@ public class AuditLogExportQueryTests
             endDate: "2026-07-03",
             eventType: null,
             outcome: null,
+            actor: null,
             limit: null,
             offset: null,
             out var query,
@@ -62,6 +64,7 @@ public class AuditLogExportQueryTests
             endDate: null,
             eventType: null,
             outcome: null,
+            actor: null,
             limit: limit,
             offset: offset,
             out var query,
@@ -104,6 +107,83 @@ public class AuditLogExportQueryTests
     }
 
     [Fact]
+    public void TryParse_NormalizesActorSearch()
+    {
+        var parsed = AuditLogExportQuery.TryParse(
+            format: "json",
+            startDate: null,
+            endDate: null,
+            eventType: null,
+            outcome: null,
+            actor: "  Alice  ",
+            limit: null,
+            offset: null,
+            out var query,
+            out var error);
+
+        Assert.True(parsed, error);
+        Assert.Equal("Alice", Assert.IsType<AuditLogExportQuery>(query).Actor);
+    }
+
+    [Fact]
+    public void ApplyTo_FiltersByActorTypeAndResolvedActorIds()
+    {
+        var aliceId = Guid.NewGuid();
+        var clientId = Guid.NewGuid();
+        var aliceEvent = CreateEvent(
+            "UserAction",
+            "Success",
+            new DateTimeOffset(2026, 7, 2, 9, 0, 0, TimeSpan.Zero),
+            actorType: "AdminUser",
+            actorUserId: aliceId);
+        var clientEvent = CreateEvent(
+            "ClientAction",
+            "Success",
+            new DateTimeOffset(2026, 7, 2, 10, 0, 0, TimeSpan.Zero),
+            actorType: "ApiClient",
+            actorApiClientId: clientId);
+        var systemEvent = CreateEvent(
+            "SystemAction",
+            "Success",
+            new DateTimeOffset(2026, 7, 2, 11, 0, 0, TimeSpan.Zero),
+            actorType: "System");
+        var events = new[] { aliceEvent, clientEvent, systemEvent }.AsQueryable();
+
+        var byType = Parse(actor: "system");
+        Assert.Equal(systemEvent.Id, Assert.Single(byType.ApplyTo(events)).Id);
+
+        var byUserName = Parse(actor: "alice");
+        Assert.Equal(
+            aliceEvent.Id,
+            Assert.Single(byUserName.ApplyTo(events, new[] { aliceId }, Array.Empty<Guid>())).Id);
+
+        var byClientName = Parse(actor: "runner");
+        Assert.Equal(
+            clientEvent.Id,
+            Assert.Single(byClientName.ApplyTo(events, Array.Empty<Guid>(), new[] { clientId })).Id);
+    }
+
+    [Fact]
+    public void ApplyTo_FiltersActorBeforeOffsetAndLimit()
+    {
+        var olderMatch = CreateEvent(
+            "OlderMatch",
+            "Success",
+            new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero),
+            actorType: "AdminUser");
+        var newerNonMatch = CreateEvent(
+            "NewerNonMatch",
+            "Success",
+            new DateTimeOffset(2026, 7, 3, 0, 0, 0, TimeSpan.Zero),
+            actorType: "System");
+        var query = Parse(actor: "adminuser", limit: "1");
+
+        var result = query.ApplyTo(new[] { newerNonMatch, olderMatch }.AsQueryable()).ToList();
+
+        Assert.Equal(olderMatch.Id, Assert.Single(result).Id);
+    }
+
+    [Fact]
     public void ApplyTo_OrdersDeterministicallyAndAppliesOffsetAndLimit()
     {
         var oldest = CreateEvent("One", "Success", new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero));
@@ -121,6 +201,7 @@ public class AuditLogExportQueryTests
         string? endDate = null,
         string? eventType = null,
         string? outcome = null,
+        string? actor = null,
         string? limit = null,
         string? offset = null)
     {
@@ -130,6 +211,7 @@ public class AuditLogExportQueryTests
             endDate: endDate,
             eventType: eventType,
             outcome: outcome,
+            actor: actor,
             limit: limit,
             offset: offset,
             out var query,
@@ -139,13 +221,21 @@ public class AuditLogExportQueryTests
         return Assert.IsType<AuditLogExportQuery>(query);
     }
 
-    private static AuditEvent CreateEvent(string eventType, string outcome, DateTimeOffset occurredAt)
+    private static AuditEvent CreateEvent(
+        string eventType,
+        string outcome,
+        DateTimeOffset occurredAt,
+        string actorType = "System",
+        Guid? actorUserId = null,
+        Guid? actorApiClientId = null)
     {
         var auditEvent = new AuditEvent(
             category: "Authentication",
             eventType: eventType,
             outcome: outcome,
-            actorType: "System");
+            actorType: actorType,
+            actorUserId: actorUserId,
+            actorApiClientId: actorApiClientId);
 
         typeof(AuditEvent)
             .GetProperty(nameof(AuditEvent.OccurredAt), BindingFlags.Instance | BindingFlags.Public)!

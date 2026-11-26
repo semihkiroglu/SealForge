@@ -572,7 +572,7 @@ The following are **Blazor Server pages** (HTML UI, not JSON APIs):
 ### Audit Log Export
 
 ```http
-GET /admin/audit/export?startDate=...&endDate=...&format=...&eventType=...&outcome=...&limit=...&offset=...
+GET /admin/audit/export?startDate=...&endDate=...&format=...&eventType=...&outcome=...&actor=...&limit=...&offset=...
 ```
 
 Query parameters:
@@ -584,6 +584,7 @@ Query parameters:
 | `format` | No | Output format: `json` (default) or `csv` |
 | `eventType` | No | Filter by event type |
 | `outcome` | No | Filter by outcome |
+| `actor` | No | Free-text actor filter: matches user display names, API client names, and actor types |
 | `limit` | No | Maximum records to return (capped by the server) |
 | `offset` | No | Record offset for pagination |
 

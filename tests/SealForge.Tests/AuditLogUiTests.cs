@@ -123,6 +123,55 @@ public sealed class AuditLogUiTests
     }
 
     [Fact]
+    public async Task ActorFilter_MatchesDisplayNamesAndTypes_AndClearReloadsAllRows()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+
+        var user = new User("Alice Admin");
+        var client = new ApiClient("CI Runner", "sf_test", "hash");
+        using (var db = new SealForgeDbContext(options))
+        {
+            db.Users.Add(user);
+            db.ApiClients.Add(client);
+            db.SaveChanges();
+        }
+
+        Seed(options,
+            Event("UserAction", "Success", "AdminUser", "user-event", actorUserId: user.Id),
+            Event("ClientAction", "Success", "ApiClient", "client-event", actorApiClientId: client.Id),
+            Event("SystemAction", "Success", "System", "system-event"));
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal))
+            .ClickAsync(new MouseEventArgs());
+
+        var actor = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.Label == "Actor");
+
+        await cut.InvokeAsync(() => actor.Instance.ValueChanged.InvokeAsync("Alice"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
+        Assert.Contains("Alice Admin (user)", cut.Find("tbody tr").TextContent);
+        Assert.Contains("Filter (1)", cut.Markup);
+
+        await cut.InvokeAsync(() => actor.Instance.ValueChanged.InvokeAsync("Runner"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
+        Assert.Contains("CI Runner (client)", cut.Find("tbody tr").TextContent);
+
+        await cut.InvokeAsync(() => actor.Instance.ValueChanged.InvokeAsync("system"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("tbody tr")));
+        Assert.Contains("System", cut.Find("tbody tr").TextContent);
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Clear")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("tbody tr").Count));
+    }
+
+    [Fact]
     public async Task EventTypeAutocomplete_SearchesDistinctValuesAndHonorsCancellation()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
@@ -291,8 +340,21 @@ public sealed class AuditLogUiTests
             button => button.TextContent.Trim() == "Details");
     }
 
-    private static AuditEvent Event(string eventType, string outcome, string actorType, string data)
-        => new("Authentication", eventType: eventType, outcome: outcome, actorType: actorType, data: data);
+    private static AuditEvent Event(
+        string eventType,
+        string outcome,
+        string actorType,
+        string data,
+        Guid? actorUserId = null,
+        Guid? actorApiClientId = null)
+        => new(
+            "Authentication",
+            eventType: eventType,
+            outcome: outcome,
+            actorType: actorType,
+            actorUserId: actorUserId,
+            actorApiClientId: actorApiClientId,
+            data: data);
 
     private static void Seed(DbContextOptions<SealForgeDbContext> options, params AuditEvent[] events)
     {

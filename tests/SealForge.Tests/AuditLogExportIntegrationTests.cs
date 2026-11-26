@@ -140,15 +140,16 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
 
     private static AuditEvent MakeEvent(
         string eventType, string outcome, DateTimeOffset occurredAt,
-        string clientCorrelationId)
+        string clientCorrelationId, string actorType = "AdminUser",
+        Guid? actorUserId = null, Guid? actorApiClientId = null)
     {
         var e = new AuditEvent(
             category: "Authentication",
             eventType: eventType,
             outcome: outcome,
-            actorType: "AdminUser",
-            actorUserId: Guid.NewGuid(),
-            actorApiClientId: Guid.NewGuid(),
+            actorType: actorType,
+            actorUserId: actorUserId ?? Guid.NewGuid(),
+            actorApiClientId: actorApiClientId ?? Guid.NewGuid(),
             sourceIp: "192.168.1.100",
             jobId: Guid.NewGuid(),
             clientCorrelationId: clientCorrelationId,
@@ -466,6 +467,75 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var json = await r.Content.ReadAsStringAsync();
         Assert.Contains("corr-a", json, StringComparison.Ordinal);
         Assert.DoesNotContain("corr-h", json, StringComparison.Ordinal);
+    }
+
+    // ── Actor filtering ───────────────────────────────────────
+
+    [Fact]
+    public async Task Export_FilterActorUserName_MatchesBeforeLimit()
+    {
+        var (userId, _) = SeedNamedActors();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.AuditEvents.Add(MakeEvent(
+                "UserActorMatch", "Success", _today.AddDays(-2), "corr-user",
+                actorType: "User", actorUserId: userId));
+            db.SaveChanges();
+        }
+
+        var c = CreateAdminClient();
+        var r = await c.GetAsync("/admin/audit/export?format=json&limit=1&actor=Alice");
+        var json = await r.Content.ReadAsStringAsync();
+
+        Assert.Contains("corr-user", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("corr-a", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Export_FilterActorClientNameAndType()
+    {
+        var (_, clientId) = SeedNamedActors();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            db.AuditEvents.Add(MakeEvent(
+                "ClientActorMatch", "Success", _today.AddDays(-2), "corr-client",
+                actorType: "ApiClient", actorApiClientId: clientId));
+            db.SaveChanges();
+        }
+
+        var c = CreateAdminClient();
+
+        var byName = await c.GetAsync("/admin/audit/export?format=json&limit=1&actor=Runner");
+        var nameJson = await byName.Content.ReadAsStringAsync();
+        Assert.Contains("corr-client", nameJson, StringComparison.Ordinal);
+
+        var byType = await c.GetAsync("/admin/audit/export?format=json&limit=1&actor=Client");
+        var typeJson = await byType.Content.ReadAsStringAsync();
+        Assert.Contains("corr-client", typeJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Export_FilterActorUnknown_ReturnsEmpty()
+    {
+        var c = CreateAdminClient();
+        var r = await c.GetAsync("/admin/audit/export?format=json&actor=NoSuchActor");
+        var json = await r.Content.ReadAsStringAsync();
+
+        Assert.Equal("[]", json.Trim());
+    }
+
+    private (Guid UserId, Guid ClientId) SeedNamedActors()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var user = new User("Alice Example");
+        var client = new ApiClient("CI Runner", "sf_actor_seed", "actor-seed-hash");
+        db.Users.Add(user);
+        db.ApiClients.Add(client);
+        db.SaveChanges();
+        return (user.Id, client.Id);
     }
 
     // ── Pagination ────────────────────────────────────────────

@@ -16,7 +16,8 @@ public static class AuditLogExportUrlBuilder
         DateTime? fromDate = null,
         DateTime? toDate = null,
         string? eventType = null,
-        string? outcome = null)
+        string? outcome = null,
+        string? actor = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(format);
 
@@ -41,6 +42,7 @@ public static class AuditLogExportUrlBuilder
 
         AddOptionalParameter(parameters, "eventType", eventType);
         AddOptionalParameter(parameters, "outcome", outcome);
+        AddOptionalParameter(parameters, "actor", actor);
 
         return $"{Endpoint}?{string.Join('&', parameters)}";
     }

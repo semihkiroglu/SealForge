@@ -769,6 +769,7 @@ app.MapGet("/admin/audit/export", async (
             endDate,
             request.Query["eventType"].ToString(),
             request.Query["outcome"].ToString(),
+            request.Query["actor"].ToString(),
             request.Query["limit"].ToString(),
             request.Query["offset"].ToString(),
             out var exportQuery,
@@ -778,8 +779,23 @@ app.MapGet("/admin/audit/export", async (
     }
 
     var validatedQuery = exportQuery!;
+    IReadOnlyCollection<Guid> actorUserIds = Array.Empty<Guid>();
+    IReadOnlyCollection<Guid> actorApiClientIds = Array.Empty<Guid>();
+    if (validatedQuery.Actor is { } actor)
+    {
+        var actorNeedle = actor.ToLower();
+        actorUserIds = await db.Users.AsNoTracking()
+            .Where(user => user.DisplayName.ToLower().Contains(actorNeedle))
+            .Select(user => user.Id)
+            .ToListAsync(ct);
+        actorApiClientIds = await db.ApiClients.AsNoTracking()
+            .Where(client => client.Name.ToLower().Contains(actorNeedle))
+            .Select(client => client.Id)
+            .ToListAsync(ct);
+    }
+
     var auditEvents = await validatedQuery
-        .ApplyTo(db.AuditEvents.AsNoTracking())
+        .ApplyTo(db.AuditEvents.AsNoTracking(), actorUserIds, actorApiClientIds)
         // Defense in depth: no future query change may exceed the hard export cap.
         .Take(AuditLogExportFormatter.MaxExportRecords)
         .ToListAsync(ct);
