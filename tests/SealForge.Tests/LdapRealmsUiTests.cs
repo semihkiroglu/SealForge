@@ -602,6 +602,8 @@ public sealed class LdapRealmsUiTests
         public GatedSessionGuard Guard { get; private init; } = new();
         public UiAuditService Audit { get; private init; } = new();
         public EnvelopeSecretProtector Protector { get; private init; } = null!;
+        public UiLdapDirectoryService Directory { get; private init; } = null!;
+        public UiLdapAuthenticator Authenticator { get; private init; } = null!;
         public Guid AdminId { get; private init; }
         public IRenderedComponent<LdapRealmsPage> Cut { get; private set; } = null!;
         public IElement CreateButton => FindButton(Cut, "Create");
@@ -648,6 +650,8 @@ public sealed class LdapRealmsUiTests
                 Audit = new UiAuditService(),
                 AdminAuth = new GatedAdminAuthorizationService(),
                 Guard = new GatedSessionGuard(),
+                Directory = new UiLdapDirectoryService(),
+                Authenticator = new UiLdapAuthenticator(),
                 AdminId = Guid.NewGuid()
             };
             var adminAuth = fixture.AdminAuth;
@@ -659,7 +663,8 @@ public sealed class LdapRealmsUiTests
             fixture.Context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(fixture.Audit));
             fixture.Context.Services.Add(ServiceDescriptor.Singleton(protector));
             fixture.Context.Services.AddScoped<AdminAuthRealmService>();
-            fixture.Context.Services.AddSingleton<ILdapDirectoryService>(new UiLdapDirectoryService());
+            fixture.Context.Services.AddSingleton<ILdapDirectoryService>(fixture.Directory);
+            fixture.Context.Services.AddSingleton<ILdapAuthenticator>(fixture.Authenticator);
             fixture.Context.Services.AddSingleton<ISessionActivityStore>(new StubSessionActivityStore());
 
             await using (var db = new SealForgeDbContext(dbOptions))
@@ -779,6 +784,48 @@ public sealed class LdapRealmsUiTests
             AdminAuth.ReleaseAll();
             await Context.DisposeAsync();
         }
+
+        public async Task ClickTestAsync()
+        {
+            var testBtn = Cut.FindAll("button")
+                .Single(b => b.TextContent.Trim() == "Test");
+            await testBtn.ClickAsync(new MouseEventArgs());
+            Cut.WaitForAssertion(() =>
+                Assert.Single(Cut.FindAll("[role='dialog'][aria-label='Test LDAP Authentication']")));
+        }
+
+        public async Task SetCredentialFieldAsync(string label, string value)
+        {
+            var field = Cut.FindComponents<MudTextField<string>>()
+                .Single(c => c.Instance.Label == label);
+            await Cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(value));
+        }
+
+        public async Task ClickTestCredentialAsync()
+        {
+            var dialog = Cut.Find("[role='dialog'][aria-label='Test LDAP Authentication']");
+            var testBtn = dialog.FindAll("button")
+                .Single(b => b.TextContent.Trim() == "Test");
+            await testBtn.ClickAsync(new MouseEventArgs());
+        }
+
+        public async Task CloseTestCredentialModalAsync()
+        {
+            var dialog = Cut.Find("[role='dialog'][aria-label='Test LDAP Authentication']");
+            var closeBtn = dialog.FindAll("button")
+                .Single(b => b.TextContent.Trim() == "Close");
+            await closeBtn.ClickAsync(new MouseEventArgs());
+            Cut.WaitForAssertion(() =>
+                Assert.Empty(Cut.FindAll("[role='dialog'][aria-label='Test LDAP Authentication']")));
+        }
+
+        public async Task CloseCreateDialogAsync()
+        {
+            var cancelBtn = FindButton(Cut, "Cancel");
+            await cancelBtn.ClickAsync(new MouseEventArgs());
+            Cut.WaitForAssertion(() =>
+                Assert.Empty(Cut.FindAll("[role='dialog'][aria-label='Add Realm']")));
+        }
     }
 
     private sealed class GatedAdminAuthorizationService : IAdminActionAuthorizationService
@@ -851,6 +898,271 @@ public sealed class LdapRealmsUiTests
                 throw new InvalidOperationException("Plaintext value found at rest.");
 
             return Encoding.UTF8.GetString(Convert.FromBase64String(protectedValue[Prefix.Length..]));
+        }
+    }
+
+    [Fact]
+    public async Task TestButton_Click_ShowsCredentialModal()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+
+        await page.ClickTestAsync();
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Test LDAP Authentication']")));
+    }
+
+    [Fact]
+    public async Task CredentialModal_ShowsAccountLockoutWarning()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+        await page.ClickTestAsync();
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Contains("Account lockout warning", page.Cut.Markup));
+    }
+
+    [Fact]
+    public async Task Test_UsesUnsavedServiceBindValuesFromAddForm()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+
+        await page.FillValidFormAsync(
+            name: "probe-realm",
+            server: "ldap.test.example",
+            port: "636",
+            baseDn: "OU=test,DC=example",
+            bindDn: "CN=svc,DC=example",
+            bindSecret: "b1ndS3cr3t",
+            filter: "(sAMAccountName={0})");
+
+        await page.ClickTestAsync();
+        await page.SetCredentialFieldAsync("Username", "testuser");
+        await page.SetCredentialFieldAsync("Password", "p@ssw0rd");
+        await page.ClickTestCredentialAsync();
+
+        Assert.Equal(1, page.Directory.ResolveCalls);
+        Assert.Equal("testuser", page.Directory.ResolvedUsername);
+        Assert.Equal(1, page.Authenticator.CallCount);
+        var authenticatedRealm = Assert.IsType<AuthRealm>(page.Authenticator.Realm);
+        var identity = Assert.IsType<UserIdentity>(page.Authenticator.Identity);
+        Assert.Same(page.Directory.ResolvedRealm, authenticatedRealm);
+        Assert.Equal("probe-realm", authenticatedRealm.Name);
+        Assert.Equal("testuser", identity.Username);
+        Assert.Equal("CN=resolved,DC=test,DC=example",
+            identity.DistinguishedName);
+        Assert.Equal("p@ssw0rd", page.Authenticator.Password);
+        Assert.Equal("ldap.test.example", authenticatedRealm.LdapServer);
+        Assert.Equal<int?>(636, authenticatedRealm.LdapPort);
+        Assert.Equal("OU=test,DC=example", authenticatedRealm.LdapBaseDn);
+        Assert.Equal("CN=svc,DC=example", authenticatedRealm.LdapBindDn);
+        Assert.Equal("b1ndS3cr3t", authenticatedRealm.LdapBindSecret);
+        Assert.Equal("(sAMAccountName={0})", authenticatedRealm.LdapFilter);
+        Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
+            .Single(c => c.Instance.Label == "Password").Instance.Value);
+        Assert.Equal(0, await page.CountLdapRealmsAsync());
+        Assert.Empty(page.Audit.AuditRecords);
+    }
+
+    [Fact]
+    public async Task Test_DirectBindMode_ShowsUnsavedDisclosure()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+
+        await page.FillValidFormAsync(
+            name: "direct-realm",
+            bindDn: null,
+            bindSecret: null);
+
+        await page.ClickTestAsync();
+
+        Assert.Contains("Search Filter was not used", page.Cut.Markup);
+        Assert.Contains("DN/UPN", page.Cut.Markup);
+
+        await page.SetCredentialFieldAsync("Username", "alice@corp.example");
+        await page.SetCredentialFieldAsync("Password", "p@ssw0rd");
+        await page.ClickTestCredentialAsync();
+
+        Assert.Equal(0, page.Directory.ResolveCalls);
+        Assert.Equal(1, page.Authenticator.CallCount);
+        var identity = Assert.IsType<UserIdentity>(page.Authenticator.Identity);
+        Assert.Equal("alice@corp.example", identity.DistinguishedName);
+        Assert.Equal("alice@corp.example", identity.Username);
+        Assert.Equal("p@ssw0rd", page.Authenticator.Password);
+    }
+
+    [Fact]
+    public async Task CredentialModal_Close_ClearsPassword()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+        await page.SetFieldAsync("Name", "preserved-realm");
+        await page.ClickTestAsync();
+
+        await page.SetCredentialFieldAsync("Password", "s3cr3t");
+
+        await page.CloseTestCredentialModalAsync();
+        await page.ClickTestAsync();
+
+        var passwordField = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(c => c.Instance.Label == "Password");
+        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Equal("preserved-realm", page.Field("Name").Value);
+    }
+
+    [Fact]
+    public async Task ParentDialog_Close_ClearsTestPassword()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+        await page.ClickTestAsync();
+
+        await page.SetCredentialFieldAsync("Password", "s3cr3t");
+
+        await page.CloseCreateDialogAsync();
+
+        Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
+        Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Test LDAP Authentication']"));
+
+        await page.OpenCreateDialogAsync();
+        await page.ClickTestAsync();
+        var passwordField = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(c => c.Instance.Label == "Password");
+        Assert.Equal(string.Empty, passwordField.Instance.Value);
+    }
+
+    [Fact]
+    public async Task Test_RetryAllowedAndPasswordClearedAfterEachAttempt()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync(
+            name: "retry-realm",
+            bindDn: "CN=svc,DC=example",
+            bindSecret: "b1ndS3cr3t");
+        page.Authenticator.Result = LdapAuthenticationResult.Failure("Invalid credentials.");
+
+        await page.ClickTestAsync();
+        await page.SetCredentialFieldAsync("Username", "testuser");
+        await page.SetCredentialFieldAsync("Password", "first-password");
+        await page.ClickTestCredentialAsync();
+
+        var passwordField = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(c => c.Instance.Label == "Password");
+        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Equal(1, page.Authenticator.CallCount);
+
+        page.Authenticator.Result = LdapAuthenticationResult.Success();
+        await page.SetCredentialFieldAsync("Password", "second-password");
+        await page.ClickTestCredentialAsync();
+
+        Assert.Equal(2, page.Authenticator.CallCount);
+        Assert.Equal("second-password", page.Authenticator.Password);
+        Assert.Equal(string.Empty, passwordField.Instance.Value);
+    }
+
+    [Fact]
+    public async Task Test_ExceptionClearsPassword()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync(
+            name: "exception-realm",
+            bindDn: "CN=svc,DC=example",
+            bindSecret: "b1ndS3cr3t");
+        await page.ClickTestAsync();
+        await page.SetCredentialFieldAsync("Username", "testuser");
+        await page.SetCredentialFieldAsync("Password", "secret");
+        page.Authenticator.ExceptionToThrow = new InvalidOperationException("Test failure.");
+
+        await page.ClickTestCredentialAsync();
+
+        var passwordField = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(c => c.Instance.Label == "Password");
+        Assert.Equal(string.Empty, passwordField.Instance.Value);
+        Assert.Contains("LDAP authentication test failed", page.Cut.Markup);
+    }
+
+    [Fact]
+    public async Task Test_Credentials_AreNotPersistedOrAudited()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+
+        await page.FillValidFormAsync(
+            name: "audit-test-realm",
+            server: "ldap.test.example",
+            port: "636",
+            baseDn: "DC=test,DC=example",
+            bindDn: "CN=svc,DC=example",
+            bindSecret: "b1ndS3cr3t",
+            filter: "(sAMAccountName={0})");
+
+        await page.ClickTestAsync();
+        await page.SetCredentialFieldAsync("Username", "audit-user");
+        await page.SetCredentialFieldAsync("Password", "audit-p@ss");
+        await page.ClickTestCredentialAsync();
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Empty(page.Audit.AuditRecords));
+
+        Assert.Equal("audit-p@ss", page.Authenticator.Password);
+        Assert.Equal(0, await page.CountLdapRealmsAsync());
+        var protector = page.Protector;
+        Assert.Empty(protector.ProtectedValues);
+    }
+
+    private sealed class UiLdapDirectoryService : ILdapDirectoryService
+    {
+        public int ResolveCalls { get; private set; }
+        public AuthRealm? ResolvedRealm { get; private set; }
+        public string? ResolvedUsername { get; private set; }
+
+        public Task<LdapConnectionTestResult> TestConnectionAsync(
+            AuthRealm realm,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(new LdapConnectionTestResult(false, null));
+
+        public Task<LdapDirectoryResult> ResolveDistinguishedNameAsync(
+            AuthRealm realm,
+            string username,
+            CancellationToken cancellationToken = default)
+        {
+            ResolveCalls++;
+            ResolvedRealm = realm;
+            ResolvedUsername = username;
+            return Task.FromResult(new LdapDirectoryResult(
+                true, null, "CN=resolved,DC=test,DC=example"));
+        }
+    }
+
+    private sealed class UiLdapAuthenticator : ILdapAuthenticator
+    {
+        public int CallCount { get; private set; }
+        public AuthRealm? Realm { get; private set; }
+        public UserIdentity? Identity { get; private set; }
+        public string? Password { get; private set; }
+        public LdapAuthenticationResult Result { get; set; } = LdapAuthenticationResult.Success();
+        public Exception? ExceptionToThrow { get; set; }
+
+        public Task<LdapAuthenticationResult> AuthenticateAsync(
+            AuthRealm realm,
+            UserIdentity identity,
+            string password,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            Realm = realm;
+            Identity = identity;
+            Password = password;
+            if (ExceptionToThrow is not null)
+                throw ExceptionToThrow;
+
+            return Task.FromResult(Result);
         }
     }
 }

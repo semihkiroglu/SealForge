@@ -138,7 +138,7 @@ else
             <div class="sf-modal__header">
                 <MudText Typo="Typo.h5">Add Realm</MudText>
                 <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
-                               Disabled="@_createBusy"
+                               Disabled="@(_createBusy || _testBusy)"
                                OnClick="@CloseCreateDialog"
                                aria-label="Close add realm dialog" />
             </div>
@@ -213,13 +213,13 @@ else
                 <div class="sf-modal__secondary-actions">
                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
                            Disabled="@(_createBusy || _testBusy)"
-                           OnClick="@TestConnectionAsync">
+                           OnClick="@OpenTestCredentialModal">
                     @(_testBusy ? "Testing…" : "Test")
                 </MudButton>
                 </div>
                 <div class="sf-modal__primary-actions">
                 <MudButton Variant="Variant.Text" Color="Color.Default"
-                           Disabled="@_createBusy"
+                           Disabled="@(_createBusy || _testBusy)"
                            OnClick="@CloseCreateDialog">
                     Cancel
                 </MudButton>
@@ -236,6 +236,91 @@ else
                         <span>Create</span>
                     }
                 </MudButton>
+                </div>
+            </div>
+        </MudPaper>
+    </MudOverlay>
+}
+
+@if (_showTestCredentialModal)
+{
+    <MudOverlay Visible="true" DarkBackground="true">
+        <MudPaper Class="sf-modal sf-dialog-card" role="dialog" aria-modal="true" aria-label="Test LDAP Authentication">
+            <div class="sf-modal__header">
+                <MudText Typo="Typo.h5">Test LDAP Authentication</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Color="Color.Default"
+                                Disabled="@_testBusy"
+                                OnClick="@CloseTestCredentialModal"
+                                aria-label="Close test authentication dialog" />
+            </div>
+
+            <div class="sf-modal__body">
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                    <MudText Typo="Typo.caption">
+                        Account lockout warning: invalid credentials may lock your LDAP account.
+                    </MudText>
+                </MudAlert>
+
+                <MudForm>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_testUsername" Label="Username"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          Disabled="@_testBusy"
+                                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "test-username" }' />
+                        </MudItem>
+                        <MudItem xs="12">
+                            <MudTextField @bind-Value="_testPassword" Label="Password"
+                                          Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                          InputType="InputType.Password"
+                                          Disabled="@_testBusy"
+                                          UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "test-password" }' />
+                        </MudItem>
+                    </MudGrid>
+                </MudForm>
+
+                @if (string.IsNullOrWhiteSpace(_createBindDn) && string.IsNullOrEmpty(_createBindSecret))
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
+                        No service bind is configured. The supplied Username is used as a DN/UPN; Search Filter is not used.
+                    </MudAlert>
+                }
+
+                @if (!string.IsNullOrEmpty(_testError))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
+                        @_testError
+                    </MudAlert>
+                }
+
+                @if (!string.IsNullOrEmpty(_testMessage))
+                {
+                    <MudAlert Severity="@(_testSucceeded ? Severity.Success : Severity.Error)" Dense="true" Class="mt-4">
+                        @_testMessage
+                    </MudAlert>
+                }
+            </div>
+
+            <div class="sf-modal__footer">
+                <div class="sf-modal__primary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default"
+                               Disabled="@_testBusy"
+                               OnClick="@CloseTestCredentialModal">
+                        Close
+                    </MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                               Disabled="@_testBusy"
+                               OnClick="@TestCredentialAsync">
+                        @if (_testBusy)
+                        {
+                            <MudProgressCircular Indeterminate="true" Color="Color.Inherit" Size="Size.Small" Class="me-2" />
+                            <span>Testing...</span>
+                        }
+                        else
+                        {
+                            <span>Test</span>
+                        }
+                    </MudButton>
                 </div>
             </div>
         </MudPaper>
@@ -451,6 +536,10 @@ else
     private bool _testSucceeded;
     private bool _realmStateBusy;
     private string? _testMessage;
+    private bool _showTestCredentialModal;
+    private string _testUsername = string.Empty;
+    private string _testPassword = string.Empty;
+    private string? _testError;
     private string? _createError;
     private string? _nameError;
     private string? _serverError;
@@ -547,7 +636,7 @@ else
 
     private void CloseCreateDialog()
     {
-        if (_createBusy)
+        if (_createBusy || _testBusy)
             return;
 
         showCreateDialog = false;
@@ -567,6 +656,10 @@ else
         _testBusy = false;
         _testSucceeded = false;
         _testMessage = null;
+        _showTestCredentialModal = false;
+        _testUsername = string.Empty;
+        _testPassword = string.Empty;
+        _testError = null;
         _createError = null;
         ClearFieldErrors();
     }
@@ -582,56 +675,88 @@ else
         _filterError = null;
     }
 
-    private async Task TestConnectionAsync()
+    private void OpenTestCredentialModal()
     {
-        if (_createBusy || _testBusy)
-            return;
-
         _testMessage = null;
+        _testError = null;
+        _testUsername = string.Empty;
+        _testPassword = string.Empty;
+        _testSucceeded = false;
+        _showTestCredentialModal = true;
+    }
 
-        if (!int.TryParse(_createPort.Trim(), out var port) || port is < 1 or > 65535)
-        {
-            _testSucceeded = false;
-            _testMessage = "Port must be between 1 and 65535.";
+    private async Task TestCredentialAsync()
+    {
+        if (_testBusy)
             return;
-        }
-
-        AuthRealm probe;
-        try
-        {
-            var name = string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
-            probe = new AuthRealm(name, AuthRealmProviderType.Ldap);
-            probe.ConfigureLdap(
-                _createServer,
-                port,
-                _createBaseDn,
-                _createBindDn,
-                _createBindSecret,
-                _createFilter);
-        }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-        {
-            _testSucceeded = false;
-            _testMessage = exception.Message;
-            return;
-        }
 
         _testBusy = true;
+        _testMessage = null;
+        _testError = null;
+
+        var username = _testUsername?.Trim();
+        var password = _testPassword;
+
         try
         {
-            var result = await LdapDirectoryService.TestConnectionAsync(probe);
-            _testSucceeded = result.Reachable;
-            _testMessage = result.Message ?? (result.Reachable ? "Connection succeeded." : "Connection failed.");
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                _testError = "Username is required.";
+                return;
+            }
+
+            if (string.IsNullOrEmpty(password))
+            {
+                _testError = "Password is required.";
+                return;
+            }
+
+            if (!int.TryParse(_createPort.Trim(), out var port) || port is < 1 or > 65535)
+            {
+                _testError = "Port must be between 1 and 65535.";
+                return;
+            }
+
+            AuthRealm probe;
+            try
+            {
+                var name = string.IsNullOrWhiteSpace(_createName) ? "connection-test" : _createName.Trim();
+                probe = new AuthRealm(name, AuthRealmProviderType.Ldap);
+                probe.ConfigureLdap(
+                    _createServer,
+                    port,
+                    _createBaseDn,
+                    _createBindDn,
+                    _createBindSecret,
+                    _createFilter);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                _testSucceeded = false;
+                _testMessage = exception.Message;
+                return;
+            }
+
+            var result = await RealmService.TestAuthenticationAsync(probe, username, password);
+            _testSucceeded = result.Succeeded;
+            _testMessage = result.Message;
         }
         catch (Exception)
         {
             _testSucceeded = false;
-            _testMessage = "The LDAP connection test failed. Please try again.";
+            _testMessage = "The LDAP authentication test failed. Please try again.";
         }
         finally
         {
+            _testPassword = string.Empty;
             _testBusy = false;
         }
+    }
+
+    private void CloseTestCredentialModal()
+    {
+        _showTestCredentialModal = false;
+        _testPassword = string.Empty;
     }
 
     private async Task CreateLdapRealmAsync()
