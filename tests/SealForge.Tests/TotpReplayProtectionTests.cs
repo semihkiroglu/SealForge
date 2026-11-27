@@ -248,7 +248,6 @@ public sealed class TotpVerificationPolicySourceTests
 {
     [Theory]
     [InlineData("Auth/InteractiveLoginService.cs", "ITotpVerificationService")]
-    [InlineData("Components/Pages/Setup.razor", "ITotpVerificationService")]
     [InlineData("Components/Pages/MfaReenroll.razor", "ITotpVerificationService")]
     public void TotpEntryPoint_UsesCentralVerificationPolicy(string relativePath, string expectedService)
     {

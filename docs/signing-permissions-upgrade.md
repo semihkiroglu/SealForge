@@ -21,7 +21,7 @@ Downgrade is unsupported: `Down` raises an explicit error rather than dropping p
    protector, DataProtection and required encrypted PIN-store files separately.
 3. Verify the backup can be read and **restored into a separate temporary database**. Do not delete old data volumes or run `docker compose down -v`. Keep old volumes until the retention policy is satisfied.
 4. Use distinct Compose project/database/volume names for the new installation. Prepare infrastructure/bootstrap/deployment values from the new `.env.example` instead of copying the old `.env`. Retain existing secrets for old-backup decryption; do not transfer old runtime selection settings.
-5. Apply migrations to the new database and complete initial setup. Manage the timestamp URL and additional Linux `.so` discovery paths in Admin → Settings → Signing. Supply module files through a read-only deployment mount.
+5. Apply migrations to the new database and create the first administrator from the host TUI. Manage the timestamp URL and additional Linux `.so` discovery paths in Admin → Settings → Signing. Supply module files through a read-only deployment mount.
 6. Select the physical identity in Admin → Tokens → Add Token. Tokens requiring a PIN or exposing no public certificates remain selectable. Provision the browser-encrypted PIN first, then use Verify & Save to record the Worker's complete authenticated inventory. There is no default certificate. In Admin → Signing Permissions, explicitly select a certificate from the dropdown for each principal and grant authority.
 7. Test explicit permission selection in Web/API. Verify that an API Client can query/download only its own jobs and revoked queued work is not signed. Run physical SafeNet E2E separately.
 

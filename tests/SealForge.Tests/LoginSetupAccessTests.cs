@@ -28,7 +28,40 @@ public sealed class LoginSetupAccessTests
         Assert.DoesNotContain("Initial Setup", content, StringComparison.Ordinal);
     }
 
-    private static WebApplicationFactory<Program> CreateFactory()
+    [Fact]
+    public async Task NewDeployment_RendersHostSetupNoticeWithoutBrowserForm()
+    {
+        using var factory = CreateFactory(completed: false);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        using var response = await client.GetAsync("/login");
+        var content = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("Set up the first administrator in the SealForge TUI", content);
+        Assert.DoesNotContain("sf-login-username", content);
+    }
+
+    [Theory]
+    [InlineData("/setup")]
+    [InlineData("/auth/mfa-reenroll-complete")]
+    public async Task RemovedBootstrapRoutes_AreNotMapped(string path)
+    {
+        using var factory = CreateFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    private static WebApplicationFactory<Program> CreateFactory(bool completed = true)
     {
         var dbName = Guid.NewGuid().ToString("N");
 
@@ -80,7 +113,8 @@ public sealed class LoginSetupAccessTests
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
-        db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
+        if (completed)
+            db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
         db.SaveChanges();
 
         return factory;

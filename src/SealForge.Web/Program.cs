@@ -185,7 +185,6 @@ builder.Services.AddSingleton<LoginResultCache>();
 
 builder.Services.AddScoped<SecurityStampValidator>();
 builder.Services.AddScoped<SessionManagementService>();
-builder.Services.AddSingleton<InitialSetupService>();
 
 // Register secret protector for encrypted storage (TOTP secrets, LDAP bind secrets, etc.)
 var secretProtectorKeyPath = builder.Configuration.GetValue<string>("SecretProtector:KeyFilePath")
@@ -512,31 +511,6 @@ if (!app.Environment.IsEnvironment("IntegrationTest"))
         var persistence = app.Services.GetRequiredService<IRateLimitBlockPersistence>();
         await RateLimitStartupHydration.RunAsync(persistence, app.Logger, CancellationToken.None);
     }
-
-    // ── Initial Setup Check ───────────────────────────────────────────
-    // If setup is required (SetupCompleted != true AND no admin exists),
-    // generate a setup code and print it to the logs.
-    using (var scope = app.Services.CreateScope())
-    {
-        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-        var setupService = scope.ServiceProvider.GetRequiredService<InitialSetupService>();
-        try
-        {
-            if (await InitialSetupService.IsSetupRequiredAsync(db))
-            {
-                setupService.GenerateAndLogSetupCode();
-                app.Logger.LogWarning("Initial Setup is required — setup code has been generated and printed above.");
-            }
-            else
-            {
-                app.Logger.LogInformation("Initial Setup is not required — skipping setup code generation.");
-            }
-        }
-        catch (Exception ex)
-        {
-            app.Logger.LogWarning(ex, "Failed to check initial setup status — setup code may not be available.");
-        }
-    }
 }
 
 if (app.Environment.IsDevelopment())
@@ -551,11 +525,11 @@ app.UseHttpsRedirection();
 // so a down DB would throw 500 inside OnValidatePrincipal before any
 // post-auth middleware could redirect. Snapshot-based check is DB-free.
 app.UseMiddleware<DatabaseUnavailableMiddleware>();
-// Serve real static/component assets before the setup gate so fingerprinted
-// paths don't need brittle entries in SetupRedirectMiddleware.AllowList.
+// Serve real static/component assets before the bootstrap gate so fingerprinted
+// paths don't need brittle entries in BootstrapRedirectMiddleware.AllowList.
 app.UseStaticFiles();
 app.MapStaticAssets().ShortCircuit();
-app.UseMiddleware<SetupRedirectMiddleware>();
+app.UseMiddleware<BootstrapRedirectMiddleware>();
 
 app.UseAntiforgery();
 
@@ -1307,71 +1281,8 @@ app.MapPost("/auth/mfa-reverify", async (
 .RequireAuthorization(AuthConstants.InteractiveUserPolicy)
 .WithName("MfaReVerification");
 
-app.MapGet("/auth/mfa-reenroll-complete", async (
-    HttpContext httpContext,
-    SealForgeDbContext db,
-    SessionManagementService sessionManagement,
-    IRuntimeConfigurationService runtimeConfiguration) =>
-{
-    var currentPrincipal = httpContext.User;
-    if (currentPrincipal.Identity?.IsAuthenticated != true ||
-        !currentPrincipal.HasClaim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive))
-    {
-        return Results.Redirect("/login");
-    }
-
-    var userIdValue = currentPrincipal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
-    if (!Guid.TryParse(userIdValue, out var userId))
-    {
-        return Results.Redirect("/login");
-    }
-
-    var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.Enabled);
-    var mfaState = user == null
-        ? null
-        : await db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
-    if (user == null ||
-        mfaState == null ||
-        !mfaState.Enrolled ||
-        mfaState.ResetRequired ||
-        mfaState.RecoveryCodeReenrollRequired)
-    {
-        return Results.Redirect("/login");
-    }
-
-    // The recovery session intentionally has no MFA/admin claims. Re-issue the
-    // cookie only after the newly enrolled TOTP has been verified and persisted.
-    var claims = currentPrincipal.Claims
-        .Where(claim =>
-            claim.Type != AuthConstants.MfaAuthenticatedClaim &&
-            claim.Type != AuthConstants.MfaVerifiedAtClaim &&
-            claim.Type != AuthConstants.AdminRoleClaim)
-        .ToList();
-    var now = DateTimeOffset.UtcNow;
-    claims.Add(new(AuthConstants.MfaStateIdClaim, mfaState.Id.ToString()));
-    claims.Add(new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue));
-    claims.Add(new(AuthConstants.MfaVerifiedAtClaim, now.ToString("O")));
-    if (user.IsAdmin)
-    {
-        claims.Add(new(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue));
-    }
-
-    var upgradedPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
-        claims,
-        CookieAuthenticationDefaults.AuthenticationScheme));
-
-    var runtime = await runtimeConfiguration.RefreshAsync(httpContext.RequestAborted);
-    sessionManagement.RegisterSession(upgradedPrincipal);
-
-    await httpContext.SignInAsync(
-        CookieAuthenticationDefaults.AuthenticationScheme,
-        upgradedPrincipal,
-        InteractiveLoginService.CreateSessionProperties(
-            absoluteLifetime: runtime.SessionAbsoluteLifetime));
-
-    return Results.Redirect("/dashboard");
-});
-
+// Enrollment completion deliberately returns to the normal sign-in flow: the
+// enrollment session must not be upgraded into a full MFA/admin session.
 app.MapGet("/auth/signout", async (
     HttpContext httpContext,
     MfaReVerificationTicketStore ticketStore,
@@ -1492,9 +1403,22 @@ app.MapPost(AccountService.ChangePasswordEndpoint, async (
 .WithName("ChangePassword");
 
 // ── Health Check Endpoints ────────────────────────────────────────
-// ── Command-mode: recover-admin ──────────────────────────────────
-// If the first argument is "recover-admin", run in command mode and exit
-// without starting the web server.
+// ── Command-mode: setup-admin / recover-admin ────────────────────
+// These run without starting the web server. setup-admin is invoked by the host
+// TUI and needs an interactive terminal for the masked password prompt.
+if (args.Length > 0 && args[0].Equals("setup-admin", StringComparison.OrdinalIgnoreCase))
+{
+    if (args.Length > 1)
+    {
+        Console.Error.WriteLine("ERROR: setup-admin takes no arguments.");
+        return 1;
+    }
+
+    var setupLogger = app.Services.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("FirstAdminCommand");
+    return await FirstAdminCommand.RunAsync(app.Services, setupLogger);
+}
+
 if (args.Length > 0 && args[0].Equals("recover-admin", StringComparison.OrdinalIgnoreCase))
 {
     var commandLogger = app.Services.GetRequiredService<ILoggerFactory>()

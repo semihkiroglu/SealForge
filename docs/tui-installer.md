@@ -70,7 +70,7 @@ starting services. It still reads Docker state for the preflight.
 | Update environment settings | Edit any deployment value and redeploy. |
 | Status and health | Compose service state and the `/health` response. |
 | Show logs | Tail 120 lines for one service or all services. |
-| Show initial setup code | Print the one-time bootstrap code from the Web logs. |
+| Set up first administrator | Create the first Local administrator (password read without echo). |
 | Restart nginx + web | Apply replaced TLS certificates without restarting the worker. |
 | Sync deployment files | Copy the current Compose files, Dockerfiles and source into the deployment directory. `.env`, `certs/`, `pkcs11/` and `trust/` are never touched. |
 | Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using GitHub Releases metadata and protected-register digests. |
@@ -266,10 +266,32 @@ name under **Advanced settings** to start clean.
    `SEALFORGE_HTTPS_PORT` port binding), then up to 120 seconds of `/health`
    polling.
 9. Optional USB hotplug chain installation.
-10. First-run summary with the setup-code command.
+10. **Set up first administrator**: display name, username and a
+    twice-entered password, read from the terminal without echo. The command
+    also stays available from the main menu for an interrupted first run.
+11. First-run summary with the MFA sign-in steps.
 
 A failed health check keeps the deployment in place for troubleshooting; use
 **Show logs** from the main menu.
+
+### First administrator and MFA
+
+There is no browser setup form or setup code. The manager creates the first
+Local administrator inside the Web container; the password never appears in
+arguments, environment variables, logs or files. `setup-admin` refuses a
+non-interactive terminal and refuses any database that already has a Local
+administrator or a setup marker, including a restored backup.
+
+The account starts without MFA. The first browser sign-in at
+`SEALFORGE_PUBLIC_URL` can only start MFA enrollment: scan the QR code, confirm
+a 6-digit code, and save the one-time recovery codes. Then the enrollment
+session ends and a normal password-plus-TOTP sign-in is required. Use a trusted
+HTTPS endpoint for that first enrollment; until MFA is enrolled, the password
+alone can start the enrollment screen.
+
+If the only administrator is lost, use the `recover-admin` Web command described
+in the [operations guide](operations.md#admin-recovery). Do not try to create a
+second "first" administrator.
 
 ## System backup and recovery
 

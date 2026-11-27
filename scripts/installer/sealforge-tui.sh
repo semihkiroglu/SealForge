@@ -1142,8 +1142,6 @@ install_hotplug() {
 }
 
 first_run_summary() {
-    local compose_display
-    compose_display="$(compose_args | tr '\n' ' ')"
     local text="Installation complete.
 
 URL:          ${VALUES[SEALFORGE_PUBLIC_URL]}
@@ -1152,12 +1150,11 @@ Directory:    $DEPLOY_DIR
 Source:       $SOURCE
 USB overlay:  $USB
 
-First setup:
-  1. Open ${VALUES[SEALFORGE_PUBLIC_URL]}
-  2. Retrieve the one-time setup code from the Web logs:
-     docker compose --project-directory $DEPLOY_DIR -p $PROJECT_NAME $compose_display logs sealforge-web | grep -A8 'SEALFORGE INITIAL SETUP CODE'
-  3. Complete the setup wizard, then enroll the token under Admin → Tokens.
-  4. Grant a Signing Permission before any signing job.
+First sign-in:
+  1. If no administrator was created, choose Set up first administrator.
+  2. Open ${VALUES[SEALFORGE_PUBLIC_URL]} on a trusted network.
+  3. Sign in to enroll MFA and save the recovery codes, then sign in again.
+  4. Enroll the token under Admin → Tokens and grant a Signing Permission.
 
 Use System backup / restore to keep an encrypted copy of this installation."
     tui_text "Installed" "$text"
@@ -1166,6 +1163,7 @@ Use System backup / restore to keep an encrypted copy of this installation."
 # --- commands ----------------------------------------------------------
 
 cmd_install() {
+    local fresh_install=false
     preflight
     assert_deploy_trust
 
@@ -1186,6 +1184,7 @@ Apply the change to PostgreSQL separately, or keep the original credentials.
 The worker role password is reconciled by the Web service on startup."
         fi
     else
+        fresh_install=true
         init_values
         first_run_wizard || return 0
         check_project_collision || return 0
@@ -1198,6 +1197,9 @@ The worker role password is reconciled by the Web service on startup."
     if deploy_stack; then
         install_hotplug
         save_state
+        if [[ "$fresh_install" == "true" ]]; then
+            cmd_setup_admin
+        fi
         first_run_summary
     fi
 }
@@ -1433,15 +1435,15 @@ This deletes .env, certificates, PKCS#11 modules and trust files in that directo
     ok "Uninstall complete. Data mode: $data_choice."
 }
 
-cmd_show_setup_code() {
-    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
-    tui_yesno "Setup code" "Print the one-time initial setup code from the Web logs?
-
-The code is a bootstrap secret. Only run this on a trusted terminal." || return 0
-    local output
-    output="$(compose logs sealforge-web 2>&1 | grep -A8 'SEALFORGE INITIAL SETUP CODE' || true)"
-    [[ -n "$output" ]] || output="No setup code found. Setup may already be complete."
-    tui_text "Initial setup code" "$output"
+cmd_setup_admin() {
+    [[ "$DRY_RUN" == "true" || -f "$STATE_FILE" ]] || {
+        tui_msg "Not installed" "Install SealForge before setting up its first administrator."
+        return 0
+    }
+    assert_deploy_trust
+    if ! run compose exec sealforge-web dotnet /app/SealForge.Web.dll setup-admin; then
+        warn "Administrator setup did not finish. Use Set up first administrator to retry."
+    fi
 }
 
 cmd_upgrade() {
@@ -1734,7 +1736,7 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         upgrade "Upgrade from Docker Hub (pinned tag)" \
         status "Status and health" \
         logs "Show logs" \
-        setupcode "Show initial setup code" \
+        setupadmin "Set up first administrator" \
         restart "Restart nginx + web (TLS change)" \
         sync "Sync deployment files from source" \
         uninstall "Uninstall / remove data" \
@@ -1747,7 +1749,7 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         upgrade) cmd_upgrade ;;
         status) cmd_status ;;
         logs) cmd_logs ;;
-        setupcode) cmd_show_setup_code ;;
+        setupadmin) cmd_setup_admin ;;
         restart) cmd_restart_proxy ;;
         sync) sync_deploy_files ;;
         uninstall) cmd_uninstall ;;
@@ -1792,7 +1794,7 @@ self_test() {
     for fn in tui_msg tui_yesno tui_input tui_password tui_menu tui_text \
         preflight init_values settings_menu write_env_file deploy_stack \
         prompt_hub_inputs assert_separate_dirs check_project_collision \
-        assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade \
+        assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade cmd_setup_admin \
         cmd_system_backup cmd_restore_system_backup; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done

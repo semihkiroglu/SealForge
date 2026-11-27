@@ -83,6 +83,7 @@ public static class AuditEventTypes
     public const string InteractiveLoginRecoveryCodeFailure = "InteractiveLoginRecoveryCodeFailure";
     public const string MfaEnrollmentSuccess = "MfaEnrollmentSuccess";
     public const string MfaEnrollmentFailure = "MfaEnrollmentFailure";
+    public const string FirstAdminCreated = "FirstAdminCreated";
     public const string UserEnabled = "UserEnabled";
     public const string UserDisabled = "UserDisabled";
     public const string UserCreated = "UserCreated";

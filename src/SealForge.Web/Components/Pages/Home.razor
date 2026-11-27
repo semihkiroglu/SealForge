@@ -19,10 +19,10 @@
 @code {
     protected override async Task OnInitializedAsync()
     {
-        var requiresSetup = await InitialSetupService.IsSetupRequiredAsync(Db);
+        var requiresSetup = await FirstAdminService.IsSetupRequiredAsync(Db);
         if (requiresSetup)
         {
-            Navigation.NavigateTo("/setup", forceLoad: true);
+            Navigation.NavigateTo("/login", forceLoad: true);
             return;
         }
 

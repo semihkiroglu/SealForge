@@ -366,7 +366,7 @@ public class HealthEndpointIntegrationTests
                 });
             });
 
-        // Seed setup-complete data so SetupRedirectMiddleware passes through.
+        // Seed setup-complete data so BootstrapRedirectMiddleware passes through.
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();

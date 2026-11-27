@@ -40,8 +40,9 @@ overlay selection, see the [terminal TUI installer](tui-installer.md).
 The release publishes versioned web, worker and proxy images in the public
 `sealforge` Docker Hub namespace. For this manual path: read the release tag and
 the three image index digests from the protected release register, run the
-preflight, pull the exact digests, start the stack, complete first-run setup,
-then enroll the token and grant a Signing Permission. Trust anchors, offline
+preflight, pull the exact digests, start the stack, create the first
+administrator from the [host TUI](tui-installer.md#first-administrator-and-mfa),
+then enroll MFA, enroll the token and grant a Signing Permission. Trust anchors, offline
 publication, and digest recording are described in
 [release signing](release-signing.md).
 

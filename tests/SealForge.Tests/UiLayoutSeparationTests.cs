@@ -29,7 +29,6 @@ using DashboardPage = SealForge.Web.Components.Pages.Dashboard;
 using RequestsPage = SealForge.Web.Components.Pages.Jobs;
 using LoginPage = SealForge.Web.Components.Pages.Login;
 using MfaReenrollPage = SealForge.Web.Components.Pages.MfaReenroll;
-using SetupPage = SealForge.Web.Components.Pages.Setup;
 using PasswordResetPage = SealForge.Web.Components.Pages.PasswordReset;
 
 namespace SealForge.Tests;
@@ -243,7 +242,7 @@ public class UiLayoutSeparationTests
         Assert.DoesNotContain("/admin/db-restore", program);
         Assert.DoesNotContain("/admin/restore", program);
         Assert.DoesNotContain("MapInitialSetupRestoreEndpoint", program);
-        Assert.DoesNotContain("Restore from Backup", ReadFileFromWeb("Components/Pages/Setup.razor"));
+        Assert.False(File.Exists(Path.Combine(WebProjectDir, "Components", "Pages", "Setup.razor")));
         Assert.DoesNotContain(typeof(Program).Assembly.GetTypes(), type =>
             type.GetCustomAttributes<RouteAttribute>().Any(route => route.Template == "/admin/backup"));
     }
@@ -281,7 +280,7 @@ public class UiLayoutSeparationTests
         Assert.True(File.Exists(path), "Home.razor not found");
         var content = File.ReadAllText(path);
 
-        Assert.Contains("NavigateTo(\"/setup\"", content);
+        Assert.DoesNotContain("/setup", content);
         Assert.Contains("NavigateTo(\"/login\"", content);
         Assert.Contains("NavigateTo(\"/dashboard\"", content);
         Assert.Contains("Loading SealForge...", content);
@@ -506,7 +505,6 @@ public class UiLayoutSeparationTests
     }
 
     [Theory]
-    [InlineData("Setup.razor", 1)]
     [InlineData("Login.razor", 2)]
     [InlineData("MfaReenroll.razor", 0)]
     [InlineData("PasswordReset.razor", 3)]
@@ -514,7 +512,6 @@ public class UiLayoutSeparationTests
     {
         await using var context = pageFile switch
         {
-            "Setup.razor" => CreateSetupRenderContext(),
             "Login.razor" => CreateLoginRenderContext(),
             "MfaReenroll.razor" => CreateMfaReenrollRenderContext(),
             "PasswordReset.razor" => CreatePasswordResetRenderContext(),
@@ -522,12 +519,7 @@ public class UiLayoutSeparationTests
         };
 
         var fields = new List<IRenderedComponent<MudTextField<string>>>();
-        if (pageFile == "Setup.razor")
-        {
-            var cut = context.Render<SetupPage>();
-            fields.AddRange(cut.FindComponents<MudTextField<string>>());
-        }
-        else if (pageFile == "Login.razor")
+        if (pageFile == "Login.razor")
         {
             var cut = context.Render<LoginPage>();
             cut.WaitForAssertion(() => Assert.Equal(expectedInputCount,
@@ -685,20 +677,23 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
-    public void MfaReenroll_ContinueToApplicationRefreshesMfaSession()
+    public void MfaReenroll_ContinueRequiresANormalSignIn()
     {
         var content = ReadFileFromWeb("Components/Pages/MfaReenroll.razor");
 
-        Assert.Contains("/auth/mfa-reenroll-complete", content);
+        Assert.Contains("/auth/signout", content);
+        Assert.DoesNotContain("/auth/mfa-reenroll-complete", content);
+        Assert.Contains("Sign in again", content);
     }
 
     [Fact]
-    public void Program_ProvidesMfaReenrollmentCompletionEndpoint()
+    public void Program_HasNoBootstrapOrEnrollmentUpgradeEndpoint()
     {
         var content = File.ReadAllText(Path.Combine(RepoRoot, "src", "SealForge.Web", "Program.cs"));
 
-        Assert.Contains("MapGet(\"/auth/mfa-reenroll-complete\"", content);
-        Assert.Contains("MfaAuthenticatedClaim", content);
+        Assert.DoesNotContain("MapGet(\"/auth/mfa-reenroll-complete\"", content);
+        Assert.DoesNotContain("MapInitialSetupRestoreEndpoint", content);
+        Assert.DoesNotContain("SEALFORGE INITIAL SETUP CODE", content);
     }
 
     // ── Blazor reconnect UI ──────────────────────────────────
@@ -753,39 +748,6 @@ public class UiLayoutSeparationTests
         Assert.Equal("button", cut.Find("#components-reconnect-button").GetAttribute("type"));
     }
 
-    [Fact]
-    public async Task Setup_ProceedToTotpGeneratesCorrectQrCode()
-    {
-        await using var context = CreateSetupRenderContext(seedLocalRealm: true);
-
-        var cut = context.Render<Setup>();
-
-        await cut.InvokeAsync(() =>
-        {
-            typeof(Setup).GetProperty("DisplayName", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "Admin User");
-            typeof(Setup).GetProperty("AdminUsername", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "bootstrap-admin");
-            typeof(Setup).GetProperty("Password", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
-            typeof(Setup).GetProperty("ConfirmPassword", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, "SecureP@ssw0rd!");
-            typeof(Setup).GetField("_activeIndex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(cut.Instance, 1);
-        });
-
-        await cut.InvokeAsync(async () =>
-        {
-            var method = typeof(Setup).GetMethod("ProceedToTotpAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            await (Task)method.Invoke(cut.Instance, null)!;
-        });
-
-        var secret = (string?)cut.Instance.GetType().GetProperty("TotpSecret", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
-        var qrBase64 = (string?)cut.Instance.GetType().GetProperty("TotpQrCodeBase64", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance);
-        Assert.NotNull(secret);
-        Assert.NotEmpty(secret);
-        Assert.NotNull(qrBase64);
-        Assert.StartsWith("iVBORw0KGgo", qrBase64, StringComparison.Ordinal);
-
-        var expected = TotpQrGenerator.GenerateQrCodeBase64("bootstrap-admin", "Local", secret!);
-        Assert.Equal(expected, qrBase64);
-    }
-
     private static BunitContext CreateSignRenderContext(bool isAdmin)
     {
         var context = UiRenderTestHelpers.CreateContext();
@@ -800,27 +762,6 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
             new UiSigningPermissionAuthorizationService()));
         context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard()));
-        return context;
-    }
-
-    private static BunitContext CreateSetupRenderContext(bool seedLocalRealm = false)
-    {
-        var context = UiRenderTestHelpers.CreateContext();
-        var options = UiRenderTestHelpers.AddDatabase(context);
-        if (seedLocalRealm)
-        {
-            using var db = new SealForgeDbContext(options);
-            db.AuthRealms.Add(new AuthRealm("Local", AuthRealmProviderType.Local));
-            db.SaveChanges();
-        }
-        UiRenderTestHelpers.AddHttpContext(context, new System.Security.Claims.ClaimsPrincipal(
-            new System.Security.Claims.ClaimsIdentity()));
-        var secretProtector = new TestSecretProtector();
-        context.Services.Add(ServiceDescriptor.Singleton<ISecretProtector>(secretProtector));
-        context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
-        context.Services.Add(ServiceDescriptor.Singleton<InitialSetupService>(sp =>
-            new InitialSetupService(NullLogger<InitialSetupService>.Instance, secretProtector)));
-        context.Services.Add(ServiceDescriptor.Singleton<ILogger<Setup>>(NullLogger<Setup>.Instance));
         return context;
     }
 

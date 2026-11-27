@@ -27,7 +27,21 @@
     }
 
     <MudForm>
-        @if (DatabaseUnavailable)
+        @if (SetupRequired)
+        {
+            <div class="d-flex flex-column align-center ga-4 py-6">
+                <MudIcon Icon="@Icons.Material.Filled.Construction" Size="Size.Large" Color="Color.Primary" />
+                <MudText Typo="Typo.h6" Align="Align.Center">First administrator required</MudText>
+                <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
+                    Set up the first administrator in the SealForge TUI on the Docker host.
+                    Use <strong>Set up first administrator</strong> from the manager menu.
+                </MudText>
+                <MudText Typo="Typo.caption" Align="Align.Center" Class="mud-text-secondary">
+                    After that, sign in here to enroll MFA and save your recovery codes.
+                </MudText>
+            </div>
+        }
+        else if (DatabaseUnavailable)
         {
             <div class="d-flex flex-column align-center ga-4 py-6">
                 <MudIcon Icon="@Icons.Material.Filled.CloudOff" Size="Size.Large" Color="Color.Error" />
@@ -156,6 +170,7 @@
     private string? ErrorMessage { get; set; }
     private string? Message { get; set; }
     private bool DatabaseUnavailable { get; set; }
+    private bool SetupRequired { get; set; }
     private bool IsLoggingIn { get; set; }
     private bool _navigationPending;
     private LoginStep _lastStep;
@@ -174,8 +189,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Do not autofocus when the database-unavailable state is active.
-        if (DatabaseUnavailable)
+        // Do not autofocus when the database-unavailable or host-setup state is active.
+        if (DatabaseUnavailable || SetupRequired)
             return;
 
         // The browser remembers the last realm used on this device. Reading it
@@ -257,9 +272,10 @@
         // friendly database-unavailable state instead of a 500.
         try
         {
-            if (await InitialSetupService.IsSetupRequiredAsync(DbContext))
+            if (await FirstAdminService.IsSetupRequiredAsync(DbContext))
             {
-                Navigation.NavigateTo("/setup", forceLoad: true);
+                SetupRequired = true;
+                IsLoadingRealms = false;
                 return;
             }
         }

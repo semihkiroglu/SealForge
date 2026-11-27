@@ -219,8 +219,12 @@ exists.
 
 ## Bootstrap and system recovery
 
-- Treat the pre-setup period as a privileged bootstrap window: restrict
-  network access and complete first-admin setup promptly.
+- The first Local administrator is created from the host TUI. The command
+  reads the password from an interactive terminal only and refuses arguments,
+  environment variables, files, restored databases and any existing Local admin.
+- Treat the pre-MFA period as a privileged bootstrap window: restrict network
+  access. The first browser sign-in can only enroll MFA; the enrollment session
+  is not upgraded and must sign out before a normal password-plus-TOTP login.
 - Backup and restoration require root access to the Linux host. Web and
   bootstrap endpoints do not accept database archives. The [TUI](tui-installer.md#system-backup-and-recovery)
   encrypts the backup and restores into a separate Compose project.
@@ -336,10 +340,9 @@ exists.
 - Absolute session expiry is audited as `SessionTimeout` and idle expiry as
   `IdleExpiry`; the metadata contains only the safe user ID and the expiry
   reason.
-- Bootstrap exception: the newly generated initial setup code is printed
-  once directly to container stdout and does not pass through `ILogger` or
-  audit/access storage. Operators must treat bootstrap logs as sensitive and
-  complete setup promptly.
+- There is no browser setup code or anonymous account-creation endpoint.
+  Bootstrap account creation is audited as `FirstAdminCreated` without any
+  password material.
 
 ## Web / Admin UI security
 

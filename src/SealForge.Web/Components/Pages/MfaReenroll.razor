@@ -32,8 +32,8 @@
                                  IsVerifying="@_navigationPending"
                                  RecoveryCodesDisplay="@recoveryCodesDisplay"
                                  OnCopyRecoveryCodes="CopyRecoveryCodes"
-                                 OnProceed="ProceedToApp"
-                                 ContinueButtonText="Continue to Application" />
+                                 OnProceed="SignOutAndReturnToLogin"
+                                 ContinueButtonText="Sign in again" />
         }
         else
         {
@@ -224,6 +224,19 @@
                 mfaState = new MfaState(userId);
                 Db.MfaStates.Add(mfaState);
             }
+            else
+            {
+                // Two enrollment circuits (or a reloaded page) must not replace a
+                // credential another request already committed.
+                await Db.Entry(mfaState).ReloadAsync();
+                if (mfaState.Enrolled && !mfaState.ResetRequired && !mfaState.RecoveryCodeReenrollRequired)
+                {
+                    recoveryCodesDisplay = "";
+                    state = ReenrollState.SetupComplete;
+                    SetMessage("MFA is already configured. Sign in again.", false);
+                    return;
+                }
+            }
 
             var protectedData = SecretProtector.Protect(generatedSecret);
             mfaState.MarkEnrolled(protectedData);
@@ -328,12 +341,14 @@
         await EnsureSetupAsync();
     }
 
-    private void ProceedToApp()
+    private void SignOutAndReturnToLogin()
     {
         if (state != ReenrollState.SetupComplete || string.IsNullOrEmpty(recoveryCodesDisplay))
             return;
 
-        NavigateAway("/auth/mfa-reenroll-complete");
+        // The enrollment session has no MFA/admin claims. Require a normal
+        // password-plus-TOTP sign-in instead of upgrading this cookie.
+        NavigateAway("/auth/signout");
     }
 
     private async Task Logout()

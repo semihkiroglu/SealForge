@@ -23,55 +23,6 @@ namespace SealForge.Tests;
 public sealed class EnrollmentTransitionLockTests
 {
     [Fact]
-    public async Task Setup_ContinueToLoginStaysLockedUntilTheNewPageArrives()
-    {
-        await using var context = CreateContext(setup: true);
-        var navigation = (PendingNavigation)context.Services.GetRequiredService<NavigationManager>();
-        var cut = context.Render<Setup>();
-        await Update(cut, "_activeIndex", 3);
-        var proceed = FindButton(cut, "Continue to Login");
-        await Click(cut, proceed);
-
-        Assert.True(FindButton(cut, "Continue to Login").Disabled);
-        await Click(cut, proceed);
-        Assert.Equal(new[] { "/login" }, navigation.Requests);
-    }
-
-    [Fact]
-    public async Task Setup_ContinueNavigationFailureAllowsRetry()
-    {
-        await using var context = CreateContext(setup: true);
-        var navigation = (PendingNavigation)context.Services.GetRequiredService<NavigationManager>();
-        navigation.Fail = true;
-        var cut = context.Render<Setup>();
-        await Update(cut, "_activeIndex", 3);
-        await Click(cut, FindButton(cut, "Continue to Login"));
-
-        Assert.Contains("Unable to start navigation", cut.Markup);
-        Assert.False(FindButton(cut, "Continue to Login").Disabled);
-        navigation.Fail = false;
-        await Click(cut, FindButton(cut, "Continue to Login"));
-        Assert.Single(navigation.Requests);
-    }
-
-    [Fact]
-    public async Task Setup_AnAlreadyCompletedStepRejectsAnOldQueuedCallback()
-    {
-        await using var context = CreateContext(setup: true);
-        var cut = context.Render<Setup>();
-        await Update(cut, "_activeIndex", 1);
-        await Update(cut, "InfoMessage", "The next step is ready.");
-        var old = typeof(Setup).GetMethod("ValidateCodeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        await cut.InvokeAsync(() => (Task)old.Invoke(cut.Instance, null)!);
-        cut.Render();
-
-        Assert.DoesNotContain("Please enter the setup code", cut.Markup);
-        Assert.Equal("The next step is ready.", typeof(Setup)
-            .GetProperty("InfoMessage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance));
-        Assert.False(FindButton(cut, "Continue to TOTP Setup").Disabled);
-    }
-
-    [Fact]
     public async Task Reenroll_SuccessEnablesRecoveryViewButLocksItsContinueDuringNavigation()
     {
         await using var context = CreateContext();
@@ -81,7 +32,7 @@ public sealed class EnrollmentTransitionLockTests
         await Click(cut, oldVerify);
 
         Assert.Contains("MFA Setup Complete", cut.Markup);
-        var proceed = FindButton(cut, "Continue to Application");
+        var proceed = FindButton(cut, "Sign in again");
         Assert.False(proceed.Disabled);
         var db = context.Services.GetRequiredService<SealForgeDbContext>();
         var recoveryIds = await db.RecoveryCodes.Select(code => code.Id).ToArrayAsync();
@@ -91,8 +42,30 @@ public sealed class EnrollmentTransitionLockTests
         await Click(cut, proceed);
         Assert.All(cut.FindComponents<MudButton>(), button => Assert.True(button.Instance.Disabled));
         await Click(cut, proceed);
-        Assert.Equal(new[] { "/auth/mfa-reenroll-complete" },
+        Assert.Equal(new[] { "/auth/signout" },
             ((PendingNavigation)context.Services.GetRequiredService<NavigationManager>()).Requests);
+    }
+
+    [Fact]
+    public async Task Reenroll_DoesNotReplaceAnEnrollmentCommittedByAnotherRequest()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<MfaReenroll>();
+        await Update(cut, "verificationCode", "123456");
+
+        // A second tab completes enrollment after this page loaded.
+        var db = context.Services.GetRequiredService<SealForgeDbContext>();
+        var state = await db.MfaStates.SingleAsync();
+        var protectedData = new TestSecretProtector().Protect("JBSWY3DPEHPK3PXP");
+        state.MarkEnrolled(protectedData);
+        await db.SaveChangesAsync();
+
+        await Click(cut, FindButton(cut, "Verify & Complete"));
+
+        Assert.Contains("MFA is already configured", cut.Markup);
+        Assert.Empty(await db.RecoveryCodes.ToListAsync());
+        await db.Entry(state).ReloadAsync();
+        Assert.Equal(protectedData, state.MfaProtectedData);
     }
 
     [Fact]
@@ -117,12 +90,12 @@ public sealed class EnrollmentTransitionLockTests
         await Update(cut, "verificationCode", "123456");
         await Click(cut, FindButton(cut, "Verify & Complete"));
         navigation.Fail = true;
-        await Click(cut, FindButton(cut, "Continue to Application"));
+        await Click(cut, FindButton(cut, "Sign in again"));
 
         Assert.Contains("Unable to start navigation", cut.Markup);
-        Assert.False(FindButton(cut, "Continue to Application").Disabled);
+        Assert.False(FindButton(cut, "Sign in again").Disabled);
         navigation.Fail = false;
-        await Click(cut, FindButton(cut, "Continue to Application"));
+        await Click(cut, FindButton(cut, "Sign in again"));
         Assert.Single(navigation.Requests);
     }
 
@@ -156,15 +129,14 @@ public sealed class EnrollmentTransitionLockTests
         cut.Render();
     }
 
-    private static BunitContext CreateContext(bool setup = false, bool enrolled = false)
+    private static BunitContext CreateContext(bool enrolled = false)
     {
         var context = UiRenderTestHelpers.CreateContext();
         var options = UiRenderTestHelpers.AddDatabase(context);
         var user = new User("Enrollment Test");
-        Guid realmId = Guid.Empty;
-        if (!setup)
+        Guid realmId;
+        using (var db = new SealForgeDbContext(options))
         {
-            using var db = new SealForgeDbContext(options);
             var realm = new AuthRealm("Local", AuthRealmProviderType.Local);
             db.AuthRealms.Add(realm);
             db.Users.Add(user);
@@ -188,12 +160,6 @@ public sealed class EnrollmentTransitionLockTests
         context.Services.AddSingleton<ISecretProtector>(new TestSecretProtector());
         context.Services.AddSingleton<ITotpVerificationService>(new AcceptingTotp());
         context.Services.AddSingleton<IAuditService>(new UiAuditService());
-        if (setup)
-        {
-            context.Services.AddSingleton(sp => new InitialSetupService(
-                NullLogger<InitialSetupService>.Instance, sp.GetRequiredService<ISecretProtector>()));
-            context.Services.AddSingleton<ILogger<Setup>>(NullLogger<Setup>.Instance);
-        }
         return context;
     }
 

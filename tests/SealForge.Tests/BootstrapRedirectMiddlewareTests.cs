@@ -11,15 +11,15 @@ using SealForge.Web.Middleware;
 
 namespace SealForge.Tests;
 
-public class SetupRedirectMiddlewareTests
+public class BootstrapRedirectMiddlewareTests
 {
     [Theory]
     [InlineData("/health")]
     [InlineData("/_blazor")]
-    public async Task InfrastructureRoutes_BypassInitialSetupRedirect(string path)
+    public async Task InfrastructureRoutes_BypassBootstrapRedirect(string path)
     {
         var nextCalled = false;
-        var middleware = new SetupRedirectMiddleware(_ =>
+        var middleware = new BootstrapRedirectMiddleware(_ =>
         {
             nextCalled = true;
             return Task.CompletedTask;
@@ -38,10 +38,10 @@ public class SetupRedirectMiddlewareTests
     [Theory]
     [InlineData("GET")]
     [InlineData("POST")]
-    public async Task ArbitraryExtensionRoute_DoesNotBypassInitialSetupRedirect(string method)
+    public async Task ArbitraryExtensionRoute_DoesNotBypassBootstrapRedirect(string method)
     {
         var nextCalled = false;
-        var middleware = new SetupRedirectMiddleware(_ =>
+        var middleware = new BootstrapRedirectMiddleware(_ =>
         {
             nextCalled = true;
             return Task.CompletedTask;
@@ -55,13 +55,13 @@ public class SetupRedirectMiddlewareTests
         await middleware.InvokeAsync(context, db);
 
         Assert.False(nextCalled);
-        Assert.Equal("/setup", context.Response.Headers.Location);
+        Assert.Equal("/login", context.Response.Headers.Location);
     }
 
     [Theory]
     [InlineData("/SealForge.Web.styles.css", "text/css")]
     [InlineData("/Components/Layout/ReconnectModal.razor.js", "text/javascript")]
-    public async Task RealStaticAssets_AreServedBeforeInitialSetupRedirect(
+    public async Task RealStaticAssets_AreServedBeforeBootstrapRedirect(
         string path,
         string expectedMediaType)
     {
@@ -79,7 +79,7 @@ public class SetupRedirectMiddlewareTests
     }
 
     [Fact]
-    public async Task FingerprintedReconnectAssets_FromRenderedApp_AreServedDuringInitialSetup()
+    public async Task FingerprintedReconnectAssets_FromRenderedApp_AreServedDuringBootstrap()
     {
         using var factory = CreateFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -87,7 +87,7 @@ public class SetupRedirectMiddlewareTests
             AllowAutoRedirect = false
         });
 
-        using var pageResponse = await client.GetAsync("/setup");
+        using var pageResponse = await client.GetAsync("/login");
         var html = await pageResponse.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, pageResponse.StatusCode);

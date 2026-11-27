@@ -56,7 +56,7 @@ diagnostics and audit details are not exposed by the personal screen.
 - `IAuditService` → PostgreSQL `audit_events`: login/MFA, admin mutations, signing, retention, rate-limit, and session events.
 - `IAuditService` → PostgreSQL `access_events`: endpoint, method, HTTP status, IP, request/client/job/correlation identifiers.
 
-Metadata is sanitized. Normal logs contain no API key, password, setup/recovery/TOTP/LDAP secret, PIN, private key, artifact bytes, or complete request body. Initial setup codes and explicit operator recovery output are bootstrap exceptions outside normal ILogger/audit; do not include them in support logs.
+Metadata is sanitized. Normal logs contain no API key, password, recovery/TOTP/LDAP secret, PIN, private key, artifact bytes, or complete request body. Explicit operator recovery output is a bootstrap exception outside normal ILogger/audit; do not include it in support logs.
 
 ```bash
 docker compose logs --follow sealforge-worker-jsign
@@ -75,7 +75,12 @@ Manage retention/session thresholds in Admin → Settings. "Disable automatic ar
 
 ### Admin recovery
 
-An authorized operator runs this in the environment containing the Web DLL:
+Create the first administrator from the host TUI: **Set up first
+administrator** (or run `docker compose exec sealforge-web dotnet
+/app/SealForge.Web.dll setup-admin`). The password prompt requires a terminal.
+
+If the only administrator is lost, an authorized operator runs this in the
+environment containing the Web DLL:
 
 ```bash
 dotnet SealForge.Web.dll recover-admin --user admin

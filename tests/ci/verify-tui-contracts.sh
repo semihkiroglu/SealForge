@@ -37,6 +37,10 @@ printf 'install\nlocal\nlocal-self-signed\n\n\ny\nn\nn\ny\nquit\n' \
 [[ ! -e "$workdir/local-flow" ]] \
     || { echo "dry run created files: $workdir/local-flow" >&2; exit 1; }
 
+grep -Fq 'setup-admin' "$workdir/local-flow.log"
+! grep -q 'INITIAL SETUP CODE\|setupcode' scripts/installer/sealforge-tui.sh \
+    || { echo "TUI still exposes the removed setup-code flow" >&2; exit 1; }
+
 # Docker Hub flow: tag + three 64-character digests; the preflight decides
 # whether the published manifest covers the host platform.
 digest_a="$(printf 'a%.0s' {1..64})"

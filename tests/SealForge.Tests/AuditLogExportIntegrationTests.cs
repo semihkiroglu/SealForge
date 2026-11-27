@@ -110,7 +110,7 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
         db.Database.EnsureCreated();
 
-        // Seed setup-complete data so SetupRedirectMiddleware passes through.
+        // Seed setup-complete data so BootstrapRedirectMiddleware passes through.
         db.AuthRealms.Add(new AuthRealm("Local Realm", AuthRealmProviderType.Local));
         db.RuntimeConfigurations.Add(new RuntimeConfiguration("SetupCompleted", "TRUE"));
 
