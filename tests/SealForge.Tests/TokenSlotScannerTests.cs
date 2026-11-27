@@ -126,7 +126,7 @@ public sealed class TokenSlotScannerTests
 
             var inventory = Assert.Single(response.LoadedLibraries);
             Assert.Equal(Path.GetFullPath(vendorModule), inventory.SourceLib);
-            Assert.Equal(1, fakeChild.Calls.Count);
+            Assert.Single(fakeChild.Calls);
         }
         finally
         {
