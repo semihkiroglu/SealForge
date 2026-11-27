@@ -1443,7 +1443,22 @@ cmd_setup_admin() {
     assert_deploy_trust
     if ! run compose exec sealforge-web dotnet /app/SealForge.Web.dll setup-admin; then
         warn "Administrator setup did not finish. Use Set up first administrator to retry."
+        return 0
     fi
+    [[ "$DRY_RUN" == "true" ]] && return 0
+
+    tui_msg "MFA is not enrolled yet" "The first administrator exists, but MFA is not enrolled yet.
+
+Until MFA is enrolled, the account password alone can start MFA enrollment.
+If someone who learns the password signs in first, they would enroll their own
+authenticator and take over the account.
+
+Do it now:
+  1. Open ${VALUES[SEALFORGE_PUBLIC_URL]} on a trusted device and network.
+  2. Sign in as the new administrator to enroll MFA.
+  3. Save the recovery codes, then sign in again with password + TOTP.
+
+Run 'Set up first administrator' again only to retry an interrupted creation."
 }
 
 cmd_upgrade() {

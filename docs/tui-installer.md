@@ -282,13 +282,14 @@ arguments, environment variables, logs or files. `setup-admin` refuses a
 non-interactive terminal and refuses any database that already has a Local
 administrator or a setup marker, including a restored backup.
 
-The account starts without MFA. The first browser sign-in at
-`SEALFORGE_PUBLIC_URL` can only start MFA enrollment: scan the QR code, confirm
-a 6-digit code, and save the one-time recovery codes. The enrollment page shows
-a bootstrap-window warning until MFA is enrolled, because the password alone can
-still start that page. Then the enrollment session ends and a normal
-password-plus-TOTP sign-in is required. Use a trusted device and HTTPS endpoint
-for that first enrollment.
+The account starts without MFA. Right after creating it, the manager shows a
+warning that the password alone can still start MFA enrollment, so anyone who
+learns the password could enroll their own authenticator first. Enroll
+immediately: sign in at `SEALFORGE_PUBLIC_URL`, scan the QR code, confirm a
+6-digit code, and save the one-time recovery codes. The enrollment page repeats
+the same bootstrap-window warning until MFA is registered. Then the enrollment
+session ends and a normal password-plus-TOTP sign-in is required. Use a trusted
+device and HTTPS endpoint for that first enrollment.
 
 If the only administrator is lost, use the `recover-admin` Web command described
 in the [operations guide](operations.md#admin-recovery). Do not try to create a

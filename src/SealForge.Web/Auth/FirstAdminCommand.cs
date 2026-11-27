@@ -69,7 +69,11 @@ public static class FirstAdminCommand
             logger.LogInformation("First administrator created for '{Username}'.", result.Username);
             Console.WriteLine();
             Console.WriteLine($"Administrator '{result.Username}' created.");
-            Console.WriteLine("Sign in through the Web UI to enroll MFA, then sign in again.");
+            Console.WriteLine();
+            Console.WriteLine("MFA IS NOT ENROLLED YET.");
+            Console.WriteLine("Until MFA is enrolled, the account password alone can start MFA enrollment.");
+            Console.WriteLine("Enroll MFA now, before someone who learns the password enrolls first.");
+            Console.WriteLine("Sign in through the Web UI on a trusted device and network.");
             return ExitSuccess;
         }
         catch (Exception ex)

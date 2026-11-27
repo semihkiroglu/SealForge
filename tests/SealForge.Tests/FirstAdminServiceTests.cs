@@ -138,6 +138,7 @@ public sealed class FirstAdminCommandTests
         Assert.Contains("Console.IsInputRedirected", source, StringComparison.Ordinal);
         Assert.Contains("Console.ReadKey(intercept: true)", source, StringComparison.Ordinal);
         Assert.DoesNotContain("args[1]", source, StringComparison.Ordinal);
+        Assert.Contains("MFA IS NOT ENROLLED YET", source, StringComparison.Ordinal);
     }
 
     private static string FindRepositoryRoot()

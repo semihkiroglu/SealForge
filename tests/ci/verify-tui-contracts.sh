@@ -38,6 +38,10 @@ printf 'install\nlocal\nlocal-self-signed\n\n\ny\nn\nn\ny\nquit\n' \
     || { echo "dry run created files: $workdir/local-flow" >&2; exit 1; }
 
 grep -Fq 'setup-admin' "$workdir/local-flow.log"
+grep -Fq 'MFA IS NOT ENROLLED YET' src/SealForge.Web/Auth/FirstAdminCommand.cs \
+    || { echo "First-admin command lost its MFA bootstrap warning" >&2; exit 1; }
+grep -Fq 'MFA is not enrolled yet' scripts/installer/sealforge-tui.sh \
+    || { echo "TUI lost its MFA bootstrap warning" >&2; exit 1; }
 ! grep -q 'INITIAL SETUP CODE\|setupcode' scripts/installer/sealforge-tui.sh \
     || { echo "TUI still exposes the removed setup-code flow" >&2; exit 1; }
 
