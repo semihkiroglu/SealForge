@@ -397,6 +397,29 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                     b.ToTable("mfa_states", (string)null);
                 });
 
+            modelBuilder.Entity("SealForge.Domain.Entities.NotificationAcknowledgement", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset>("AcknowledgedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "Source", "Key");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("notification_acknowledgements", (string)null);
+                });
+
             modelBuilder.Entity("SealForge.Domain.Entities.PasswordResetCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -878,6 +901,15 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("OwnerUser");
+                });
+
+            modelBuilder.Entity("SealForge.Domain.Entities.NotificationAcknowledgement", b =>
+                {
+                    b.HasOne("SealForge.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SealForge.Domain.Entities.SigningAssignment", b =>

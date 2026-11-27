@@ -230,8 +230,8 @@ internal sealed class UiNotificationService : SealForge.Web.Services.INotificati
     public IReadOnlyList<SealForge.Web.Services.NotificationItem> Notifications { get; } = [];
     public int UnreadCount => 0;
     public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-    public void MarkAsRead(Guid notificationId) { }
-    public void MarkAllAsRead() { }
+    public Task MarkAsReadAsync(Guid notificationId) => Task.CompletedTask;
+    public Task MarkAllAsReadAsync() => Task.CompletedTask;
 }
 
 internal sealed class UiHttpMessageHandler : HttpMessageHandler

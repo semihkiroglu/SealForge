@@ -11,7 +11,7 @@ public interface INotificationService
 
     Task RefreshAsync(CancellationToken cancellationToken = default);
 
-    void MarkAsRead(Guid notificationId);
+    Task MarkAsReadAsync(Guid notificationId);
 
-    void MarkAllAsRead();
+    Task MarkAllAsReadAsync();
 }

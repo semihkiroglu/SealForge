@@ -58,6 +58,22 @@ public class JobEventConfiguration : IEntityTypeConfiguration<Domain.ValueObject
     }
 }
 
+public class NotificationAcknowledgementConfiguration : IEntityTypeConfiguration<NotificationAcknowledgement>
+{
+    public void Configure(EntityTypeBuilder<NotificationAcknowledgement> builder)
+    {
+        builder.ToTable("notification_acknowledgements");
+        builder.HasKey(e => new { e.UserId, e.Source, e.Key });
+        builder.Property(e => e.Source).HasMaxLength(32).IsRequired();
+        builder.Property(e => e.Key).HasMaxLength(200).IsRequired();
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(e => e.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(e => e.UserId);
+    }
+}
+
 public class KeyAccessStateConfiguration : IEntityTypeConfiguration<KeyAccessState>
 {
     public void Configure(EntityTypeBuilder<KeyAccessState> builder)

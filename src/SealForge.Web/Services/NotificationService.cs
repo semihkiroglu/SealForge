@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 using SealForge.Application.Interfaces;
+using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
 using SealForge.Web.Auth;
@@ -17,6 +18,7 @@ public sealed class NotificationService : INotificationService
 {
     public const int MaxNotificationCount = 20;
     public const int SigningJobScanLimit = 50;
+    private const string HealthSource = "Health";
 
     private static readonly SigningJobStatus[] NotifiableSigningStatuses =
     [
@@ -70,7 +72,13 @@ public sealed class NotificationService : INotificationService
         var isAdmin = authenticationState.User.HasClaim(
             AuthConstants.AdminRoleClaim,
             AuthConstants.AdminRoleValue);
-        SynchronizeHealthNotifications(warnings, isAdmin);
+        var acknowledgedHealthKeys = await db.NotificationAcknowledgements
+            .Where(acknowledgement => acknowledgement.UserId == userId.Value &&
+                                      acknowledgement.Source == HealthSource)
+            .Select(acknowledgement => acknowledgement.Key)
+            .ToListAsync(cancellationToken);
+        SynchronizeHealthNotifications(warnings, isAdmin, acknowledgedHealthKeys);
+        await PruneResolvedHealthAcknowledgementsAsync(db, userId.Value, warnings, isAdmin, cancellationToken);
 
         var jobs = await db.SigningJobs
             .AsNoTracking()
@@ -83,19 +91,62 @@ public sealed class NotificationService : INotificationService
         TrimNotifications();
     }
 
-    public void MarkAsRead(Guid notificationId)
+    public async Task MarkAsReadAsync(Guid notificationId)
     {
         var notification = _notifications.FirstOrDefault(item => item.Id == notificationId);
-        notification?.MarkAsRead();
+        if (notification is null)
+            return;
+
+        notification.MarkAsRead();
+        if (notification.Source == NotificationSource.Health)
+            await AcknowledgeHealthAsync([notification.Key]);
     }
 
-    public void MarkAllAsRead()
+    public async Task MarkAllAsReadAsync()
     {
         foreach (var notification in _notifications)
             notification.MarkAsRead();
+
+        var healthKeys = _notifications
+            .Where(notification => notification.Source == NotificationSource.Health)
+            .Select(notification => notification.Key)
+            .ToArray();
+        await AcknowledgeHealthAsync(healthKeys);
     }
 
-    private void SynchronizeHealthNotifications(IReadOnlyCollection<HealthWarning> warnings, bool isAdmin)
+    private async Task AcknowledgeHealthAsync(IReadOnlyCollection<string> keys)
+    {
+        if (keys.Count == 0)
+            return;
+
+        var authenticationState = await _authenticationStateProvider.GetAuthenticationStateAsync();
+        var userId = TryGetUserId(authenticationState.User);
+        if (!userId.HasValue)
+            return;
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var existing = await db.NotificationAcknowledgements
+            .Where(acknowledgement => acknowledgement.UserId == userId.Value &&
+                                      acknowledgement.Source == HealthSource &&
+                                      keys.Contains(acknowledgement.Key))
+            .Select(acknowledgement => acknowledgement.Key)
+            .ToListAsync();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var key in keys)
+        {
+            if (!existing.Contains(key, StringComparer.Ordinal))
+                db.NotificationAcknowledgements.Add(
+                    new NotificationAcknowledgement(userId.Value, HealthSource, key, now));
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private void SynchronizeHealthNotifications(
+        IReadOnlyCollection<HealthWarning> warnings,
+        bool isAdmin,
+        IReadOnlyCollection<string> acknowledgedKeys)
     {
         var activeWarnings = isAdmin
             ? warnings
@@ -105,7 +156,8 @@ public sealed class NotificationService : INotificationService
 
         foreach (var notification in _notifications
                      .Where(item => item.Source == NotificationSource.Health &&
-                                    !activeWarnings.ContainsKey(item.Key))
+                                    (!activeWarnings.ContainsKey(item.Key) ||
+                                     acknowledgedKeys.Contains(item.Key, StringComparer.Ordinal)))
                      .ToArray())
         {
             _notifications.Remove(notification);
@@ -113,6 +165,9 @@ public sealed class NotificationService : INotificationService
 
         foreach (var warning in activeWarnings.Values)
         {
+            if (acknowledgedKeys.Contains(warning.Code, StringComparer.Ordinal))
+                continue;
+
             var existing = _notifications.FirstOrDefault(item =>
                 item.Source == NotificationSource.Health &&
                 string.Equals(item.Key, warning.Code, StringComparison.Ordinal));
@@ -130,6 +185,34 @@ public sealed class NotificationService : INotificationService
                 warning.Timestamp,
                 "/admin/health"));
         }
+    }
+
+    private static async Task PruneResolvedHealthAcknowledgementsAsync(
+        SealForgeDbContext db,
+        Guid userId,
+        IReadOnlyCollection<HealthWarning> warnings,
+        bool isAdmin,
+        CancellationToken cancellationToken)
+    {
+        var activeCodes = isAdmin
+            ? warnings
+                .Where(warning => warning.Severity == HealthWarningSeverity.Critical)
+                .Select(warning => warning.Code)
+                .ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+        var acknowledgements = await db.NotificationAcknowledgements
+            .Where(acknowledgement => acknowledgement.UserId == userId &&
+                                      acknowledgement.Source == HealthSource)
+            .ToListAsync(cancellationToken);
+        var resolved = acknowledgements
+            .Where(acknowledgement => !activeCodes.Contains(acknowledgement.Key))
+            .ToArray();
+        if (resolved.Length == 0)
+            return;
+
+        // A resolved warning drops its acknowledgement so a recurrence notifies again.
+        db.NotificationAcknowledgements.RemoveRange(resolved);
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     private void SynchronizeSigningNotifications(IReadOnlyCollection<SealForge.Domain.Entities.SigningJob> jobs)

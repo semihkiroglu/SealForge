@@ -253,14 +253,16 @@
         }
     }
 
-    private void MarkNotificationAsRead(Guid notificationId)
+    private async Task MarkNotificationAsRead(Guid notificationId)
     {
-        NotificationService.MarkAsRead(notificationId);
+        await NotificationService.MarkAsReadAsync(notificationId);
+        await InvokeAsync(StateHasChanged);
     }
 
-    private void MarkAllNotificationsAsRead()
+    private async Task MarkAllNotificationsAsRead()
     {
-        NotificationService.MarkAllAsRead();
+        await NotificationService.MarkAllAsReadAsync();
+        await InvokeAsync(StateHasChanged);
     }
 
     private static string GetNotificationIcon(NotificationKind kind) => kind switch

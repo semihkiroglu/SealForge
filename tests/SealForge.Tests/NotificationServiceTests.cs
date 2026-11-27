@@ -72,7 +72,7 @@ public sealed class NotificationServiceTests
         await fixture.Service.RefreshAsync();
         Assert.Equal(1, fixture.Service.UnreadCount);
 
-        fixture.Service.MarkAllAsRead();
+        await fixture.Service.MarkAllAsReadAsync();
         Assert.Equal(0, fixture.Service.UnreadCount);
 
         health.Warnings = [];
@@ -80,6 +80,76 @@ public sealed class NotificationServiceTests
 
         Assert.Empty(fixture.Service.Notifications);
         Assert.Equal(0, fixture.Service.UnreadCount);
+    }
+
+    [Fact]
+    public async Task MarkAllAsRead_PersistsHealthAcknowledgement_AcrossCircuitReload()
+    {
+        var health = new StubHealthWarningService
+        {
+            Warnings =
+            [
+                new HealthWarning
+                {
+                    Code = "CRITICAL_ACTIVE",
+                    Message = "Critical message",
+                    Severity = HealthWarningSeverity.Critical
+                }
+            ]
+        };
+        using var fixture = CreateFixture(Guid.NewGuid(), health, isAdmin: true);
+        await fixture.Service.RefreshAsync();
+        Assert.Equal(1, fixture.Service.UnreadCount);
+
+        await fixture.Service.MarkAllAsReadAsync();
+
+        // A page reload creates a new circuit-scoped service on the same DB.
+        var reloaded = fixture.CreateService();
+        await reloaded.RefreshAsync();
+
+        Assert.Empty(reloaded.Notifications);
+        Assert.Equal(0, reloaded.UnreadCount);
+        Assert.Single(fixture.Database.NotificationAcknowledgements);
+    }
+
+    [Fact]
+    public async Task HealthAcknowledgement_IsRemovedWhenWarningResolves_AndRecurrenceNotifiesAgain()
+    {
+        var health = new StubHealthWarningService
+        {
+            Warnings =
+            [
+                new HealthWarning
+                {
+                    Code = "CRITICAL_ACTIVE",
+                    Message = "Critical message",
+                    Severity = HealthWarningSeverity.Critical
+                }
+            ]
+        };
+        using var fixture = CreateFixture(Guid.NewGuid(), health, isAdmin: true);
+        await fixture.Service.RefreshAsync();
+        await fixture.Service.MarkAllAsReadAsync();
+
+        health.Warnings = [];
+        var resolved = fixture.CreateService();
+        await resolved.RefreshAsync();
+        Assert.Empty(fixture.Database.NotificationAcknowledgements);
+
+        health.Warnings =
+        [
+            new HealthWarning
+            {
+                Code = "CRITICAL_ACTIVE",
+                Message = "Critical message",
+                Severity = HealthWarningSeverity.Critical
+            }
+        ];
+        var recurring = fixture.CreateService();
+        await recurring.RefreshAsync();
+
+        var notification = Assert.Single(recurring.Notifications);
+        Assert.Equal("CRITICAL_ACTIVE", notification.Key);
     }
 
     [Fact]
@@ -240,24 +310,32 @@ public sealed class NotificationServiceTests
                 .Options);
         var authentication = new FixedAuthenticationStateProvider(userId, isAdmin);
         var service = new NotificationService(authentication, provider.GetRequiredService<IServiceScopeFactory>());
-        return new NotificationFixture(provider, database, service);
+        return new NotificationFixture(provider, database, service, authentication);
     }
 
     private sealed class NotificationFixture : IDisposable
     {
+        private readonly FixedAuthenticationStateProvider _authentication;
+
         public NotificationFixture(
             ServiceProvider provider,
             SealForgeDbContext database,
-            NotificationService service)
+            NotificationService service,
+            FixedAuthenticationStateProvider authentication)
         {
             Provider = provider;
             Database = database;
             Service = service;
+            _authentication = authentication;
         }
 
         public ServiceProvider Provider { get; }
         public SealForgeDbContext Database { get; }
         public NotificationService Service { get; }
+
+        public NotificationService CreateService() => new(
+            _authentication,
+            Provider.GetRequiredService<IServiceScopeFactory>());
 
         public void Dispose()
         {
