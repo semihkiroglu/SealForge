@@ -1,0 +1,260 @@
+using System.Text;
+using SealForge.Application.Services;
+using SealForge.Domain.Enums;
+
+namespace SealForge.Tests;
+
+/// <summary>
+/// P2: package content is inspected before any token access. A selected file
+/// that is already signed, an already signed package, unsafe/duplicate entry
+/// paths, non-PE content, and limit overruns are distinct failures.
+/// </summary>
+public sealed class NupkgPreflightTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "sf-nupkg-preflight", Guid.NewGuid().ToString("N"));
+
+    public NupkgPreflightTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    private static readonly NupkgInnerSigningLimits Defaults = NupkgInnerSigningLimits.Default;
+
+    private Task<NupkgInnerSigningPreflightResult> InspectAsync(
+        string path, ArtifactType types, NupkgInnerSigningLimits? limits = null) =>
+        new NupkgInnerSigningPreflight().InspectAsync(path, types, limits ?? Defaults);
+
+    [Fact]
+    public async Task PackageOnly_IsNotApplicable()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            NupkgFixture.Nuspec(),
+            ("lib/net10.0/A.dll", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var result = await InspectAsync(path, 0);
+
+        Assert.Equal(NupkgInnerSigningError.NotApplicable, result.Error);
+        Assert.Empty(result.SelectedEntries);
+    }
+
+    [Fact]
+    public async Task UnsignedExeAndDll_AreSelectedAlongsideOtherEntries()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            NupkgFixture.Nuspec(),
+            NupkgFixture.ContentTypes(),
+            ("lib/net10.0/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("lib/net10.0/A.pdb", Encoding.UTF8.GetBytes("symbols")));
+
+        var result = await InspectAsync(path, ArtifactType.Exe | ArtifactType.Dll);
+
+        Assert.True(result.Success);
+        Assert.Equal(NupkgInnerSigningError.None, result.Error);
+        Assert.Equal(["lib/net10.0/A.dll", "tools/wix.exe"], result.SelectedEntries);
+    }
+
+    [Fact]
+    public async Task ExtensionMatch_IsCaseInsensitive()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("TOOLS/WIX.EXE", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Exe);
+
+        Assert.True(result.Success);
+        Assert.Equal(["TOOLS/WIX.EXE"], result.SelectedEntries);
+    }
+
+    [Fact]
+    public async Task SelectionNarrows_WhichEntriesAreSigned()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.True(result.Success);
+        Assert.Equal(["lib/A.dll"], result.SelectedEntries);
+    }
+
+    [Fact]
+    public async Task SignedInnerFile_FailsWithEntryPathAndUserMessage()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("tools/wix.exe", NupkgFixture.PortableExecutable(withSignature: true)));
+
+        var result = await InspectAsync(path, ArtifactType.Exe | ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.AlreadySigned, result.Error);
+        Assert.Equal("tools/wix.exe", result.Entry);
+        Assert.Equal(
+            "Selected file 'tools/wix.exe' is already Authenticode-signed. Upload a package with unsigned files of the selected types.",
+            result.Message);
+        Assert.Empty(result.SelectedEntries);
+    }
+
+    [Fact]
+    public async Task AlreadySignedPackage_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            NupkgFixture.Nuspec(),
+            (".signature.p7s", Encoding.ASCII.GetBytes("signature")),
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.PackageAlreadySigned, result.Error);
+        Assert.Contains("already author-signed", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NoMatchingFiles_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            NupkgFixture.Nuspec(),
+            ("lib/A.pdb", Encoding.UTF8.GetBytes("symbols")));
+
+        var result = await InspectAsync(path, ArtifactType.Exe | ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.NoMatchingFiles, result.Error);
+        Assert.Contains("No .exe or .dll files", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CorruptPortableExecutable_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("tools/wix.exe", Encoding.UTF8.GetBytes("this is not a PE image")));
+
+        var result = await InspectAsync(path, ArtifactType.Exe);
+
+        Assert.Equal(NupkgInnerSigningError.InvalidPortableExecutable, result.Error);
+        Assert.Equal("tools/wix.exe", result.Entry);
+    }
+
+    [Fact]
+    public async Task UnsafeEntryPath_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("../escape.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.UnsafeEntryPath, result.Error);
+        Assert.Equal("../escape.dll", result.Entry);
+    }
+
+    [Theory]
+    [InlineData("/absolute/A.dll")]
+    [InlineData("C:\\windows\\A.dll")]
+    [InlineData("tools\\A.dll")]
+    public async Task UnsafePathShapes_AreRejected(string entryName)
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            (entryName, NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.UnsafeEntryPath, result.Error);
+    }
+
+    [Fact]
+    public async Task DuplicateEntryPath_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("lib/a.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.DuplicateEntryPath, result.Error);
+        Assert.Equal("lib/a.dll", result.Entry);
+    }
+
+    [Fact]
+    public async Task EntryCountLimit_IsRejected()
+    {
+        var entries = Enumerable.Range(0, 4)
+            .Select(i => ($"lib/F{i}.dll", NupkgFixture.PortableExecutable(withSignature: false)))
+            .ToArray();
+        var path = NupkgFixture.WritePackage(_root, entries);
+        var limits = new NupkgInnerSigningLimits(MaxEntries: 3, MaxTargets: 16,
+            MaxEntryBytes: 1024 * 1024, MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await InspectAsync(path, ArtifactType.Dll, limits);
+
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+    }
+
+    [Fact]
+    public async Task TargetCountLimit_IsRejected()
+    {
+        var entries = Enumerable.Range(0, 3)
+            .Select(i => ($"lib/F{i}.dll", NupkgFixture.PortableExecutable(withSignature: false)))
+            .ToArray();
+        var path = NupkgFixture.WritePackage(_root, entries);
+        var limits = new NupkgInnerSigningLimits(MaxEntries: 1024, MaxTargets: 2,
+            MaxEntryBytes: 1024 * 1024, MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await InspectAsync(path, ArtifactType.Dll, limits);
+
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+    }
+
+    [Fact]
+    public async Task PerEntrySizeLimit_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+        var limits = new NupkgInnerSigningLimits(MaxEntries: 1024, MaxTargets: 16,
+            MaxEntryBytes: 64, MaxTotalBytes: 8 * 1024 * 1024);
+
+        var result = await InspectAsync(path, ArtifactType.Dll, limits);
+
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+        Assert.Equal("lib/A.dll", result.Entry);
+    }
+
+    [Fact]
+    public async Task TotalUncompressedLimit_IsRejected()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("lib/B.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+        var limits = new NupkgInnerSigningLimits(MaxEntries: 1024, MaxTargets: 16,
+            MaxEntryBytes: 1024 * 1024, MaxTotalBytes: 1100);
+
+        var result = await InspectAsync(path, ArtifactType.Dll, limits);
+
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, result.Error);
+        Assert.Equal("lib/B.dll", result.Entry);
+    }
+
+    [Fact]
+    public async Task NonZipFile_IsRejected()
+    {
+        var path = Path.Combine(_root, "not-a-package.nupkg");
+        await File.WriteAllTextAsync(path, "not a zip archive");
+
+        var result = await InspectAsync(path, ArtifactType.Dll);
+
+        Assert.Equal(NupkgInnerSigningError.InvalidArchive, result.Error);
+    }
+
+    [Fact]
+    public async Task PayloadEntry_IsNotMistakenForAPeFile()
+    {
+        var path = NupkgFixture.WritePackage(_root,
+            ("tools/payload.exe", Encoding.UTF8.GetBytes("downloaded at install time")));
+
+        var result = await InspectAsync(path, ArtifactType.Exe);
+
+        Assert.Equal(NupkgInnerSigningError.InvalidPortableExecutable, result.Error);
+        Assert.Equal("tools/payload.exe", result.Entry);
+    }
+}

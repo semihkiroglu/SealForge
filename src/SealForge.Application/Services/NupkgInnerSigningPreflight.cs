@@ -1,0 +1,300 @@
+using System.IO.Compression;
+using System.Reflection.PortableExecutable;
+using System.Text;
+using SealForge.Domain.Enums;
+
+namespace SealForge.Application.Services;
+
+/// <summary>
+/// Failure classifications returned by <see cref="NupkgInnerSigningPreflight"/>.
+/// They are mapped to <see cref="SigningErrorCode"/> values by the worker.
+/// </summary>
+public enum NupkgInnerSigningError
+{
+    None,
+    NotApplicable,
+    PackageAlreadySigned,
+    NoMatchingFiles,
+    AlreadySigned,
+    UnsafeEntryPath,
+    DuplicateEntryPath,
+    LimitExceeded,
+    InvalidPortableExecutable,
+    InvalidArchive
+}
+
+/// <summary>
+/// Pilot limits for inner-package signing. They guard the worker against zip
+/// bombs and pathological packages; raise them only with measurements.
+/// </summary>
+public sealed record NupkgInnerSigningLimits(
+    int MaxEntries,
+    int MaxTargets,
+    long MaxEntryBytes,
+    long MaxTotalBytes)
+{
+    public static NupkgInnerSigningLimits Default { get; } = new(
+        MaxEntries: 1024,
+        MaxTargets: 16,
+        MaxEntryBytes: 128L * 1024 * 1024,
+        MaxTotalBytes: 256L * 1024 * 1024);
+}
+
+/// <summary>
+/// Result of inspecting a package for inner-file signing. <see cref="Entry"/>
+/// is a package-relative ZIP entry name, never a worker filesystem path.
+/// </summary>
+public sealed record NupkgInnerSigningPreflightResult(
+    bool Success,
+    NupkgInnerSigningError Error,
+    string? Entry,
+    string? Message,
+    IReadOnlyList<string> SelectedEntries)
+{
+    internal static NupkgInnerSigningPreflightResult Ok(IReadOnlyList<string> selected) =>
+        new(true, NupkgInnerSigningError.None, null, null, selected);
+
+    internal static NupkgInnerSigningPreflightResult NotApplicable() =>
+        new(true, NupkgInnerSigningError.NotApplicable, null, null, []);
+
+    internal static NupkgInnerSigningPreflightResult Fail(
+        NupkgInnerSigningError error, string? entry, string message) =>
+        new(false, error, entry, message, []);
+}
+
+/// <summary>
+/// Reads a NuGet package and decides, without touching the token, which inner
+/// files a job would sign and whether that is allowed at all.
+///
+/// Fail-closed rules:
+/// - Only .exe and .dll inside a package can be selected.
+/// - A package that already carries an author signature is refused; the NuGet
+///   format allows exactly one primary signature.
+/// - A selected file that already carries an Authenticode signature is
+///   refused. The worker never appends, replaces or silently skips signatures.
+/// - Unsafe or case-insensitively duplicated entry paths are refused, because
+///   the repack step must reproduce exactly one file per path.
+/// </summary>
+public sealed class NupkgInnerSigningPreflight
+{
+    private const string SignatureEntry = ".signature.p7s";
+    private const ArtifactType SupportedInnerTypes = ArtifactType.Exe | ArtifactType.Dll;
+
+    public async Task<NupkgInnerSigningPreflightResult> InspectAsync(
+        string packagePath,
+        ArtifactType innerTypes,
+        NupkgInnerSigningLimits? limits = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
+        limits ??= NupkgInnerSigningLimits.Default;
+
+        if ((innerTypes & ~SupportedInnerTypes) != 0)
+            throw new ArgumentException(
+                "Only .exe and .dll files can be signed inside a NuGet package.", nameof(innerTypes));
+
+        if (innerTypes == 0)
+            return NupkgInnerSigningPreflightResult.NotApplicable();
+
+        if (!File.Exists(packagePath))
+            throw new FileNotFoundException("The package to inspect was not found.", packagePath);
+
+        try
+        {
+            using var archive = ZipFile.OpenRead(packagePath);
+
+            var files = new List<ZipArchiveEntry>();
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasSignatureFile = false;
+
+            foreach (var entry in archive.Entries)
+            {
+                if (IsDirectory(entry))
+                    continue;
+
+                if (files.Count == limits.MaxEntries)
+                    return LimitExceeded(entry.FullName);
+
+                if (IsUnsafeEntryPath(entry.FullName))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.UnsafeEntryPath,
+                        entry.FullName,
+                        $"The package contains an unsafe entry path '{Describe(entry.FullName)}'. " +
+                        "Upload a package produced by a standard NuGet pack.");
+
+                if (!seenPaths.Add(entry.FullName))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.DuplicateEntryPath,
+                        entry.FullName,
+                        $"The package contains the entry '{Describe(entry.FullName)}' more than once. " +
+                        "Upload a package produced by a standard NuGet pack.");
+
+                if (string.Equals(entry.FullName, SignatureEntry, StringComparison.Ordinal))
+                    hasSignatureFile = true;
+
+                files.Add(entry);
+            }
+
+            if (hasSignatureFile)
+                return NupkgInnerSigningPreflightResult.Fail(
+                    NupkgInnerSigningError.PackageAlreadySigned,
+                    SignatureEntry,
+                    "The package is already author-signed. Upload an unsigned package; " +
+                    "a NuGet package accepts one author signature.");
+
+            var targets = files.Where(entry => IsSelected(entry.FullName, innerTypes)).ToList();
+            if (targets.Count == 0)
+                return NupkgInnerSigningPreflightResult.Fail(
+                    NupkgInnerSigningError.NoMatchingFiles,
+                    null,
+                    "No .exe or .dll files matched the inner selection. " +
+                    "Select package-only signing or upload a package that contains them.");
+            if (targets.Count > limits.MaxTargets)
+                return LimitExceeded(targets[limits.MaxTargets].FullName);
+
+            var selected = new List<string>(targets.Count);
+            long totalBytes = 0;
+
+            foreach (var target in targets)
+            {
+                if (target.Length > limits.MaxEntryBytes)
+                    return LimitExceeded(target.FullName);
+
+                byte[] content;
+                try
+                {
+                    var remaining = limits.MaxTotalBytes - totalBytes;
+                    content = await ReadEntryAsync(
+                        target, Math.Min(limits.MaxEntryBytes, remaining), cancellationToken);
+                }
+                catch (NupkgEntryLimitException)
+                {
+                    return LimitExceeded(target.FullName);
+                }
+
+                totalBytes += content.LongLength;
+
+                if (!IsPortableExecutable(content))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.InvalidPortableExecutable,
+                        target.FullName,
+                        $"Selected file '{Describe(target.FullName)}' is not a valid Windows executable.");
+
+                if (HasCertificateTable(content))
+                    return NupkgInnerSigningPreflightResult.Fail(
+                        NupkgInnerSigningError.AlreadySigned,
+                        target.FullName,
+                        $"Selected file '{Describe(target.FullName)}' is already Authenticode-signed. " +
+                        "Upload a package with unsigned files of the selected types.");
+
+                selected.Add(target.FullName);
+            }
+
+            return NupkgInnerSigningPreflightResult.Ok(selected);
+        }
+        catch (InvalidDataException)
+        {
+            return NupkgInnerSigningPreflightResult.Fail(
+                NupkgInnerSigningError.InvalidArchive,
+                null,
+                "The package could not be read as a NuGet ZIP archive.");
+        }
+    }
+
+    private static NupkgInnerSigningPreflightResult LimitExceeded(string? entry) =>
+        NupkgInnerSigningPreflightResult.Fail(
+            NupkgInnerSigningError.LimitExceeded,
+            entry,
+            "The package exceeds the inner-signing limits " +
+            "(1024 entries, 16 files, 128 MiB per file, 256 MiB total).");
+
+    private static bool IsDirectory(ZipArchiveEntry entry) =>
+        entry.FullName.EndsWith('/');
+
+    private static bool IsSelected(string entryName, ArtifactType innerTypes)
+    {
+        var extension = Path.GetExtension(entryName);
+        return extension.ToLowerInvariant() switch
+        {
+            ".exe" => (innerTypes & ArtifactType.Exe) != 0,
+            ".dll" => (innerTypes & ArtifactType.Dll) != 0,
+            _ => false
+        };
+    }
+
+    private static bool IsUnsafeEntryPath(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Contains('\\') || name.Contains('\0'))
+            return true;
+        if (name.Any(char.IsControl) || name.StartsWith('/') || (name.Length > 1 && name[1] == ':'))
+            return true;
+
+        foreach (var segment in name.Split('/'))
+        {
+            if (segment is ".." or ".")
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Strips control characters so an entry name cannot smuggle log lines.</summary>
+    private static string Describe(string entryName)
+    {
+        var builder = new StringBuilder(entryName.Length);
+        foreach (var character in entryName)
+            builder.Append(char.IsControl(character) ? '?' : character);
+        return builder.ToString();
+    }
+
+    private static async Task<byte[]> ReadEntryAsync(
+        ZipArchiveEntry entry, long maxBytes, CancellationToken cancellationToken)
+    {
+        await using var source = entry.Open();
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        long total = 0;
+
+        while (true)
+        {
+            var read = await source.ReadAsync(chunk, cancellationToken);
+            if (read == 0)
+                break;
+
+            total += read;
+            if (total > maxBytes)
+                throw new NupkgEntryLimitException();
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
+    }
+
+    private static bool IsPortableExecutable(byte[] content)
+    {
+        try
+        {
+            using var stream = new MemoryStream(content, writable: false);
+            using var reader = new PEReader(stream);
+            return reader.PEHeaders.PEHeader is not null;
+        }
+        catch (BadImageFormatException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasCertificateTable(byte[] content)
+    {
+        using var stream = new MemoryStream(content, writable: false);
+        using var reader = new PEReader(stream);
+        return reader.PEHeaders.PEHeader?.CertificateTableDirectory.Size > 0;
+    }
+
+    private sealed class NupkgEntryLimitException : Exception;
+}
