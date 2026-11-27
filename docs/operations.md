@@ -16,7 +16,7 @@ Healthy status does not grant a signing permission or prove physical-token E2E s
 
 1. Verify PostgreSQL and migrations. If a migration fails on an old signing schema, do not delete data; follow the [upgrade procedure](signing-permissions-upgrade.md).
 2. `sealforge-secret-init` provisions the internal authentication secret. The Worker exposes no public port; every path except exact `/health` requires the shared secret.
-3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules` and `signing.timestamp_url` in Admin → Settings → Signing. OpenSC is the discovery default, not a signing target.
+3. Provide the vendor `.so` through a read-only mount; manage `pkcs11.modules`, `pkcs11.include_opensc`, and `signing.timestamp_url` in Admin → Settings → Signing. The bundled OpenSC module is enabled by default and can be disabled; it is never a signing target by itself.
 4. Select the physical identity in Admin → Tokens → Add Token. A token that requires a PIN or exposes no public certificates remains selectable. Provision the browser-encrypted PIN first; Verify & Save then records the complete authenticated inventory.
 5. Select the user/API Client and an enrolled certificate from the dropdown in Admin → Signing Permissions. Activation requires fresh MFA and live private-key proof. Web/API signing requests must explicitly select a permission.
 6. Verify PIN availability, Jsign, the final verifier, and timestamp connectivity. An empty timestamp URL blocks signing. Queued revocation/disablement, principal disablement/expiry, and token retirement are re-evaluated.

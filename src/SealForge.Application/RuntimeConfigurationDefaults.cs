@@ -20,6 +20,7 @@ public static class RuntimeConfigurationDefaults
     public const string MfaFreshnessWindowKey = "auth.mfa_freshness_window";
     public const string TimestampUrlKey = "signing.timestamp_url";
     public const string Pkcs11ModulesKey = "pkcs11.modules";
+    public const string IncludeOpenScKey = "pkcs11.include_opensc";
 
     public const int MinutesPerHour = 60;
     public const int MinutesPerDay = 24 * MinutesPerHour;
@@ -64,6 +65,8 @@ public static class RuntimeConfigurationDefaults
     // Bound by the runtime_configuration.Value column length (4000).
     public const int Pkcs11ModulesMaximumLength = 4000;
 
+    public const bool IncludeOpenScDefault = true;
+
     public static readonly RuntimeConfigurationSnapshot DefaultSnapshot = new(
         DebugRetention: false,
         PinPersist: false,
@@ -76,7 +79,8 @@ public static class RuntimeConfigurationDefaults
         SessionAbsoluteLifetime: TimeSpan.FromMinutes(SessionAbsoluteLifetimeDefaultMinutes),
         MfaFreshnessWindow: TimeSpan.FromMinutes(MfaFreshnessWindowDefaultMinutes),
         TimestampUrl: string.Empty,
-        Pkcs11Modules: Pkcs11ModulesDefault);
+        Pkcs11Modules: Pkcs11ModulesDefault,
+        IncludeOpenSc: IncludeOpenScDefault);
 
     public static IReadOnlyList<RuntimeConfigurationDefinition> Definitions { get; } =
     [
@@ -174,14 +178,23 @@ public static class RuntimeConfigurationDefaults
             MaximumLength: TimestampUrlMaximumLength),
         new(
             Pkcs11ModulesKey,
-            "Additional PKCS#11 modules",
-            "Absolute Linux .so module paths, one per line; scanned together with the bundled OpenSC module.",
+            "PKCS#11 modules",
+            "Absolute Linux .so module paths, one per line. The bundled OpenSC module is controlled separately.",
             "Text",
             Pkcs11ModulesDefault,
             null,
             null,
             IsText: true,
-            MaximumLength: Pkcs11ModulesMaximumLength)
+            MaximumLength: Pkcs11ModulesMaximumLength),
+        new(
+            IncludeOpenScKey,
+            "Bundled OpenSC module",
+            "Scan the OpenSC PKCS#11 module bundled in the worker image in addition to the selected modules.",
+            "Boolean",
+            "true",
+            null,
+            null,
+            IsBoolean: true)
     ];
 
     public static RuntimeConfigurationDefinition GetDefinition(string key)
@@ -213,7 +226,8 @@ public sealed record RuntimeConfigurationSnapshot(
     TimeSpan SessionAbsoluteLifetime,
     TimeSpan MfaFreshnessWindow,
     string TimestampUrl = "",
-    string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault)
+    string Pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault,
+    bool IncludeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault)
 {
     public static RuntimeConfigurationSnapshot Defaults => RuntimeConfigurationDefaults.DefaultSnapshot;
 }

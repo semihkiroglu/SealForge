@@ -18,7 +18,8 @@ public sealed class Pkcs11ModuleCandidatesServiceTests
             {
                 Content = JsonContent.Create(new Pkcs11ModuleCandidatesResponse(
                     ["/usr/lib/pkcs11/vendor-a.so", "/usr/lib/pkcs11/vendor-b.so"],
-                    DateTimeOffset.UtcNow))
+                    DateTimeOffset.UtcNow,
+                    ["/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"]))
             };
         }))
         {
@@ -31,6 +32,9 @@ public sealed class Pkcs11ModuleCandidatesServiceTests
         Assert.Equal(
             ["/usr/lib/pkcs11/vendor-a.so", "/usr/lib/pkcs11/vendor-b.so"],
             result.Paths);
+        Assert.Equal(
+            ["/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"],
+            result.BundledPaths);
         Assert.Equal("/api/v1/pkcs11-module-candidates", requestedPath);
     }
 

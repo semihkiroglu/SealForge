@@ -33,4 +33,25 @@ public sealed class Pkcs11ModuleCatalogTests
     public void DiscoverCandidates_MissingDirectory_ReturnsEmpty()
         => Assert.Empty(Pkcs11ModuleCatalog.DiscoverCandidates(
             Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}")));
+
+    [Fact]
+    public void DiscoverBundledCandidates_ReturnsOnlyExistingPaths()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"sealforge-pkcs11-bundled-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var present = Path.Combine(root, "opensc-pkcs11.so");
+        var missing = Path.Combine(root, "missing-opensc.so");
+        File.WriteAllText(present, "fixture");
+
+        try
+        {
+            var candidates = Pkcs11ModuleCatalog.DiscoverBundledCandidates([present, missing]);
+
+            Assert.Equal([Path.GetFullPath(present)], candidates);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

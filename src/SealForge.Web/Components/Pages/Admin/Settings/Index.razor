@@ -168,7 +168,7 @@ else
                                         <div>
                                             <MudText Typo="Typo.subtitle2">PKCS#11 modules</MudText>
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
-                                                Scanned under /usr/lib/pkcs11 with the bundled OpenSC module.
+                                                Bundled OpenSC and modules under /usr/lib/pkcs11. Uncheck all to load no module.
                                             </MudText>
                                         </div>
                                         <MudButton Variant="Variant.Text" Size="Size.Small"
@@ -191,21 +191,21 @@ else
                                                 @_moduleCandidatesError Use the raw list below to enter a path.
                                             </MudText>
                                         }
-                                        else if (_moduleCandidates.Count == 0 && ParseModulePaths().Count == 0)
+                                        else if (_bundledModulePaths.Count == 0 && _moduleCandidates.Count == 0 && ParseModulePaths().Count == 0)
                                         {
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                                 No .so files found. Add the vendor module to the PKCS11_DIR mount or use the raw list below.
                                             </MudText>
                                         }
 
-                                        @if (_moduleCandidates.Count > 0 || ParseModulePaths().Count > 0)
+                                        @if (_bundledModulePaths.Count > 0 || _moduleCandidates.Count > 0 || ParseModulePaths().Count > 0)
                                         {
                                             <MudTextField T="string" @bind-Value="_moduleFilter" Label="Filter modules"
                                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                                                           Class="mt-3" />
 
-                                            @if (VisibleModulePaths().Count == 0)
+                                            @if (VisibleBundledModulePaths().Count == 0 && VisibleModulePaths().Count == 0)
                                             {
                                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
                                                     No modules match the filter.
@@ -214,6 +214,14 @@ else
                                             else
                                             {
                                                 <div class="d-flex flex-column mt-2">
+                                                    @foreach (var module in VisibleBundledModulePaths())
+                                                    {
+                                                        <div class="sf-module-candidate sf-module-candidate--bundled">
+                                                            <MudCheckBox T="bool" Value="@_includeOpenSc"
+                                                                         ValueChanged="@(value => _includeOpenSc = value)"
+                                                                         Label="@BundledModuleLabel(module)" />
+                                                        </div>
+                                                    }
                                                     @foreach (var module in VisibleModulePaths())
                                                     {
                                                         <div class="sf-module-candidate">
@@ -342,9 +350,11 @@ else
     private bool _pinPersist;
     private string _timestampUrl = "";
     private string _pkcs11Modules = "";
+    private bool _includeOpenSc = RuntimeConfigurationDefaults.IncludeOpenScDefault;
     private string _moduleFilter = "";
     private bool _showRawModuleEditor;
     private IReadOnlyList<string> _moduleCandidates = [];
+    private IReadOnlyList<string> _bundledModulePaths = [];
     private string? _moduleCandidatesError;
     private bool _loadingModuleCandidates;
     private bool _moduleCandidatesLoaded;
@@ -361,7 +371,8 @@ else
         || _sessionAbsoluteLifetime != (int)_loadedSnapshot.SessionAbsoluteLifetime.TotalMinutes
         || _mfaFreshnessWindow != (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes
         || _timestampUrl != _loadedSnapshot.TimestampUrl
-        || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules;
+        || _pkcs11Modules != _loadedSnapshot.Pkcs11Modules
+        || _includeOpenSc != _loadedSnapshot.IncludeOpenSc;
 
     private bool _isValid =>
         InRange(_neverDownloadedTtl, RuntimeConfigurationDefaults.NeverDownloadedTtlMinimumMinutes, RuntimeConfigurationDefaults.NeverDownloadedTtlMaximumMinutes)
@@ -413,6 +424,7 @@ else
         _mfaFreshnessWindow = (int)_loadedSnapshot.MfaFreshnessWindow.TotalMinutes;
         _timestampUrl = _loadedSnapshot.TimestampUrl;
         _pkcs11Modules = _loadedSnapshot.Pkcs11Modules;
+        _includeOpenSc = _loadedSnapshot.IncludeOpenSc;
         _loading = false;
         _accessDenied = false;
         _awaitingInitialMfa = false;
@@ -433,6 +445,7 @@ else
         {
             var result = await WorkerTokenSlots.GetModuleCandidatesAsync();
             _moduleCandidates = result.Paths;
+            _bundledModulePaths = result.BundledPaths ?? [];
             _moduleCandidatesError = result.Succeeded ? null : result.Error;
             _moduleCandidatesLoaded = true;
         }
@@ -461,21 +474,34 @@ else
         _pkcs11Modules = string.Join('\n', modules);
     }
 
+    private List<string> VisibleBundledModulePaths()
+        => _bundledModulePaths.Where(MatchesModuleFilter).ToList();
+
     private List<string> VisibleModulePaths()
     {
-        var paths = _moduleCandidates.ToList();
+        var paths = _moduleCandidates
+            .Where(path => !_bundledModulePaths.Contains(path, StringComparer.Ordinal))
+            .ToList();
         foreach (var path in ParseModulePaths())
         {
-            if (!paths.Contains(path, StringComparer.Ordinal))
+            if (!_bundledModulePaths.Contains(path, StringComparer.Ordinal) &&
+                !paths.Contains(path, StringComparer.Ordinal))
+            {
                 paths.Add(path);
+            }
         }
 
-        var filter = _moduleFilter.Trim();
-        if (filter.Length > 0)
-            paths = paths.Where(path => path.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        return paths;
+        return paths.Where(MatchesModuleFilter).ToList();
     }
+
+    private bool MatchesModuleFilter(string path)
+    {
+        var filter = _moduleFilter.Trim();
+        return filter.Length == 0 || path.Contains(filter, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string BundledModuleLabel(string path)
+        => $"{Path.GetFileName(path)} (bundled)";
 
     private string ModuleLabel(string path)
         => _moduleCandidates.Contains(path, StringComparer.Ordinal)
@@ -517,7 +543,8 @@ else
                 (RuntimeConfigurationDefaults.SessionAbsoluteLifetimeKey, _sessionAbsoluteLifetime.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.MfaFreshnessWindowKey, _mfaFreshnessWindow.ToString(CultureInfo.InvariantCulture)),
                 (RuntimeConfigurationDefaults.TimestampUrlKey, _timestampUrl),
-                (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules)
+                (RuntimeConfigurationDefaults.Pkcs11ModulesKey, _pkcs11Modules),
+                (RuntimeConfigurationDefaults.IncludeOpenScKey, _includeOpenSc ? "true" : "false")
             };
 
             var authorization = await AdminAuthorization.GetCurrentAsync();

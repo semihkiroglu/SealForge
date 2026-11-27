@@ -13,7 +13,7 @@ public sealed class RuntimeConfigurationTests
     [Fact]
     public void Catalog_contains_bounded_runtime_settings_with_required_defaults()
     {
-        Assert.Equal(12, RuntimeConfigurationDefaults.Definitions.Count);
+        Assert.Equal(13, RuntimeConfigurationDefaults.Definitions.Count);
         Assert.Equal(15, RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes);
         Assert.Equal(60, RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes);
         Assert.Equal(5, RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes);
@@ -38,6 +38,7 @@ public sealed class RuntimeConfigurationTests
 
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl);
         Assert.Equal("", RuntimeConfigurationDefaults.DefaultSnapshot.Pkcs11Modules);
+        Assert.True(RuntimeConfigurationDefaults.DefaultSnapshot.IncludeOpenSc);
 
         // Legacy V1 preview alias keys are gone from the catalog; they are not readable or writable.
         Assert.DoesNotContain(
@@ -110,6 +111,10 @@ public sealed class RuntimeConfigurationTests
                     RuntimeConfigurationDefaults.Pkcs11ModulesKey,
                     "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so",
                     isRuntimeModifiable: true),
+                new RuntimeConfiguration(
+                    RuntimeConfigurationDefaults.IncludeOpenScKey,
+                    "false",
+                    isRuntimeModifiable: true),
                 // Legacy alias row: must not be read by the snapshot builder.
                 new RuntimeConfiguration("mfa.freshness_window", "45", isRuntimeModifiable: true));
             await db.SaveChangesAsync();
@@ -120,6 +125,7 @@ public sealed class RuntimeConfigurationTests
 
         Assert.Equal("https://tsa.example.test/timestamp", snapshot.TimestampUrl);
         Assert.Equal("/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so", snapshot.Pkcs11Modules);
+        Assert.False(snapshot.IncludeOpenSc);
         Assert.Equal(RuntimeConfigurationDefaults.DefaultSnapshot.MfaFreshnessWindow, snapshot.MfaFreshnessWindow);
     }
 

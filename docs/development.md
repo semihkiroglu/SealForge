@@ -194,10 +194,12 @@ cp /path/to/vendor-module.so ./pkcs11/
 ```
 
 Module discovery only lists files; it never loads a library. The scanner
-loads OpenSC together with the modules in the `pkcs11.modules` list,
-deduplicates tokens by serial/label, and keeps the source library in the
-Admin → Tokens inventory. Saving `pkcs11.modules` applies to the next scan
-without restarting the worker.
+loads the bundled OpenSC module when `pkcs11.include_opensc` is enabled
+(default `true`) together with the modules in the `pkcs11.modules` list.
+Unchecking every module in Admin → Settings → Signing loads no PKCS#11 module.
+The scanner deduplicates tokens by serial/label and keeps the source library
+in the Admin → Tokens inventory. Saving either setting applies to the next
+scan without restarting the worker.
 The selected token's module/slot/serial/manufacturer identity is stored in
 `registered_tokens`; all readable certificates are in the
 `token_certificates` inventory (no default certificate is selected). The
@@ -360,7 +362,8 @@ equivalents or override paths.
 
 | Setting | Default | UI | Behavior |
 |---|---|---|---|
-| `pkcs11.modules` | Empty | Admin → Settings → Signing | Absolute Linux `.so` paths to scan in addition to OpenSC |
+| `pkcs11.modules` | Empty | Admin → Settings → Signing | Absolute Linux `.so` paths to scan, selected from the bundled and vendor module list |
+| `pkcs11.include_opensc` | On | Admin → Settings → Signing | Scan the bundled OpenSC module; turn off together with an empty module list to load no module |
 | `signing.timestamp_url` | Empty (no default) | Admin → Settings → Signing | Mandatory timestamp authority, global to all tokens; an empty value blocks signing (no bypass) and is reported as a critical health issue while a token is registered. Token pages show the value read-only |
 | Token/slot/certificate inventory | No records | Admin → Tokens | Full inventory, no default certificate |
 | Certificate use permission | No permissions | Admin → Signing Permissions | Certificate permission per principal; the request selects an explicit `assignmentId` |

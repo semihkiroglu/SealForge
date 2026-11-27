@@ -159,7 +159,8 @@ public sealed class RuntimeConfigurationService : IRuntimeConfigurationService
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMinimumMinutes,
                 RuntimeConfigurationDefaults.MfaFreshnessWindowMaximumMinutes),
             TimestampUrl: Read(RuntimeConfigurationDefaults.TimestampUrlKey) ?? defaults.TimestampUrl,
-            Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules);
+            Pkcs11Modules: Read(RuntimeConfigurationDefaults.Pkcs11ModulesKey) ?? defaults.Pkcs11Modules,
+            IncludeOpenSc: ParseBoolean(Read(RuntimeConfigurationDefaults.IncludeOpenScKey), defaults.IncludeOpenSc));
     }
 
     private static string NormalizeValue(RuntimeConfigurationDefinition definition, string value)

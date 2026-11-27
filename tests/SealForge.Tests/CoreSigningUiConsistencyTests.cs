@@ -304,9 +304,50 @@ public sealed class CoreSigningUiConsistencyTests
         {
             await select.ClickAsync(new MouseEventArgs());
             Assert.False(cut.Find(".sf-token-wizard-scan-next").HasAttribute("disabled"));
+            Assert.Contains("No public certificates detected", cut.Markup);
+            Assert.DoesNotContain("No default certificate is selected", cut.Markup);
             await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
             cut.WaitForAssertion(() => Assert.Contains("Provision the token PIN", cut.Markup));
         }
+    }
+
+    [Fact]
+    public async Task TokensWizard_UsesHealthStyleMetadataAndCompactCertificateList()
+    {
+        await using var context = CreateAdminContext();
+        UiRenderTestHelpers.AddDatabase(context);
+        var candidate = new TokenSlotInfo(
+            42,
+            "Test token",
+            "SERIAL-001",
+            "Test vendor",
+            "/usr/lib/pkcs11/vendor.so",
+            TokenSlotStatus.Operable,
+            Certificates:
+            [
+                new TokenCertificateInfo("ABC123", "Signing certificate"),
+                new TokenCertificateInfo("DEF456", "Backup certificate")
+            ]);
+        AddWizardServices(context, candidate, new WizardRegistrationService([]));
+        var cut = context.Render<TokensPage>();
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Add")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-select")));
+
+        Assert.Single(cut.FindAll(".setup-stepper-nav"));
+
+        await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Contains("Detected certificates (2)", cut.Markup));
+        Assert.Contains("Token Label", cut.Markup);
+        Assert.Contains("Serial number", cut.Markup);
+        Assert.Equal(2, cut.FindAll(".sf-token-certificate").Count);
+        Assert.Contains("Signing certificate", cut.Markup);
+        Assert.Contains("ABC123", cut.Markup);
+        Assert.Contains("Backup certificate", cut.Markup);
+        Assert.Contains("DEF456", cut.Markup);
+        Assert.DoesNotContain("No default certificate is selected", cut.Markup);
+        Assert.DoesNotContain("Preparing", cut.Markup);
     }
 
     [Theory]

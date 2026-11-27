@@ -147,8 +147,8 @@
                             NonLinear="false"
                             ScrollableNavigation="false"
                             CenterLabels="true"
-                            NavClass="sf-wizard-stepper-nav"
-                            Class="sf-wizard-stepper"
+                            NavClass="setup-stepper-nav"
+                            Class="setup-stepper"
                             ShowResetButton="false"
                             ShowSkip="false">
                     <ActionContent />
@@ -159,18 +159,13 @@
                                 Plug the token into the worker host. SealForge watches the worker inventory and updates this list automatically.
                             </MudText>
 
-                            <div class="d-flex align-center flex-wrap gap-2 mb-2 sf-token-wizard-scan-status">
-                                @if (_wizardScanning && _lastWizardScanAt is null)
-                                {
-                                    <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
-                                    <MudText Typo="Typo.caption">Preparing...</MudText>
-                                }
-                                else
-                                {
+                            @if (_lastWizardScanAt is not null)
+                            {
+                                <div class="d-flex align-center flex-wrap gap-2 mb-2 sf-token-wizard-scan-status">
                                     <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
-                                }
-                            </div>
+                                </div>
+                            }
 
                             @if (_wizardMessage is not null)
                             {
@@ -193,7 +188,10 @@
                                 @if (_wizardMessage is null)
                                 {
                                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                                        Waiting for the first token scan.
+                                        <div class="d-flex align-center justify-space-between gap-3">
+                                            <span>Waiting for the first token scan.</span>
+                                            <MudProgressCircular Color="Color.Info" Size="Size.Small" Indeterminate="true" />
+                                        </div>
                                     </MudAlert>
                                 }
                             }
@@ -243,28 +241,41 @@
 
                             @if (_wizardSelectedToken is not null)
                             {
+                                var selectedCertificates = GetTokenCertificates(_wizardSelectedToken);
                                 <MudPaper Class="pa-4 mt-4 sf-token-wizard-selection" Outlined="true">
-                                    <MudText Typo="Typo.subtitle2">Selected token</MudText>
-                                    <MudGrid Class="mt-2">
+                                    <MudGrid>
                                         <MudItem xs="12" sm="6">
-                                            <MudTextField T="string" Value="@DisplayValue(_wizardSelectedToken.Label)" Label="Token label" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Token Label</MudText>
+                                            <MudText Typo="Typo.body2">@DisplayValue(_wizardSelectedToken.Label)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6">
-                                            <MudTextField T="string" Value="@DisplayValue(_wizardSelectedToken.Serial)" Label="Serial" Variant="Variant.Outlined" ReadOnly="true" FullWidth="true" />
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
+                                            <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Detected certificates (@GetTokenCertificates(_wizardSelectedToken).Count)</MudText>
-                                            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">No default certificate is selected. Signing Permissions will authorize certificates individually.</MudText>
-                                            <MudTable Items="@GetTokenCertificates(_wizardSelectedToken)" Dense="true" Hover="true" Class="sf-token-inventory">
-                                                <HeaderContent>
-                                                    <MudTh>Certificate label</MudTh>
-                                                    <MudTh>SHA-1 thumbprint</MudTh>
-                                                </HeaderContent>
-                                                <RowTemplate>
-                                                    <MudTd DataLabel="Certificate label">@DisplayValue(context.Label)</MudTd>
-                                                    <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
-                                                </RowTemplate>
-                                            </MudTable>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                                Detected certificates (@selectedCertificates.Count)
+                                            </MudText>
+                                            @if (selectedCertificates.Count == 0)
+                                            {
+                                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                                    No public certificates detected. If this token stores them behind a PIN, they are read after the PIN step; otherwise enrollment cannot continue.
+                                                </MudAlert>
+                                            }
+                                            else
+                                            {
+                                                <div class="mt-1">
+                                                    @foreach (var certificate in selectedCertificates)
+                                                    {
+                                                        <div class="sf-token-certificate">
+                                                            <MudText Typo="Typo.body2">@DisplayValue(certificate.Label)</MudText>
+                                                            <MudText Typo="Typo.caption" Class="mud-text-secondary sf-token-certificate__thumbprint">
+                                                                <code>@certificate.Thumbprint</code>
+                                                            </MudText>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
                                         </MudItem>
                                     </MudGrid>
                                 </MudPaper>
@@ -346,16 +357,16 @@
                                 <MudPaper Class="pa-4 sf-token-wizard-summary" Outlined="true">
                                     <MudGrid>
                                         <MudItem xs="12" sm="6">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Token label</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Token Label</MudText>
                                             <MudText Typo="Typo.body2">@DisplayValue(_wizardSelectedToken.Label)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
                                             <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificate inventory</MudText>
-                                            <MudText Typo="Typo.body2">@GetTokenCertificates(_wizardSelectedToken).Count certificate(s) — no default signing certificate</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Detected certificates</MudText>
+                                            <MudText Typo="Typo.body2">@GetTokenCertificates(_wizardSelectedToken).Count certificate(s)</MudText>
                                         </MudItem>
                                         <MudItem xs="12">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Source library</MudText>
@@ -393,21 +404,21 @@
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(1))"
-                                   Disabled="@(_wizardSaving || _wizardSelectedToken is null || _wizardScanning)"
+                                   Disabled="@(_wizardSaving || _wizardScanning || !CanAdvanceFromScan())"
                                    Class="sf-token-wizard-scan-next">Next</MudButton>
                     }
                     else if (_wizardStep == 1)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(2))"
-                                   Disabled="@(_wizardSaving || _wizardSelectedToken is null)"
+                                   Disabled="@(_wizardSaving || !CanAdvanceFromScan())"
                                    Class="sf-token-wizard-pin-next">Next</MudButton>
                     }
                     else
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="SaveWizardAsync"
-                                   Disabled="@(_wizardSelectedToken is null || _wizardSaving)"
+                                   Disabled="@(_wizardSaving || !CanAdvanceFromScan())"
                                    Class="sf-token-wizard-save">@(_wizardSaving ? "Saving..." : "Save")</MudButton>
                     }
                 </div>
@@ -428,19 +439,15 @@
                     0%, 100% { opacity: 1; transform: scale(1); }
                     50% { opacity: 0.4; transform: scale(0.8); }
                 }
-                .sf-wizard-stepper {
-                    font-size: 0.875rem;
+                .sf-token-certificate {
+                    padding: 0.35rem 0;
                 }
-                .sf-wizard-stepper-nav > .mud-step .mud-step-label-icon {
-                    min-width: 28px;
-                    min-height: 28px;
-                    font-size: 0.75rem;
+                .sf-token-certificate + .sf-token-certificate {
+                    border-top: 1px solid var(--mud-palette-lines-default);
                 }
-                .sf-wizard-stepper-nav > .mud-step .mud-step-label-content-title {
-                    font-size: 0.75rem;
-                }
-                .sf-wizard-stepper-nav > .mud-step .mud-step-title {
-                    font-size: 1rem;
+                .sf-token-certificate__thumbprint {
+                    overflow-wrap: anywhere;
+                    word-break: break-all;
                 }
             </style>
         </MudOverlay>
@@ -1460,6 +1467,9 @@
         if (_wizardSaving)
             return;
 
+        if (step > _wizardStep && !CanAdvanceFromScan())
+            return;
+
         _wizardStep = Math.Clamp(step, 0, 2);
         _wizardMessage = null;
         _wizardMessageIsError = false;
@@ -1467,6 +1477,9 @@
 
     private static bool CanEnrollToken(TokenSlotInfo token) =>
         token.Status is TokenSlotStatus.Operable or TokenSlotStatus.PinRequired;
+
+    private bool CanAdvanceFromScan()
+        => _wizardSelectedToken is { } token && CanEnrollToken(token);
 
     private void SelectWizardToken(TokenSlotInfo token)
     {
@@ -1485,7 +1498,7 @@
 
     private async Task SaveWizardAsync()
     {
-        if (_wizardSelectedToken is null || _wizardSaving)
+        if (_wizardSelectedToken is not { } selectedToken || _wizardSaving || !CanEnrollToken(selectedToken))
             return;
 
         var authorization = await AdminAuth.GetCurrentAsync();
@@ -1507,7 +1520,7 @@
 
     private async Task SaveWizardCoreAsync()
     {
-        if (_wizardSelectedToken is null || _wizardSaving)
+        if (_wizardSelectedToken is not { } selectedToken || _wizardSaving || !CanEnrollToken(selectedToken))
             return;
 
         _wizardSaving = true;
@@ -1636,8 +1649,12 @@
                     return;
                 }
 
-                _wizardMessage = selectionResult.Error ?? "Token selection could not be saved.";
-                _wizardMessageIsError = true;
+                var enrollmentError = selectionResult.Error ?? "Token selection could not be saved.";
+                _wizardMessage = enrollmentError;
+                // A certificate-less token is a policy warning, not a transport error.
+                _wizardMessageIsError = !enrollmentError.Contains(
+                    "no complete readable X.509 inventory",
+                    StringComparison.OrdinalIgnoreCase);
                 return;
             }
 

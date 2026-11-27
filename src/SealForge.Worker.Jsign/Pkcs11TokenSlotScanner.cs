@@ -20,8 +20,9 @@ public interface IPkcs11TokenSlotChildProcess
 }
 
 /// <summary>
-/// Scans the default OpenSC module and configured vendor modules, then applies
-/// the V2 priority rule (extra modules before OpenSC) while de-duplicating tokens.
+/// Scans the configured modules plus the bundled OpenSC module when enabled,
+/// then applies the V2 priority rule (extra modules before OpenSC) while
+/// de-duplicating tokens.
 /// </summary>
 public sealed class Pkcs11TokenSlotScanner
 {
@@ -29,13 +30,7 @@ public sealed class Pkcs11TokenSlotScanner
     public const string DefaultPcscSocketPath = "/run/pcscd/pcscd.comm";
 
     private static readonly string[] DefaultOpenScCandidates =
-    [
-        DefaultOpenScModulePath,
-        "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
-        "/usr/lib/opensc-pkcs11.so",
-        "/usr/local/lib/opensc-pkcs11.so",
-        "/usr/lib64/opensc-pkcs11.so"
-    ];
+        Pkcs11ModuleCatalog.BundledModuleCandidates.ToArray();
 
     /// <summary>
     /// Resolves the PKCS#11 module path to use: the explicitly configured path
@@ -124,7 +119,6 @@ public sealed class Pkcs11TokenSlotScanner
 
             var pcscDiagnostic = await DeterminePcscDiagnosticAsync(
                 modulePaths,
-                inventories,
                 cancellationToken);
             return new TokenSlotsResponse(
                 Tokens: DeduplicateTokens(discoveredTokens),
@@ -140,7 +134,6 @@ public sealed class Pkcs11TokenSlotScanner
 
     private async Task<PcscDiagnosticStatus> DeterminePcscDiagnosticAsync(
         IReadOnlyList<string> modulePaths,
-        IReadOnlyList<Pkcs11LibraryInventory> inventories,
         CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsLinux())
@@ -156,11 +149,6 @@ public sealed class Pkcs11TokenSlotScanner
 
         if (modulePaths.Count == 0)
             return PcscDiagnosticStatus.NotApplicable;
-
-        var openScInventory = inventories.FirstOrDefault(inventory =>
-            string.Equals(inventory.SourceLib, _defaultModulePath, StringComparison.OrdinalIgnoreCase));
-        if (openScInventory is null)
-            return PcscDiagnosticStatus.Unknown;
 
         // Module load status is not PC/SC daemon reachability evidence. A module
         // can load successfully while its client socket is stale or has no
@@ -178,10 +166,21 @@ public sealed class Pkcs11TokenSlotScanner
         var additional = await db.RuntimeConfigurations.AsNoTracking()
             .Where(c => c.Key == SealForge.Application.RuntimeConfigurationDefaults.Pkcs11ModulesKey)
             .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken) ?? string.Empty;
+        var includeOpenSc = bool.TryParse(
+            await db.RuntimeConfigurations.AsNoTracking()
+                .Where(c => c.Key == SealForge.Application.RuntimeConfigurationDefaults.IncludeOpenScKey)
+                .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken),
+            out var parsedIncludeOpenSc)
+            ? parsedIncludeOpenSc
+            : SealForge.Application.RuntimeConfigurationDefaults.IncludeOpenScDefault;
         var registered = await db.RegisteredTokens.AsNoTracking().Where(t => t.Enabled)
             .Select(t => t.ModulePath).ToListAsync(cancellationToken);
-        return additional.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Concat(registered).Append(_defaultModulePath)
+        var modules = additional.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat(registered)
+            .ToList();
+        if (includeOpenSc)
+            modules.Add(_defaultModulePath);
+        return modules
             .Select(NormalizeModulePath).Distinct(StringComparer.Ordinal).ToArray();
     }
 

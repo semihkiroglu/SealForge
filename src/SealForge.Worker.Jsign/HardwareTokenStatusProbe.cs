@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Infrastructure.Persistence;
@@ -60,7 +61,12 @@ public sealed class HardwareTokenStatusProbe
             // Keep the current options; status still reports module/PIN state.
         }
 
-        var resolvedModulePath = Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath);
+        var openScEnabled = await IsBundledOpenScEnabledAsync(cancellationToken);
+        var resolvedModulePath = !string.IsNullOrWhiteSpace(_options.Pkcs11ModulePath)
+            ? Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(_options.Pkcs11ModulePath)
+            : openScEnabled
+                ? Pkcs11TokenSlotScanner.ResolveConfiguredModulePath(null)
+                : null;
         var pinStatus = await _secretFileLeaseProvider.GetStatusAsync(
             "token_pin",
             cancellationToken);
@@ -85,7 +91,9 @@ public sealed class HardwareTokenStatusProbe
 
         if (resolvedModulePath is null)
         {
-            const string reason = "PKCS#11 module is unavailable. No OpenSC library was found in the worker image.";
+            var reason = openScEnabled
+                ? "PKCS#11 module is unavailable. No OpenSC library was found in the worker image."
+                : "PKCS#11 module is unavailable. Enable the bundled OpenSC module or select a vendor module in Admin → Settings → Signing.";
             return CreateStatus(
                 new Pkcs11ModuleStatus(
                     Pkcs11ModuleState.NotConfigured,
@@ -228,6 +236,25 @@ public sealed class HardwareTokenStatusProbe
         catch
         {
             return false;
+        }
+    }
+
+    private async Task<bool> IsBundledOpenScEnabledAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+            var value = await db.RuntimeConfigurations.AsNoTracking()
+                .Where(c => c.Key == RuntimeConfigurationDefaults.IncludeOpenScKey)
+                .Select(c => c.Value).SingleOrDefaultAsync(cancellationToken);
+            return bool.TryParse(value, out var parsed)
+                ? parsed
+                : RuntimeConfigurationDefaults.IncludeOpenScDefault;
+        }
+        catch
+        {
+            return RuntimeConfigurationDefaults.IncludeOpenScDefault;
         }
     }
 

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
 using SealForge.Worker.Jsign;
@@ -19,13 +20,14 @@ public sealed class HardwareTokenStatusProbeTests
         JsignOptions options,
         ISecretFileLeaseProvider? leaseProvider = null,
         IPkcs11StatusChildProcess? statusChildProcess = null,
-        RegisteredToken? registeredToken = null)
+        RegisteredToken? registeredToken = null,
+        bool? includeOpenSc = null)
     {
         var verificationOptions = new AuthenticodeVerificationOptions();
         var databaseName = $"token-status-{Guid.NewGuid():N}";
         var services = new ServiceCollection();
         services.AddHttpClient("TimestampProbe");
-        if (registeredToken is not null)
+        if (registeredToken is not null || includeOpenSc is not null)
         {
             // PostgreSQL registration is the only source for the token module path; the
             // database name must be stable because the options lambda runs per scope.
@@ -34,11 +36,22 @@ public sealed class HardwareTokenStatusProbeTests
         }
 
         var sp = services.BuildServiceProvider();
-        if (registeredToken is not null)
+        if (registeredToken is not null || includeOpenSc is not null)
         {
             using var seedScope = sp.CreateScope();
             var db = seedScope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
-            db.RegisteredTokens.Add(registeredToken);
+            if (registeredToken is not null)
+            {
+                db.RegisteredTokens.Add(registeredToken);
+            }
+
+            if (includeOpenSc is not null)
+            {
+                db.RuntimeConfigurations.Add(new RuntimeConfiguration(
+                    RuntimeConfigurationDefaults.IncludeOpenScKey,
+                    includeOpenSc.Value ? "true" : "false"));
+            }
+
             db.SaveChanges();
         }
         var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
@@ -61,6 +74,20 @@ public sealed class HardwareTokenStatusProbeTests
             BlobPath = Path.Combine(root.FullName, "pin", "encrypted-pin.blob"),
             LeaseDirectory = Path.Combine(root.FullName, "leases")
         });
+    }
+
+    [Fact]
+    public async Task BundledOpenScDisabled_ReportsModuleNotConfigured()
+    {
+        var probe = CreateProbe(
+            new JsignOptions { Pkcs11ModulePath = null },
+            includeOpenSc: false);
+
+        var status = await probe.GetStatusAsync();
+
+        Assert.False(status.ModuleConfigured);
+        Assert.Equal(HardwareTokenStatus.NotConfigured, status.Status);
+        Assert.Contains("Enable the bundled OpenSC module", status.Message);
     }
 
     [Fact]

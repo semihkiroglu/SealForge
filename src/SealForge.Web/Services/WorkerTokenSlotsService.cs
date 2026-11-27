@@ -74,7 +74,7 @@ public sealed class WorkerTokenSlotsService
             return result?.Paths is null
                 ? Pkcs11ModuleCandidatesResult.Failure(
                     "Signing worker returned an empty module candidate list.")
-                : Pkcs11ModuleCandidatesResult.Success(result.Paths);
+                : Pkcs11ModuleCandidatesResult.Success(result.Paths, result.BundledPaths ?? []);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -170,10 +170,13 @@ public sealed record TokenEnrollmentInventoryResult(
 public sealed record Pkcs11ModuleCandidatesResult(
     bool Succeeded,
     IReadOnlyList<string> Paths,
-    string? Error)
+    string? Error,
+    IReadOnlyList<string>? BundledPaths = null)
 {
-    public static Pkcs11ModuleCandidatesResult Success(IReadOnlyList<string> paths) =>
-        new(true, paths, null);
+    public static Pkcs11ModuleCandidatesResult Success(
+        IReadOnlyList<string> paths,
+        IReadOnlyList<string>? bundledPaths = null) =>
+        new(true, paths, null, bundledPaths);
 
     public static Pkcs11ModuleCandidatesResult Failure(string error) =>
         new(false, Array.Empty<string>(), error);

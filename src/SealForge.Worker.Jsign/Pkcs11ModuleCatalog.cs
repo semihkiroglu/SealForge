@@ -1,14 +1,31 @@
 namespace SealForge.Worker.Jsign;
 
 /// <summary>
-/// Enumerates the read-only vendor module mount for Admin module selection.
-/// Candidate discovery never loads a library; only explicitly selected paths
-/// are passed to the isolated scanner.
+/// Enumerates the bundled OpenSC layouts and the read-only vendor module mount
+/// for Admin module selection. Candidate discovery never loads a library; only
+/// explicitly selected paths are passed to the isolated scanner.
 /// </summary>
 public static class Pkcs11ModuleCatalog
 {
     // Fixed in-container target of the read-only PKCS11_DIR mount.
     public const string VendorModuleDirectory = "/usr/lib/pkcs11";
+
+    /// <summary>Bundled OpenSC module layouts supported by the worker image.</summary>
+    public static readonly IReadOnlyList<string> BundledModuleCandidates =
+    [
+        "/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so",
+        "/usr/lib/aarch64-linux-gnu/opensc-pkcs11.so",
+        "/usr/lib/opensc-pkcs11.so",
+        "/usr/local/lib/opensc-pkcs11.so",
+        "/usr/lib64/opensc-pkcs11.so"
+    ];
+
+    public static IReadOnlyList<string> DiscoverBundledCandidates(IEnumerable<string>? candidates = null)
+        => (candidates ?? BundledModuleCandidates)
+            .Where(File.Exists)
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
     public static IReadOnlyList<string> DiscoverCandidates(string? directory = null)
     {

@@ -265,6 +265,41 @@ public sealed class AdminSettingsUiContractTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-module-candidate")));
     }
 
+    [Fact]
+    public async Task SigningSettings_BundledOpenScCheckbox_PersistsIncludeFlag()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        var runtime = new RecordingRuntimeConfigurationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
+        AddWorkerModuleCandidates(
+            context,
+            ["/usr/lib/pkcs11/vendor-one.so"],
+            ["/usr/lib/x86_64-linux-gnu/opensc-pkcs11.so"]);
+
+        var cut = context.Render<SettingsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
+
+        await cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Signing")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".sf-module-candidate").Count));
+        var bundledRow = cut.FindAll(".sf-module-candidate")
+            .Single(row => row.TextContent.Contains("(bundled)", StringComparison.Ordinal));
+        Assert.Contains("opensc-pkcs11.so", bundledRow.TextContent);
+        Assert.True(ModuleCheckBox(cut, "opensc-pkcs11.so").Instance.GetState(x => x.Value));
+
+        ToggleModule(cut, "opensc-pkcs11.so", selected: false);
+        SaveButton(cut).Click();
+
+        cut.WaitForAssertion(() => Assert.Contains(
+            (RuntimeConfigurationDefaults.IncludeOpenScKey, "false"),
+            runtime.Writes));
+    }
+
     private static IEnumerable<IRenderedComponent<MudTextField<string>>> TextFields(
         IRenderedComponent<SettingsPage> cut,
         string label)
@@ -302,6 +337,12 @@ public sealed class AdminSettingsUiContractTests
         => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Reset to recommended");
 
     private static void AddWorkerModuleCandidates(BunitContext context, params string[] candidates)
+        => AddWorkerModuleCandidates(context, candidates, []);
+
+    private static void AddWorkerModuleCandidates(
+        BunitContext context,
+        string[] candidates,
+        string[] bundled)
     {
         var handler = new UiHttpMessageHandler(request =>
             request.RequestUri?.AbsolutePath == "/api/v1/pkcs11-module-candidates"
@@ -309,7 +350,8 @@ public sealed class AdminSettingsUiContractTests
                 {
                     Content = JsonContent.Create(new Pkcs11ModuleCandidatesResponse(
                         candidates,
-                        DateTimeOffset.UtcNow))
+                        DateTimeOffset.UtcNow,
+                        bundled))
                 }
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(
