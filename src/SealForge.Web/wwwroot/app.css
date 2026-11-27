@@ -1661,7 +1661,7 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     flex: 1 1 auto;
 }
 
-/* App footer: brand/version on the left, product line and year on the right.
+/* App footer: slogan on the left, brand/version/year on the right.
    Collapses to a centered stack on narrow screens. */
 .sf-footer {
     padding: 0.875rem 1.5rem;
@@ -1693,10 +1693,6 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
 .sf-footer__name {
     color: var(--sf-text);
     font-weight: 650;
-}
-
-.sf-footer__sep {
-    opacity: 0.55;
 }
 
 @media (max-width: 600px) {

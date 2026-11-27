@@ -148,14 +148,12 @@
         </div>
         <footer class="sf-footer">
             <div class="sf-footer__inner">
-                <div class="sf-footer__brand">
-                    <span class="sf-footer__name">SealForge</span>
-                    <span class="sf-footer__sep" aria-hidden="true">·</span>
-                    <span>v@(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")</span>
-                </div>
                 <div class="sf-footer__meta">
                     <span>Sign code, keep your keys.</span>
-                    <span class="sf-footer__sep" aria-hidden="true">·</span>
+                </div>
+                <div class="sf-footer__brand">
+                    <span class="sf-footer__name">SealForge</span>
+                    <span>v@(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")</span>
                     <span>&copy; @DateTime.Now.Year</span>
                 </div>
             </div>

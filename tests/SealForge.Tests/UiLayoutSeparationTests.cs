@@ -129,7 +129,27 @@ public class UiLayoutSeparationTests
         Assert.True(mainStart >= 0, "Expected MudMainContent in MainLayout.razor");
         Assert.True(footerStart > mainStart, "Expected the footer inside MudMainContent so the drawer offset applies");
         Assert.True(footerStart < mainEnd, "Expected the footer before the closing MudMainContent tag");
-        Assert.Contains("Sign code, keep your keys.", layout);
+        var footer = layout[footerStart..mainEnd];
+        var sloganStart = footer.IndexOf("<div class=\"sf-footer__meta\">", StringComparison.Ordinal);
+        var brandStart = footer.IndexOf("<div class=\"sf-footer__brand\">", StringComparison.Ordinal);
+        Assert.True(sloganStart >= 0 && brandStart > sloganStart, "Expected the slogan before right-side brand and copyright");
+
+        var slogan = footer[sloganStart..brandStart];
+        var brand = footer[brandStart..];
+        Assert.Contains("Sign code, keep your keys.", slogan);
+        Assert.DoesNotContain("SealForge", slogan);
+        Assert.DoesNotContain("&copy;", slogan);
+        Assert.Contains("SealForge", brand);
+        Assert.Contains("ToString(3)", brand);
+        Assert.Contains("&copy;", brand);
+        Assert.DoesNotContain("sf-footer__sep", footer);
+        var css = ReadFileFromWeb("wwwroot/app.css");
+        Assert.Matches(
+            @"\.sf-footer__inner\s*\{[^}]*flex-wrap\s*:\s*wrap\s*;",
+            css);
+        Assert.Matches(
+            @"@media\s*\(max-width:\s*600px\)\s*\{[\s\S]*?\.sf-footer__inner,\s*\.sf-footer__brand,\s*\.sf-footer__meta\s*\{[^}]*justify-content\s*:\s*center\s*;",
+            css);
         Assert.DoesNotContain("Self-hosted code signing", layout);
     }
 
