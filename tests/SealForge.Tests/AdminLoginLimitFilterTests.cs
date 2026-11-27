@@ -296,6 +296,7 @@ public sealed class AdminLoginLimitFilterTests
             new FilterLoginRateLimiter(loginEntries)));
         context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(
             new FilterPasswordResetRateLimiter(passwordResetEntries)));
+        UiRenderTestHelpers.AddRateLimitAdmin(context);
         return context;
     }
 

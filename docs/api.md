@@ -639,6 +639,12 @@ Content-Type: application/json
 Manually unlocks a locked IP or username. This action is recorded as a
 `LoginRateLimitUnlocked` audit event.
 
+Unlocking weakens an active brute-force protection, so it requires **fresh
+MFA**: the caller's last MFA verification must be inside the runtime
+`MfaFreshnessWindow` (default 5 minutes). With a stale verification the endpoint
+returns `403 Forbidden` and the block stays in place; the admin UI asks for a
+one-time TOTP code and retries the same unlock.
+
 ## Initial Setup Restore
 
 During initial setup (before the first admin is configured), a public endpoint

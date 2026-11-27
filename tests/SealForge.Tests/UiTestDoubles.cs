@@ -293,3 +293,35 @@ internal static class UiTestData
     /// <summary>Stable fake DB registration identity for UI tests.</summary>
     public static Guid RegisteredTokenId { get; } = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
 }
+
+internal sealed class UiClientIpAccessor : IClientIpAccessor
+{
+    public string? ClientIp => "127.0.0.1";
+}
+
+/// <summary>
+/// Records administrative rate-limit unlocks instead of touching durable
+/// storage; the real durability path is covered by the persistence tests.
+/// </summary>
+internal sealed class UiRateLimitBlockPersistence : IRateLimitBlockPersistence
+{
+    public List<(RateLimitKind Kind, string Key, AuditRecord Audit)> Unlocks { get; } = [];
+
+    public Task HydrateAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task PersistNewBlocksAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task ClearAfterSuccessAsync(
+        IReadOnlyCollection<RateLimitBlockKey> blocks,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    public Task UnlockAsync(
+        RateLimitKind kind,
+        string key,
+        AuditRecord auditRecord,
+        CancellationToken cancellationToken = default)
+    {
+        Unlocks.Add((kind, key, auditRecord));
+        return Task.CompletedTask;
+    }
+}

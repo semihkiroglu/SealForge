@@ -6,7 +6,8 @@
 @using SealForge.Web.Services
 @using SealForge.Web.Ui
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
-@inject HttpClient Http
+@inject IAdminActionAuthorizationService AdminAuthorization
+@inject RateLimitAdminService RateLimitAdmin
 
 <MudText Typo="Typo.h4" GutterBottom="true">Rate Limits</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -104,6 +105,12 @@ else
     </MudPaper>
 }
 
+<MfaReVerificationModal Visible="@_showMfaReVerification"
+                         VisibleChanged="@OnMfaVisibilityChanged"
+                         ActionDescription="@_mfaActionDescription"
+                         OnVerified="@HandleMfaVerified"
+                         OnCancelled="@HandleMfaCancelled" />
+
 @code {
     private const string LoginType = "Login";
     private const string PasswordResetType = "Password Reset";
@@ -127,6 +134,10 @@ else
     private bool _showFilters;
     private string? StatusMessage;
     private bool StatusMessageIsError;
+
+    private bool _showMfaReVerification;
+    private string _mfaActionDescription = "unlocking a rate limit";
+    private IRateLimitEntry? _pendingUnlock;
 
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(entryFilter) ? 0 : 1) +
@@ -215,29 +226,59 @@ else
     private async Task UnlockEntryAsync(IRateLimitEntry entry)
     {
         StatusMessage = null;
-        try
-        {
-            var typeString = entry.Kind switch
-            {
-                RateLimitKind.LoginIp => "ip",
-                RateLimitKind.LoginUsername => "username",
-                RateLimitKind.PasswordResetConsume => "consume",
-                RateLimitKind.PasswordResetGenerate => "generate",
-                _ => throw new InvalidOperationException($"Unknown kind: {entry.Kind}"),
-            };
 
-            await Http.PostAsJsonAsync(
-                "/admin/rate-limits/unlock",
-                new { type = typeString, value = entry.Key });
-
-            await RefreshAsync();
-            StatusMessage = $"Unlocked {typeString}: {entry.Key}";
-            StatusMessageIsError = false;
-        }
-        catch
+        var authorization = await AdminAuthorization.GetCurrentAsync();
+        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
         {
+            StatusMessage = "An MFA-authenticated administrator session is required to unlock a rate limit.";
             StatusMessageIsError = true;
+            return;
         }
+
+        if (!authorization.IsMfaFresh)
+        {
+            _pendingUnlock = entry;
+            _mfaActionDescription = $"unlocking {GetKindLabel(entry.Kind)} {entry.Key}";
+            _showMfaReVerification = true;
+            return;
+        }
+
+        await UnlockCoreAsync(entry);
+    }
+
+    private async Task UnlockCoreAsync(IRateLimitEntry entry)
+    {
+        var result = await RateLimitAdmin.UnlockAsync(entry.Kind, entry.Key);
+        if (!result.Succeeded)
+        {
+            StatusMessage = result.Error ?? "The block could not be removed.";
+            StatusMessageIsError = true;
+            return;
+        }
+
+        LoadEntries();
+        StatusMessage = $"Unlocked {GetKindLabel(entry.Kind)}: {entry.Key}";
+        StatusMessageIsError = false;
+    }
+
+    private async Task HandleMfaVerified()
+    {
+        var pending = _pendingUnlock;
+        _pendingUnlock = null;
+        if (pending is not null)
+            await UnlockCoreAsync(pending);
+    }
+
+    private Task HandleMfaCancelled()
+    {
+        _pendingUnlock = null;
+        return Task.CompletedTask;
+    }
+
+    private Task OnMfaVisibilityChanged(bool visible)
+    {
+        _showMfaReVerification = visible;
+        return Task.CompletedTask;
     }
 
     private static string GetKindLabel(RateLimitKind kind) => kind switch

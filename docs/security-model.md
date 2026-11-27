@@ -319,8 +319,10 @@ exists.
   recorded as `MfaResetDenied` with a reason.
 - High-risk admin operations denied due to stale MFA are audited as
   `PasswordResetCodeGeneratedDenied`.
-- Manual rate-limit unlock (`POST /admin/rate-limits/unlock`) is published
-  as a `LoginRateLimitUnlocked` audit event.
+- Manual rate-limit unlock (`POST /admin/rate-limits/unlock`, and the Admin →
+  Rate Limits page) requires a fresh MFA verification: a stale verification is
+  rejected and the block is kept. Successful unlocks are published as a
+  `LoginRateLimitUnlocked` audit event.
 - Artifact retention sweeps are audited with system-level
   `RetentionSweepStarted`/`RetentionSweepCompleted` events carrying
   deletion/expiry/stale counts; sweep failures are recorded as
@@ -553,7 +555,7 @@ side:
 | Mount | Path (web) | Purpose |
 |-------|-----------|---------|
 | SecretProtector key | `/run/sealforge-secrets/sealforge_protector_key` (provisioned into `app-secrets` by `sealforge-secret-init`) | AES-256-GCM protection for MFA/LDAP secret material stored in the DB |
-| DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` | ASP.NET Core cookie/DataProtection continuity across restarts |
+| DataProtection key ring | `/var/lib/sealforge/dataprotection-keys` (`dataprotection-keys` volume) | ASP.NET Core cookie/DataProtection continuity across restarts and container recreations |
 
 The worker mounts the same `app-secrets` volume read-only (it requires
 `Worker__InternalApiSecret`), but never reads the protector key. Losing the
