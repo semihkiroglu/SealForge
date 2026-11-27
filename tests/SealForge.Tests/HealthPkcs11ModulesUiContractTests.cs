@@ -182,23 +182,30 @@ public sealed class HealthPkcs11ModulesUiContractTests
 
         provider.WaitForAssertion(() => Assert.Contains("PKCS#11 modules", provider.Markup));
 
-        // Every module is listed with path, status and failure detail.
+        // Every module is listed with path and status.
         Assert.Contains("/usr/lib/pkcs11/opensc-pkcs11.so", provider.Markup);
         Assert.Contains("Loaded", provider.Markup);
         Assert.Contains("/usr/lib/pkcs11/broken.so", provider.Markup);
         Assert.Contains("Load failed", provider.Markup);
-        Assert.Contains("UnknownLoadFailure", provider.Markup);
-        Assert.Contains("PKCS#11 module initialization failed.", provider.Markup);
+
+        // The failure code and reason are delivered through the warning tooltip.
+        var failureTooltip = Assert.Single(provider.FindComponents<MudBlazor.MudTooltip>());
+        Assert.Equal(
+            "UnknownLoadFailure: PKCS#11 module initialization failed.",
+            failureTooltip.Instance.Text);
 
         // PC/SC diagnostic row from the same response.
         Assert.Contains("PC/SC diagnostic", provider.Markup);
         Assert.Contains("Reachable", provider.Markup);
 
         // Modules render as a stable fixed-layout table (paths wrap in-cell).
+        // A failed module shows a warning icon instead of a third column; the
+        // failure code and reason live in that icon's tooltip.
         Assert.Contains("health-modules-table", provider.Markup);
         Assert.Contains(">Module<", provider.Markup);
         Assert.Contains(">Status<", provider.Markup);
-        Assert.Contains(">Details<", provider.Markup);
+        Assert.DoesNotContain(">Failure detail<", provider.Markup);
+        Assert.Single(provider.FindAll(".sf-health-modules-table__failure-icon"));
     }
 
     private static BunitContext CreateHealthPageContext(HealthSnapshotService snapshotService)

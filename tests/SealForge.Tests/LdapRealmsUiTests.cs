@@ -54,7 +54,7 @@ public sealed class LdapRealmsUiTests
 
         var cut = context.Render<LdapRealmsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Visible LDAP", cut.Markup));
-        Assert.Contains("Admin — Realms", cut.Markup);
+        Assert.Contains("Realms", cut.Markup);
 
         var rowTexts = RowTexts(cut);
         Assert.Equal(1, rowTexts.Count(text => text.Contains("Local", StringComparison.Ordinal)));

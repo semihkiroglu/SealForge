@@ -146,12 +146,19 @@
         </MudContainer>
     </MudMainContent>
 
-    <footer class="d-flex align-center justify-center pa-3 mud-text-secondary" style="font-size: .75rem; border-top: 1px solid var(--mud-palette-lines-default);">
-        <MudText Typo="Typo.caption" Class="mud-text-secondary">
-            SealForge @(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")
-            <span class="mx-2">·</span>
-            &copy; @DateTime.Now.Year
-        </MudText>
+    <footer class="sf-footer">
+        <div class="sf-footer__inner">
+            <div class="sf-footer__brand">
+                <span class="sf-footer__name">SealForge</span>
+                <span class="sf-footer__sep" aria-hidden="true">·</span>
+                <span>v@(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")</span>
+            </div>
+            <div class="sf-footer__meta">
+                <span>Self-hosted code signing</span>
+                <span class="sf-footer__sep" aria-hidden="true">·</span>
+                <span>&copy; @DateTime.Now.Year</span>
+            </div>
+        </div>
     </footer>
     <div id="blazor-error-ui"></div>
 </MudLayout>

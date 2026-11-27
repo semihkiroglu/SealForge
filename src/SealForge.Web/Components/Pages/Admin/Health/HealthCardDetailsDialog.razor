@@ -9,21 +9,24 @@
         @if (!string.IsNullOrWhiteSpace(StatusLabel) || DetailItems.Count > 0)
         {
             <div class="sf-health-detail-grid">
-                @if (!string.IsNullOrWhiteSpace(StatusLabel))
+                @if (CardType == "worker")
                 {
                     <DetailField Label="Status"
                                  Value="@StatusLabel"
                                  ValueClass="@GetDetailValueClass(StatusColor)" />
-                }
-
-                @if (CardType == "worker")
-                {
-                    <DetailField Full="true" Label="@DetailItems[0].Label" Value="@ValueOrNone(DetailItems[0].Value)" />
+                    <DetailField Label="@DetailItems[0].Label" Value="@ValueOrNone(DetailItems[0].Value)" />
                     <DetailField Label="@DetailItems[1].Label" Value="@ValueOrNone(DetailItems[1].Value)" />
                     <DetailField Label="@DetailItems[2].Label" Value="@ValueOrNone(DetailItems[2].Value)" />
                 }
                 else
                 {
+                    @if (!string.IsNullOrWhiteSpace(StatusLabel))
+                    {
+                        <DetailField Label="Status"
+                                     Value="@StatusLabel"
+                                     ValueClass="@GetDetailValueClass(StatusColor)" />
+                    }
+
                     @foreach (var item in DetailItems)
                     {
                         <DetailField Label="@item.Label"
@@ -81,7 +84,6 @@
                         <tr>
                             <th class="sf-health-modules-table__path">Module</th>
                             <th class="sf-health-modules-table__status">Status</th>
-                            <th class="sf-health-modules-table__details">Details</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -93,19 +95,13 @@
                                 </td>
                                 <td class="sf-health-modules-table__status">
                                     <span class="@GetDetailValueClass(row.StatusColor)">@row.StatusLabel</span>
-                                </td>
-                                <td class="sf-health-modules-table__details">
-                                    @if (row.FailureCode is null)
+                                    @if (row.FailureCode is not null)
                                     {
-                                        <span class="mud-text-secondary">—</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="sf-health-modules-table__failure">@row.FailureCode</span>
-                                        @if (!string.IsNullOrWhiteSpace(row.Reason))
-                                        {
-                                            <span class="sf-health-modules-table__reason">@row.Reason</span>
-                                        }
+                                        <MudTooltip Text="@GetModuleFailureTooltip(row)" Arrow="true" Placement="Placement.Top">
+                                            <span class="sf-health-modules-table__failure-icon">
+                                                <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Size="Size.Small" aria-label="Load failure details" />
+                                            </span>
+                                        </MudTooltip>
                                     }
                                 </td>
                             </tr>
@@ -188,6 +184,11 @@
             ? "sf-health-volume--warning"
             : "sf-health-volume--healthy";
     }
+
+    private static string GetModuleFailureTooltip(ModuleDetailRow row) =>
+        string.IsNullOrWhiteSpace(row.Reason)
+            ? row.FailureCode ?? string.Empty
+            : $"{row.FailureCode}: {row.Reason}";
 
     private static string GetDetailValueClass(Color? color) => color switch
     {

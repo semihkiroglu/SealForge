@@ -24,7 +24,8 @@ public sealed class LoginRateLimitAuditPublisher : ILoginRateLimitAuditPublisher
             "InteractiveLogin",
             AuditEventTypes.LoginRateLimitTriggered,
             AuditOutcomes.Blocked,
-            AuditActorTypes.Anonymous,
+            auditEvent.ActorUserId.HasValue ? AuditActorTypes.User : AuditActorTypes.Anonymous,
+            ActorUserId: auditEvent.ActorUserId,
             SourceIp: auditEvent.IP,
             Metadata: new Dictionary<string, object?>
             {

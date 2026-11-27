@@ -257,7 +257,7 @@ public sealed class CoreSigningUiConsistencyTests
             new CoreUiRuntimeConfigurationService()));
 
         var cut = context.Render<SettingsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Admin — Runtime Settings", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
 
         // A single configuration form is not a listing: no Add affordance.
         Assert.DoesNotContain(cut.FindAll("button"), button => button.TextContent.Trim() == "Create");

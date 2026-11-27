@@ -282,7 +282,7 @@ public class InteractiveLoginService
         CancellationToken cancellationToken,
         bool recoveryLogin = false)
     {
-        var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, cancellationToken);
+        var rateLimitFailure = await GetRateLimitFailureAsync(clientIp, username, null, cancellationToken);
         if (rateLimitFailure != null)
         {
             return new CredentialValidation(false, rateLimitFailure.FailureReason, null, null);
@@ -572,7 +572,7 @@ public class InteractiveLoginService
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginSuccess,
             AuditOutcomes.Success,
-            "User",
+            AuditActorTypes.User,
             ActorUserId: user.Id,
             Metadata: new Dictionary<string, object?>
             {
@@ -632,7 +632,7 @@ public class InteractiveLoginService
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginSuccess,
             AuditOutcomes.Success,
-            "User",
+            AuditActorTypes.User,
             ActorUserId: user.Id,
             Metadata: new Dictionary<string, object?>
             {
@@ -911,7 +911,7 @@ public class InteractiveLoginService
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginRecoveryCodeSuccess,
             AuditOutcomes.Success,
-            "User",
+            AuditActorTypes.User,
             ActorUserId: user.Id,
             Metadata: new Dictionary<string, object?>
             {
@@ -930,7 +930,7 @@ public class InteractiveLoginService
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginRecoveryCodeFailure,
             AuditOutcomes.Failure,
-            "User",
+            userId.HasValue ? AuditActorTypes.User : AuditActorTypes.Anonymous,
             ActorUserId: userId,
             Metadata: new Dictionary<string, object?>
             {
@@ -948,7 +948,7 @@ public class InteractiveLoginService
         CancellationToken cancellationToken)
     {
         await RecordRecoveryFailureAsync(userId, reason, cancellationToken);
-        return await RegisterLoginFailureAsync(clientIp, username, cancellationToken)
+        return await RegisterLoginFailureAsync(clientIp, username, userId, cancellationToken)
             ?? Failure(failureMessage);
     }
 
@@ -995,7 +995,7 @@ public class InteractiveLoginService
             await RecordRecoveryFailureAsync(userId, reason, cancellationToken);
         else
             await AuditLoginFailure(userId, reason, failureMessage, cancellationToken);
-        return await RegisterLoginFailureAsync(clientIp, username, cancellationToken)
+        return await RegisterLoginFailureAsync(clientIp, username, userId, cancellationToken)
             ?? Failure(failureMessage);
     }
 
@@ -1008,13 +1008,14 @@ public class InteractiveLoginService
         CancellationToken cancellationToken)
     {
         await AuditTotpFailure(userId, reason, failureMessage, cancellationToken);
-        return await RegisterLoginFailureAsync(clientIp, username, cancellationToken)
+        return await RegisterLoginFailureAsync(clientIp, username, userId, cancellationToken)
             ?? Failure(failureMessage);
     }
 
     private async Task<InteractiveLoginResult?> RegisterLoginFailureAsync(
         string? clientIp,
         string? username,
+        Guid? userId,
         CancellationToken cancellationToken)
     {
         var normalizedClientIp = NormalizeClientIp(clientIp);
@@ -1033,12 +1034,13 @@ public class InteractiveLoginService
             await _blockPersistence.PersistNewBlocksAsync(cancellationToken);
         }
 
-        return await GetRateLimitFailureAsync(normalizedClientIp, normalizedUsername, cancellationToken);
+        return await GetRateLimitFailureAsync(normalizedClientIp, normalizedUsername, userId, cancellationToken);
     }
 
     private async Task<InteractiveLoginResult?> GetRateLimitFailureAsync(
         string? clientIp,
         string? username,
+        Guid? userId,
         CancellationToken cancellationToken)
     {
         var normalizedClientIp = NormalizeClientIp(clientIp);
@@ -1071,7 +1073,8 @@ public class InteractiveLoginService
                 blockDuration,
                 DateTimeOffset.UtcNow)
             {
-                BlockType = blockType
+                BlockType = blockType,
+                ActorUserId = userId
             },
             cancellationToken);
 
@@ -1118,7 +1121,7 @@ public class InteractiveLoginService
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginFailure,
             AuditOutcomes.Failure,
-            "User",
+            userId.HasValue ? AuditActorTypes.User : AuditActorTypes.Anonymous,
             ActorUserId: userId,
             Metadata: new Dictionary<string, object?>
             {
@@ -1138,7 +1141,7 @@ public class InteractiveLoginService
             "InteractiveLogin",
             AuditEventTypes.InteractiveLoginTotpFailure,
             AuditOutcomes.Failure,
-            "User",
+            AuditActorTypes.User,
             ActorUserId: userId,
             Metadata: new Dictionary<string, object?>
             {

@@ -22,7 +22,7 @@ public sealed class AdminSettingsUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
 
         var cut = context.Render<SettingsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Admin — Runtime Settings", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
 
         // The internal category sidebar renders one settings section at a time.
         var signingCategory = cut.FindAll(".sf-settings-nav__item")
@@ -63,7 +63,7 @@ public sealed class AdminSettingsUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
 
         var cut = context.Render<SettingsPage>();
-        cut.WaitForAssertion(() => Assert.Contains("Admin — Runtime Settings", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
 
         // All four former tabs are still present as internal categories, each
         // with its icon; the horizontal MudTabs strip is gone.

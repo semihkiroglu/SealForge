@@ -38,6 +38,28 @@ public sealed class LoginRateLimitAuditPublisherTests
     }
 
     [Fact]
+    public async Task PublishAsync_KnownAccount_AttributesActorToUser()
+    {
+        var auditService = new RecordingAuditService();
+        var publisher = new LoginRateLimitAuditPublisher(auditService);
+        var userId = Guid.NewGuid();
+
+        await publisher.PublishAsync(
+            new LoginRateLimitTriggered(
+                "203.0.113.72",
+                "alice",
+                TimeSpan.FromMinutes(5),
+                DateTimeOffset.UtcNow)
+            {
+                ActorUserId = userId
+            });
+
+        var record = Assert.Single(auditService.AuditRecords);
+        Assert.Equal(AuditActorTypes.User, record.ActorType);
+        Assert.Equal(userId, record.ActorUserId);
+    }
+
+    [Fact]
     public async Task PublishAsync_ForwardsCancellationToken()
     {
         var auditService = new RecordingAuditService();
