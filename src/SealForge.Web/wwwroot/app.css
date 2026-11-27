@@ -615,6 +615,8 @@ html[data-theme-mode="light"] {
 }
 
 .sf-health-header {
+    flex-direction: column;
+    align-items: stretch;
     margin-bottom: 1.5rem;
 }
 
@@ -1659,6 +1661,7 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
 }
 .sf-main-content__body {
     flex: 1 1 auto;
+    padding-block-start: clamp(4px, 0.5vw, 8px);
 }
 
 /* App footer: slogan on the left, brand/version/year on the right.
@@ -2658,4 +2661,10 @@ a:hover {
     white-space: nowrap;
     width: 1%;
     text-align: right;
+}
+
+.sf-input-action-group {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
 }

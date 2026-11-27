@@ -22,19 +22,21 @@
 
 <div class="sf-health-page">
     <div class="sf-health-header">
-        <div>
-            <MudText Typo="Typo.h4" GutterBottom="true">Health</MudText>
-            <MudText Typo="Typo.body1" Class="mud-text-secondary">
-                Live status of the system's core services, dependencies, and token infrastructure.
-            </MudText>
-        </div>
-        <div class="sf-health-actions">
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                       OnClick="RefreshAsync"
-                       StartIcon="@Icons.Material.Filled.Refresh"
-                       Disabled="@_loading">
-                @(_loading ? "Refreshing..." : "Refresh")
-            </MudButton>
+        <MudText Typo="Typo.h4">Health</MudText>
+        <div class="sf-health-section-header">
+            <div>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Live status of the system's core services, dependencies, and token infrastructure.
+                </MudText>
+            </div>
+            <div class="sf-health-actions">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                           OnClick="RefreshAsync"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           Disabled="@_loading">
+                    @(_loading ? "Refreshing..." : "Refresh")
+                </MudButton>
+            </div>
         </div>
     </div>
 

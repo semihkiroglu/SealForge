@@ -32,7 +32,7 @@ public sealed class TokenAutoRefreshUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token")).ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Add").ClickAsync(new MouseEventArgs());
         Assert.Empty(cut.FindAll(".sf-token-wizard-detected"));
         cut.WaitForAssertion(() => Assert.Contains("no usable token slot", cut.Markup), TimeSpan.FromSeconds(10));
 
@@ -65,7 +65,7 @@ public sealed class TokenAutoRefreshUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        await cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token")).ClickAsync(new MouseEventArgs());
+        await cut.FindAll("button").Single(button => button.TextContent.Trim() == "Add").ClickAsync(new MouseEventArgs());
         await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
         await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
         Assert.Single(cut.FindAll("#token-wizard-pin-input"));

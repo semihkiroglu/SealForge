@@ -235,7 +235,7 @@ public class UiLayoutSeparationTests
         Assert.Empty(cut.FindAll("input[type='file']"));
         Assert.Contains("/api-docs", cut.Markup);
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "New Job")
+            .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("input[type='file']")));
     }

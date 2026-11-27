@@ -164,7 +164,7 @@ public sealed class CoreSigningUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Contains("Jobs", cut.Markup));
 
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "New Job")
+            .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='New Job']")));
 
@@ -285,7 +285,7 @@ public sealed class CoreSigningUiConsistencyTests
         AddWizardServices(context, candidate, new WizardRegistrationService([]));
         var cut = context.Render<TokensPage>();
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Add Token")
+            .Single(button => button.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-select")));
         var select = cut.Find("button.sf-token-wizard-select");
@@ -328,7 +328,7 @@ public sealed class CoreSigningUiConsistencyTests
         AddWizardServices(context, candidate, registration, pinClient);
         var cut = context.Render<TokensPage>();
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Add Token")
+            .Single(button => button.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-select")));
         await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());

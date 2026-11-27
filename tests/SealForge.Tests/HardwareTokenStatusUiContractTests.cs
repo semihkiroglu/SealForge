@@ -152,10 +152,10 @@ public sealed class HardwareTokenStatusUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<TokensPage>();
-        Assert.Single(cut.FindAll("button"), b => b.TextContent.Trim() == "Add Token");
+        Assert.Single(cut.FindAll("button"), b => b.TextContent.Trim() == "Add");
         Assert.Contains("Add Token", cut.Markup);
 
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -713,10 +713,10 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        Assert.Single(cut.FindAll("button"), b => b.TextContent.Trim() == "Add Token");
+        Assert.Single(cut.FindAll("button"), b => b.TextContent.Trim() == "Add");
 
         // Open wizard
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -755,7 +755,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -792,7 +792,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -834,7 +834,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -871,7 +871,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -911,7 +911,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 
@@ -961,7 +961,7 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         context.Services.Add(ServiceDescriptor.Singleton(new WorkerPinSecretService(CreateClient(), adminAuth)));
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add Token")
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-wizard-scan-status")));
 

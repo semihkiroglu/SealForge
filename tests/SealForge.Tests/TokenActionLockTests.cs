@@ -316,7 +316,7 @@ public sealed class TokenActionLockTests
         Assert.Equal(1, page.TokenConfig.RemoveCalls);
         Assert.Equal(1, page.PinHandler.ZeroizeCalls);
         Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Token Details']"));
-        Assert.False(ButtonWithText(page.Cut, "Add Token").HasAttribute("disabled"));
+        Assert.False(ButtonWithText(page.Cut, "Add").HasAttribute("disabled"));
     }
 
     [Theory]

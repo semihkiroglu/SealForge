@@ -188,7 +188,7 @@ public sealed class UserJobsUiTests
         }
         var cut = context.Render<JobsPage>();
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "New Job")
+            .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs());
         var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");
@@ -207,7 +207,7 @@ public sealed class UserJobsUiTests
         Assert.DoesNotContain("The selected file exceeds the configured upload limit", cut.Markup);
 
         await cut.InvokeAsync(() => cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "New Job")
+            .Single(button => button.TextContent.Trim() == "New")
             .ClickAsync(new MouseEventArgs()));
         permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
             .Single(select => select.Instance.Label == "Signing Permission");

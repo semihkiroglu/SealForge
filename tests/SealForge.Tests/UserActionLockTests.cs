@@ -591,8 +591,8 @@ public sealed class UserActionLockTests
         await using var page = await PageFixture.CreateAsync(freshMfa: false, openDetails: false);
 
         var createButton = page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Create User");
-        Assert.Equal("Create User", createButton.TextContent.Trim());
+            .Single(button => button.TextContent.Trim() == "Create");
+        Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new MouseEventArgs());
         page.Cut.WaitForAssertion(() => Assert.Contains("Initial Password", page.Cut.Markup));
 
@@ -637,7 +637,7 @@ public sealed class UserActionLockTests
         };
 
         await page.Track(page.Cut.InvokeAsync(() => page.Cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Create User")
+            .Single(button => button.TextContent.Trim() == "Create")
             .ClickAsync(new MouseEventArgs())));
         page.FieldInput("Display Name").Input("New User");
         page.FieldInput("Username").Input("new-user@example.com");

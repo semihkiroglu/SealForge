@@ -248,6 +248,10 @@ public sealed class AdminListUiConsistencyTests
         var cut = context.Render<LoginLimitPage>();
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
 
+        var refresh = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Refresh");
+        Assert.Equal(Icons.Material.Filled.Refresh, refresh.Instance.StartIcon);
+
         // Unified table: no dialog, unlock button is on the row
         Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Unlock");
         Assert.DoesNotContain("blocked-entry-dialog", cut.Markup);

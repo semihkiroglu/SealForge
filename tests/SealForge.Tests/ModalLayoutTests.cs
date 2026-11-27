@@ -83,7 +83,7 @@ public sealed class ModalLayoutTests
 
         var cut = context.Render<SealForge.Web.Components.Pages.Admin.Tokens.Index>();
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Add Token")
+            .Single(button => button.TextContent.Trim() == "Add")
             .ClickAsync(new MouseEventArgs());
         await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
         await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());

@@ -267,7 +267,7 @@ else
                         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
                             Accountability metadata only. It grants no signing authority and does not affect the client when the owner is disabled.
                         </MudText>
-                        <div class="d-flex align-center mb-2" style="gap: 8px;">
+                        <div class="sf-input-action-group mb-2">
                             <MudSelect T="string" @bind-Value="_ownerEditUserId" Label="Owner"
                                        Variant="Variant.Outlined" Class="sf-field-grow">
                                 @foreach (var owner in availableOwners)

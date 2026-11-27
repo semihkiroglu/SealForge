@@ -55,10 +55,10 @@ public sealed class AdminManagementUiContractTests
 
         var cut = context.Render<UsersPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"),
-            button => button.TextContent.Trim() == "Create User"));
+            button => button.TextContent.Trim() == "Create"));
         var createButton = cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Create User");
-        Assert.Equal("Create User", createButton.TextContent.Trim());
+            .Single(button => button.TextContent.Trim() == "Create");
+        Assert.Equal("Create", createButton.TextContent.Trim());
         await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("MFA enrollment is required on first login.", cut.Markup));
         Assert.Single(cut.FindAll("[role='dialog'][aria-label='Create User']"));

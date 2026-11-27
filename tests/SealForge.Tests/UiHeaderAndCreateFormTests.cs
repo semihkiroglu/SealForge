@@ -30,7 +30,7 @@ public sealed class UiHeaderAndCreateFormTests
         cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
 
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Create User")
+            .Single(button => button.TextContent.Trim() == "Create")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("MFA enrollment is required on first login.", cut.Markup));
         Assert.Single(cut.FindAll("[role='dialog'][aria-label='Create User']"));
@@ -44,7 +44,7 @@ public sealed class UiHeaderAndCreateFormTests
         Assert.Single(cut.FindAll("button[aria-label='Look up directory account']"));
         var lookupButton = cut.Find("button[aria-label='Look up directory account']");
         Assert.Contains("sf-field-icon-button", lookupButton.ClassList);
-        Assert.Contains("align-center", lookupButton.ParentElement!.ClassList);
+        Assert.Contains("sf-input-action-group", lookupButton.ParentElement!.ClassList);
         Assert.DoesNotContain("Initial Password", cut.Markup);
         Assert.DoesNotContain("Created in the Local realm", cut.Markup);
 
@@ -89,7 +89,7 @@ public sealed class UiHeaderAndCreateFormTests
         var cut = context.Render<UsersPage>();
         cut.WaitForAssertion(() => Assert.Contains("No users found.", cut.Markup));
         await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Create User")
+            .Single(button => button.TextContent.Trim() == "Create")
             .ClickAsync(new MouseEventArgs());
 
         var realmSelect = cut.FindComponents<MudSelect<Guid>>()

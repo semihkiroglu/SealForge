@@ -33,9 +33,9 @@
             @GetFilterButtonText()
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                   StartIcon="@Icons.Material.Filled.PersonAdd"
+                   StartIcon="@Icons.Material.Filled.Add"
                    OnClick="@OpenCreateUserDialog">
-            Create User
+            Create
         </MudButton>
     </div>
 </div>
@@ -92,7 +92,7 @@
                         </MudSelect>
                     </MudItem>
                     <MudItem xs="12">
-                        <div class="d-flex align-center">
+                        <div class="sf-input-action-group">
                             <MudTextField @bind-Value="_createUsername" @bind-Value:after="OnCreateUsernameChanged"
                                           Label="Username"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
@@ -103,7 +103,7 @@
                             @if (IsCreateLdapRealm)
                             {
                                 <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                           Class="ml-2 flex-shrink-0 sf-field-icon-button"
+                                           Class="flex-shrink-0 sf-field-icon-button"
                                            Disabled="@(_createUserBusy || _createLdapLookupBusy)"
                                            OnClick="@LookUpDistinguishedNameAsync"
                                            aria-label="Look up directory account">

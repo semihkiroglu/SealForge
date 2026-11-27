@@ -38,9 +38,9 @@ public sealed class TokensEmptyStateTests
             cut.Markup.LastIndexOf(EmptyNoteText, StringComparison.Ordinal));
 
         Assert.Empty(cut.FindAll(".sf-token-table"));
-        var addButton = cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token"));
+        var addButton = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Add");
         Assert.False(addButton.HasAttribute("disabled"));
-        Assert.Contains("Add Token", addButton.TextContent);
+        Assert.Equal("Add", addButton.TextContent.Trim());
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class TokensEmptyStateTests
         Assert.Empty(cut.FindAll(".sf-token-empty"));
         Assert.Empty(cut.FindAll(".sf-token-empty .sf-empty-state"));
         Assert.Empty(cut.FindAll(".sf-empty-state"));
-        Assert.True(cut.FindAll("button").Single(button => button.TextContent.Contains("Add Token")).HasAttribute("disabled"));
+        Assert.True(cut.FindAll("button").Single(button => button.TextContent.Trim() == "Add").HasAttribute("disabled"));
     }
 
     private static BunitContext CreateContext(TokenRegistration? registration = null)

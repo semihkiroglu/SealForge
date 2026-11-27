@@ -390,6 +390,14 @@ public sealed class HealthDashboardUiTests
             Assert.DoesNotContain("Refreshing", refresh.TextContent);
         });
 
+        var descriptionRow = cut.Find(".sf-health-header .sf-health-section-header");
+        Assert.Contains("Live status of the system's core services", descriptionRow.TextContent);
+        Assert.Contains("Refresh", descriptionRow.TextContent);
+        Assert.NotNull(descriptionRow.QuerySelector(".mud-typography-body2"));
+        var refreshButton = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Refresh");
+        Assert.Equal(Color.Default, refreshButton.Instance.Color);
+
         Assert.Single(timers.Timers);
     }
 
