@@ -470,6 +470,7 @@ access:
 | Source | Host/source | Service | Container path | Access |
 |----------|-------------|---------|----------------|--------|
 | Application secrets (automatic) | `app-secrets` (named volume, written by the one-shot `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets/` | init `rw`; web/worker `ro` |
+| DataProtection key ring | `dataprotection-keys` (named volume) | web only | `/var/lib/sealforge/dataprotection-keys/` | `rw`, files `0600` |
 | Encrypted PIN store | `pin-store` (named volume) | worker only | `/var/lib/sealforge/pin/` | `rw` |
 | PIN lease tmpfs | tmpfs (in-memory) | worker only | `/dev/shm/sealforge-leases` | owner-only 0400 |
 | PKCS#11 middleware | `${PKCS11_DIR:-./pkcs11}` | worker only | `/usr/lib/pkcs11/` | `ro` |

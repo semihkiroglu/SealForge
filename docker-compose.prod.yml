@@ -59,6 +59,9 @@ services:
       - SecretProtector__FailOnMissingKey=true
     volumes:
       - app-secrets:/run/sealforge-secrets:ro
+      # Stated explicitly (base compose also defines it) so a future base
+      # change cannot silently drop the persisted cookie/antiforgery key ring.
+      - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
 
   sealforge-worker-jsign:
     image: docker.io/sealforge/worker-jsign:${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the protected release register}@sha256:${SEALFORGE_WORKER_IMAGE_DIGEST:?SEALFORGE_WORKER_IMAGE_DIGEST is required from the protected release register}

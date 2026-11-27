@@ -69,6 +69,13 @@
   wrapper are removed.
 
 ### Fixed
+- **DataProtection key persistence** — the cookie/antiforgery key ring now lives
+  on the web-only `dataprotection-keys` volume in the base and production
+  Compose files. Previously it sat in the container writable layer, so every
+  recreate signed all sessions out and invalidated outstanding form tokens.
+- **LDAP startup log noise** — the web runtime image installs
+  `libgssapi-krb5-2`, so `System.DirectoryServices.Protocols` no longer logs a
+  failed `libgssapi_krb5.so.2` probe. Basic and Anonymous binds are unchanged.
 - **Rate-limit unlock** — the Admin → Rate Limits "Unlock" action now removes
   the block through the durable persistence path instead of a swallowed browser
   HTTP call, and requires fresh MFA: a stale verification asks for a one-time

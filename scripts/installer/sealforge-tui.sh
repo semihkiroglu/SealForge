@@ -1158,7 +1158,9 @@ First setup:
   3. Complete the setup wizard, then enroll the token under Admin → Tokens.
   4. Grant a Signing Permission before any signing job.
 
-Keep $ENV_FILE and the app-secrets volume backed up."
+Keep $ENV_FILE and the app-secrets volume backed up.
+The dataprotection-keys volume is optional to back up: losing it only signs
+every session out once."
     tui_text "Installed" "$text"
 }
 

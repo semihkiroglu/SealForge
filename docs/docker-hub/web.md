@@ -24,6 +24,9 @@ timestamping and signature verification.
 - Reads the provisioned internal API secret and SecretProtector key from the
   `app-secrets` volume. It writes artifacts to its volume and never mounts
   PKCS#11 middleware, Jsign, or token PIN material.
+- Keeps the ASP.NET DataProtection key ring on the web-only
+  `dataprotection-keys` volume so cookie and antiforgery keys survive container
+  recreation. The worker and reverse proxy never mount it.
 
 ## Version and platform policy
 

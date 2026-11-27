@@ -2681,6 +2681,22 @@ public class SharedArtifactDeploymentConsistencyTests
     }
 
     [Fact]
+    public void DataProtectionKeys_AreExplicitInTheProductionOverride()
+    {
+        // Compose unions service volume lists, but production states the mount
+        // explicitly so a base-file change cannot silently drop it.
+        var prod = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.prod.yml"));
+
+        Assert.Contains(
+            $"dataprotection-keys:{DataProtectionKeysPath}",
+            GetServiceSection(prod, "sealforge-web"));
+        Assert.DoesNotContain(
+            "dataprotection-keys:",
+            GetServiceSection(prod, "sealforge-worker-jsign"),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ProductionSecretProtectorKey_IsWebOnlyAndFailClosed()
     {
         var prod = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.prod.yml"));

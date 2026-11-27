@@ -240,6 +240,8 @@ ASP.NET DataProtection keys are stored at `/var/lib/sealforge/dataprotection-key
 
 Key files are owned by the app user with mode `0600`. Include the volume in the same backup set as `app-secrets`; losing it does not expose secrets but forces every session and pending form token to be re-issued.
 
+On an existing installation that predates the volume, the first start after the update creates an empty `dataprotection-keys` volume. Every session is signed out exactly once; later container recreations keep the same key ring.
+
 ## Deployment Steps
 
 ### Development / CI with a Software Token (build from source)
@@ -366,6 +368,7 @@ importer, the long-lived non-root worker, and the dedicated pcscd sidecar:
 | Resource | Service | Container path | Mode |
 |----------|---------|----------------|------|
 | `app-secrets` (provisioned by `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
+| `dataprotection-keys` (cookie/antiforgery key ring) | web only | `/var/lib/sealforge/dataprotection-keys` | `rw` |
 | `pin-store` (encrypted PIN envelope) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
 | `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
 | `${TRUST_DIR:-./trust}` | `sealforge-worker-ca-init` only | `/etc/ssl/certs/sealforge` | `ro` |
