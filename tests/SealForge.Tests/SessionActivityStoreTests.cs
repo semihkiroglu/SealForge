@@ -477,16 +477,24 @@ public sealed class SessionActivityStoreTests
 
         Assert.NotNull(deadlines);
         Assert.False(deadlines!.IsRevoked);
-        Assert.Equal(lastActivity, deadlines.IdleDeadline - AuthConstants.SessionIdleTimeout);
+        // The circuit principal's last-activity claim can be stale while the
+        // user is active; a store miss must not show an immediate 00:00 idle
+        // countdown. The idle window restarts at the rehydration time.
+        Assert.Equal(now, deadlines.IdleDeadline - AuthConstants.SessionIdleTimeout);
 
-        // Expiry must still fail closed on the rehydrated timestamps.
         Assert.True((await service.ValidateAsync(principal, now)).IsValid);
 
-        var idleExpired = CreatePrincipal(
+        // A stale last-activity claim no longer expires the session on restart.
+        var staleActivity = CreatePrincipal(
             userId, "sid-rehydrate-3", now.AddMinutes(-30), now.AddMinutes(-16));
+        Assert.True((await service.ValidateAsync(staleActivity, now)).IsValid);
+
+        // Absolute lifetime still fails closed on the signed created-at claim.
+        var absoluteExpired = CreatePrincipal(
+            userId, "sid-rehydrate-4", now.AddMinutes(-61), now.AddMinutes(-1));
         Assert.Equal(
-            SessionExpiryReason.IdleExpiry,
-            (await service.ValidateAsync(idleExpired, now)).ExpiryReason);
+            SessionExpiryReason.SessionTimeout,
+            (await service.ValidateAsync(absoluteExpired, now)).ExpiryReason);
     }
 
     private static ClaimsPrincipal CreatePrincipal(

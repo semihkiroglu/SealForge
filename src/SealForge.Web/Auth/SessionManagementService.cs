@@ -260,14 +260,17 @@ public sealed class SessionManagementService
     /// revalidation loop sign the user out with "session-expired" — even though
     /// the cookie and its lifecycle claims were still perfectly valid.
     ///
-    /// The claims are the same source of truth the fail-closed fallback already
-    /// uses, so this does not weaken validation: an expired or revoked session
-    /// still fails on the rehydrated timestamps.
+    /// The circuit principal is a snapshot taken when the circuit started, so
+    /// its last-activity claim can be hours old even while the user is active.
+    /// Rehydrating from that claim made a restart show an immediate 00:00 idle
+    /// countdown and signed the user out. A store miss therefore starts a fresh
+    /// idle window at <paramref name="now"/>; the absolute lifetime still comes
+    /// from the signed created-at claim and keeps the hard cap.
     ///
     /// shortcut: a revocation (sign-out / disable / stamp rotation) recorded
     /// before a restart is not replayed; the security-stamp check still runs on
-    /// every request and revalidation. Move to a distributed store if
-    /// multi-instance or revocation-survives-restart becomes a requirement.
+    /// every request and revalidation. Move to a distributed store if a durable
+    /// idle clock or revocation-survives-restart becomes a requirement.
     /// </summary>
     public bool EnsureStoreEntry(ClaimsPrincipal principal, DateTimeOffset now)
     {
@@ -282,20 +285,13 @@ public sealed class SessionManagementService
         if (!TryReadTimestamp(principal, AuthConstants.SessionCreatedAtClaim, out var createdAt))
             return false;
 
-        if (!TryReadTimestamp(principal, AuthConstants.LastActivityAtClaim, out var lastActivityAt))
-            lastActivityAt = createdAt;
-
-        // Never trust a timestamp from the future or before creation.
-        if (lastActivityAt < createdAt) lastActivityAt = createdAt;
-        if (lastActivityAt > now) lastActivityAt = now;
         if (createdAt > now) return false;
 
-        _sessionStore.Register(sid, userId.Value, createdAt, lastActivityAt);
+        _sessionStore.Register(sid, userId.Value, createdAt, now);
         _logger.LogInformation(
-            "Session {Sid} rehydrated from cookie claims after a store miss (created {CreatedAt:O}, last activity {LastActivityAt:O})",
+            "Session {Sid} rehydrated after a store miss; idle window restarts now, absolute deadline keeps created {CreatedAt:O}",
             sid,
-            createdAt,
-            lastActivityAt);
+            createdAt);
         return true;
     }
 
