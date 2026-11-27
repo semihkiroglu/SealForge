@@ -49,16 +49,6 @@
     }
     else if (state == ReenrollState.Ready)
     {
-        @if (_firstEnrollment)
-        {
-            <MudAlert Severity="Severity.Warning" Class="mb-4" Dense="true">
-                <MudText><strong>MFA is not enrolled yet.</strong></MudText>
-                <MudText Class="mt-1">
-                    Until you finish this step, the account password alone can start MFA enrollment.
-                    Complete it now on a trusted device and network, then store the recovery codes safely.
-                </MudText>
-            </MudAlert>
-        }
         <MfaEnrollmentPanel QrCodeBase64="@qrCodeBase64"
                             Secret="@plaintextSecret"
                             TotpCode="@verificationCode"
@@ -94,7 +84,6 @@
     private string? plaintextSecret;
     private string recoveryCodesDisplay = "";
     private string? generatedSecret;
-    private bool _firstEnrollment;
 
     private void OnVerificationCodeChanged(string value)
     {
@@ -125,7 +114,6 @@
         var mfaState = await Db.MfaStates.FirstOrDefaultAsync(ms => ms.UserId == userId);
         if (mfaState == null)
         {
-            _firstEnrollment = true;
             state = ReenrollState.Ready;
             await EnsureSetupAsync();
             return;
@@ -133,11 +121,6 @@
 
         if (mfaState.ResetRequired || mfaState.RecoveryCodeReenrollRequired || !mfaState.Enrolled)
         {
-            // Only a never-enrolled account is in the privileged bootstrap window;
-            // an admin reset or recovery-code path already had working MFA.
-            _firstEnrollment = !mfaState.Enrolled &&
-                !mfaState.ResetRequired &&
-                !mfaState.RecoveryCodeReenrollRequired;
             state = ReenrollState.Ready;
             await EnsureSetupAsync();
             return;

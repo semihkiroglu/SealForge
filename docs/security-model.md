@@ -223,9 +223,9 @@ exists.
   reads the password from an interactive terminal only and refuses arguments,
   environment variables, files, restored databases and any existing Local admin.
 - Treat the pre-MFA period as a privileged bootstrap window: restrict network
-  access. The first browser sign-in can only enroll MFA and the enrollment page
-  warns that the password alone can still reach it. The enrollment session is
-  not upgraded and must sign out before a normal password-plus-TOTP login.
+  access. The host manager warns the operator that the password alone can start
+  MFA enrollment until it is registered. The enrollment session is not upgraded
+  and must sign out before a normal password-plus-TOTP login.
 - Backup and restoration require root access to the Linux host. Web and
   bootstrap endpoints do not accept database archives. The [TUI](tui-installer.md#system-backup-and-recovery)
   encrypts the backup and restores into a separate Compose project.

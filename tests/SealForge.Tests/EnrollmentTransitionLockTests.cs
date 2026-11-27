@@ -47,28 +47,6 @@ public sealed class EnrollmentTransitionLockTests
     }
 
     [Fact]
-    public async Task Reenroll_FirstEnrollmentShowsTheBootstrapWindowWarning()
-    {
-        await using var context = CreateContext();
-        var cut = context.Render<MfaReenroll>();
-
-        cut.WaitForAssertion(() => Assert.Contains("data:image/png;base64,", cut.Markup));
-        Assert.Contains("MFA is not enrolled yet", cut.Markup);
-        Assert.Contains("password alone", cut.Markup);
-        Assert.Contains("trusted device and network", cut.Markup);
-    }
-
-    [Fact]
-    public async Task Reenroll_ReEnrollmentAfterRecoveryCodeOmitsTheBootstrapWarning()
-    {
-        await using var context = CreateContext(recoveryReenroll: true);
-        var cut = context.Render<MfaReenroll>();
-
-        cut.WaitForAssertion(() => Assert.Contains("data:image/png;base64,", cut.Markup));
-        Assert.DoesNotContain("MFA is not enrolled yet", cut.Markup);
-    }
-
-    [Fact]
     public async Task Reenroll_DoesNotReplaceAnEnrollmentCommittedByAnotherRequest()
     {
         await using var context = CreateContext();
@@ -151,7 +129,7 @@ public sealed class EnrollmentTransitionLockTests
         cut.Render();
     }
 
-    private static BunitContext CreateContext(bool enrolled = false, bool recoveryReenroll = false)
+    private static BunitContext CreateContext(bool enrolled = false)
     {
         var context = UiRenderTestHelpers.CreateContext();
         var options = UiRenderTestHelpers.AddDatabase(context);
@@ -169,8 +147,6 @@ public sealed class EnrollmentTransitionLockTests
             var mfa = new MfaState(user.Id);
             if (enrolled)
                 mfa.MarkEnrolled(new TestSecretProtector().Protect("JBSWY3DPEHPK3PXP"));
-            if (recoveryReenroll)
-                mfa.MarkRecoveryCodeReenrollRequired();
             db.MfaStates.Add(mfa);
             db.SaveChanges();
         }
