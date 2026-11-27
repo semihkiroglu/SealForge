@@ -1466,41 +1466,9 @@ html[data-theme-mode="light"] {
 .sf-token-wizard-dialog .mud-stepper-content {
     padding-bottom: 0;
 }
-/* Add Token wizard: tiny labels-only stepper. */
+/* Add Token wizard: no step indicator; content and action bar carry the flow. */
 .sf-token-stepper-nav {
-    min-height: 0;
-    padding: 0;
-}
-.sf-token-stepper-nav > .mud-step {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 0;
-    padding: 0.1rem 0.25rem;
-    justify-content: center;
-    background: transparent;
-}
-.sf-token-stepper-label {
-    display: block;
-    font-size: 0.6875rem;
-    line-height: 1.15;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    color: var(--mud-palette-text-secondary);
-}
-.sf-token-stepper-nav > .mud-step.active .sf-token-stepper-label {
-    color: var(--mud-palette-primary);
-    font-weight: 600;
-}
-.sf-token-stepper-nav > .mud-stepper-nav-connector {
-    flex: 1 1 0;
-    min-width: 0;
-    margin-inline: -0.35rem;
-}
-@media (max-width: 600px) {
-    .sf-token-stepper-nav > .mud-stepper-nav-connector {
-        display: none;
-    }
+    display: none !important;
 }
 /* First scan alert with a spinner pinned to the far right edge. */
 .sf-first-scan-alert {
