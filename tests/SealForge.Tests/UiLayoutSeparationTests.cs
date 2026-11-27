@@ -137,6 +137,8 @@ public class UiLayoutSeparationTests
         var slogan = footer[sloganStart..brandStart];
         var brand = footer[brandStart..];
         Assert.Contains("Sign code, keep your keys.", slogan);
+        Assert.Equal("Sign code, keep your keys.", Regex.Replace(slogan, "<[^>]+>", string.Empty).Trim());
+        Assert.DoesNotContain("·", footer);
         Assert.DoesNotContain("SealForge", slogan);
         Assert.DoesNotContain("&copy;", slogan);
         Assert.Contains("SealForge", brand);
