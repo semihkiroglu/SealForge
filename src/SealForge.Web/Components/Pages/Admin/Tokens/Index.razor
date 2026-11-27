@@ -147,7 +147,7 @@
                             NonLinear="false"
                             ScrollableNavigation="false"
                             CenterLabels="true"
-                            NavClass="setup-stepper-nav"
+                            NavClass="setup-stepper-nav sf-token-stepper-nav"
                             Class="setup-stepper"
                             ShowResetButton="false"
                             ShowSkip="false">
@@ -188,7 +188,7 @@
                                 @if (_wizardMessage is null)
                                 {
                                     <MudAlert Severity="Severity.Info" Dense="true" Class="mt-4">
-                                        <div class="d-flex align-center justify-space-between gap-3">
+                                        <div class="d-flex align-center justify-space-between gap-3 w-100">
                                             <span>Waiting for the first token scan.</span>
                                             <MudProgressCircular Color="Color.Info" Size="Size.Small" Indeterminate="true" />
                                         </div>
