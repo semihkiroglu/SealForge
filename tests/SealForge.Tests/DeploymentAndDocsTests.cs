@@ -2591,6 +2591,7 @@ public class SharedArtifactDeploymentConsistencyTests
 {
     private const string SharedArtifactPath = "/var/lib/sealforge/artifacts";
     private const string PgDataPath = "/var/lib/sealforge/pgdata";
+    private const string DataProtectionKeysPath = "/var/lib/sealforge/dataprotection-keys";
 
     private static string FindRepoRoot()
     {
@@ -2634,13 +2635,10 @@ public class SharedArtifactDeploymentConsistencyTests
     }
 
     [Fact]
-    public void PgDataVolume_IsMountedIntoWebAndPostgresOnly_AndDataProtectionRemoved()
+    public void PgDataVolume_IsMountedIntoWebAndPostgresOnly()
     {
         // Only check base compose — prod override inherits these volume definitions
         var content = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.yml"));
-
-        // dataprotection-keys is completely removed from the compose file
-        Assert.DoesNotContain("dataprotection-keys", content, StringComparison.Ordinal);
 
         // pgdata is mounted into web (read-only) and postgres (read-write)
         var web = GetServiceSection(content, "sealforge-web");
@@ -2652,6 +2650,34 @@ public class SharedArtifactDeploymentConsistencyTests
         // pgdata must NOT appear in worker or nginx
         Assert.DoesNotContain("pgdata:", GetServiceSection(content, "sealforge-worker-jsign"), StringComparison.Ordinal);
         Assert.DoesNotContain("pgdata:", GetServiceSection(content, "nginx"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DataProtectionKeys_ArePersistedOnAWebOnlyVolume()
+    {
+        // The key ring must survive container recreation, otherwise every deploy
+        // signs all sessions out. It stays web-only: no other service reads it.
+        var content = File.ReadAllText(Path.Combine(FindRepoRoot(), "docker-compose.yml"));
+
+        Assert.Contains(
+            $"dataprotection-keys:{DataProtectionKeysPath}",
+            GetServiceSection(content, "sealforge-web"));
+        Assert.DoesNotContain(
+            "dataprotection-keys:",
+            GetServiceSection(content, "sealforge-worker-jsign"),
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "dataprotection-keys:",
+            GetServiceSection(content, "nginx"),
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "dataprotection-keys:",
+            GetServiceSection(content, "postgres"),
+            StringComparison.Ordinal);
+
+        // The volume itself must be declared, or compose refuses to start.
+        var volumesSection = content[content.IndexOf("\nvolumes:", StringComparison.Ordinal)..];
+        Assert.Contains("\n  dataprotection-keys:", volumesSection, StringComparison.Ordinal);
     }
 
     [Fact]

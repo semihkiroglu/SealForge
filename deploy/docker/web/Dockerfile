@@ -26,8 +26,11 @@ ENV APP_UID=${SEALFORGE_APP_UID}
 
 # LDAP authentication P/Invokes the platform OpenLDAP client. .NET 10 runtime
 # images are Ubuntu 24.04, where libldap2 provides libldap.so.2.
+# libgssapi-krb5-2 supplies libgssapi_krb5.so.2: System.DirectoryServices.Protocols
+# probes it for SASL/GSSAPI and logs a load failure to stderr when it is absent,
+# even for the Basic/Anonymous binds SealForge uses today.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libldap2 libsasl2-2 \
+    && apt-get install -y --no-install-recommends libldap2 libsasl2-2 libgssapi-krb5-2 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

@@ -236,7 +236,9 @@ If lost, existing TOTP secrets and LDAP bind credentials become unrecoverable.
 
 ## DataProtection Key Persistence
 
-ASP.NET DataProtection keys are stored at `/var/lib/sealforge/dataprotection-keys` inside the web container. In production, mount a persistent volume at this path to avoid the "ephemeral key" warning on restart and preserve encrypted authentication/session cookies across container restarts. The development compose file uses the container's ephemeral filesystem by default — keys regenerate on restart, which is acceptable for local/testing workflows.
+ASP.NET DataProtection keys are stored at `/var/lib/sealforge/dataprotection-keys` inside the web container and persisted on the `dataprotection-keys` named volume. The volume is mounted into the web service only. Without it the key ring lives in the container writable layer: it survives `docker restart` but is discarded on every recreate, which signs all sessions out and invalidates outstanding antiforgery tokens.
+
+Key files are owned by the app user with mode `0600`. Include the volume in the same backup set as `app-secrets`; losing it does not expose secrets but forces every session and pending form token to be re-issued.
 
 ## Deployment Steps
 

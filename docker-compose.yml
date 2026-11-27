@@ -62,6 +62,8 @@ services:
       - artifacts:/var/lib/sealforge/artifacts
       - pgdata:/var/lib/sealforge/pgdata:ro
       - app-secrets:/run/sealforge-secrets:ro
+      # Persisted so cookie/antiforgery keys survive container recreation.
+      - dataprotection-keys:/var/lib/sealforge/dataprotection-keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -258,6 +260,11 @@ volumes:
   pcscd-socket:
   app-secrets:
   pin-store:
+  # ASP.NET DataProtection key ring. Without a volume the ring lives in the
+  # container writable layer, so every recreate silently signs all sessions
+  # out and invalidates outstanding antiforgery tokens. Web-only mount; key
+  # files stay 0600 and are owned by the app user.
+  dataprotection-keys:
 
 networks:
   sealforge:
