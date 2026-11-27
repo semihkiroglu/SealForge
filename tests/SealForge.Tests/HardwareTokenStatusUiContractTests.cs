@@ -161,7 +161,10 @@ public sealed class HardwareTokenStatusUiContractTests
 
         foreach (var step in new[] { "Scan &amp; Select", "PIN", "Verify &amp; Save" })
             Assert.Contains(step, cut.Markup);
-        cut.WaitForAssertion(() => Assert.Contains("Last scan failed — retrying", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Listening...", cut.Markup));
+        Assert.DoesNotContain("Last scan failed — retrying", cut.Markup);
+        Assert.DoesNotContain("Preparing...", cut.Markup);
+        Assert.DoesNotMatch(@"\d{2}:\d{2}:\d{2}", cut.Find(".sf-token-wizard-scan-status").TextContent);
     }
 
     [Fact]
@@ -919,6 +922,11 @@ public sealed class TokenWizardPcscDiagnosticGuidanceTests
         {
             Assert.Contains("No token was detected", cut.Markup);
         });
+
+        // The no-token alert points to the Signing settings for vendor modules.
+        Assert.Contains("Select its PKCS#11 module under", cut.Markup);
+        var settingsLink = cut.Find("a[href='/admin/settings?section=signing']");
+        Assert.Contains("Settings → Signing", settingsLink.TextContent);
 
         // No raw enum values rendered
         Assert.DoesNotContain("Unknown", cut.Markup);

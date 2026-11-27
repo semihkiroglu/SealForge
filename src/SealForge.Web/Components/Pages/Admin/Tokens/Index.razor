@@ -160,26 +160,15 @@
                             </MudText>
 
                             <div class="d-flex align-center flex-wrap gap-2 mb-2 sf-token-wizard-scan-status">
-                                @if (_wizardScanning)
+                                @if (_wizardScanning && _lastWizardScanAt is null)
                                 {
                                     <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" />
                                     <MudText Typo="Typo.caption">Preparing...</MudText>
-                                }
-                                else if (_wizardMessageIsError)
-                                {
-                                    <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" Color="Color.Error" />
-                                    <MudText Typo="Typo.caption" Color="Color.Error">Last scan failed — retrying</MudText>
                                 }
                                 else
                                 {
                                     <span class="sf-wizard-live-dot sf-wizard-live-dot--listening" />
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Listening...</MudText>
-                                }
-                                @if (_lastWizardScanAt is not null)
-                                {
-                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                                        @_lastWizardScanAt.Value.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)
-                                    </MudText>
                                 }
                             </div>
 
@@ -206,6 +195,14 @@
                                 {
                                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
                                         @GetNoTokenGuidance()
+                                        @if (ShouldSuggestModuleSelection())
+                                        {
+                                            <MudText Typo="Typo.caption" Class="d-block mt-2">
+                                                Using a vendor token? Select its PKCS#11 module under
+                                                <MudLink Href="/admin/settings?section=signing">Settings → Signing</MudLink>,
+                                                then scan again.
+                                            </MudText>
+                                        }
                                     </MudAlert>
                                 }
                             }
@@ -1807,6 +1804,17 @@
     private static bool IsModuleConfigured(HardwareTokenStatusResponse status)
         => status.ModuleConfigured &&
            status.Pkcs11Module?.State != Pkcs11ModuleState.NotConfigured;
+
+    private bool ShouldSuggestModuleSelection()
+    {
+        if (_response is null || _response.LoadedLibraries.Count == 0)
+            return true;
+
+        // Only the bundled OpenSC module loaded, so a vendor token still needs
+        // its module selected under Settings → Signing.
+        return _response.LoadedLibraries.All(library =>
+            string.Equals(Path.GetFileName(library.SourceLib), "opensc-pkcs11.so", StringComparison.Ordinal));
+    }
 
     private string GetNoTokenGuidance(
         TokenSlotsResponse? response = null,

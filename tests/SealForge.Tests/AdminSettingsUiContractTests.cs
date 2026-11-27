@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -126,8 +127,9 @@ public sealed class AdminSettingsUiContractTests
             .ClickAsync(new MouseEventArgs());
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".sf-module-candidate").Count));
-        var tokensLink = cut.Find("a[href='/admin/tokens']");
-        Assert.Contains("Tokens", tokensLink.TextContent);
+        Assert.Contains("vendor-one.so", cut.Markup);
+        Assert.DoesNotContain("/usr/lib/pkcs11/vendor-one.so", cut.Markup);
+        Assert.DoesNotContain("Save changes, then open Tokens", cut.Markup);
 
         ToggleModule(cut, "vendor-one.so", selected: true);
         cut.WaitForAssertion(() => Assert.True(ModuleCheckBox(cut, "vendor-one.so").Instance.GetState(x => x.Value)));
@@ -242,6 +244,25 @@ public sealed class AdminSettingsUiContractTests
         cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "Timestamp authority URL (RFC 3161)")));
         Assert.DoesNotContain(cut.FindAll("button"),
             button => button.TextContent.Trim() == "Reset to recommended");
+    }
+
+    [Fact]
+    public async Task SigningSectionQueryParameter_OpensSigningCategory()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(
+            new RecordingRuntimeConfigurationService()));
+        AddWorkerModuleCandidates(context, "/usr/lib/pkcs11/vendor-one.so");
+
+        var navigation = context.Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo(navigation.GetUriWithQueryParameter("section", "signing"));
+
+        var cut = context.Render<SettingsPage>();
+        cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "Timestamp authority URL (RFC 3161)")));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-module-candidate")));
     }
 
     private static IEnumerable<IRenderedComponent<MudTextField<string>>> TextFields(

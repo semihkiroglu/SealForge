@@ -238,10 +238,6 @@ else
                                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4"
                                                       Class="mt-2" />
                                     }
-
-                                    <MudLink Href="/admin/tokens" Class="d-block mt-3">
-                                        Save changes, then open Tokens to scan and enroll the module.
-                                    </MudLink>
                                 </MudPaper>
                             </MudItem>
                         </MudGrid>
@@ -323,6 +319,9 @@ else
     private Func<Task>? _pendingMfaAction;
     private int _activeSection;
 
+    [SupplyParameterFromQuery(Name = "section")]
+    public string? Section { get; set; }
+
     private static readonly (string Label, string Icon)[] SettingsCategories =
     {
         ("Artifact Retention", Icons.Material.Filled.DeleteSweep),
@@ -394,6 +393,9 @@ else
         }
 
         await LoadSettingsAsync();
+
+        if (string.Equals(Section, "signing", StringComparison.OrdinalIgnoreCase))
+            await SelectSectionAsync(2);
     }
 
     private async Task LoadSettingsAsync()
@@ -477,8 +479,8 @@ else
 
     private string ModuleLabel(string path)
         => _moduleCandidates.Contains(path, StringComparer.Ordinal)
-            ? path
-            : $"{path} — not found under /usr/lib/pkcs11";
+            ? Path.GetFileName(path)
+            : $"{Path.GetFileName(path)} — not found under /usr/lib/pkcs11";
 
     private List<string> ParseModulePaths()
         => _pkcs11Modules
