@@ -2148,6 +2148,27 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
         width: 6rem;
     }
 
+    .sf-api-hero-mark {
+        height: 4.25rem;
+        width: 4.25rem;
+    }
+
+    .sf-api-hero-mark__light {
+        display: block;
+    }
+
+    .sf-api-hero-mark__dark {
+        display: none;
+    }
+
+    html[data-theme-mode="dark"] .sf-api-hero-mark__light {
+        display: none;
+    }
+
+    html[data-theme-mode="dark"] .sf-api-hero-mark__dark {
+        display: block;
+    }
+
     .sf-api-layout {
         align-items: start;
         display: grid;

@@ -331,6 +331,43 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
+    public async Task ApiDocsPage_ShowsDecorativeSealMarksForBothThemes()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context);
+        var cut = context.Render<ApiDocsPage>();
+
+        var marks = cut.FindAll(".sf-api-hero-mark");
+
+        Assert.Collection(
+            marks,
+            mark =>
+            {
+                Assert.Contains("sf-api-hero-mark__light", mark.GetAttribute("class"));
+                Assert.Contains("brand/symbol-on-dark.svg", mark.GetAttribute("src"), StringComparison.Ordinal);
+                Assert.Equal(string.Empty, mark.GetAttribute("alt"));
+                Assert.Equal("true", mark.GetAttribute("aria-hidden"));
+            },
+            mark =>
+            {
+                Assert.Contains("sf-api-hero-mark__dark", mark.GetAttribute("class"));
+                Assert.Contains("brand/symbol-on-light.svg", mark.GetAttribute("src"), StringComparison.Ordinal);
+                Assert.Equal(string.Empty, mark.GetAttribute("alt"));
+                Assert.Equal("true", mark.GetAttribute("aria-hidden"));
+            });
+
+        var css = ReadFileFromWeb("wwwroot/app.css");
+        Assert.Matches(@"\.sf-api-hero-mark__light\s*\{\s*display:\s*block\s*;", css);
+        Assert.Matches(@"\.sf-api-hero-mark__dark\s*\{\s*display:\s*none\s*;", css);
+        Assert.Matches(
+            @"html\[data-theme-mode=""dark""\]\s+\.sf-api-hero-mark__light\s*\{\s*display:\s*none\s*;",
+            css);
+        Assert.Matches(
+            @"html\[data-theme-mode=""dark""\]\s+\.sf-api-hero-mark__dark\s*\{\s*display:\s*block\s*;",
+            css);
+    }
+
+    [Fact]
     public async Task SignPage_UsesInteractiveUserPolicy()
     {
         await using var context = CreateSignRenderContext(isAdmin: false);
