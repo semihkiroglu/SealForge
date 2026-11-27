@@ -242,6 +242,7 @@ public sealed class AdminListUiConsistencyTests
         limiter.Entries.Add(new BlockedEntry("10.0.0.9", BlockedEntryType.Ip, DateTimeOffset.UtcNow.AddMinutes(10), 5));
         context.Services.Add(ServiceDescriptor.Singleton<IInteractiveLoginRateLimiter>(limiter));
         context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
+        var persistence = UiRenderTestHelpers.AddRateLimitAdmin(context);
 
         var cut = context.Render<LoginLimitPage>();
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
@@ -250,13 +251,51 @@ public sealed class AdminListUiConsistencyTests
         Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Unlock");
         Assert.DoesNotContain("blocked-entry-dialog", cut.Markup);
 
-        // Click should not throw. HTTP call goes to server; in bUnit it fails silently
-        // and the catch block sets an error status — we just verify no crash.
-        await cut.InvokeAsync(async () =>
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Unlock")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
         {
-            var button = cut.FindAll("button").Single(candidate => candidate.TextContent.Trim() == "Unlock");
-            await button.ClickAsync(new MouseEventArgs());
+            var unlock = Assert.Single(persistence.Unlocks);
+            Assert.Equal(RateLimitKind.LoginIp, unlock.Kind);
+            Assert.Equal("10.0.0.9", unlock.Key);
+            Assert.Equal(AuditEventTypes.LoginRateLimitUnlocked, unlock.Audit.EventType);
+            Assert.Contains("Unlocked Login: 10.0.0.9", cut.Markup);
         });
+    }
+
+    [Fact]
+    public async Task LoginLimitPage_StaleMfa_RequiresVerificationBeforeUnlocking()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var limiter = new RecordingLoginRateLimiter();
+        limiter.Entries.Add(new BlockedEntry("10.0.0.9", BlockedEntryType.Ip, DateTimeOffset.UtcNow.AddMinutes(10), 5));
+        context.Services.Add(ServiceDescriptor.Singleton<IInteractiveLoginRateLimiter>(limiter));
+        context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(new UiPasswordResetRateLimiter()));
+        var persistence = UiRenderTestHelpers.AddRateLimitAdmin(context);
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService
+            {
+                Current = new AdminActionAuthorization
+                {
+                    IsAdmin = true,
+                    IsMfaAuthenticated = true,
+                    IsMfaFresh = false,
+                    AdminUserId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+                }
+            }));
+
+        var cut = context.Render<LoginLimitPage>();
+        cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));
+
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Unlock")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("MFA verification", cut.Markup));
+        Assert.Empty(persistence.Unlocks);
     }
 
     [Fact]
@@ -274,6 +313,7 @@ public sealed class AdminListUiConsistencyTests
             "10.0.0.11", PasswordResetLimitType.Generate, DateTimeOffset.UtcNow.AddMinutes(10), 2));
         context.Services.Add(ServiceDescriptor.Singleton<IInteractiveLoginRateLimiter>(loginLimiter));
         context.Services.Add(ServiceDescriptor.Singleton<IPasswordResetRateLimiter>(resetLimiter));
+        UiRenderTestHelpers.AddRateLimitAdmin(context);
 
         var cut = context.Render<LoginLimitPage>();
         cut.WaitForAssertion(() => Assert.Contains("10.0.0.9", cut.Markup));

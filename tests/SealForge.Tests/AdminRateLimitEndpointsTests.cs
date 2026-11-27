@@ -182,6 +182,24 @@ public sealed class AdminRateLimitEndpointsTests
     }
 
     [Fact]
+    public async Task PostUnlock_StaleMfa_ReturnsForbiddenAndKeepsBlock()
+    {
+        using var factory = CreateFactory();
+        PrePopulateBlock(factory);
+        using var client = CreateAuthenticatedClient(factory, mfaFresh: false);
+
+        var response = await client.PostAsJsonAsync("/admin/rate-limits/unlock", new
+        {
+            type = "ip",
+            value = IpUnderBlock
+        });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var rateLimiter = factory.Services.GetRequiredService<IInteractiveLoginRateLimiter>();
+        Assert.NotEqual(TimeSpan.Zero, rateLimiter.GetRemainingIpBlockTime(IpUnderBlock));
+    }
+
+    [Fact]
     public async Task PostUnlock_NonAdmin_ReturnsForbidden()
     {
         using var factory = CreateFactory(nonAdmin: true);
@@ -361,10 +379,12 @@ public sealed class AdminRateLimitEndpointsTests
         return factory;
     }
 
-    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory)
+    private static HttpClient CreateAuthenticatedClient(WebApplicationFactory<Program> factory, bool mfaFresh = true)
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add(AdminTestAuthHandler.HeaderName, "1");
+        if (!mfaFresh)
+            client.DefaultRequestHeaders.Add(AdminTestAuthHandler.StaleMfaHeaderName, "1");
         var context = new DefaultHttpContext
         {
             RequestServices = factory.Services,
@@ -401,6 +421,7 @@ public sealed class AdminRateLimitEndpointsTests
     {
         public const string SchemeName = "AdminRateLimitTest";
         public const string HeaderName = "X-Test-Admin-Auth";
+        public const string StaleMfaHeaderName = "X-Test-Admin-Stale-Mfa";
 
         public AdminTestAuthHandler(
             IOptionsMonitor<AuthenticationSchemeOptions> options,
@@ -416,20 +437,29 @@ public sealed class AdminRateLimitEndpointsTests
                 return Task.FromResult(AuthenticateResult.NoResult());
 
             return Task.FromResult(AuthenticateResult.Success(
-                new AuthenticationTicket(CreatePrincipal(), SchemeName)));
+                new AuthenticationTicket(
+                    CreatePrincipal(mfaFresh: !Request.Headers.ContainsKey(StaleMfaHeaderName)),
+                    SchemeName)));
         }
 
-        public static ClaimsPrincipal CreatePrincipal()
+        public static ClaimsPrincipal CreatePrincipal(bool mfaFresh = true)
         {
-            var claims = new[]
+            var claims = new List<Claim>
             {
-                new Claim(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
-                new Claim(AuthConstants.AdminUserIdClaim, "00000000-0000-0000-0000-000000000001"),
-                new Claim(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
-                new Claim(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
-                new Claim(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
-                new Claim(ClaimTypes.Role, "InteractiveUser")
+                new(ClaimTypes.NameIdentifier, "00000000-0000-0000-0000-000000000001"),
+                new(AuthConstants.AdminUserIdClaim, "00000000-0000-0000-0000-000000000001"),
+                new(AuthConstants.AuthMethodClaim, AuthConstants.AuthMethodInteractive),
+                new(AuthConstants.MfaAuthenticatedClaim, AuthConstants.MfaAuthenticatedValue),
+                new(AuthConstants.AdminRoleClaim, AuthConstants.AdminRoleValue),
+                new(ClaimTypes.Role, "InteractiveUser")
             };
+            if (mfaFresh)
+            {
+                claims.Add(new Claim(
+                    AuthConstants.MfaVerifiedAtClaim,
+                    DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+
             return new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
         }
     }

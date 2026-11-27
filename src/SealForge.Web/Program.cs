@@ -253,6 +253,7 @@ builder.Services.AddScoped<IUserManagementService, AdminUserManagementService>()
 builder.Services.AddScoped<AdminAuthRealmService>();
 builder.Services.AddScoped<ISigningAssignmentManagementService, AdminSigningAssignmentManagementService>();
 builder.Services.AddScoped<AdminApiClientService>();
+builder.Services.AddScoped<RateLimitAdminService>();
 builder.Services.AddScoped<ITokenConfigurationService, AdminTokenConfigurationService>();
 
 // ── Worker internal API auth handler ───────────────────────────
@@ -1359,11 +1360,21 @@ app.MapGet("/admin/rate-limits", (
 .WithName("GetRateLimits");
 
 // POST /admin/rate-limits/unlock — manually unlock a blocked IP or username.
+// Unlocking weakens an active brute-force protection, so it requires a fresh
+// MFA step-up: the admin policy only proves MFA at sign-in.
 app.MapPost("/admin/rate-limits/unlock", async (
     HttpRequest request,
     HttpContext httpContext,
-    IRateLimitBlockPersistence blockPersistence) =>
+    IRateLimitBlockPersistence blockPersistence,
+    InteractiveMfaFreshnessService mfaFreshness) =>
 {
+    if (!mfaFreshness.CheckFreshness(httpContext.User).IsFresh)
+    {
+        return Results.Problem(
+            "Fresh MFA verification is required to unlock a rate limit.",
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+
     UnlockRequest? body;
     try
     {

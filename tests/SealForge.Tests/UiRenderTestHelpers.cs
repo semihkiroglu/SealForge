@@ -50,6 +50,21 @@ internal static class UiRenderTestHelpers
         return snapshot;
     }
 
+    /// <summary>
+    /// Registers the admin rate-limit unlock service with a recording
+    /// persistence double so a page click can be asserted without HTTP.
+    /// </summary>
+    public static UiRateLimitBlockPersistence AddRateLimitAdmin(BunitContext context)
+    {
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(
+            new UiAdminAuthorizationService()));
+        var persistence = new UiRateLimitBlockPersistence();
+        context.Services.Add(ServiceDescriptor.Singleton<IRateLimitBlockPersistence>(persistence));
+        context.Services.Add(ServiceDescriptor.Singleton<IClientIpAccessor>(new UiClientIpAccessor()));
+        context.Services.Add(ServiceDescriptor.Scoped<RateLimitAdminService, RateLimitAdminService>());
+        return persistence;
+    }
+
     public static DbContextOptions<SealForgeDbContext> AddDatabase(BunitContext context)
     {
         var options = new DbContextOptionsBuilder<SealForgeDbContext>()

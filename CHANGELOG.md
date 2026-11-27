@@ -69,6 +69,11 @@
   wrapper are removed.
 
 ### Fixed
+- **Rate-limit unlock** — the Admin → Rate Limits "Unlock" action now removes
+  the block through the durable persistence path instead of a swallowed browser
+  HTTP call, and requires fresh MFA: a stale verification asks for a one-time
+  TOTP code and retries the same unlock. `POST /admin/rate-limits/unlock`
+  rejects stale MFA with `403`.
 - **Upload-size env wiring** — the Web service honors
   `SEALFORGE_MAX_UPLOAD_SIZE` with the documented bare-MiB form and the nginx
   +5 MiB margin.
