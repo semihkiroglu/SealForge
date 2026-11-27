@@ -19,6 +19,8 @@ public enum NupkgInnerSigningError
     UnsafeEntryPath,
     DuplicateEntryPath,
     LimitExceeded,
+    InsufficientDisk,
+    MissingEntry,
     InvalidPortableExecutable,
     InvalidArchive
 }
@@ -252,22 +254,7 @@ public sealed class NupkgInnerSigningPreflight
     {
         await using var source = entry.Open();
         using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        long total = 0;
-
-        while (true)
-        {
-            var read = await source.ReadAsync(chunk, cancellationToken);
-            if (read == 0)
-                break;
-
-            total += read;
-            if (total > maxBytes)
-                throw new NupkgEntryLimitException();
-
-            buffer.Write(chunk, 0, read);
-        }
-
+        await NupkgEntryCopy.CopyLimitedAsync(source, buffer, maxBytes, cancellationToken);
         return buffer.ToArray();
     }
 
@@ -295,6 +282,4 @@ public sealed class NupkgInnerSigningPreflight
         using var reader = new PEReader(stream);
         return reader.PEHeaders.PEHeader?.CertificateTableDirectory.Size > 0;
     }
-
-    private sealed class NupkgEntryLimitException : Exception;
 }
