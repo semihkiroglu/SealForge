@@ -129,6 +129,17 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
         };
 
+        // A detected but unregistered token must never read as healthy: signing
+        // needs an enrolled token identity in PostgreSQL.
+        var tokenRegistered = status.RegisteredTokenId is not null;
+        data["tokenRegistered"] = tokenRegistered;
+        if (!tokenRegistered)
+        {
+            data["tokenStatus"] = HardwareTokenStatus.NotConfigured.ToString();
+            if (status.Status == HardwareTokenStatus.Detected)
+                issues.Add("No physical signing token is registered. Enroll one in Admin → Tokens.");
+        }
+
         // Current component metadata is required; older worker contracts are unsupported.
         if (status.Pkcs11Module is null || status.Token is null || status.SigningReadiness is null)
             issues.Add("Signing worker component metadata is unavailable.");

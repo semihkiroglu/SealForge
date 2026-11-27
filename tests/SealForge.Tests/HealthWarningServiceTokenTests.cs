@@ -144,6 +144,17 @@ public sealed class HealthWarningServiceTokenTests
     }
 
     [Fact]
+    public async Task GetWarningsAsync_DetectedTokenWithoutRegistration_EmitsCriticalNotRegisteredWarning()
+    {
+        var snapshot = HealthySnapshot with { TokenRegistered = false };
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        var warning = Assert.Single(warnings, w => w.Code == "TOKEN_NOT_REGISTERED");
+        Assert.Equal(HealthWarningSeverity.Critical, warning.Severity);
+        Assert.Contains("No physical signing token is registered", warning.Message);
+    }
+
+    [Fact]
     public async Task GetWarningsAsync_LoadedModuleWithoutTokenRegistration_DoesNotEmitNotConfiguredWarning()
     {
         // A loaded module without a DB token registration is a permission

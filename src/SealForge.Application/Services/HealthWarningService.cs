@@ -248,6 +248,16 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
+            if (!snapshot.TokenRegistered)
+            {
+                warnings.Add(new HealthWarning
+                {
+                    Code = "TOKEN_NOT_REGISTERED",
+                    Message = "No physical signing token is registered. Signing is unavailable until a token is enrolled in Admin → Tokens.",
+                    Severity = HealthWarningSeverity.Critical
+                });
+            }
+
             // ── PIN secret provider checks ──────────────────────
             // PIN state belongs to the physical registration, never a selected certificate.
             var tokenConfigured = snapshot.TokenRegistered;
