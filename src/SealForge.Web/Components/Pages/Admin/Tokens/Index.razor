@@ -178,6 +178,14 @@
                                           Dense="true"
                                           Class="mt-4">
                                     @_wizardMessage
+                                    @if (_response?.Tokens.Count == 0)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="d-block mt-2">
+                                            Using a vendor token? Select its PKCS#11 module under
+                                            <MudLink Href="/admin/settings?section=signing">Settings → Signing</MudLink>,
+                                            then scan again.
+                                        </MudText>
+                                    }
                                 </MudAlert>
                             }
                             @if (_response is null)
@@ -195,14 +203,6 @@
                                 {
                                     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">
                                         @GetNoTokenGuidance()
-                                        @if (ShouldSuggestModuleSelection())
-                                        {
-                                            <MudText Typo="Typo.caption" Class="d-block mt-2">
-                                                Using a vendor token? Select its PKCS#11 module under
-                                                <MudLink Href="/admin/settings?section=signing">Settings → Signing</MudLink>,
-                                                then scan again.
-                                            </MudText>
-                                        }
                                     </MudAlert>
                                 }
                             }
@@ -1804,17 +1804,6 @@
     private static bool IsModuleConfigured(HardwareTokenStatusResponse status)
         => status.ModuleConfigured &&
            status.Pkcs11Module?.State != Pkcs11ModuleState.NotConfigured;
-
-    private bool ShouldSuggestModuleSelection()
-    {
-        if (_response is null || _response.LoadedLibraries.Count == 0)
-            return true;
-
-        // Only the bundled OpenSC module loaded, so a vendor token still needs
-        // its module selected under Settings → Signing.
-        return _response.LoadedLibraries.All(library =>
-            string.Equals(Path.GetFileName(library.SourceLib), "opensc-pkcs11.so", StringComparison.Ordinal));
-    }
 
     private string GetNoTokenGuidance(
         TokenSlotsResponse? response = null,
