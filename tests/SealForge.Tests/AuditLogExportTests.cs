@@ -176,7 +176,10 @@ public class AuditLogExportContractTests
             "Index.razor"));
 
         Assert.Contains("@attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]", content, StringComparison.Ordinal);
-        Assert.Contains("Export Audit Log", content, StringComparison.Ordinal);
+        Assert.Contains("Export", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Export Audit Log", content, StringComparison.Ordinal);
+        Assert.Contains("StartIcon=\"@Icons.Material.Filled.Download\"", content, StringComparison.Ordinal);
+        Assert.Contains("OnClick=\"RefreshAsync\">Refresh</MudButton>", content, StringComparison.Ordinal);
         Assert.Contains("role=\"dialog\" aria-modal=\"true\" aria-label=\"Export audit log\"", content, StringComparison.Ordinal);
         Assert.Contains("Export format", content, StringComparison.Ordinal);
         Assert.Contains("id=\"audit-export-format\"", content, StringComparison.Ordinal);

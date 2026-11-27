@@ -19,6 +19,7 @@
 @inject IPasswordResetRateLimiter PasswordResetRateLimiter
 @inject ILdapDirectoryService LdapDirectoryService
 @inject IServiceProvider Services
+@inject IJSRuntime JS
 
 <MudText Typo="Typo.h4" GutterBottom="true">Users</MudText>
 
@@ -1607,12 +1608,23 @@ else
 
     private async Task CopyCodeToClipboard()
     {
-        if (!string.IsNullOrEmpty(generatedPlaintextCode))
+        if (string.IsNullOrEmpty(generatedPlaintextCode))
+            return;
+
+        var copied = false;
+        try
         {
-            StatusMessage = "Code displayed above — please copy it manually.";
-            StatusMessageIsError = false;
-            await Task.CompletedTask;
+            copied = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", generatedPlaintextCode);
         }
+        catch (JSException)
+        {
+            // The browser refused the clipboard call; the manual copy path below still applies.
+        }
+
+        StatusMessage = copied
+            ? "Code copied to clipboard."
+            : "Could not copy automatically — please copy it manually.";
+        StatusMessageIsError = !copied;
     }
 
     private async Task<Guid?> GetAdminUserIdAsync()

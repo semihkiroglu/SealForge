@@ -33,14 +33,15 @@ public sealed class AuditLogUiTests
         var cut = context.Render<AuditPage>();
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
 
-        // Header keeps the shared list order — Filter, then the primary action.
+        // Header keeps the shared list order — Filter, Refresh, then the primary action.
         var headerActions = cut.FindAll("button")
             .Where(button => button.TextContent.Trim().StartsWith("Filter", StringComparison.Ordinal)
-                || button.TextContent.Trim().StartsWith("Export", StringComparison.Ordinal))
+                || button.TextContent.Trim() is "Refresh" or "Export")
             .ToList();
-        Assert.Equal(2, headerActions.Count);
+        Assert.Equal(3, headerActions.Count);
         Assert.StartsWith("Filter", headerActions[0].TextContent.Trim(), StringComparison.Ordinal);
-        Assert.StartsWith("Export", headerActions[1].TextContent.Trim(), StringComparison.Ordinal);
+        Assert.Equal("Refresh", headerActions[1].TextContent.Trim());
+        Assert.Equal("Export", headerActions[2].TextContent.Trim());
 
         // No header format select and no record-count/export caption on the list surface.
         Assert.Empty(cut.FindAll("#audit-format"));
@@ -278,6 +279,51 @@ public sealed class AuditLogUiTests
         Assert.Equal(1, cut.Instance.MaxConcurrentQueries);
         Assert.Contains("SecondResult", cut.Markup);
         Assert.DoesNotContain("FirstResult", cut.Markup);
+    }
+
+    [Fact]
+    public async Task Header_ShowsRefreshAndCompactExportAction()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        Seed(options, Event("LoginSucceeded", "Success", "AdminUser", "admin-login"));
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
+
+        var headerActions = cut.FindAll("button")
+            .Where(button => button.TextContent.Trim() is "Filter" or "Refresh" or "Export")
+            .ToList();
+        Assert.Equal(["Filter", "Refresh", "Export"], headerActions.Select(button => button.TextContent.Trim()));
+
+        var export = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Export");
+        Assert.Equal(Icons.Material.Filled.Download, export.Instance.StartIcon);
+
+        var refresh = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Refresh");
+        Assert.Equal(Icons.Material.Filled.Refresh, refresh.Instance.StartIcon);
+    }
+
+    [Fact]
+    public async Task Refresh_ReloadsNewlyRecordedEvents()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        var options = UiRenderTestHelpers.AddDatabase(context);
+        Seed(options, Event("LoginSucceeded", "Success", "AdminUser", "first-event"));
+
+        var cut = context.Render<AuditPage>();
+        cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
+        Assert.DoesNotContain("AuditRefreshed", cut.Markup);
+
+        Seed(options, Event("AuditRefreshed", "Success", "AdminUser", "second-event"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Refresh")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Contains("AuditRefreshed", cut.Find("tbody").TextContent));
     }
 
     [Fact]

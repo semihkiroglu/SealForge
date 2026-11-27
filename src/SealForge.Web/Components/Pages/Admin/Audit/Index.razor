@@ -24,9 +24,14 @@
                    OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@isLoading"
+                   OnClick="RefreshAsync">Refresh</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading"
+                   StartIcon="@Icons.Material.Filled.Download"
                    OnClick="OpenExportDialog">
-            Export Audit Log
+            Export
         </MudButton>
     </div>
 </div>
@@ -318,6 +323,12 @@ else
             if (version == _loadVersion)
                 isLoading = false;
         }
+    }
+
+    private async Task RefreshAsync()
+    {
+        // Reload with the current filters; latest-wins guards a stale in-flight load.
+        await LoadEventsAsync();
     }
 
     private void OpenExportDialog()

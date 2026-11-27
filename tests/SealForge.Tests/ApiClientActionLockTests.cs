@@ -292,6 +292,52 @@ public sealed class ApiClientActionLockTests
     }
 
     [Fact]
+    public async Task CopyKey_SendsDisplayedKeyToBrowserAndShowsSuccessInDialog()
+    {
+        var fixture = CreateFixture();
+        await using var context = fixture.Context;
+        var copy = context.JSInterop.Setup<bool>("SealForge.copyToClipboard", _ => true);
+        copy.SetResult(true);
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        FillCreateName(cut);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Generated client key']")));
+
+        var textField = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
+        await cut.InvokeAsync(() => textField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
+
+        var invocation = Assert.Single(copy.Invocations);
+        Assert.Equal("plaintext-create-key", Assert.IsType<string>(Assert.Single(invocation.Arguments)));
+        var dialog = cut.Find("[role='dialog'][aria-label='Generated client key']");
+        Assert.Contains("Key copied to clipboard.", dialog.TextContent);
+        Assert.Single(cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("Key copied to clipboard.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CopyKey_BrowserRefusal_FallsBackToManualInstruction()
+    {
+        var fixture = CreateFixture();
+        await using var context = fixture.Context;
+        context.JSInterop.Setup<bool>("SealForge.copyToClipboard", _ => true).SetResult(false);
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        FillCreateName(cut);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Generated client key']")));
+
+        var textField = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
+        await cut.InvokeAsync(() => textField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
+
+        var dialog = cut.Find("[role='dialog'][aria-label='Generated client key']");
+        Assert.Contains("Could not copy automatically", dialog.TextContent);
+        Assert.Contains("please copy it manually", dialog.TextContent);
+    }
+
+    [Fact]
     public async Task CopyKey_MessageRendersOnlyInsideKeyDialog_NotDuplicated()
     {
         var fixture = CreateFixture();

@@ -210,7 +210,8 @@ public sealed class AdminListUiConsistencyTests
         var cut = context.Render<AuditPage>();
         cut.WaitForAssertion(() => Assert.Contains("LoginSucceeded", cut.Markup));
 
-        Assert.Contains("Export Audit Log", cut.Markup);
+        Assert.Contains("Export", cut.Markup);
+        Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Refresh");
         Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details");
 
         await cut.FindAll("button")

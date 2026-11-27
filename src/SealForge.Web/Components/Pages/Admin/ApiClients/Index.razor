@@ -15,6 +15,7 @@
 @inject AdminApiClientService ApiClientService
 @inject IAdminActionAuthorizationService AdminAuth
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <MudText Typo="Typo.h4" GutterBottom="true">Clients</MudText>
 <div class="d-flex flex-wrap align-center justify-space-between gap-3 mb-4">
@@ -1262,10 +1263,20 @@ else
 
     private async Task CopyKeyToClipboard()
     {
-        // Blazor Server clipboard requires JS interop — for V1, instruct manual copy
-        StatusMessage = "Key displayed above — please copy it manually (Ctrl+C or Cmd+C).";
-        StatusMessageIsError = false;
-        await Task.CompletedTask;
+        var copied = false;
+        try
+        {
+            copied = await JS.InvokeAsync<bool>("SealForge.copyToClipboard", plaintextKey);
+        }
+        catch (JSException)
+        {
+            // The browser refused the clipboard call; the manual copy path below still applies.
+        }
+
+        StatusMessage = copied
+            ? "Key copied to clipboard."
+            : "Could not copy automatically — please copy it manually (Ctrl+C or Cmd+C).";
+        StatusMessageIsError = !copied;
     }
 
     private async Task<bool> EnsureFreshMfaAsync(

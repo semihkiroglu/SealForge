@@ -214,9 +214,9 @@ public sealed class UserActionLockTests
             .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
         await page.Cut.InvokeAsync(() => codeField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
         var codeDialog = page.Cut.Find("[role='dialog'][aria-label='Password Reset Code Generated']");
-        Assert.Contains("Code displayed above — please copy it manually.", codeDialog.TextContent);
+        Assert.Contains("Could not copy automatically — please copy it manually.", codeDialog.TextContent);
         Assert.Single(page.Cut.FindAll(".mud-alert"),
-            alert => alert.TextContent.Contains("Code displayed above — please copy it manually.", StringComparison.Ordinal));
+            alert => alert.TextContent.Contains("please copy it manually", StringComparison.Ordinal));
 
         var staleDone = page.Cut.FindComponents<MudButton>()
             .Single(button => button.Find("button").TextContent.Trim() == "Done").Instance.OnClick;
@@ -225,7 +225,7 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() =>
         {
             Assert.DoesNotContain("Password Reset Code Generated", page.Cut.Markup);
-            Assert.DoesNotContain("Code displayed above — please copy it manually.", page.Cut.Markup);
+            Assert.DoesNotContain("please copy it manually", page.Cut.Markup);
             Assert.False(page.Button("Reset Password").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
@@ -234,6 +234,28 @@ public sealed class UserActionLockTests
         page.Cut.WaitForAssertion(() => Assert.Contains("Admin role granted successfully.", page.Cut.Markup));
         await page.Cut.InvokeAsync(() => staleDone.InvokeAsync(new MouseEventArgs()));
         Assert.Contains("Admin role granted successfully.", page.Cut.Markup);
+    }
+
+    [Fact]
+    public async Task GenerateResetCode_CopySendsCodeToBrowser()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        var copy = page.Context.JSInterop.Setup<bool>("SealForge.copyToClipboard", _ => true);
+        copy.SetResult(true);
+
+        await page.Button("Reset Password").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() => Assert.Contains("Password Reset Code Generated", page.Cut.Markup));
+
+        var codeField = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
+        await page.Cut.InvokeAsync(() => codeField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
+
+        var invocation = Assert.Single(copy.Invocations);
+        var copied = Assert.IsType<string>(Assert.Single(invocation.Arguments));
+        var dialog = page.Cut.Find("[role='dialog'][aria-label='Password Reset Code Generated']");
+        Assert.False(string.IsNullOrWhiteSpace(copied));
+        Assert.Contains(copied, dialog.TextContent + dialog.QuerySelector("input")!.GetAttribute("value"));
+        Assert.Contains("Code copied to clipboard.", dialog.TextContent);
     }
 
     [Fact]
