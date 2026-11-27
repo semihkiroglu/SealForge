@@ -131,7 +131,9 @@ exists.
   only `PKCS11_DIR`; module selection is not an environment variable. The
   worker scans the OpenSC default together with the modules in the
   `pkcs11.modules` runtime registry (the registry is managed from
-  Admin → Settings → Signing).
+  Admin → Settings → Signing). The Settings page may list `.so` candidates
+  from the mount, but discovery never loads a library; only selected paths
+  are scanned.
 - The SunPKCS11 configuration is passed to Jsign as `--keystore` (the worker
   generates it as a short-lived file from the authorized module/slot
   settings), and the certificate's PKCS#11 `CKA_LABEL` is passed as

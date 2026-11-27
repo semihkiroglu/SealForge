@@ -255,6 +255,16 @@ public sealed class CoreSigningUiConsistencyTests
         await using var context = CreateAdminContext();
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(
             new CoreUiRuntimeConfigurationService()));
+        context.Services.Add(ServiceDescriptor.Singleton(new WorkerTokenSlotsService(
+            CoreUiHttp.Client(new CoreUiHttpMessageHandler(request =>
+                request.RequestUri?.AbsolutePath == "/api/v1/pkcs11-module-candidates"
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = JsonContent.Create(new Pkcs11ModuleCandidatesResponse(
+                            [],
+                            DateTimeOffset.UtcNow))
+                    }
+                    : new HttpResponseMessage(HttpStatusCode.NotFound))))));
 
         var cut = context.Render<SettingsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));

@@ -199,6 +199,16 @@ app.MapGet(
         scanner.ScanAsync(cancellationToken))
     .WithName("WorkerTokenSlots");
 
+// Admin-only module discovery for the read-only vendor mount. The response
+// lists candidate .so files but never loads them or grants signing authority;
+// only paths explicitly selected in pkcs11.modules are scanned.
+app.MapGet(
+    "/api/v1/pkcs11-module-candidates",
+    () => new Pkcs11ModuleCandidatesResponse(
+        Pkcs11ModuleCatalog.DiscoverCandidates(),
+        DateTimeOffset.UtcNow))
+    .WithName("WorkerPkcs11ModuleCandidates");
+
 // Registration-time authenticated inventory. The selected identity (module,
 // slot, serial, manufacturer) must match the current configured-module
 // discovery scan — an unconfigured library path, a default or a first-slot

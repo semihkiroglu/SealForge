@@ -179,9 +179,10 @@ The Compose worker mount is fixed: host `./pkcs11/` becomes
 PKCS11_DIR=./pkcs11
 ```
 
-Then copy the `.so` files into this directory and enter their in-container
-paths in the **pkcs11.modules** setting under Admin → Settings → Signing
-(one absolute Linux `.so` path per line):
+Then copy the `.so` files into this directory. Admin → Settings → Signing
+lists every `.so` found under `/usr/lib/pkcs11`; select the module to add its
+in-container path to **pkcs11.modules**. Manual absolute paths are still
+accepted (one per line):
 
 ```bash
 mkdir -p ./pkcs11
@@ -192,9 +193,11 @@ cp /path/to/vendor-module.so ./pkcs11/
 #   /usr/lib/pkcs11/another-module.so
 ```
 
-OpenSC is the default module candidate. The scanner loads OpenSC together
-with the modules in the `pkcs11.modules` list, deduplicates tokens by
-serial/label, and keeps the source library in the Admin → Tokens inventory.
+Module discovery only lists files; it never loads a library. The scanner
+loads OpenSC together with the modules in the `pkcs11.modules` list,
+deduplicates tokens by serial/label, and keeps the source library in the
+Admin → Tokens inventory. Saving `pkcs11.modules` applies to the next scan
+without restarting the worker.
 The selected token's module/slot/serial/manufacturer identity is stored in
 `registered_tokens`; all readable certificates are in the
 `token_certificates` inventory (no default certificate is selected). The

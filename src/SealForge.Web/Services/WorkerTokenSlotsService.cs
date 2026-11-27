@@ -12,6 +12,7 @@ namespace SealForge.Web.Services;
 public sealed class WorkerTokenSlotsService
 {
     private const string SlotsPath = "api/v1/token-slots";
+    private const string ModuleCandidatesPath = "api/v1/pkcs11-module-candidates";
     private const string EnrollmentInventoryPath = "api/v1/token-enrollment-inventory";
     private readonly HttpClient _httpClient;
 
@@ -49,6 +50,46 @@ public sealed class WorkerTokenSlotsService
         catch (JsonException)
         {
             return TokenSlotsQueryResult.Failure("Signing worker returned an invalid token inventory.");
+        }
+    }
+
+    /// <summary>
+    /// Lists candidate PKCS#11 modules exposed by the worker's read-only
+    /// vendor mount. This is discovery only; the worker does not load them.
+    /// </summary>
+    public async Task<Pkcs11ModuleCandidatesResult> GetModuleCandidatesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await _httpClient.GetAsync(ModuleCandidatesPath, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                return Pkcs11ModuleCandidatesResult.Failure(
+                    "Signing worker module discovery returned an unexpected response.");
+            }
+
+            var result = await response.Content.ReadFromJsonAsync<Pkcs11ModuleCandidatesResponse>(
+                cancellationToken: cancellationToken);
+            return result?.Paths is null
+                ? Pkcs11ModuleCandidatesResult.Failure(
+                    "Signing worker returned an empty module candidate list.")
+                : Pkcs11ModuleCandidatesResult.Success(result.Paths);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Pkcs11ModuleCandidatesResult.Failure(
+                "Signing worker module discovery timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return Pkcs11ModuleCandidatesResult.Failure(
+                "Signing worker module discovery is unavailable.");
+        }
+        catch (JsonException)
+        {
+            return Pkcs11ModuleCandidatesResult.Failure(
+                "Signing worker returned an invalid module candidate list.");
         }
     }
 
@@ -124,4 +165,16 @@ public sealed record TokenEnrollmentInventoryResult(
 
     public static TokenEnrollmentInventoryResult Failure(string error) =>
         new(false, null, error);
+}
+
+public sealed record Pkcs11ModuleCandidatesResult(
+    bool Succeeded,
+    IReadOnlyList<string> Paths,
+    string? Error)
+{
+    public static Pkcs11ModuleCandidatesResult Success(IReadOnlyList<string> paths) =>
+        new(true, paths, null);
+
+    public static Pkcs11ModuleCandidatesResult Failure(string error) =>
+        new(false, Array.Empty<string>(), error);
 }

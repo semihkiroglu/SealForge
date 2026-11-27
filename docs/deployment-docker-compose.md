@@ -457,10 +457,10 @@ The signing worker must never receive `/dev/bus/usb` directly.
    ```
 
 3. Place the PKCS#11 module that matches the worker architecture at
-   `./pkcs11/your-module.so` (it is not bundled with SealForge) and add its
-   in-container path to the Admin → Settings → Signing (`pkcs11.modules`)
-   setting — `/usr/lib/pkcs11/your-module.so`. There is no environment
-   override.
+   `./pkcs11/your-module.so` (it is not bundled with SealForge). Admin →
+   Settings → Signing lists the mounted `.so` candidates; select the module
+   to add `/usr/lib/pkcs11/your-module.so` to `pkcs11.modules`. Manual paths
+   remain available. There is no environment override.
 
 4. If the host's own `pcscd` has already claimed the reader, stop it for the
    duration of the container deployment (do not disable it on shared hosts):

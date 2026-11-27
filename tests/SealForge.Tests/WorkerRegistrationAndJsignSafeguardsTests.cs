@@ -233,6 +233,7 @@ public class WorkerStatusApiTests
         Assert.Contains("ListenAnyIP", content);
         Assert.Contains("/api/v1/token-status", content);
         Assert.Contains("/api/v1/token-slots", content);
+        Assert.Contains("/api/v1/pkcs11-module-candidates", content);
     }
 
     [Fact]

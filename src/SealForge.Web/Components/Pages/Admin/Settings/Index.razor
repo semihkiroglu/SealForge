@@ -13,6 +13,7 @@
 @inject IAdminActionAuthorizationService AdminAuthorization
 @inject IAuditService AuditService
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject WorkerTokenSlotsService WorkerTokenSlots
 
 <PageTitle>Runtime Settings — SealForge</PageTitle>
 
@@ -51,7 +52,7 @@ else
                     <button type="button"
                             class="sf-settings-nav__item @(isActive ? "sf-settings-nav__item--active" : null)"
                             aria-current="@(isActive ? "page" : null)"
-                            @onclick="() => _activeSection = categoryIndex">
+                            @onclick="() => SelectSectionAsync(categoryIndex)">
                         <MudIcon Icon="@category.Icon" Size="Size.Small" />
                         <span>@category.Label</span>
                     </button>
@@ -162,13 +163,62 @@ else
                             </MudItem>
 
                             <MudItem xs="12">
-                                <SettingField OnReset="@ResetPkcs11Modules" ResetLabel="Reset additional PKCS#11 modules to recommended">
-                                    <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="Additional PKCS#11 modules (one absolute .so path per line)"
-                                                  Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4" />
-                                </SettingField>
+                                <MudTextField T="string" @bind-Value="_pkcs11Modules" Label="Additional PKCS#11 modules (one absolute .so path per line)"
+                                              Variant="Variant.Outlined" FullWidth="true" Immediate="true" Lines="4" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                     Scanned with the bundled OpenSC module.
                                 </MudText>
+
+                                <MudPaper Outlined="true" Elevation="0" Class="pa-3 mt-3">
+                                    <div class="d-flex flex-wrap align-center justify-space-between gap-2">
+                                        <MudText Typo="Typo.subtitle2">Modules found under /usr/lib/pkcs11</MudText>
+                                        <MudButton Variant="Variant.Text" Size="Size.Small"
+                                                   StartIcon="@Icons.Material.Filled.Refresh"
+                                                   OnClick="LoadModuleCandidatesAsync"
+                                                   Disabled="@_loadingModuleCandidates">
+                                            Refresh
+                                        </MudButton>
+                                    </div>
+
+                                    @if (_loadingModuleCandidates)
+                                    {
+                                        <MudProgressLinear Indeterminate="true" Class="my-2" />
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(_moduleCandidatesError))
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                            @_moduleCandidatesError Enter the path manually above.
+                                        </MudText>
+                                    }
+                                    else if (_moduleCandidates.Count == 0)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                                            No .so files found. Add the vendor module to the PKCS11_DIR mount or enter its absolute path above.
+                                        </MudText>
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex flex-wrap gap-2 mt-2">
+                                            @foreach (var module in _moduleCandidates)
+                                            {
+                                                var selected = IsModuleSelected(module);
+                                                <MudButton Variant="@(selected ? Variant.Filled : Variant.Outlined)"
+                                                           Color="@(selected ? Color.Success : Color.Primary)"
+                                                           Size="Size.Small"
+                                                           Class="sf-module-candidate"
+                                                           Disabled="@selected"
+                                                           OnClick="() => AddModuleCandidate(module)"
+                                                           StartIcon="@(selected ? Icons.Material.Filled.Check : Icons.Material.Filled.Add)">
+                                                    @module
+                                                </MudButton>
+                                            }
+                                        </div>
+                                    }
+
+                                    <MudLink Href="/admin/tokens" Class="d-block mt-3">
+                                        Save changes, then open Tokens to scan and enroll the module.
+                                    </MudLink>
+                                </MudPaper>
                             </MudItem>
                         </MudGrid>
                     </div>
@@ -217,7 +267,7 @@ else
 
             <div class="sf-settings-actions d-flex justify-end align-center gap-3">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default" Disabled="@(!_isDirty || _saving)" OnClick="@ResetAllToDefaults">
-                    Reset all to recommended
+                    Reset other settings to recommended
                 </MudButton>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_isDirty || !_isValid || _saving)" OnClick="@SaveAsync">
                     @(_saving ? "Saving..." : "Save changes")
@@ -266,6 +316,10 @@ else
     private bool _pinPersist;
     private string _timestampUrl = "";
     private string _pkcs11Modules = "";
+    private IReadOnlyList<string> _moduleCandidates = [];
+    private string? _moduleCandidatesError;
+    private bool _loadingModuleCandidates;
+    private bool _moduleCandidatesLoaded;
 
     private bool _isDirty =>
         _debugRetention != _loadedSnapshot.DebugRetention
@@ -333,6 +387,45 @@ else
         _awaitingInitialMfa = false;
         StateHasChanged();
     }
+
+    private async Task SelectSectionAsync(int index)
+    {
+        _activeSection = index;
+        if (index == 2 && !_moduleCandidatesLoaded && !_loadingModuleCandidates)
+            await LoadModuleCandidatesAsync();
+    }
+
+    private async Task LoadModuleCandidatesAsync()
+    {
+        _loadingModuleCandidates = true;
+        try
+        {
+            var result = await WorkerTokenSlots.GetModuleCandidatesAsync();
+            _moduleCandidates = result.Paths;
+            _moduleCandidatesError = result.Succeeded ? null : result.Error;
+            _moduleCandidatesLoaded = true;
+        }
+        finally
+        {
+            _loadingModuleCandidates = false;
+        }
+    }
+
+    private bool IsModuleSelected(string path)
+        => ParseModulePaths().Contains(path, StringComparer.Ordinal);
+
+    private void AddModuleCandidate(string path)
+    {
+        var modules = ParseModulePaths();
+        if (!modules.Contains(path, StringComparer.Ordinal))
+            modules.Add(path);
+        _pkcs11Modules = string.Join('\n', modules);
+    }
+
+    private List<string> ParseModulePaths()
+        => _pkcs11Modules
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
 
     private async Task SaveAsync()
     {
@@ -472,8 +565,6 @@ else
         ResetSessionIdleTimeout();
         ResetSessionAbsoluteLifetime();
         ResetMfaFreshnessWindow();
-        ResetTimestampUrl();
-        ResetPkcs11Modules();
     }
 
     private void ResetDebugRetention() => _debugRetention = false;
@@ -486,8 +577,6 @@ else
     private void ResetSessionIdleTimeout() => _sessionIdleTimeout = RuntimeConfigurationDefaults.SessionIdleTimeoutDefaultMinutes;
     private void ResetSessionAbsoluteLifetime() => _sessionAbsoluteLifetime = RuntimeConfigurationDefaults.SessionAbsoluteLifetimeDefaultMinutes;
     private void ResetMfaFreshnessWindow() => _mfaFreshnessWindow = RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes;
-    private void ResetTimestampUrl() => _timestampUrl = RuntimeConfigurationDefaults.DefaultSnapshot.TimestampUrl;
-    private void ResetPkcs11Modules() => _pkcs11Modules = RuntimeConfigurationDefaults.Pkcs11ModulesDefault;
 
     private static bool InRange(int value, int minimum, int maximum)
         => value >= minimum && value <= maximum;
