@@ -12,12 +12,13 @@ bundle, then launches this TUI.
 ## Requirements
 
 - Linux on `x86_64`, `aarch64` or `arm64`.
-- `bash` 4+, Docker Engine, Docker Compose 2.24.4+.
+- `bash` 4+, Docker Engine, Docker Compose 2.24.4+, and `flock`.
 - `curl`, `openssl`, `tar`, `grep`, `sed`, `awk`, `sort`, `mktemp`.
 - `python3` (required for both the bootstrap and direct TUI runs).
 - Root access (the script re-executes itself with `sudo` when needed).
 - Optional: `whiptail` or `dialog` for full-screen menus. Without either, the
   same flow runs as plain line prompts.
+- Python 3.9+ and `age` from the host package manager for system backup and recovery.
 
 The script detects Debian/Ubuntu/Mint/Pop, Fedora/RHEL/CentOS/Rocky/Alma,
 Arch/Manjaro/EndeavourOS, openSUSE/SLES and Alpine. It can install Docker and
@@ -64,6 +65,8 @@ starting services. It still reads Docker state for the preflight.
 | Entry | Action |
 | --- | --- |
 | Install / reconfigure | First install, or re-run the wizard for an existing TUI deployment. |
+| Install from system backup | Restore to an empty directory instead of starting a new installation. |
+| System backup / restore | Create, verify, or restore an encrypted backup of an existing installation. |
 | Update environment settings | Edit any deployment value and redeploy. |
 | Status and health | Compose service state and the `/health` response. |
 | Show logs | Tail 120 lines for one service or all services. |
@@ -95,11 +98,11 @@ the protected register, validates them, and redeploys.
    from the protected release register for the target tag.
 6. Runs the production image preflight (`verify-production-images.sh`) to verify
    the tag and digests cover the host architecture.
-7. Shows the digest differences, requires confirmation, backs up `.env`, updates
+7. Shows the digest differences, requires confirmation, updates
    `SEALFORGE_IMAGE_VERSION` and the three `*_IMAGE_DIGEST` values, pulls the
    new images, and redeploys.
 8. On pull or compose failure, the TUI restores the original digests and version
-   in `.env` (rollback). On health-check failure, the stack is left in place for
+   in `.env` from memory (rollback). On health-check failure, the stack is left in place for
    troubleshooting but `.env` is not rolled back.
 
 ### What is preserved
@@ -225,7 +228,6 @@ The overlay order is the same as the manual deployment guide:
 | `/opt/sealforge` | Default deployment directory. |
 | `<deployment>/.env` | Managed environment file, mode `600`, root-owned. |
 | `<deployment>/.sealforge-tui-state` | Project name, image source, USB and hotplug state, mode `600`. No secrets. |
-| `/etc/sealforge/env-backups/` | Uninstall-time `.env` backups, mode `700` directory, mode `600` files. |
 
 The deployment directory must be absolute, must differ from the source
 checkout, must not be inside it, and must not contain it. The TUI refuses to
@@ -269,6 +271,62 @@ name under **Advanced settings** to start clean.
 A failed health check keeps the deployment in place for troubleshooting; use
 **Show logs** from the main menu.
 
+## System backup and recovery
+
+Run the manager from a trusted checkout or verified release on the Linux
+Docker host. This feature supports an installer-managed deployment, the
+standard Compose profiles and local named volumes. Use the original host
+architecture and a trusted installer with the matching Compose recipe.
+
+**Create** asks for a new output file in a root-controlled directory outside
+the installation. Let signing work finish first. The TUI pauses Web, nginx
+and the Worker, dumps PostgreSQL 16 and captures the files while application
+writes are stopped. It restarts the previously running writers after the
+operation. The `age` passphrase is entered in the terminal and never stored.
+The resulting archive is mode `600`. Copy it off the host and store the
+passphrase separately; there is no passphrase reset.
+
+The archive contains:
+
+- PostgreSQL, artifacts, `app-secrets`, `dataprotection-keys`, `pin-store`,
+  and the local nginx certificate volume.
+- `.env`, Compose project and profile metadata, and copies of the selected
+  Compose files for verification. Host inputs come from `certs/`, `PKCS11_DIR`
+  and `TRUST_DIR`. File symlinks are copied only if the target stays inside
+  the selected directory. Copy vendor libraries only if permitted.
+
+It does not contain Docker images, the Docker/OS installation, hardware tokens
+or their keys, USB passthrough, the PC/SC socket, the derived worker trust store,
+or RAM-only PIN material. A default, non-persisted PIN must be entered again
+when the Worker restarts. Preserve the matching installer and access to any
+required images. Stand-alone `.dump` or SQL files are not system backups.
+
+**Verify** authenticates the archive and checks its structure and required
+files without launching the application. A separate recovery rehearsal is
+still needed to validate the restored environment.
+
+**Install from system backup** restores directly to the empty deployment
+directory before Web starts. For a running installation, select **System
+backup / restore → Restore to a new deployment** and choose a separate empty
+directory. The restore stages new volumes and requires typing `RESTORE`. It
+checks the database archive and builds or pulls images from the trusted
+installer before stopping the old deployment. It never executes archived
+Compose files or overwrites existing volumes. External trust and module
+directories are restored under the new deployment.
+
+At cutover it releases the old Compose network, restores the database before
+starting Web, and checks internal health before publishing nginx. If startup
+fails, it attempts to stop the candidate and restart the old stack. Keep the
+old directory and volumes until verification is complete. Do not start both
+deployments: the default Compose subnet and HTTPS port can conflict. A hard
+host shutdown can require manual restart of the old project.
+
+Use `--dir` with the new directory after recovery. Reconnect hardware and
+verify PC/SC and PIN availability separately; the generated project name
+does not use the default project's automatic hotplug helper. Recheck users,
+API clients and signing permissions: recovery returns these to their
+state when the backup was taken.
+
 ### USB hotplug limitation
 
 The shared host hotplug helper (`deploy/scripts/sealforge-hotplug-install.sh`)
@@ -291,8 +349,8 @@ Uninstall first offers three data modes:
 - **db** — also remove the PostgreSQL volume;
 - **all** — remove every volume labelled for this Compose project.
 
-Data removal requires typing `DESTROY`. The `.env` is backed up before
-containers are stopped. The TUI then verifies that no container with the
+Data removal requires typing `DESTROY`. Create an encrypted system backup
+first if needed. The TUI verifies that no container with the
 project label remains before removing volumes, optionally removes the
 udev/systemd USB hotplug chain, and optionally deletes the deployment
 directory after typing `DELETE`.
@@ -326,8 +384,8 @@ containers or volumes.
 
 ```bash
 bash tests/ci/verify-tui-contracts.sh
+python3 -B tests/ci/test-system-backup.py
 ```
 
-The script checks shell syntax, runs `--self-test`, and exercises both local
-and Docker Hub dry-run flows in a temporary directory. It does not contact
-Docker Hub or change the host.
+The scripts check shell syntax, dry-run flows, archive validation and
+cutover ordering without contacting Docker Hub or changing the host.

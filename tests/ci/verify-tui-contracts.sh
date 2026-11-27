@@ -6,6 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 bash -n scripts/installer/sealforge-tui.sh
 bash scripts/installer/sealforge-tui.sh --self-test
+python3 -B tests/ci/test-system-backup.py
 
 # Preflight: check_port function must be removed (Docker Compose handles port conflicts).
 grep -q '^check_port()' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port() still defined" >&2; exit 1; }
@@ -46,6 +47,23 @@ printf 'install\nhub\nv1.2.3\n%s\n%s\n%s\nlocal-self-signed\n\n\ny\nn\nn\ny\nqui
     | run_flow hub-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
 [[ ! -e "$workdir/hub-flow" ]] \
     || { echo "dry run created files: $workdir/hub-flow" >&2; exit 1; }
+
+# Installation recovery and replacement use the same restore helper.
+printf 'restore_install\n/fixture/system.tar.age\nquit\n' \
+    | run_flow restore-install bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/restore-install"
+grep -Fq "restore to $workdir/restore-install" "$workdir/restore-install.log"
+[[ ! -e "$workdir/restore-install" ]]
+
+mkdir -p "$workdir/backup-source"
+printf 'PROJECT_NAME=sealforge-backup-fixture\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
+    >"$workdir/backup-source/.sealforge-tui-state"
+printf 'system_backup\ncreate\n/fixture/new.tar.age\ny\nsystem_backup\nverify\n/fixture/new.tar.age\nsystem_backup\nrestore\n/fixture/new.tar.age\n%s\nquit\n' \
+    "$workdir/backup-target" \
+    | run_flow backup-existing bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/backup-source"
+grep -Fq 'sealforge-backup.py create /fixture/new.tar.age' "$workdir/backup-existing.log"
+grep -Fq 'sealforge-backup.py verify /fixture/new.tar.age' "$workdir/backup-existing.log"
+grep -Fq "restore to $workdir/backup-target" "$workdir/backup-existing.log"
+[[ ! -e "$workdir/backup-target" ]]
 
 # Uninstall dry run must not touch a pre-existing deployment directory.
 deploy="$workdir/uninstall-flow"

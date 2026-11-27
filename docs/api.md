@@ -588,34 +588,6 @@ Query parameters:
 | `limit` | No | Maximum records to return (capped by the server) |
 | `offset` | No | Record offset for pagination |
 
-### PostgreSQL Backup Download
-
-```http
-GET /admin/backup/download
-```
-
-Creates a temporary PostgreSQL custom-format dump and streams it directly to
-the admin browser. Returns `200 OK` with `application/octet-stream` content.
-
-Possible error responses: `504 Gateway Timeout` (backup timed out),
-`503 Service Unavailable` (backup failed).
-
-### PostgreSQL Restore
-
-```http
-POST /admin/restore
-Content-Type: multipart/form-data
-```
-
-Upload a PostgreSQL custom-format `.dump` file to restore. The application
-enters maintenance mode during the restore.
-
-Possible responses: `200 OK` (success), `400 Bad Request` (invalid file),
-`409 Conflict` (a maintenance operation is already in progress),
-`413 Payload Too Large` (file exceeds the maximum restore size),
-`422 Unprocessable Entity` (restore failed), `504 Gateway Timeout` (restore
-timed out).
-
 ### Rate Limit List
 
 ```http
@@ -645,38 +617,17 @@ MFA**: the caller's last MFA verification must be inside the runtime
 returns `403 Forbidden` and the block stays in place; the admin UI asks for a
 one-time TOTP code and retries the same unlock.
 
-## Initial Setup Restore
-
-During initial setup (before the first admin is configured), a public endpoint
-is available to restore a PostgreSQL backup. API key authentication is not
-required; however, a **one-time setup code** is mandatory for this destructive
-operation: if the `X-Setup-Code` header is missing or invalid, `401
-Unauthorized` (`SetupCodeMissing`/`SetupCodeInvalid`) is returned. The setup
-code is consumed on the first successful validation; `SetupCodeExpired` returns
-`409 Conflict`, and `SetupCodeRateLimited` returns `429 Too Many Requests`.
-
-```http
-POST /api/setup/restore
-Content-Type: multipart/form-data
-X-Setup-Code: <one-time setup code>
-```
-
-Form field: `file` or `backup` (the `.dump` restore file).
-
-Returns `200 OK` on success; `400 Bad Request` for an invalid file;
-`409 Conflict` if setup is already complete or a restore is in progress;
-`503 Service Unavailable` if the database is unreachable; `504 Gateway Timeout`
-if the restore exceeds the timeout.
+System backup and recovery are [host TUI operations](tui-installer.md#system-backup-and-recovery).
 
 ## Error Responses
 
 | HTTP Status | Meaning |
 |-------------|---------|
 | `400 Bad Request` | Missing/invalid fields, missing `assignmentId`, or extension/content mismatch |
-| `401 Unauthorized` | API key missing/invalid; missing/invalid `X-Setup-Code` for the setup code |
+| `401 Unauthorized` | API key missing or invalid |
 | `403 Forbidden` | Signing permission denied, artifact not ready for download, or access denied |
 | `404 Not Found` | Job ID does not exist, the job belongs to another API client, or the output artifact is not ready |
-| `409 Conflict` | Job state conflict (e.g. already completed) or setup code expired |
+| `409 Conflict` | Job state conflict (e.g. already completed) |
 | `413 Payload Too Large` | Artifact exceeds the configured maximum upload size (`SEALFORGE_MAX_UPLOAD_SIZE`, default 1024 MiB) |
 | `415 Unsupported Artifact Type` | File extension is not supported (.exe, .dll, .msi, .nupkg only) |
 | `429 Too Many Requests` | Rate limit exceeded |

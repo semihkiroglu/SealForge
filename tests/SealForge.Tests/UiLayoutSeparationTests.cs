@@ -3,7 +3,6 @@
 using Bunit;
 using System.Reflection;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -227,12 +226,26 @@ public class UiLayoutSeparationTests
             "/admin/audit",
             "/admin/realms",
             "/admin/tokens",
-            "/admin/backup",
             "/admin/login-limits"
         };
 
         foreach (var route in expectedRoutes)
             Assert.Contains(route, renderedRoutes);
+
+        Assert.DoesNotContain("/admin/backup", renderedRoutes);
+    }
+
+    [Fact]
+    public void BackupAndRestoreHaveNoWebEntryPoints()
+    {
+        var program = ReadFileFromWeb("Program.cs");
+        Assert.DoesNotContain("/admin/backup", program);
+        Assert.DoesNotContain("/admin/db-restore", program);
+        Assert.DoesNotContain("/admin/restore", program);
+        Assert.DoesNotContain("MapInitialSetupRestoreEndpoint", program);
+        Assert.DoesNotContain("Restore from Backup", ReadFileFromWeb("Components/Pages/Setup.razor"));
+        Assert.DoesNotContain(typeof(Program).Assembly.GetTypes(), type =>
+            type.GetCustomAttributes<RouteAttribute>().Any(route => route.Template == "/admin/backup"));
     }
 
     [Fact]
@@ -807,8 +820,6 @@ public class UiLayoutSeparationTests
         context.Services.Add(ServiceDescriptor.Singleton<ITotpVerificationService>(new UiTotpVerificationService()));
         context.Services.Add(ServiceDescriptor.Singleton<InitialSetupService>(sp =>
             new InitialSetupService(NullLogger<InitialSetupService>.Instance, secretProtector)));
-        context.Services.Add(ServiceDescriptor.Singleton<InitialSetupRestoreService>(
-            (InitialSetupRestoreService)RuntimeHelpers.GetUninitializedObject(typeof(InitialSetupRestoreService))));
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<Setup>>(NullLogger<Setup>.Instance));
         return context;
     }

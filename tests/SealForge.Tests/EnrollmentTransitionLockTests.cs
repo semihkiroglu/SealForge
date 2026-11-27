@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -193,8 +192,6 @@ public sealed class EnrollmentTransitionLockTests
         {
             context.Services.AddSingleton(sp => new InitialSetupService(
                 NullLogger<InitialSetupService>.Instance, sp.GetRequiredService<ISecretProtector>()));
-            context.Services.AddSingleton(
-                (InitialSetupRestoreService)RuntimeHelpers.GetUninitializedObject(typeof(InitialSetupRestoreService)));
             context.Services.AddSingleton<ILogger<Setup>>(NullLogger<Setup>.Instance);
         }
         return context;

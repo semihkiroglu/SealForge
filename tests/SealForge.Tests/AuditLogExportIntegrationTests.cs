@@ -50,9 +50,6 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
                     services.RemoveAll<SealForgeDbContext>();
                     services.RemoveAll<DbContextOptions<SealForgeDbContext>>();
                     services.RemoveAll<DbContextOptions>();
-                    services.RemoveAll<IPostgreSqlLogicalBackupWriter>();
-                    services.AddSingleton<IPostgreSqlLogicalBackupWriter>(
-                        new StubPostgreSqlBackupWriter());
 
                     var dbOptions = new DbContextOptionsBuilder<SealForgeDbContext>()
                         .UseInMemoryDatabase($"audit-export-{Guid.NewGuid():N}")
@@ -739,10 +736,4 @@ public sealed class StubArtifactStorage : IArtifactStorage
         CancellationToken ct = default) => Task.CompletedTask;
     public Task<long> GetAvailableFreeSpaceAsync(
         CancellationToken ct = default) => Task.FromResult(long.MaxValue);
-}
-
-public sealed class StubPostgreSqlBackupWriter : IPostgreSqlLogicalBackupWriter
-{
-    public Task WriteAsync(Stream destination,
-        CancellationToken ct = default) => Task.CompletedTask;
 }

@@ -65,7 +65,11 @@ docker compose logs --follow sealforge-web
 
 ## Backup, retention, and updates
 
-Back up the database regularly through Admin → Backup & Restore or `pg_dump`; verify restoration into a separate temporary database. DB backups exclude artifact/secret volumes; protect protector, DataProtection, and any required Worker key/blob backups separately. Restoring an old database into a new installation does not make its old signing state usable. `down -v` on live volumes is not a maintenance shortcut.
+Use [System backup / restore in the host TUI](tui-installer.md#system-backup-and-recovery).
+Keep an encrypted backup off the host and test recovery into a separate
+installation. A stand-alone database dump does not include signing files or
+the keys that protect stored credentials. `down -v` is not a backup or
+maintenance operation.
 
 Manage retention/session thresholds in Admin → Settings. "Disable automatic artifact deletion" (runtime key `artifacts.debug_retention`) stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).
 
@@ -81,9 +85,10 @@ With one enabled local admin, `--user` can be omitted; multiple admins require a
 
 ## Uninstall
 
-Uninstall from the same TUI manager. It stops only the selected Compose
-project, backs up `.env`, and lets you keep all data, remove only PostgreSQL,
-or remove all project volumes. Destructive volume removal requires typing
+Uninstall from the same TUI manager. Create an encrypted system backup first
+if needed. Uninstall stops only the selected Compose project and lets you
+keep all data, remove only PostgreSQL, or remove all project volumes.
+Destructive volume removal requires typing
 `DESTROY`; removing the deployment directory separately requires typing
 `DELETE`. The signed release bootstrap is the recommended way to reopen the
 manager:

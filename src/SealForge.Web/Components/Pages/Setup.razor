@@ -18,7 +18,6 @@
 @using SealForge.Web.Auth
 @attribute [AllowAnonymous]
 @inject InitialSetupService SetupService
-@inject InitialSetupRestoreService RestoreService
 @inject SealForgeDbContext Db
 @inject NavigationManager Navigation
 @inject IHttpContextAccessor HttpContextAccessor
@@ -54,49 +53,6 @@
                        Disabled="@(IsProcessing || _activeIndex != 0)" Class="mt-6" FullWidth="true">
                 @(IsProcessing ? "Validating..." : "Validate Setup Code")
             </MudButton>
-
-            <MudDivider Class="my-6" />
-            <MudText Typo="Typo.h6" Class="mb-2">Restore from Backup</MudText>
-            <MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">
-                Continue from a PostgreSQL .sql backup instead of creating a new admin account.
-            </MudText>
-            <MudFileUpload T="IBrowserFile"
-                           FilesChanged="@SelectBackupFile"
-                           Accept=".sql"
-                           Disabled="@IsProcessing"
-                           Class="sf-full-width">
-                <CustomContent Context="fileUpload">
-                    <MudButton Variant="Variant.Outlined" Color="Color.Secondary"
-                               Disabled="@IsProcessing"
-                               StartIcon="@Icons.Material.Filled.UploadFile"
-                               OnClick="@fileUpload.OpenFilePickerAsync"
-                               FullWidth="true">
-                        Restore from Backup
-                    </MudButton>
-                </CustomContent>
-            </MudFileUpload>
-            @if (IsRestoreMode)
-            {
-                @if (SelectedBackup is not null)
-                {
-                    <MudText Typo="Typo.caption" Class="mt-2">
-                        Selected: @SelectedBackup.Name (@SelectedBackup.Size bytes)
-                    </MudText>
-                }
-                @if (!string.IsNullOrEmpty(RestoreErrorMessage))
-                {
-                    <MudAlert Severity="Severity.Error" Class="mt-3" Dense="true">@RestoreErrorMessage</MudAlert>
-                }
-                <div class="d-flex gap-2 mt-4">
-                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="RestoreBackupAsync"
-                               Disabled="@(IsProcessing || SelectedBackup is null)" Class="sf-flex-1">
-                        @(IsProcessing ? "Restoring..." : "Restore Selected Backup")
-                    </MudButton>
-                    <MudButton Variant="Variant.Text" OnClick="ReturnToFreshSetup" Disabled="@IsProcessing" Class="sf-flex-1">
-                        Start from Scratch
-                    </MudButton>
-                </div>
-            }
         </MudStep>
 
         <MudStep Title="Create Admin Account">
@@ -190,7 +146,6 @@
     private string? InfoMessage { get; set; }
     private string? SuccessMessage { get; set; }
     private bool IsProcessing { get; set; }
-    private bool _navigationPending;
 
     private string? SetupCodeInput { get; set; }
     private string? DisplayName { get; set; }
@@ -202,9 +157,6 @@
     private string? TotpCodeInput { get; set; }
     private List<string> RecoveryCodesList { get; set; } = new();
     private string RecoveryCodesDisplay => string.Join(Environment.NewLine, RecoveryCodesList);
-    private bool IsRestoreMode { get; set; }
-    private IBrowserFile? SelectedBackup { get; set; }
-    private string? RestoreErrorMessage { get; set; }
 
     private void OnTotpCodeInputChanged(string value)
     {
@@ -225,90 +177,6 @@
         }
 
         InfoMessage = "A setup code has been printed to the Docker logs. Check the container logs to retrieve it.";
-    }
-
-    private void SelectBackupFile(IBrowserFile file)
-    {
-        if (IsProcessing || _activeIndex != 0)
-            return;
-
-        IsRestoreMode = true;
-        SelectedBackup = file;
-        var validation = RestoreService.ValidateBackupFile(SelectedBackup.Name, SelectedBackup.Size);
-        RestoreErrorMessage = validation.IsValid ? null : validation.ErrorMessage;
-    }
-
-    private void ReturnToFreshSetup()
-    {
-        if (IsProcessing || _activeIndex != 0)
-            return;
-
-        IsRestoreMode = false;
-        SelectedBackup = null;
-        RestoreErrorMessage = null;
-        InfoMessage = "A setup code has been printed to the Docker logs. Check the container logs to retrieve it.";
-    }
-
-    private async Task RestoreBackupAsync()
-    {
-        if (IsProcessing || _activeIndex != 0)
-            return;
-
-        ErrorMessage = null;
-        InfoMessage = null;
-        RestoreErrorMessage = null;
-
-        var backup = SelectedBackup;
-        if (backup is null)
-        {
-            RestoreErrorMessage = "Please select a PostgreSQL backup file.";
-            return;
-        }
-
-        var validation = RestoreService.ValidateBackupFile(backup.Name, backup.Size);
-        if (!validation.IsValid)
-        {
-            RestoreErrorMessage = validation.ErrorMessage;
-            return;
-        }
-
-        IsProcessing = true;
-        try
-        {
-            await using var stream = backup.OpenReadStream(RestoreService.MaxBackupSizeBytes);
-            var result = await RestoreService.RestoreAsync(
-                Db,
-                stream,
-                backup.Name,
-                declaredFileSize: backup.Size);
-
-            if (!result.Succeeded)
-            {
-                RestoreErrorMessage = result.ErrorMessage
-                    ?? "The backup could not be restored. You can start from scratch instead.";
-                return;
-            }
-
-            NavigateToLogin();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (IOException ex)
-        {
-            Logger.LogWarning(ex, "The initial setup backup upload could not be read.");
-            RestoreErrorMessage = "The backup file could not be read. You can start from scratch instead.";
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error restoring the initial setup backup.");
-            RestoreErrorMessage = "The backup restore failed unexpectedly. You can start from scratch instead.";
-        }
-        finally
-        {
-            IsProcessing = _navigationPending;
-        }
     }
 
     private async Task ValidateCodeAsync()
@@ -521,7 +389,6 @@
     private void NavigateToLogin()
     {
         Navigation.NavigateTo("/login", forceLoad: true);
-        _navigationPending = true;
         IsProcessing = true;
     }
 

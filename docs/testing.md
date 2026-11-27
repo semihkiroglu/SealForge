@@ -71,7 +71,6 @@ tests/SealForge.Tests/
 ├── HealthEndpointIntegrationTests.cs    # GET /health (stub dependencies)
 ├── AdminManagementTests.cs             # User/signing domain + auth
 ├── AdminRateLimitEndpointsTests.cs     # Admin rate-limit endpoints
-├── InitialSetupRestoreEndpointTests.cs # Setup restore endpoint
 ├── DeploymentAndDocsTests.cs           # Compose, CI, and documentation integrity
 ├── WorkerRegistrationAndJsignSafeguardsTests.cs  # Worker safeguards
 └── ...
@@ -79,6 +78,11 @@ tests/SealForge.Tests/
 
 Test totals and duration are not hardcoded in this document. Read current results
 from each verification run's own output and delivery report.
+
+Run `python3 -B tests/ci/test-system-backup.py` to check archives and cutover
+ordering. Set `SEALFORGE_TEST_BACKUP_POSTGRES=1` to also exercise native
+PostgreSQL backup and restore in two temporary Docker projects. The test
+does not connect to the SealForge deployment database.
 
 ## UI test selectors
 

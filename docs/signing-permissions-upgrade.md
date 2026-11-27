@@ -15,7 +15,10 @@ Downgrade is unsupported: `Down` raises an explicit error rather than dropping p
 ## Recommended path: archive the old installation and create a new database
 
 1. Stop new submissions in the old application. Finish running jobs and explicitly cancel pending work. Confirm the Worker has stopped.
-2. Back up PostgreSQL using the old version's Admin → Backup & Restore. Export audit/job history separately if needed. PostgreSQL backups exclude artifact volumes and encryption keys: protect artifact, protector/data-protection secret volumes, and required encrypted PIN-store backups separately.
+2. Back up the installation using the matching version's backup procedure.
+   Use [the host TUI](tui-installer.md#system-backup-and-recovery) where available.
+   If the old version only exports a database dump, protect its artifact,
+   protector, DataProtection and required encrypted PIN-store files separately.
 3. Verify the backup can be read and **restored into a separate temporary database**. Do not delete old data volumes or run `docker compose down -v`. Keep old volumes until the retention policy is satisfied.
 4. Use distinct Compose project/database/volume names for the new installation. Prepare infrastructure/bootstrap/deployment values from the new `.env.example` instead of copying the old `.env`. Retain existing secrets for old-backup decryption; do not transfer old runtime selection settings.
 5. Apply migrations to the new database and complete initial setup. Manage the timestamp URL and additional Linux `.so` discovery paths in Admin → Settings → Signing. Supply module files through a read-only deployment mount.

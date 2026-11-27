@@ -217,26 +217,16 @@ exists.
   fixed internal address to the reverse proxy and configures that address as
   the Web service's trusted proxy.
 
-## Bootstrap and database restore
+## Bootstrap and system recovery
 
-- `POST /api/setup/restore` is intentionally anonymous and antiforgery is
-  disabled; however, it **requires a single-use setup code** (`X-Setup-Code`
-  header). If the code is missing/invalid, it returns `401`; it can only be
-  used while setup is still required and is consumed on the first successful
-  verification.
 - Treat the pre-setup period as a privileged bootstrap window: restrict
-  network access, complete setup or restore immediately, and do not leave an
-  uninitialized deployment exposed to an untrusted network.
-- The setup restore path accepts a size-limited PostgreSQL custom-format
-  dump and runs `pg_restore`; a successful restore marks setup as complete.
-  Error responses must contain only sanitized output.
-- The authenticated `/admin/backup/download` and `/admin/restore` routes
-  require the interactive admin policy. Database dumps contain operational
-  and protected credential state; they must be stored, transported, and
-  destroyed as sensitive backups.
-- Restore operations enter maintenance mode and are audited; however, the
-  existing admin restore route relies on the normal admin session policy
-  instead of a separate five-minute MFA-freshness check.
+  network access and complete first-admin setup promptly.
+- Backup and restoration require root access to the Linux host. Web and
+  bootstrap endpoints do not accept database archives. The [TUI](tui-installer.md#system-backup-and-recovery)
+  encrypts the backup and restores into a separate Compose project.
+- The backup contains operational data, credentials and key material. Store
+  the archive and passphrase separately. Restore only a backup you trust;
+  encryption detects tampering but does not establish who created it.
 
 ## Realm-based interactive authentication
 
@@ -339,8 +329,8 @@ exists.
   without containing identity material.
 - MFA enrollment/re-enrollment successes and verification failures are
   audited as `MfaEnrollmentSuccess`/`MfaEnrollmentFailure`.
-- PostgreSQL backup creation and restore start/success/failure are audited
-  without dump contents or raw subprocess output.
+- Backup and restore run outside the application audit store. Operators
+  should record the host, archive and outcome in their maintenance log.
 - Interactive sessions enforce a 15-minute idle timeout and a 60-minute
   absolute lifetime; persistent login and sliding expiration are disabled.
 - Absolute session expiry is audited as `SessionTimeout` and idle expiry as
@@ -578,10 +568,6 @@ considering the deployment production-ready:
    the file is missing/invalid. Local `Development`, `Testing`, and
    `IntegrationTest` hosts may use the deterministic fallback only when the
    environment explicitly allows it; production never permits the fallback.
-2. **Admin restore and MFA freshness:** `/admin/restore` relies on the
-   normal interactive-admin session policy instead of a separate five-minute
-   MFA-freshness check (stated above in the "Bootstrap and database restore"
-   section).
 
 > Note: The manual rate-limit unlock audit gap has been closed;
 > `POST /admin/rate-limits/unlock` now publishes a `LoginRateLimitUnlocked`

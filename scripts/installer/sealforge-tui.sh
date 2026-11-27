@@ -20,7 +20,7 @@ readonly SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")/../.." && pwd -P)"
 readonly DEFAULT_DEPLOY_DIR="/opt/sealforge"
 readonly STATE_FILE_NAME=".sealforge-tui-state"
 readonly ENV_FILE_NAME=".env"
-readonly STATE_BACKUP_DIR="/etc/sealforge/env-backups"
+readonly BACKUP_HELPER="$SCRIPT_DIR/scripts/installer/sealforge-backup.py"
 
 DEPLOY_DIR="${SEALFORGE_TUI_DIR:-$DEFAULT_DEPLOY_DIR}"
 DIR_EXPLICIT=false
@@ -101,6 +101,7 @@ The TUI manages:
   - every deployment .env input consumed by docker-compose*.yml
   - the production (Docker Hub) and USB Compose overlays
   - status, health, logs and restarts
+  - encrypted system backup and restore (requires age)
   - uninstall with keep-data, database-only or full data removal
 
 It runs over an interactive terminal or SSH. When whiptail or dialog is
@@ -1158,9 +1159,7 @@ First setup:
   3. Complete the setup wizard, then enroll the token under Admin → Tokens.
   4. Grant a Signing Permission before any signing job.
 
-Keep $ENV_FILE and the app-secrets volume backed up.
-The dataprotection-keys volume is optional to back up: losing it only signs
-every session out once."
+Use System backup / restore to keep an encrypted copy of this installation."
     tui_text "Installed" "$text"
 }
 
@@ -1275,16 +1274,58 @@ Use this after replacing TLS certificates. The worker is not restarted." || retu
     fi
 }
 
-backup_env() {
-    [[ -f "$ENV_FILE" ]] || return 0
+cmd_restore_system_backup() {
+    local archive target
+    local -a replacement=()
+    archive=$(tui_input "Restore system backup" "Enter the absolute path to the encrypted backup.") || return 0
+    [[ -n "$archive" ]] || return 0
+    target="$DEPLOY_DIR"
+    if [[ -f "$STATE_FILE" ]]; then
+        replacement=(--replace "$DEPLOY_DIR")
+        target=$(tui_input "Restore destination" \
+            "Select a new, empty directory. The current deployment will stop but its files and volumes will be kept." \
+            "$DEPLOY_DIR-restored-$(date -u +%Y%m%dT%H%M%SZ)") || return 0
+    fi
     if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would back up $ENV_FILE"
+        dim "[DRY-RUN] Would verify the encrypted backup and restore to $target."
         return 0
     fi
-    install -d -m 700 "$STATE_BACKUP_DIR"
-    local target="$STATE_BACKUP_DIR/tui-$(date -u +%Y%m%dT%H%M%SZ).env"
-    install -m 600 "$ENV_FILE" "$target"
-    ok "Environment backup: $target"
+    if [[ ! -f "$STATE_FILE" ]]; then
+        preflight
+    fi
+    if python3 -I "$BACKUP_HELPER" restore "$archive" --directory "$target" "${replacement[@]}"; then
+        DEPLOY_DIR="$target"
+        ENV_FILE="$DEPLOY_DIR/$ENV_FILE_NAME"
+        STATE_FILE="$DEPLOY_DIR/$STATE_FILE_NAME"
+        load_state
+        if [[ "$USB" == "true" ]]; then
+            warn "Reconnect the token and check the host's PC/SC hotplug setup for project $PROJECT_NAME."
+        fi
+        ok "Use --dir $DEPLOY_DIR to manage the restored installation."
+    fi
+    return 0
+}
+
+cmd_system_backup() {
+    local choice archive
+    choice=$(tui_menu "System backup / restore" "Backups contain deployment credentials. Store the encrypted file and passphrase separately." \
+        create "Create encrypted backup" verify "Verify backup" restore "Restore to a new deployment") || return 0
+    case "$choice" in
+        create)
+            archive=$(tui_input "Create system backup" "Enter an absolute output path outside the installation." \
+                "$DEPLOY_DIR-$(date -u +%Y%m%dT%H%M%SZ).tar.age") || return 0
+            tui_yesno "Pause the deployment" "This stops Web, nginx and the signing worker while capturing the backup.
+Let signing work finish first. The worker may need the PIN again after it starts.
+The backup includes the PKCS#11 files you supplied. Proceed only if you may copy them." || return 0
+            run python3 -I "$BACKUP_HELPER" create "$archive" --directory "$DEPLOY_DIR" || return 0
+            ;;
+        verify)
+            archive=$(tui_input "Verify system backup" "Enter the absolute path to the encrypted backup.") || return 0
+            [[ -n "$archive" ]] || return 0
+            run python3 -I "$BACKUP_HELPER" verify "$archive" || return 0
+            ;;
+        restore) cmd_restore_system_backup ;;
+    esac
 }
 
 project_volumes() {
@@ -1318,7 +1359,9 @@ cmd_uninstall() {
     if [[ "$DRY_RUN" != "true" ]]; then
         docker info >/dev/null 2>&1 || die "Docker Engine is not running; refusing to report a partial uninstall."
     fi
-    tui_yesno "Uninstall" "Stop and remove the SealForge containers for project '$PROJECT_NAME'?" || return 0
+    tui_yesno "Uninstall" "Stop and remove the SealForge containers for project '$PROJECT_NAME'?
+
+Use System backup / restore first if you need to keep an encrypted copy." || return 0
 
     local data_choice
     data_choice=$(tui_menu "Data removal" "What should happen to persistent volumes?" \
@@ -1335,8 +1378,6 @@ cmd_uninstall() {
         confirmation=$(tui_input "Destructive action" "Type DESTROY to confirm $data_choice data removal." "") || return 0
         [[ "$confirmation" == "DESTROY" ]] || { tui_msg "Cancelled" "Data removal cancelled."; return 0; }
     fi
-
-    backup_env
 
     info "Stopping containers ..."
     if ! run compose down --remove-orphans; then
@@ -1627,14 +1668,11 @@ are preserved. Containers will be briefly interrupted."
         return 0
     fi
 
-    # 9. Backup .env before making changes.
-    backup_env
-
-    # 10. Write .env with new tag + digests.
+    # Write the new pin set. Keep the previous values in memory for rollback.
     write_env_file
     save_state
 
-    # 11. Pull and redeploy. Roll back .env on any failure.
+    # Pull and redeploy. Roll back .env on pull or startup failure.
     info "Pulling new images from Docker Hub ..."
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would pull and redeploy with updated images."
@@ -1681,14 +1719,17 @@ are preserved. Containers will be briefly interrupted."
 
 main_menu() {
     local install_label="Install / reconfigure"
+    local -a backup_action=(restore_install "Install from system backup")
     if [[ -f "$STATE_FILE" ]]; then
         install_label="Reconfigure deployment"
+        backup_action=(system_backup "System backup / restore")
     fi
     local choice
     choice=$(tui_menu "Main menu" "SealForge at $DEPLOY_DIR
 
 Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         install "$install_label" \
+        "${backup_action[@]}" \
         settings "Update environment settings" \
         upgrade "Upgrade from Docker Hub (pinned tag)" \
         status "Status and health" \
@@ -1700,6 +1741,8 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         quit "Exit") || return 1
     case "$choice" in
         install) cmd_install ;;
+        system_backup) cmd_system_backup ;;
+        restore_install) cmd_restore_system_backup ;;
         settings) cmd_settings ;;
         upgrade) cmd_upgrade ;;
         status) cmd_status ;;
@@ -1749,7 +1792,8 @@ self_test() {
     for fn in tui_msg tui_yesno tui_input tui_password tui_menu tui_text \
         preflight init_values settings_menu write_env_file deploy_stack \
         prompt_hub_inputs assert_separate_dirs check_project_collision \
-        assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade; do
+        assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade \
+        cmd_system_backup cmd_restore_system_backup; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 
@@ -1824,6 +1868,16 @@ fi
 if [[ "$DRY_RUN" != "true" ]] && ((EUID != 0)); then
     command -v sudo >/dev/null 2>&1 || die "Run as root (sudo is not available)."
     exec sudo -E bash "$SCRIPT_PATH" "${ORIGINAL_ARGS[@]}"
+fi
+
+if [[ "$DRY_RUN" != "true" ]]; then
+    command -v flock >/dev/null 2>&1 || die "flock is required to lock the SealForge manager."
+    manager_lock_dir=/run/sealforge-tui
+    mkdir -m 0700 "$manager_lock_dir" 2>/dev/null || true
+    [[ ! -L "$manager_lock_dir" && -d "$manager_lock_dir" &&
+        "$(stat -c '%u:%a' "$manager_lock_dir")" == "0:700" ]] || die "Unsafe manager lock directory."
+    exec {MANAGER_LOCK}>"$manager_lock_dir/manager.lock"
+    flock -n "$MANAGER_LOCK" || die "Another SealForge manager is running."
 fi
 
 detect_tui
