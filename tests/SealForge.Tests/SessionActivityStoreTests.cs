@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SealForge.Application.Interfaces;
 using SealForge.Web.Auth;
 using SealForge.Web.Infrastructure;
+using System.Security.Claims;
 
 namespace SealForge.Tests;
 
@@ -383,6 +384,136 @@ public sealed class SessionActivityStoreTests
             securityStampValid: false);
 
         Assert.False(result);
+    }
+
+    /// <summary>
+    /// Continue extends the idle window only. Near the absolute deadline the
+    /// effective deadline must stay at the absolute deadline, otherwise the UI
+    /// would promise a session the absolute limit kills seconds later.
+    /// </summary>
+    [Fact]
+    public void TryContinue_NearAbsoluteDeadline_EffectiveDeadlineStaysAbsolute()
+    {
+        var store = CreateStore();
+        var sid = "sid-15";
+        var createdAt = DateTimeOffset.UtcNow.Subtract(AuthConstants.SessionAbsoluteLifetime).AddSeconds(45);
+        store.Register(sid, Guid.NewGuid(), createdAt);
+
+        // 45 s before the absolute deadline; the idle window was refreshed by
+        // recent activity, so Continue is accepted and the idle countdown would
+        // claim a full idle window past the absolute deadline.
+        var now = createdAt.Add(AuthConstants.SessionAbsoluteLifetime).AddSeconds(-45);
+        Assert.True(store.RecordActivity(sid, now.AddSeconds(-30), TimeSpan.FromSeconds(20)));
+        Assert.True(store.TryContinue(
+            sid, now,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout,
+            securityStampValid: true));
+
+        var deadlines = store.GetDeadlines(
+            sid, now,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout);
+
+        Assert.NotNull(deadlines);
+        Assert.Equal(createdAt.Add(AuthConstants.SessionAbsoluteLifetime), deadlines!.AbsoluteDeadline);
+        Assert.Equal(now, deadlines.IdleDeadline - AuthConstants.SessionIdleTimeout);
+        Assert.Equal(
+            deadlines.AbsoluteDeadline,
+            store.GetEffectiveDeadline(
+                sid, now,
+                AuthConstants.SessionAbsoluteLifetime,
+                AuthConstants.SessionIdleTimeout));
+    }
+
+    // ── Restart recovery (persisted data-protection keys, empty in-memory store) ──
+
+    [Fact]
+    public void Register_WithLastActivity_PreservesIdleDeadline()
+    {
+        var store = CreateStore();
+        var sid = "sid-rehydrate-1";
+        var createdAt = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var lastActivity = DateTimeOffset.UtcNow.AddMinutes(-1);
+
+        store.Register(sid, Guid.NewGuid(), createdAt, lastActivity);
+
+        var deadlines = store.GetDeadlines(
+            sid, DateTimeOffset.UtcNow,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout);
+
+        Assert.NotNull(deadlines);
+        Assert.Equal(createdAt, deadlines!.AbsoluteDeadline - AuthConstants.SessionAbsoluteLifetime);
+        // Restarting the idle clock would hand the user a free full window.
+        Assert.Equal(lastActivity, deadlines.IdleDeadline - AuthConstants.SessionIdleTimeout);
+    }
+
+    /// <summary>
+    /// A restart keeps the cookie (data-protection keys are persisted) but
+    /// empties the in-memory store. The session must be rebuilt from the signed
+    /// claims: the header widget must show, and the session must not be
+    /// reported as expired.
+    /// </summary>
+    [Fact]
+    public async Task EnsureStoreEntry_AfterRestart_RestoresDeadlinesAndValidation()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var createdAt = now.AddMinutes(-10);
+        var lastActivity = now.AddMinutes(-1);
+        var principal = CreatePrincipal(userId, "sid-rehydrate-2", createdAt, lastActivity);
+
+        // Fresh store == process restart: cookie survives, cache does not.
+        var store = CreateStore();
+        var service = new SessionManagementService(
+            new NoOpAuditService(),
+            store,
+            NullLogger<SessionManagementService>.Instance);
+
+        Assert.Null(store.GetEntry("sid-rehydrate-2"));
+
+        var deadlines = service.GetDeadlines(principal, now);
+
+        Assert.NotNull(deadlines);
+        Assert.False(deadlines!.IsRevoked);
+        Assert.Equal(lastActivity, deadlines.IdleDeadline - AuthConstants.SessionIdleTimeout);
+
+        // Expiry must still fail closed on the rehydrated timestamps.
+        Assert.True((await service.ValidateAsync(principal, now)).IsValid);
+
+        var idleExpired = CreatePrincipal(
+            userId, "sid-rehydrate-3", now.AddMinutes(-30), now.AddMinutes(-16));
+        Assert.Equal(
+            SessionExpiryReason.IdleExpiry,
+            (await service.ValidateAsync(idleExpired, now)).ExpiryReason);
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(
+        Guid userId,
+        string sid,
+        DateTimeOffset sessionCreatedAt,
+        DateTimeOffset lastActivityAt)
+    {
+        var identity = new ClaimsIdentity(
+            new List<Claim>
+            {
+                new(AuthConstants.AdminUserIdClaim, userId.ToString()),
+                new(AuthConstants.SessionIdClaim, sid),
+                new(AuthConstants.SessionCreatedAtClaim, sessionCreatedAt.ToString("O")),
+                new(AuthConstants.LastActivityAtClaim, lastActivityAt.ToString("O")),
+            },
+            "Cookies");
+        return new ClaimsPrincipal(identity);
+    }
+
+    private sealed class NoOpAuditService : IAuditService
+    {
+        public Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     // ── GetEffectiveDeadline ──

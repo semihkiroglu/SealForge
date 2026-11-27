@@ -1705,32 +1705,6 @@ app.MapGet("/auth/session-deadlines", async (
 .RequireAuthorization(AuthConstants.InteractiveUserPolicy)
 .WithName("SessionDeadlines");
 
-// ── Session continue endpoint (idle warning dialog) ──────────────────
-// Called by the idle warning dialog's Continue button. The server makes
-// the decision; the client makes NO timestamp choices.
-app.MapPost("/auth/session-continue", async (
-    HttpContext httpContext,
-    SessionManagementService sessionManagement,
-    IRuntimeConfigurationService runtimeConfiguration,
-    CancellationToken cancellationToken) =>
-{
-    var user = httpContext.User;
-    if (user?.Identity?.IsAuthenticated != true)
-        return Results.Json(new { accepted = false }, statusCode: StatusCodes.Status401Unauthorized);
-
-    await runtimeConfiguration.RefreshAsync(cancellationToken);
-    var now = DateTimeOffset.UtcNow;
-    // Security stamp is validated separately by the revalidating provider;
-    // the continue endpoint only checks session lifecycle.
-    var accepted = sessionManagement.TryContinue(user, now, securityStampValid: true);
-
-    return accepted
-        ? Results.Ok(new { accepted = true })
-        : Results.Json(new { accepted = false }, statusCode: StatusCodes.Status403Forbidden);
-})
-.RequireAuthorization(AuthConstants.InteractiveUserPolicy)
-.WithName("SessionContinue");
-
 // Password changes are also available as a small JSON endpoint for clients that
 // are not running inside the Blazor circuit. The profile page calls AccountService
 // directly so it does not create a loopback HTTP request from the server circuit.

@@ -126,6 +126,12 @@ public sealed class SessionManagementService
 
         if (!string.IsNullOrWhiteSpace(sidClaim))
         {
+            // A restart with persisted data-protection keys leaves the cookie
+            // valid but the in-memory entry gone. Rebuild it from the signed
+            // claims so the session keeps its real idle/absolute deadlines
+            // instead of being rejected as expired.
+            EnsureStoreEntry(principal, now);
+
             var storeResult = _sessionStore.TryValidateAndTouch(
                 sidClaim,
                 now,
@@ -246,6 +252,54 @@ public sealed class SessionManagementService
     }
 
     /// <summary>
+    /// Rebuilds the server-side activity entry from the signed cookie claims
+    /// when the in-memory store lost it (process restart, cache eviction).
+    ///
+    /// Persisted data-protection keys keep the cookie valid across a restart, so
+    /// without this the store miss made the session widget vanish and the
+    /// revalidation loop sign the user out with "session-expired" — even though
+    /// the cookie and its lifecycle claims were still perfectly valid.
+    ///
+    /// The claims are the same source of truth the fail-closed fallback already
+    /// uses, so this does not weaken validation: an expired or revoked session
+    /// still fails on the rehydrated timestamps.
+    ///
+    /// shortcut: a revocation (sign-out / disable / stamp rotation) recorded
+    /// before a restart is not replayed; the security-stamp check still runs on
+    /// every request and revalidation. Move to a distributed store if
+    /// multi-instance or revocation-survives-restart becomes a requirement.
+    /// </summary>
+    public bool EnsureStoreEntry(ClaimsPrincipal principal, DateTimeOffset now)
+    {
+        var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
+        if (string.IsNullOrWhiteSpace(sid)) return false;
+
+        if (_sessionStore.GetEntry(sid) is not null) return true;
+
+        var userId = TryGetActorUserId(principal);
+        if (!userId.HasValue) return false;
+
+        if (!TryReadTimestamp(principal, AuthConstants.SessionCreatedAtClaim, out var createdAt))
+            return false;
+
+        if (!TryReadTimestamp(principal, AuthConstants.LastActivityAtClaim, out var lastActivityAt))
+            lastActivityAt = createdAt;
+
+        // Never trust a timestamp from the future or before creation.
+        if (lastActivityAt < createdAt) lastActivityAt = createdAt;
+        if (lastActivityAt > now) lastActivityAt = now;
+        if (createdAt > now) return false;
+
+        _sessionStore.Register(sid, userId.Value, createdAt, lastActivityAt);
+        _logger.LogInformation(
+            "Session {Sid} rehydrated from cookie claims after a store miss (created {CreatedAt:O}, last activity {LastActivityAt:O})",
+            sid,
+            createdAt,
+            lastActivityAt);
+        return true;
+    }
+
+    /// <summary>
     /// Returns deadline information for the header chip UI (future task).
     /// </summary>
     public SessionDeadlines? GetDeadlines(ClaimsPrincipal principal, DateTimeOffset now)
@@ -254,6 +308,10 @@ public sealed class SessionManagementService
         if (string.IsNullOrWhiteSpace(sid)) return null;
 
         var runtime = _runtimeConfiguration?.Current ?? RuntimeConfigurationDefaults.DefaultSnapshot;
+
+        // Survive a process restart: rebuild the entry before reporting deadlines,
+        // otherwise the header widget hides itself (GetDeadlines returned null).
+        EnsureStoreEntry(principal, now);
 
         return _sessionStore.GetDeadlines(
             sid,
@@ -275,6 +333,8 @@ public sealed class SessionManagementService
 
         var runtime = _runtimeConfiguration?.Current ?? RuntimeConfigurationDefaults.DefaultSnapshot;
 
+        EnsureStoreEntry(principal, now);
+
         return _sessionStore.TryContinue(
             sid,
             now,
@@ -293,6 +353,8 @@ public sealed class SessionManagementService
         if (string.IsNullOrWhiteSpace(sid)) return now;
 
         var runtime = _runtimeConfiguration?.Current ?? RuntimeConfigurationDefaults.DefaultSnapshot;
+
+        EnsureStoreEntry(principal, now);
 
         return _sessionStore.GetEffectiveDeadline(
             sid,

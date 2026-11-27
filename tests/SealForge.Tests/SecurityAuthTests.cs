@@ -1302,7 +1302,7 @@ internal sealed class RegisterCountingSessionActivityStore : ISessionActivitySto
     public int RegisterCount { get; private set; }
     public string? LastRegisteredSid { get; private set; }
 
-    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc)
+    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc, DateTimeOffset? lastActivityAtUtc = null)
     {
         RegisterCount++;
         LastRegisteredSid = sid;
@@ -1386,7 +1386,7 @@ public class SessionManagementServiceTests
         public int RegisterCount { get; private set; }
         public string? LastRegisteredSid { get; private set; }
 
-        public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc)
+        public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc, DateTimeOffset? lastActivityAtUtc = null)
         {
             RegisterCount++;
             LastRegisteredSid = sid;

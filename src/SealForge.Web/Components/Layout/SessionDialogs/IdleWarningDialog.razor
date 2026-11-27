@@ -50,7 +50,7 @@
     /// <summary>Initial seconds remaining for the countdown display.</summary>
     [Parameter] public double InitialSeconds { get; set; }
 
-    /// <summary>Callback invoked when the user clicks Continue. Returns the session-continue endpoint URL string.</summary>
+    /// <summary>Callback invoked when the user clicks Continue. Runs the server-side continue decision in-process and returns whether it was accepted.</summary>
     [Parameter] public Func<Task<bool>>? OnContinue { get; set; }
 
     /// <summary>Callback invoked when the continue request is rejected (server says deadline passed).</summary>

@@ -79,8 +79,15 @@ public interface ISessionActivityStore
 {
     /// <summary>
     /// Creates or replaces the store entry for a newly issued session.
+    /// <paramref name="lastActivityAtUtc"/> is used when rehydrating an entry
+    /// from signed cookie claims after a process restart (cache loss):
+    /// passing it keeps the real idle deadline instead of restarting it.
     /// </summary>
-    void Register(string sid, Guid userId, DateTimeOffset createdAtUtc);
+    void Register(
+        string sid,
+        Guid userId,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset? lastActivityAtUtc = null);
 
     /// <summary>
     /// Atomically validates session lifecycle and updates the activity timestamp.

@@ -114,6 +114,11 @@ public sealed class SessionAuthorizationGuard : ISessionAuthorizationGuard
                 : await runtimeConfiguration.RefreshAsync(cancellationToken);
 
             // 1. Store validation (fail-closed)
+            //    Rehydrate from the signed claims first: after a restart with
+            //    persisted data-protection keys the cookie is valid but the
+            //    in-memory entry is gone, and a miss is not an expiry.
+            scopedProvider.GetService<SessionManagementService>()?.EnsureStoreEntry(principal, now);
+
             var store = scopedProvider.GetRequiredService<ISessionActivityStore>();
             var storeOutcome = store.TryValidateAndTouch(
                 sid,

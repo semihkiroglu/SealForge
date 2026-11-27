@@ -41,14 +41,18 @@ public sealed class SessionActivityStore : ISessionActivityStore
         _runtimeConfiguration = runtimeConfiguration;
     }
 
-    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc)
+    public void Register(
+        string sid,
+        Guid userId,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset? lastActivityAtUtc = null)
     {
         var entry = new SessionActivityEntry
         {
             Sid = sid,
             UserId = userId,
             CreatedAtUtc = createdAtUtc,
-            LastActivityAtUtc = createdAtUtc
+            LastActivityAtUtc = lastActivityAtUtc ?? createdAtUtc
         };
 
         // Cache lifetime = absolute deadline so the entry is auto-evicted

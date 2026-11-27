@@ -12,7 +12,6 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IDialogService DialogService
 @inject NavigationManager Navigation
-@inject IHttpClientFactory ClientFactory
 @inject MfaReVerificationTicketStore MfaTicketStore
 @inject IRuntimeConfigurationService RuntimeConfiguration
 
@@ -283,13 +282,18 @@
         }
 
         // ── Idle warning: ≤ 1 min, BUT only when absolute > 60s (no idle window below 60s) ──
-        if (idleRemaining > 0 && idleRemaining <= IdleWarningThresholdSeconds)
+        // The countdown must use the effective (min of idle/absolute) remaining:
+        // Continue only extends the idle window, never the absolute deadline, so a
+        // dialog driven by raw idle time can offer a Continue that cannot save the
+        // session (absolute expires seconds later and the user is signed out anyway).
+        var effectiveIdleRemaining = Math.Min(idleRemaining, absoluteRemaining);
+        if (effectiveIdleRemaining > 0 && effectiveIdleRemaining <= IdleWarningThresholdSeconds)
         {
             // Conflict guard: if absolute ≤ 60s, idle dialog NEVER opens
             if (absoluteRemaining <= NoIdleWindowBelowAbsoluteSeconds)
                 return;
 
-            await ShowIdleDialogAsync(idleRemaining);
+            await ShowIdleDialogAsync(effectiveIdleRemaining);
         }
     }
 
@@ -408,23 +412,23 @@
     {
         try
         {
-            var client = ClientFactory.CreateClient();
-            var baseUri = Navigation.BaseUri.TrimEnd('/');
-            var response = await client.PostAsync($"{baseUri}/auth/session-continue", null);
+            var state = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = state.User;
 
-            if (response.IsSuccessStatusCode)
-            {
-                // Refresh deadlines after successful continue
-                await RefreshDeadlinesAsync();
-                return true;
-            }
+            if (user.Identity?.IsAuthenticated != true)
+                return false;
 
-            // Server rejected — deadline passed
-            return false;
+            if (!SessionManagement.TryContinue(user, DateTimeOffset.UtcNow, securityStampValid: true))
+                return false;
+
+            // Refresh deadlines after successful continue
+            await RefreshDeadlinesAsync();
+            return true;
         }
         catch
         {
-            // Network error — treat as rejection (fail closed)
+            // No network hop: an exception here is a programming/store error.
+            // Report rejection so the dialog surface stays predictable.
             return false;
         }
     }

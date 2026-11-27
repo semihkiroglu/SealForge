@@ -663,7 +663,7 @@ internal sealed class StubAuditService : IAuditService
 internal sealed class StubSessionActivityStore : ISessionActivityStore
 {
     public List<(Guid UserId, string Reason)> Revocations { get; } = new();
-    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc) { }
+    public void Register(string sid, Guid userId, DateTimeOffset createdAtUtc, DateTimeOffset? lastActivityAtUtc = null) { }
     public SessionValidationOutcome TryValidateAndTouch(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)
         => SessionValidationOutcome.EntryNotFound;
     public SessionValidationOutcome TryValidate(string sid, DateTimeOffset now, TimeSpan absoluteLimit, TimeSpan idleLimit, bool securityStampValid)

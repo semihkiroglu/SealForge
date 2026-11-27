@@ -104,6 +104,14 @@ public sealed class SealForgeRevalidatingAuthenticationStateProvider
             //    background check — it must NOT extend the idle deadline.
             //    Only genuine user activity (HTTP requests / browser events)
             //    may touch the store; otherwise idle timeout never fires.
+            //
+            //    The entry may be gone after a process restart while the cookie
+            //    stays valid (data-protection keys are persisted). Rehydrate it
+            //    from the signed claims first — a store miss on its own is a
+            //    cache loss, not an expired session.
+            var sessionManagement = scopedProvider.GetService<SessionManagementService>();
+            sessionManagement?.EnsureStoreEntry(user, now);
+
             var store = scopedProvider.GetRequiredService<ISessionActivityStore>();
             var storeOutcome = store.TryValidate(
                 sid,
