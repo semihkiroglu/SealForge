@@ -1737,9 +1737,12 @@ internal class FakeKeyAccessProvider : IKeyAccessProvider
 
     public SigningTarget? LastTarget { get; private set; }
 
+    public int CallCount { get; private set; }
+
     public Task<KeyAccessResult> SelectKeyAsync(SigningTarget target, CancellationToken cancellationToken = default)
     {
         LastTarget = target;
+        CallCount++;
         return Task.FromResult(new KeyAccessResult(
             _success,
             _success ? target.KeyId : null,

@@ -27,6 +27,19 @@ public class SigningJobProcessor
     private readonly ISigningPermissionAuthorizationService _permissions;
     private readonly IAuditService _auditService;
     private readonly ISecretFileLeaseProvider? _secretFileLeaseProvider;
+    private readonly NupkgInnerSigningPreflight _nupkgPreflight;
+    private readonly NupkgInnerSigningLimits _nupkgLimits;
+    private readonly string _nupkgWorkspaceRoot;
+    private readonly Func<string, long> _availableFreeSpace;
+
+    /// <summary>Audit stage label for the package-internal signing step.</summary>
+    private const string NupkgInnerStage = "NupkgInnerSign";
+
+    /// <summary>Upper bound for the whole inner stage of one job.</summary>
+    private static readonly TimeSpan NupkgInnerBudgetCap = TimeSpan.FromMinutes(3);
+
+    /// <summary>Lease time kept free so failure recording and cleanup can finish.</summary>
+    private static readonly TimeSpan NupkgLeaseReserve = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// Creates a processor with the given key selector and a no-op audit writer.
@@ -62,7 +75,11 @@ public class SigningJobProcessor
         IArtifactStorage storage,
         ISigningPermissionAuthorizationService permissions,
         IAuditService auditService,
-        ISecretFileLeaseProvider? secretFileLeaseProvider = null)
+        ISecretFileLeaseProvider? secretFileLeaseProvider = null,
+        NupkgInnerSigningPreflight? nupkgPreflight = null,
+        NupkgInnerSigningLimits? nupkgLimits = null,
+        string? nupkgWorkspaceRoot = null,
+        Func<string, long>? availableFreeSpace = null)
     {
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _keyAccessProvider = keyAccessProvider ?? throw new ArgumentNullException(nameof(keyAccessProvider));
@@ -72,6 +89,11 @@ public class SigningJobProcessor
         _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
         _auditService = auditService ?? throw new ArgumentNullException(nameof(auditService));
         _secretFileLeaseProvider = secretFileLeaseProvider;
+        _nupkgPreflight = nupkgPreflight ?? new NupkgInnerSigningPreflight();
+        _nupkgLimits = nupkgLimits ?? NupkgInnerSigningLimits.Default;
+        _nupkgWorkspaceRoot = nupkgWorkspaceRoot
+            ?? Path.Combine(Path.GetTempPath(), "sealforge-nupkg");
+        _availableFreeSpace = availableFreeSpace ?? DefaultAvailableFreeSpace;
     }
 
     /// <summary>
@@ -157,6 +179,7 @@ public class SigningJobProcessor
             return job.Status;
         }
 
+        NupkgInnerPackageWorkspace? innerWorkspace = null;
         try
         {
             // 1. Scan the artifact
@@ -184,121 +207,30 @@ public class SigningJobProcessor
                 return await DenyPermissionAsync(job, cancellationToken);
             target = permission.Target!;
 
-            // 2. Check key access
-            var keyResult = await _keyAccessProvider.SelectKeyAsync(
-                target, cancellationToken);
-
-            if (!keyResult.Success)
+            // 2. Inner package signing: inspect and sign selected package files
+            //    before the outer package is signed. Inspection itself never
+            //    touches the token.
+            if (job.ArtifactType == ArtifactType.Nupkg && job.NupkgInnerArtifactTypes != 0)
             {
-                // Soft-lock the key access state — no automatic retry
-                var message = keyResult.Message ?? "Key access error";
-                keyAccessState.SoftLock(message);
-                await ZeroizePinAfterTokenFailureAsync(job);
-                job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
-                await RecordTokenAuditAsync(
-                    job,
-                    keyAccessState,
-                    AuditEventTypes.TokenSoftLock,
-                    AuditOutcomes.Failure,
-                    "KeyAccess",
-                    message,
-                    cancellationToken);
-                await RecordTokenAuditAsync(
-                    job,
-                    keyAccessState,
-                    AuditEventTypes.JobAwaitingAdminApproval,
-                    AuditOutcomes.Blocked,
-                    "KeyAccessPinZeroized",
-                    keyAccessState.SanitizedSummary,
-                    cancellationToken);
-                return job.Status;
+                var inner = await SignNupkgInnerAsync(
+                    job, processingPath, keyAccessState, cancellationToken);
+                innerWorkspace = inner.Workspace;
+                if (inner.TerminalStatus is { } terminal)
+                    return terminal;
+
+                processingPath = inner.OutputPath!;
             }
 
-            permission = await ReadPermissionAsync(job, cancellationToken);
-            if (!permission.IsAuthorized)
-                return await DenyPermissionAsync(job, cancellationToken);
-            target = permission.Target!;
-            // 3. Sign using only the immutable, reauthorized job target.
+            // 3. Check key access
+            var outerAccess = await AcquireKeyAccessAsync(job, keyAccessState, cancellationToken);
+            if (outerAccess.TerminalStatus is { } outerTerminal)
+                return outerTerminal;
+            target = outerAccess.Target!;
+
+            // 4. Sign using only the immutable, reauthorized job target.
             var signResult = await _signingTool.SignAsync(processingPath, job.ArtifactType, target, cancellationToken);
             if (!signResult.Success)
-            {
-                // A Jsign failure can itself prove that PKCS#11 access was lost
-                // after preflight. Do not re-open the token when the subprocess
-                // has already reported a PKCS#11/provider identifier or explicit
-                // secret-authentication failure: persist the sanitized soft-lock immediately.
-                if (IsJsignTokenAccessFailure(signResult.Message))
-                {
-                    var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
-                    keyAccessState.SoftLock(tokenMessage);
-                    await ZeroizePinAfterTokenFailureAsync(job);
-                    job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
-                    await RecordTokenAuditAsync(
-                        job,
-                        keyAccessState,
-                        AuditEventTypes.TokenSoftLock,
-                        AuditOutcomes.Failure,
-                        "JsignTokenAccess",
-                        tokenMessage,
-                        cancellationToken);
-                    await RecordTokenAuditAsync(
-                        job,
-                        keyAccessState,
-                        AuditEventTypes.JobAwaitingAdminApproval,
-                        AuditOutcomes.Blocked,
-                        "JsignTokenAccessPinZeroized",
-                        keyAccessState.SanitizedSummary,
-                        cancellationToken);
-                    await CleanupFailedArtifacts(job, cancellationToken);
-                    return job.Status;
-                }
-
-                // The sign subprocess can lose token access after the preflight
-                // session has succeeded. Re-check token access before classifying
-                // this as an ordinary signing failure; a failed session must
-                // soft-lock the key instead of allowing another job to retry it.
-                var postSigningKeyResult = await _keyAccessProvider.SelectKeyAsync(
-                    target,
-                    cancellationToken);
-
-                if (!postSigningKeyResult.Success)
-                {
-                    var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
-                    keyAccessState.SoftLock(tokenMessage);
-                    await ZeroizePinAfterTokenFailureAsync(job);
-                    job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
-                    await RecordTokenAuditAsync(
-                        job,
-                        keyAccessState,
-                        AuditEventTypes.TokenSoftLock,
-                        AuditOutcomes.Failure,
-                        "PostSigningKeyAccess",
-                        tokenMessage,
-                        cancellationToken);
-                    await RecordTokenAuditAsync(
-                        job,
-                        keyAccessState,
-                        AuditEventTypes.JobAwaitingAdminApproval,
-                        AuditOutcomes.Blocked,
-                        "PostSigningKeyAccessPinZeroized",
-                        keyAccessState.SanitizedSummary,
-                        cancellationToken);
-                    await CleanupFailedArtifacts(job, cancellationToken);
-                    return job.Status;
-                }
-
-                var message = signResult.Message ?? "Signing failed";
-                job.RecordSignFailure(message, signResult.Detail, signResult.ErrorCode?.ToString());
-                await RecordSigningAuditAsync(
-                    job,
-                    AuditEventTypes.SigningFailed,
-                    AuditOutcomes.Failure,
-                    "Sign",
-                    message,
-                    cancellationToken);
-                // Clean up failed artifacts
-                await CleanupFailedArtifacts(job, cancellationToken);
-                return job.Status;
-            }
+                return await HandleSignFailureAsync(job, target, keyAccessState, signResult, cancellationToken);
             if (!string.Equals(signResult.CertificateThumbprint, target.CertificateThumbprint, StringComparison.Ordinal) ||
                 signResult.CertificateFingerprint != target.CertificateFingerprint || signResult.KeyId != target.KeyId)
             {
@@ -411,6 +343,291 @@ public class SigningJobProcessor
                 CancellationToken.None);
             await CleanupFailedArtifacts(job, cancellationToken);
             return job.Status;
+        }
+        finally
+        {
+            if (innerWorkspace is not null)
+                await innerWorkspace.DisposeAsync();
+        }
+    }
+
+    private sealed record KeyAccessOutcome(SigningTarget? Target, SigningJobStatus? TerminalStatus);
+
+    private sealed record NupkgInnerOutcome(
+        string? OutputPath,
+        SigningJobStatus? TerminalStatus,
+        NupkgInnerPackageWorkspace? Workspace = null);
+
+    /// <summary>
+    /// Re-authorizes the job and opens the token session. Every private-key use,
+    /// including each inner package file, goes through this gate.
+    /// </summary>
+    private async Task<KeyAccessOutcome> AcquireKeyAccessAsync(
+        SigningJob job, KeyAccessState keyAccessState, CancellationToken cancellationToken)
+    {
+        var permission = await ReadPermissionAsync(job, cancellationToken);
+        if (!permission.IsAuthorized)
+            return new KeyAccessOutcome(null, await DenyPermissionAsync(job, cancellationToken));
+
+        var target = permission.Target!;
+        var keyResult = await _keyAccessProvider.SelectKeyAsync(target, cancellationToken);
+        if (!keyResult.Success)
+        {
+            // Soft-lock the key access state — no automatic retry
+            var message = keyResult.Message ?? "Key access error";
+            keyAccessState.SoftLock(message);
+            await ZeroizePinAfterTokenFailureAsync(job);
+            job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            await RecordTokenAuditAsync(
+                job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
+                "KeyAccess", message, cancellationToken);
+            await RecordTokenAuditAsync(
+                job, keyAccessState, AuditEventTypes.JobAwaitingAdminApproval, AuditOutcomes.Blocked,
+                "KeyAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
+            return new KeyAccessOutcome(null, job.Status);
+        }
+
+        permission = await ReadPermissionAsync(job, cancellationToken);
+        if (!permission.IsAuthorized)
+            return new KeyAccessOutcome(null, await DenyPermissionAsync(job, cancellationToken));
+
+        return new KeyAccessOutcome(permission.Target!, null);
+    }
+
+    /// <summary>
+    /// Classifies a signing-tool failure. A Jsign failure can itself prove that
+    /// PKCS#11 access was lost after preflight, so the token state is soft-locked
+    /// rather than retried. Returns the job's terminal status.
+    /// </summary>
+    private async Task<SigningJobStatus> HandleSignFailureAsync(
+        SigningJob job,
+        SigningTarget target,
+        KeyAccessState keyAccessState,
+        SigningResult signResult,
+        CancellationToken cancellationToken)
+    {
+        // Do not re-open the token when the subprocess has already reported a
+        // PKCS#11/provider identifier or explicit secret-authentication failure:
+        // persist the sanitized soft-lock immediately.
+        if (IsJsignTokenAccessFailure(signResult.Message))
+        {
+            var tokenMessage = signResult.Message ?? "Jsign reported a PKCS#11 key access failure.";
+            keyAccessState.SoftLock(tokenMessage);
+            await ZeroizePinAfterTokenFailureAsync(job);
+            job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            await RecordTokenAuditAsync(
+                job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
+                "JsignTokenAccess", tokenMessage, cancellationToken);
+            await RecordTokenAuditAsync(
+                job, keyAccessState, AuditEventTypes.JobAwaitingAdminApproval, AuditOutcomes.Blocked,
+                "JsignTokenAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
+            await CleanupFailedArtifacts(job, cancellationToken);
+            return job.Status;
+        }
+
+        // The sign subprocess can lose token access after the preflight session
+        // has succeeded. Re-check token access before classifying this as an
+        // ordinary signing failure; a failed session must soft-lock the key
+        // instead of allowing another job to retry it.
+        var postSigningKeyResult = await _keyAccessProvider.SelectKeyAsync(target, cancellationToken);
+        if (!postSigningKeyResult.Success)
+        {
+            var tokenMessage = postSigningKeyResult.Message ?? "Key access error after signing failure";
+            keyAccessState.SoftLock(tokenMessage);
+            await ZeroizePinAfterTokenFailureAsync(job);
+            job.AwaitAdminApproval("PIN zeroized after token access failure; administrator PIN re-entry is required.");
+            await RecordTokenAuditAsync(
+                job, keyAccessState, AuditEventTypes.TokenSoftLock, AuditOutcomes.Failure,
+                "PostSigningKeyAccess", tokenMessage, cancellationToken);
+            await RecordTokenAuditAsync(
+                job, keyAccessState, AuditEventTypes.JobAwaitingAdminApproval, AuditOutcomes.Blocked,
+                "PostSigningKeyAccessPinZeroized", keyAccessState.SanitizedSummary, cancellationToken);
+            await CleanupFailedArtifacts(job, cancellationToken);
+            return job.Status;
+        }
+
+        var message = signResult.Message ?? "Signing failed";
+        job.RecordSignFailure(message, signResult.Detail, signResult.ErrorCode?.ToString());
+        await RecordSigningAuditAsync(
+            job, AuditEventTypes.SigningFailed, AuditOutcomes.Failure, "Sign", message, cancellationToken);
+        await CleanupFailedArtifacts(job, cancellationToken);
+        return job.Status;
+    }
+
+    /// <summary>
+    /// Signs the selected files inside a NuGet package, verifies each signature,
+    /// then rebuilds the package. The returned path is an unsigned repacked
+    /// package; the caller signs it as the outer artifact.
+    ///
+    /// Nothing is signed if inspection finds an already-signed package or file.
+    /// The whole stage is bounded by the smaller of three minutes and the
+    /// remaining job lease, minus a reserve for failure recording and cleanup.
+    /// </summary>
+    private async Task<NupkgInnerOutcome> SignNupkgInnerAsync(
+        SigningJob job,
+        string packagePath,
+        KeyAccessState keyAccessState,
+        CancellationToken cancellationToken)
+    {
+        var budget = ComputeNupkgInnerBudget(job);
+        if (budget <= TimeSpan.Zero)
+            return new NupkgInnerOutcome(null, await FailInnerAsync(
+                job,
+                SigningErrorCode.NUPKG_INNER_TIMEOUT,
+                "The inner signing step has no remaining job lease time.",
+                cancellationToken));
+
+        using var budgetCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budgetCts.CancelAfter(budget);
+        var ct = budgetCts.Token;
+
+        NupkgInnerPackageWorkspace? workspace = null;
+        try
+        {
+            var preflight = await _nupkgPreflight.InspectAsync(
+                packagePath, job.NupkgInnerArtifactTypes, _nupkgLimits, ct);
+            if (!preflight.Success)
+                return new NupkgInnerOutcome(null, await FailInnerAsync(
+                    job,
+                    MapInnerError(preflight.Error),
+                    preflight.Message ?? "The package could not be prepared for inner signing.",
+                    cancellationToken));
+
+            workspace = await NupkgInnerPackageWorkspace.PrepareAsync(
+                packagePath,
+                preflight.SelectedEntries,
+                _nupkgWorkspaceRoot,
+                _nupkgLimits,
+                _availableFreeSpace,
+                ct);
+
+            foreach (var file in workspace.Files)
+            {
+                var artifactType = Path.GetExtension(file.EntryName).ToLowerInvariant() == ".exe"
+                    ? ArtifactType.Exe
+                    : ArtifactType.Dll;
+
+                var access = await AcquireKeyAccessAsync(job, keyAccessState, ct);
+                if (access.TerminalStatus is { } accessTerminal)
+                    return new NupkgInnerOutcome(null, accessTerminal, workspace);
+
+                var target = access.Target!;
+                var signResult = await _signingTool.SignAsync(file.LocalPath, artifactType, target, ct);
+                if (!signResult.Success)
+                    return new NupkgInnerOutcome(null, await HandleSignFailureAsync(
+                        job, target, keyAccessState, signResult, cancellationToken), workspace);
+
+                if (!string.Equals(signResult.CertificateThumbprint, target.CertificateThumbprint, StringComparison.Ordinal) ||
+                    signResult.CertificateFingerprint != target.CertificateFingerprint ||
+                    signResult.KeyId != target.KeyId)
+                {
+                    return new NupkgInnerOutcome(null, await FailInnerAsync(
+                        job,
+                        SigningErrorCode.SIGNING_TARGET_MISMATCH,
+                        "Signing certificate did not match the authorized target.",
+                        cancellationToken), workspace);
+                }
+
+                var timestamp = await _signingTool.TimestampAsync(file.LocalPath, ct);
+                if (!timestamp.Success)
+                {
+                    var message = timestamp.Message ?? "Timestamping failed";
+                    job.RecordTimestampFailure(message);
+                    await RecordSigningAuditAsync(
+                        job, AuditEventTypes.TimestampFailed, AuditOutcomes.Failure,
+                        NupkgInnerStage, message, cancellationToken);
+                    await CleanupFailedArtifacts(job, cancellationToken);
+                    return new NupkgInnerOutcome(null, job.Status, workspace);
+                }
+
+                var verification = await _verificationTool.VerifyAsync(
+                    file.LocalPath, artifactType, target.CertificateFingerprint, ct);
+                if (!verification.IsSigned)
+                {
+                    var message = verification.Message ?? "Verification failed";
+                    job.RecordVerifyFailure(message, verification.Detail, verification.ErrorCode?.ToString());
+                    await RecordSigningAuditAsync(
+                        job, AuditEventTypes.VerificationFailed, AuditOutcomes.Failure,
+                        NupkgInnerStage, message, cancellationToken);
+                    await CleanupFailedArtifacts(job, cancellationToken);
+                    return new NupkgInnerOutcome(null, job.Status, workspace);
+                }
+            }
+
+            var outputPath = await workspace.BuildAsync(ct);
+            await RecordSigningAuditAsync(
+                job, AuditEventTypes.SigningSucceeded, AuditOutcomes.Success, NupkgInnerStage,
+                $"{workspace.Files.Count} package-internal file(s) signed and verified",
+                cancellationToken);
+
+            return new NupkgInnerOutcome(outputPath, null, workspace);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new NupkgInnerOutcome(null, await FailInnerAsync(
+                job,
+                SigningErrorCode.NUPKG_INNER_TIMEOUT,
+                "The inner signing step exceeded its time budget.",
+                cancellationToken), workspace);
+        }
+        catch (NupkgWorkspaceException ex)
+        {
+            return new NupkgInnerOutcome(null, await FailInnerAsync(
+                job, MapInnerError(ex.Error), ex.Message, cancellationToken), workspace);
+        }
+    }
+
+    private async Task<SigningJobStatus> FailInnerAsync(
+        SigningJob job,
+        SigningErrorCode errorCode,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        job.RecordSignFailure(message, errorCode: errorCode.ToString());
+        await RecordSigningAuditAsync(
+            job, AuditEventTypes.SigningFailed, AuditOutcomes.Failure,
+            NupkgInnerStage, message, cancellationToken);
+        await CleanupFailedArtifacts(job, cancellationToken);
+        return job.Status;
+    }
+
+    private static TimeSpan ComputeNupkgInnerBudget(SigningJob job)
+    {
+        var budget = NupkgInnerBudgetCap;
+        if (job.LeaseExpiresAt is { } expiresAt)
+        {
+            var remaining = expiresAt - DateTimeOffset.UtcNow - NupkgLeaseReserve;
+            if (remaining < budget)
+                budget = remaining;
+        }
+
+        return budget;
+    }
+
+    private static SigningErrorCode MapInnerError(NupkgInnerSigningError error) => error switch
+    {
+        NupkgInnerSigningError.PackageAlreadySigned => SigningErrorCode.NUPKG_ALREADY_SIGNED,
+        NupkgInnerSigningError.NoMatchingFiles => SigningErrorCode.NUPKG_INNER_NONE_FOUND,
+        NupkgInnerSigningError.AlreadySigned => SigningErrorCode.NUPKG_INNER_ALREADY_SIGNED,
+        NupkgInnerSigningError.UnsafeEntryPath => SigningErrorCode.NUPKG_INNER_UNSAFE_ENTRY,
+        NupkgInnerSigningError.DuplicateEntryPath => SigningErrorCode.NUPKG_INNER_DUPLICATE_ENTRY,
+        NupkgInnerSigningError.LimitExceeded => SigningErrorCode.NUPKG_INNER_LIMIT_EXCEEDED,
+        NupkgInnerSigningError.InsufficientDisk => SigningErrorCode.NUPKG_INNER_LIMIT_EXCEEDED,
+        NupkgInnerSigningError.MissingEntry => SigningErrorCode.NUPKG_INNER_MISSING_ENTRY,
+        NupkgInnerSigningError.InvalidPortableExecutable => SigningErrorCode.NUPKG_INNER_INVALID_PE,
+        NupkgInnerSigningError.InvalidArchive => SigningErrorCode.NUPKG_INNER_INVALID_ARCHIVE,
+        _ => SigningErrorCode.NUPKG_INNER_FAILED
+    };
+
+    private static long DefaultAvailableFreeSpace(string path)
+    {
+        try
+        {
+            return new DriveInfo(path).AvailableFreeSpace;
+        }
+        catch
+        {
+            return long.MaxValue;
         }
     }
 
