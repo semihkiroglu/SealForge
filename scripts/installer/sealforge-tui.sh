@@ -37,6 +37,8 @@ SOURCE="local"
 USB=false
 HOTPLUG_INSTALLED=false
 DB_SECRET_CHANGED=false
+TLS_IMPORT_CERT=""
+TLS_IMPORT_KEY=""
 
 ENV_FILE=""
 STATE_FILE=""
@@ -55,7 +57,6 @@ readonly ENV_KEYS=(
     WORKER_MEM_LIMIT
     PKCS11_DIR
     TRUST_DIR
-    SEALFORGE_TLS_MODE
     SEALFORGE_PUBLIC_URL
     SEALFORGE_TLS_CERT_FILE
     SEALFORGE_TLS_KEY_FILE
@@ -99,6 +100,7 @@ Options:
 The TUI manages:
   - install and reconfigure
   - every deployment .env input consumed by docker-compose*.yml
+  - the managed TLS certificate store (PEM import, CSR, status)
   - the production (Docker Hub) and USB Compose overlays
   - status, health, logs and restarts
   - encrypted system backup and restore (requires age)
@@ -473,18 +475,8 @@ default_value() {
         WORKER_MEM_LIMIT) printf '256m' ;;
         PKCS11_DIR) printf './pkcs11' ;;
         TRUST_DIR) printf './trust' ;;
-        SEALFORGE_TLS_MODE)
-            if [[ -f "$DEPLOY_DIR/certs/fullchain.pem" && -f "$DEPLOY_DIR/certs/key.pem" ]]; then
-                printf 'external'
-            else
-                printf 'local-self-signed'
-            fi ;;
         SEALFORGE_PUBLIC_URL)
-            if [[ "${VALUES[SEALFORGE_TLS_MODE]:-local-self-signed}" == "local-self-signed" ]]; then
-                printf 'https://localhost'
-            else
-                printf 'https://%s' "$(hostname -f 2>/dev/null || hostname 2>/dev/null || printf 'sealforge.local')"
-            fi ;;
+            printf 'https://%s' "$(hostname -f 2>/dev/null || hostname 2>/dev/null || printf 'sealforge.local')" ;;
         SEALFORGE_TLS_CERT_FILE) printf '/etc/nginx/certs/fullchain.pem' ;;
         SEALFORGE_TLS_KEY_FILE) printf '/etc/nginx/certs/key.pem' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf '1024' ;;
@@ -501,7 +493,10 @@ init_values() {
     if [[ -f "$ENV_FILE" ]]; then
         load_env_file
     fi
-    VALUES[SEALFORGE_TLS_MODE]="${VALUES[SEALFORGE_TLS_MODE]:-$(default_value SEALFORGE_TLS_MODE)}"
+    LEGACY_TLS_MODE=""
+    if [[ -f "$ENV_FILE" ]]; then
+        LEGACY_TLS_MODE="$(sed -n 's/^SEALFORGE_TLS_MODE=//p' "$ENV_FILE" | head -n 1)"
+    fi
     for key in "${ENV_KEYS[@]}"; do
         if [[ -z "${VALUES[$key]:-}" ]]; then
             VALUES["$key"]="$(default_value "$key")"
@@ -518,10 +513,9 @@ setting_label() {
         WORKER_MEM_LIMIT) printf 'Worker memory limit' ;;
         PKCS11_DIR) printf 'PKCS#11 module directory' ;;
         TRUST_DIR) printf 'CA trust directory' ;;
-        SEALFORGE_TLS_MODE) printf 'TLS mode' ;;
         SEALFORGE_PUBLIC_URL) printf 'Public URL' ;;
-        SEALFORGE_TLS_CERT_FILE) printf 'TLS certificate path (container)' ;;
-        SEALFORGE_TLS_KEY_FILE) printf 'TLS key path (container)' ;;
+        SEALFORGE_TLS_CERT_FILE) printf 'Legacy TLS certificate (first start)' ;;
+        SEALFORGE_TLS_KEY_FILE) printf 'Legacy TLS key (first start)' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf 'Max upload size (MiB)' ;;
         SEALFORGE_IMAGE_VERSION) printf 'Docker Hub release tag' ;;
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image digest' ;;
@@ -541,10 +535,9 @@ setting_help() {
         WORKER_MEM_LIMIT) printf 'Worker memory limit, e.g. 256m or 1g. No swap.' ;;
         PKCS11_DIR) printf 'Host directory mounted read-only at /usr/lib/pkcs11.' ;;
         TRUST_DIR) printf 'Host CA directory imported into the worker trust store.' ;;
-        SEALFORGE_TLS_MODE) printf 'external uses ./certs; local-self-signed is lab/demo only.' ;;
         SEALFORGE_PUBLIC_URL) printf 'HTTPS URL used for SAN validation and generated links.' ;;
-        SEALFORGE_TLS_CERT_FILE) printf 'Certificate path inside the nginx container.' ;;
-        SEALFORGE_TLS_KEY_FILE) printf 'Private-key path inside the nginx container.' ;;
+        SEALFORGE_TLS_CERT_FILE) printf 'Import source for the very first start only; the managed store is authoritative afterwards.' ;;
+        SEALFORGE_TLS_KEY_FILE) printf 'Import source for the very first start only; the managed store is authoritative afterwards.' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf 'Upload limit in MiB (1-4096).' ;;
         SEALFORGE_IMAGE_VERSION) printf 'Signed release tag from the protected register.' ;;
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image index digest (64 lowercase hex).' ;;
@@ -588,8 +581,6 @@ validate_setting() {
             [[ "$value" =~ ^[0-9]+[bkmg]?$ ]] || { err "Use a Docker memory value such as 256m or 1g."; return 1; } ;;
         PKCS11_DIR|TRUST_DIR)
             [[ -n "$value" ]] || { err "Path cannot be empty."; return 1; } ;;
-        SEALFORGE_TLS_MODE)
-            [[ "$value" == "external" || "$value" == "local-self-signed" ]] || { err "TLS mode must be external or local-self-signed."; return 1; } ;;
         SEALFORGE_PUBLIC_URL)
             [[ "$value" =~ ^https://[^/[:space:]]+(/[^[:space:]]*)?$ ]] || { err "Use an https:// URL without spaces."; return 1; } ;;
         SEALFORGE_TLS_CERT_FILE|SEALFORGE_TLS_KEY_FILE)
@@ -621,13 +612,7 @@ edit_setting() {
     local key="$1"
     local current="${VALUES[$key]:-}"
     local value=""
-    if [[ "$key" == "SEALFORGE_TLS_MODE" ]]; then
-        local choice
-        choice=$(tui_menu "$(setting_label "$key")" "$(setting_help "$key")" \
-            external "Use certificates from ./certs (production)" \
-            local-self-signed "Generate a self-signed certificate (lab/demo)") || return 1
-        value="$choice"
-    elif is_secret_key "$key"; then
+    if is_secret_key "$key"; then
         value=$(tui_password "$(setting_label "$key")" "$(setting_help "$key")
 
 Leave empty to keep the current value.") || return 1
@@ -738,19 +723,26 @@ An amd64 deployment will fail its image preflight until an amd64 manifest is pub
 first_run_wizard() {
     choose_source || return 1
 
-    local tls_choice
-    tls_choice=$(tui_menu "TLS mode" "How is HTTPS terminated for this host?" \
-        local-self-signed "Generate a self-signed certificate (lab/demo)" \
-        external "Use your own certificate in ./certs (production)") || return 1
-    VALUES[SEALFORGE_TLS_MODE]="$tls_choice"
-    if [[ "$tls_choice" == "external" && "${VALUES[SEALFORGE_PUBLIC_URL]}" == "https://localhost" ]]; then
-        VALUES[SEALFORGE_PUBLIC_URL]="https://$(hostname -f 2>/dev/null || hostname 2>/dev/null || printf 'sealforge.local')"
-    fi
-
     local url
-    url=$(tui_input "Public URL" "HTTPS URL users will open." "${VALUES[SEALFORGE_PUBLIC_URL]}") || return 1
+    url=$(tui_input "Public URL" "HTTPS URL users will open. The TLS certificate must match this host." "${VALUES[SEALFORGE_PUBLIC_URL]}") || return 1
     validate_setting SEALFORGE_PUBLIC_URL "$url" || return 1
     VALUES[SEALFORGE_PUBLIC_URL]="$url"
+
+    TLS_IMPORT_CERT=""
+    TLS_IMPORT_KEY=""
+    local tls_choice
+    tls_choice=$(tui_menu "TLS certificate" "HTTPS is mandatory. SealForge keeps one managed certificate in a persistent store." \
+        provide "Supply a PEM certificate chain and private key now" \
+        generate "Generate a self-signed certificate now (replace later from the TLS menu)") || return 1
+    if [[ "$tls_choice" == "provide" ]]; then
+        TLS_IMPORT_CERT=$(tui_input "TLS certificate" "Absolute path to the PEM certificate chain (leaf first)." "") || return 1
+        TLS_IMPORT_KEY=$(tui_input "TLS private key" "Absolute path to the matching PEM private key." "") || return 1
+        [[ -n "$TLS_IMPORT_CERT" && -n "$TLS_IMPORT_KEY" ]] || {
+            tui_msg "TLS certificate" "Both the certificate chain and the private key are required. A failed import does not fall back to a generated certificate."
+            return 1
+        }
+        tls_validate_supplied || return 1
+    fi
 
     local db_user
     db_user=$(tui_input "PostgreSQL user" "Superuser name." "${VALUES[POSTGRES_USER]}") || return 1
@@ -1004,26 +996,190 @@ verify_hub_images() {
     fi
 }
 
-check_tls_inputs() {
-    [[ "${VALUES[SEALFORGE_TLS_MODE]}" == "external" ]] || return 0
-    local cert_name key_name cert key
-    cert_name="$(basename "${VALUES[SEALFORGE_TLS_CERT_FILE]}")"
-    key_name="$(basename "${VALUES[SEALFORGE_TLS_KEY_FILE]}")"
-    cert="$DEPLOY_DIR/certs/$cert_name"
-    key="$DEPLOY_DIR/certs/$key_name"
-    if [[ ! -f "$cert" && -f "$DEPLOY_DIR/certs/sealforge.crt" ]]; then
-        cert="$DEPLOY_DIR/certs/sealforge.crt"
+# --- TLS certificate store ---------------------------------------------
+# The managed store inside the nginx volume is authoritative. The TUI runs the
+# same helper that the nginx image uses; it never needs a Docker socket.
+
+tls_helper_path() {
+    local helper="$DEPLOY_DIR/deploy/nginx/sealforge-tls.sh"
+    [[ -f "$helper" ]] || helper="$SCRIPT_DIR/deploy/nginx/sealforge-tls.sh"
+    printf '%s' "$helper"
+}
+
+# Validates a supplied pair without activating it. The same helper that runs in
+# the nginx image performs every check, so the TUI cannot accept a pair the
+# proxy would later reject.
+tls_validate_supplied() {
+    local helper
+    helper="$(tls_helper_path)"
+    [[ -f "$helper" ]] || { err "TLS helper is missing: $helper"; return 1; }
+    [[ -f "$TLS_IMPORT_CERT" && -r "$TLS_IMPORT_CERT" ]] \
+        || { err "TLS certificate is not readable: $TLS_IMPORT_CERT"; return 1; }
+    [[ -f "$TLS_IMPORT_KEY" && -r "$TLS_IMPORT_KEY" ]] \
+        || { err "TLS private key is not readable: $TLS_IMPORT_KEY"; return 1; }
+
+    local staging
+    staging="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-tls-import.XXXXXX")"
+    if ! SEALFORGE_CERT_DIR="$staging" SEALFORGE_PUBLIC_URL="${VALUES[SEALFORGE_PUBLIC_URL]}" \
+        sh "$helper" import --cert "$TLS_IMPORT_CERT" --key "$TLS_IMPORT_KEY" >/dev/null; then
+        rm -rf "$staging"
+        tui_msg "TLS certificate rejected" "SealForge did not accept the supplied certificate and key.
+
+The terminal log shows the exact validation failure. Fix the files and rerun the install; a failed import is never treated as 'skip'."
+        return 1
     fi
-    if [[ ! -f "$key" && -f "$DEPLOY_DIR/certs/sealforge.key" ]]; then
-        key="$DEPLOY_DIR/certs/sealforge.key"
+    rm -rf "$staging"
+}
+
+install_tls_inputs() {
+    [[ -n "${TLS_IMPORT_CERT:-}" ]] || return 0
+    tls_validate_supplied || return 1
+
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would place the validated certificate in $DEPLOY_DIR/certs for the first start."
+        return 0
     fi
-    [[ -f "$cert" ]] || die "TLS mode is external but the certificate is missing: $cert
-Place the certificate under $DEPLOY_DIR/certs, or choose local-self-signed."
-    [[ -f "$key" ]] || die "TLS mode is external but the private key is missing: $key
-Place the private key under $DEPLOY_DIR/certs, or choose local-self-signed."
-    if [[ "$DRY_RUN" != "true" ]]; then
-        chmod 600 "$key"
+    mkdir -p "$DEPLOY_DIR/certs"
+    if [[ "$(realpath -m "$TLS_IMPORT_CERT")" != "$(realpath -m "$DEPLOY_DIR/certs/fullchain.pem")" ]]; then
+        cp -f "$TLS_IMPORT_CERT" "$DEPLOY_DIR/certs/fullchain.pem"
     fi
+    if [[ "$(realpath -m "$TLS_IMPORT_KEY")" != "$(realpath -m "$DEPLOY_DIR/certs/key.pem")" ]]; then
+        cp -f "$TLS_IMPORT_KEY" "$DEPLOY_DIR/certs/key.pem"
+    fi
+    chmod 644 "$DEPLOY_DIR/certs/fullchain.pem"
+    chmod 600 "$DEPLOY_DIR/certs/key.pem"
+    ok "TLS certificate staged for the first start."
+}
+
+tls_store_import() {
+    local cert="$1" key="$2"
+    [[ -f "$cert" && -f "$key" ]] || return 1
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would import $cert and $key into the managed TLS store."
+        return 0
+    fi
+    compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh \
+        -v "$cert:/run/tls-input/cert.pem:ro" \
+        -v "$key:/run/tls-input/key.pem:ro" \
+        nginx import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem
+}
+
+# One-time migration of the removed SEALFORGE_TLS_MODE setting. Only a real
+# "external" deployment needs an import; a former "local-self-signed" store
+# already holds the active pair, so its fingerprint stays unchanged.
+migrate_legacy_tls() {
+    local mode
+    mode="${LEGACY_TLS_MODE:-}"
+    if [[ -z "$mode" && -f "$ENV_FILE" ]]; then
+        mode="$(sed -n 's/^SEALFORGE_TLS_MODE=//p' "$ENV_FILE" | head -n 1)"
+    fi
+    [[ -n "$mode" ]] || return 0
+    info "Migrating the legacy TLS mode setting (one time) ..."
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would import a legacy external certificate into the managed store and stop writing SEALFORGE_TLS_MODE."
+        return 0
+    fi
+    if [[ "$mode" == "external" ]]; then
+        local cert key
+        cert="${VALUES[SEALFORGE_TLS_CERT_FILE]:-}"
+        key="${VALUES[SEALFORGE_TLS_KEY_FILE]:-}"
+        cert="${cert:-/etc/nginx/certs/fullchain.pem}"
+        key="${key:-/etc/nginx/certs/key.pem}"
+        local host_cert="$DEPLOY_DIR/certs/$(basename "$cert")"
+        local host_key="$DEPLOY_DIR/certs/$(basename "$key")"
+        [[ -f "$host_cert" ]] || host_cert="$DEPLOY_DIR/certs/sealforge.crt"
+        [[ -f "$host_key" ]] || host_key="$DEPLOY_DIR/certs/sealforge.key"
+        if [[ ! -f "$host_cert" || ! -f "$host_key" ]]; then
+            err "Legacy TLS mode was external, but $DEPLOY_DIR/certs does not contain the certificate pair."
+            err "Place the certificate and key there, or use the TLS certificate menu after installing."
+            return 1
+        fi
+        if ! tls_store_import "$host_cert" "$host_key"; then
+            err "Legacy certificate import failed. No deployment change was made."
+            return 1
+        fi
+        ok "Legacy TLS certificate imported into the managed store."
+    fi
+    LEGACY_TLS_MODE=""
+}
+
+tls_store() {
+    if [[ "$DRY_RUN" == "true" ]]; then
+        printf '[DRY-RUN] tls helper:'
+        printf ' %q' "$@"
+        printf '\n'
+        return 0
+    fi
+    compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh nginx "$@"
+}
+
+tls_presented_fingerprint() {
+    local port="$1" host="$2"
+    if [[ "$host" =~ ^[0-9.]+$ || "$host" == *:* ]]; then
+        openssl s_client -connect "127.0.0.1:${port}" </dev/null 2>/dev/null \
+            | openssl x509 -noout -fingerprint -sha256 2>/dev/null \
+            | sed 's/^.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]'
+    else
+        openssl s_client -connect "127.0.0.1:${port}" -servername "$host" </dev/null 2>/dev/null \
+            | openssl x509 -noout -fingerprint -sha256 2>/dev/null \
+            | sed 's/^.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]'
+    fi
+}
+
+tls_wait_and_verify() {
+    local expected port host attempt presented
+    expected="$(printf '%s' "$1" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+    port="$2"
+    host="$3"
+    printf 'Waiting for HTTPS with the expected certificate'
+    for attempt in $(seq 1 30); do
+        presented="$(tls_presented_fingerprint "$port" "$host" || true)"
+        if [[ -n "$presented" && "$presented" == "$expected" ]]; then
+            printf ' OK\n'
+            if curl -kfsS --max-time 5 -H "Host: $host" "https://127.0.0.1:${port}/health" >/dev/null 2>&1; then
+                return 0
+            fi
+            warn "The certificate matches but the health endpoint did not answer."
+            return 1
+        fi
+        printf '.'
+        sleep 2
+    done
+    printf ' FAILED\n'
+    warn "The served certificate fingerprint does not match the activated certificate."
+    return 1
+}
+
+tls_apply_and_verify() {
+    local expected="$1" port host
+    port="${VALUES[SEALFORGE_HTTPS_PORT]:-443}"
+    host="$(public_host)"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would stop nginx, restart sealforge-web, start nginx and verify the TLS fingerprint."
+        return 0
+    fi
+    compose stop nginx || { warn "Could not stop nginx."; return 1; }
+    compose restart sealforge-web || { warn "Could not restart sealforge-web."; return 1; }
+    compose start nginx || { warn "Could not start nginx with the new certificate."; return 1; }
+    tls_wait_and_verify "$expected" "$port" "$host"
+}
+
+tls_apply_with_rollback() {
+    local expected="$1" previous
+    if tls_apply_and_verify "$expected"; then
+        ok "TLS certificate active and verified."
+        return 0
+    fi
+    warn "TLS activation did not pass verification. Restoring the previous certificate."
+    if tls_store rollback; then
+        previous="$(tls_store fingerprint || true)"
+        if [[ -n "$previous" ]] && tls_apply_and_verify "$previous"; then
+            warn "Previous certificate restored and verified."
+            return 1
+        fi
+    fi
+    err "The previous certificate could not be restored automatically. Inspect the deployment before signing resumes."
+    return 1
 }
 
 public_host() {
@@ -1085,6 +1241,12 @@ Edit them under Update environment settings, or switch to the local build source
             warn "Image build failed. Fix the build error and retry."
             return 1
         fi
+    fi
+
+    # Runs with the freshly prepared nginx image, which carries the store helper.
+    if ! migrate_legacy_tls; then
+        warn "Legacy TLS certificate migration failed. The stack was not started."
+        return 1
     fi
 
     info "Starting the stack ..."
@@ -1155,6 +1317,9 @@ First sign-in:
   2. Open ${VALUES[SEALFORGE_PUBLIC_URL]} on a trusted network.
   3. Sign in to enroll MFA and save the recovery codes, then sign in again.
   4. Enroll the token under Admin → Tokens and grant a Signing Permission.
+  5. Open TLS certificate in this menu to confirm the active certificate.
+     A freshly generated self-signed certificate is not trusted by clients
+     until you import a CA-issued certificate and trust its CA root.
 
 Use System backup / restore to keep an encrypted copy of this installation."
     tui_text "Installed" "$text"
@@ -1176,7 +1341,6 @@ Reconfigure and redeploy it with the current settings?"; then
         init_values
         settings_menu || return 0
         prepare_deploy_dir
-        check_tls_inputs
         if [[ "$DB_SECRET_CHANGED" == "true" ]]; then
             tui_msg "Database credentials changed" "Changing the PostgreSQL user or passwords in .env does not change an existing PostgreSQL role or database.
 
@@ -1189,7 +1353,7 @@ The worker role password is reconciled by the Web service on startup."
         first_run_wizard || return 0
         check_project_collision || return 0
         prepare_deploy_dir
-        check_tls_inputs
+        install_tls_inputs || return 0
     fi
 
     write_env_file
@@ -1210,7 +1374,6 @@ cmd_settings() {
     preflight
     init_values
     settings_menu || return 0
-    check_tls_inputs
     if [[ "$DB_SECRET_CHANGED" == "true" ]]; then
         tui_msg "Database credentials changed" "Changing the PostgreSQL user or passwords in .env does not change an existing PostgreSQL role or database.
 
@@ -1274,6 +1437,126 @@ Use this after replacing TLS certificates. The worker is not restarted." || retu
     else
         die "Restart failed."
     fi
+}
+
+# --- TLS certificate menu ----------------------------------------------
+
+cmd_tls_status() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
+    local status
+    if ! status="$(tls_store status)"; then
+        tui_msg "TLS certificate" "The TLS store could not be read. Check that the nginx image is available and inspect the terminal log."
+        return 1
+    fi
+    tui_text "TLS certificate" "$status"
+}
+
+cmd_tls_import() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
+    local cert key out expected
+    cert=$(tui_input "TLS certificate" "Absolute path to the PEM certificate chain (leaf first)." "") || return 0
+    key=$(tui_input "TLS private key" "Absolute path to the matching PEM private key." "") || return 0
+    [[ -n "$cert" && -n "$key" ]] || return 0
+    [[ -f "$cert" && -r "$cert" ]] || { tui_msg "TLS certificate" "Cannot read $cert"; return 0; }
+    [[ -f "$key" && -r "$key" ]] || { tui_msg "TLS private key" "Cannot read $key"; return 0; }
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would import $cert and $key, restart nginx/web and verify the fingerprint."
+        return 0
+    fi
+    if ! out="$(compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh \
+        -v "$cert:/run/tls-input/cert.pem:ro" \
+        -v "$key:/run/tls-input/key.pem:ro" \
+        nginx import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem 2>&1)"; then
+        tui_msg "TLS certificate rejected" "The certificate and key were not accepted. Nothing was changed.
+
+$out"
+        return 1
+    fi
+    expected="$(tls_store fingerprint)" || return 1
+    tls_apply_with_rollback "$expected" || return 1
+    tui_msg "TLS certificate updated" "The new certificate is active and the HTTPS fingerprint was verified.
+
+SHA-256: $expected
+
+Install the issuing CA root on every client (browsers, API consumers, CI runners). SealForge cannot verify client trust."
+}
+
+cmd_tls_csr() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
+    local csr path="$DEPLOY_DIR/certs/request.csr"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would generate a pending key and CSR for $(public_host)."
+        return 0
+    fi
+    if ! csr="$(tls_store csr)"; then
+        tui_msg "CSR generation failed" "The pending key and CSR could not be created. Inspect the terminal log."
+        return 1
+    fi
+    mkdir -p "$DEPLOY_DIR/certs"
+    printf '%s\n' "$csr" >"$path"
+    chmod 644 "$path"
+    tui_text "Certificate signing request" "Send this CSR to your CA, then use 'Install signed certificate' with the returned chain.
+
+Written to: $path
+
+$csr"
+}
+
+cmd_tls_install_response() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
+    local cert ca out expected
+    cert=$(tui_input "Signed certificate" "Absolute path to the CA-signed PEM chain for the pending CSR (leaf first)." "") || return 0
+    [[ -n "$cert" ]] || return 0
+    ca=$(tui_input "Issuing CA (optional)" "Absolute path to the issuing CA root for an extra verify step. Leave empty to skip." "") || return 0
+    [[ -f "$cert" && -r "$cert" ]] || { tui_msg "Signed certificate" "Cannot read $cert"; return 0; }
+    if [[ -n "$ca" && ( ! -f "$ca" || ! -r "$ca" ) ]]; then
+        tui_msg "Issuing CA" "Cannot read $ca"
+        return 0
+    fi
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would install $cert for the pending CSR, restart nginx/web and verify the fingerprint."
+        return 0
+    fi
+    local -a args=(--cert /run/tls-input/cert.pem)
+    local -a mounts=(-v "$cert:/run/tls-input/cert.pem:ro")
+    if [[ -n "$ca" ]]; then
+        args+=(--ca /run/tls-input/ca.pem)
+        mounts+=(-v "$ca:/run/tls-input/ca.pem:ro")
+    fi
+    if ! out="$(compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh \
+        "${mounts[@]}" nginx install-response "${args[@]}" 2>&1)"; then
+        tui_msg "Signed certificate rejected" "The response was not accepted and the pending CSR is unchanged.
+
+$out"
+        return 1
+    fi
+    expected="$(tls_store fingerprint)" || return 1
+    tls_apply_with_rollback "$expected" || return 1
+    tui_msg "TLS certificate updated" "The signed certificate is active and the HTTPS fingerprint was verified.
+
+SHA-256: $expected"
+}
+
+cmd_tls_menu() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    local choice
+    choice=$(tui_menu "TLS certificate" "One managed certificate store. HTTPS is always enabled; client trust is the operator's responsibility." \
+        status "Show the active certificate and pending CSR" \
+        import "Upload a PEM certificate chain and private key" \
+        csr "Generate a CSR for a new private key" \
+        install "Install a signed certificate for the pending CSR" \
+        restart "Restart nginx + web without changing the certificate") || return 0
+    case "$choice" in
+        status) cmd_tls_status ;;
+        import) cmd_tls_import ;;
+        csr) cmd_tls_csr ;;
+        install) cmd_tls_install_response ;;
+        restart) cmd_restart_proxy ;;
+    esac
 }
 
 cmd_restore_system_backup() {
@@ -1686,6 +1969,11 @@ are preserved. Containers will be briefly interrupted."
     fi
 
     # Write the new pin set. Keep the previous values in memory for rollback.
+    local env_backup=""
+    if [[ "$DRY_RUN" != "true" ]]; then
+        env_backup="$(mktemp "${TMPDIR:-/tmp}/sealforge-env.XXXXXX")"
+        cp "$ENV_FILE" "$env_backup"
+    fi
     write_env_file
     save_state
 
@@ -1693,6 +1981,7 @@ are preserved. Containers will be briefly interrupted."
     info "Pulling new images from Docker Hub ..."
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would pull and redeploy with updated images."
+        migrate_legacy_tls || return 1
         ok "Dry run upgrade complete. No host changes were made."
         return 0
     fi
@@ -1708,6 +1997,18 @@ are preserved. Containers will be briefly interrupted."
         warn "Check Docker Hub access and credentials, then retry."
         return 1
     fi
+
+    # The new nginx image carries the TLS store helper. Migrate the removed
+    # SEALFORGE_TLS_MODE setting before the stack is recreated.
+    if ! migrate_legacy_tls; then
+        warn "Legacy TLS certificate migration failed. Rolling back .env to the previous state."
+        cp -f "$env_backup" "$ENV_FILE"
+        chmod 600 "$ENV_FILE"
+        rm -f "$env_backup"
+        warn "No deployment change was made."
+        return 1
+    fi
+    rm -f "$env_backup"
 
     info "Redeploying the stack ..."
     if ! run compose up -d --remove-orphans; then
@@ -1752,7 +2053,8 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         status "Status and health" \
         logs "Show logs" \
         setupadmin "Set up first administrator" \
-        restart "Restart nginx + web (TLS change)" \
+        tls "TLS certificate (status / import / CSR)" \
+        restart "Restart nginx + web" \
         sync "Sync deployment files from source" \
         uninstall "Uninstall / remove data" \
         quit "Exit") || return 1
@@ -1765,6 +2067,7 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         status) cmd_status ;;
         logs) cmd_logs ;;
         setupadmin) cmd_setup_admin ;;
+        tls) cmd_tls_menu ;;
         restart) cmd_restart_proxy ;;
         sync) sync_deploy_files ;;
         uninstall) cmd_uninstall ;;
@@ -1810,7 +2113,8 @@ self_test() {
         preflight init_values settings_menu write_env_file deploy_stack \
         prompt_hub_inputs assert_separate_dirs check_project_collision \
         assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade cmd_setup_admin \
-        cmd_system_backup cmd_restore_system_backup; do
+        cmd_system_backup cmd_restore_system_backup \
+        install_tls_inputs migrate_legacy_tls tls_apply_and_verify cmd_tls_menu; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 

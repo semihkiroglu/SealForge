@@ -1714,6 +1714,16 @@ public class NginxDockerfileTests
     }
 
     [Fact]
+    public void Dockerfile_CopiesTlsStoreHelper()
+    {
+        var content = ReadDockerfile();
+        // The TUI runs the same helper inside this image; no second image and no
+        // Docker socket access are needed for certificate management.
+        Assert.Contains("deploy/nginx/sealforge-tls.sh", content);
+        Assert.Contains("/usr/local/bin/sealforge-tls.sh", content);
+    }
+
+    [Fact]
     public void Dockerfile_CopiesConfigTemplate()
     {
         var content = ReadDockerfile();
@@ -1760,35 +1770,46 @@ public class NginxEntrypointTests
     }
 
     [Fact]
-    public void Entrypoint_DefaultsToExternalMode()
+    public void Entrypoint_UsesManagedCertificateStore()
     {
         var content = ReadEntrypoint();
-        Assert.Contains("SEALFORGE_TLS_MODE:-external}", content);
+        Assert.Contains("sealforge-tls.sh", content);
+        Assert.Contains("ensure", content);
+        Assert.Contains("/var/lib/sealforge/nginx-certs", content);
+        Assert.Contains("/run/nginx-certs", content);
     }
 
     [Fact]
-    public void Entrypoint_SupportsLocalSelfSignedMode()
+    public void Entrypoint_HasNoTlsModeSelection()
     {
         var content = ReadEntrypoint();
-        Assert.Contains("local-self-signed", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE:-external", content);
+        Assert.DoesNotContain("local-self-signed", content);
+        Assert.DoesNotContain("Unknown SEALFORGE_TLS_MODE", content);
     }
 
     [Fact]
-    public void Entrypoint_DoesNotGenerateInExternalMode()
+    public void Entrypoint_DerivesModeFromIssuer()
     {
         var content = ReadEntrypoint();
-        // external mode must never generate self-signed certs
-        var externalSection = ExtractCaseSection(content, "external");
-        Assert.DoesNotContain("openssl req", externalSection);
-        Assert.DoesNotContain("genrsa", externalSection);
+        Assert.Contains("SEALFORGE_TLS_MODE=\"self-signed\"", content);
+        Assert.Contains("SEALFORGE_TLS_MODE=\"ca-issued\"", content);
     }
 
     [Fact]
-    public void Entrypoint_GeneratesInLocalSelfSignedMode()
+    public void Entrypoint_NeverGeneratesCertificates()
     {
         var content = ReadEntrypoint();
-        var localSection = ExtractCaseSection(content, "local-self-signed");
-        Assert.Contains("openssl req", localSection);
+        Assert.DoesNotContain("openssl req", content);
+        Assert.DoesNotContain("genrsa", content);
+    }
+
+    [Fact]
+    public void Entrypoint_FailsClosedOnStoreError()
+    {
+        var content = ReadEntrypoint();
+        Assert.Contains("if ! \"$TLS_HELPER\" ensure", content);
+        Assert.Contains("exit 1", content);
     }
 
     [Fact]
@@ -1816,66 +1837,23 @@ public class NginxEntrypointTests
     }
 
     [Fact]
-    public void Entrypoint_ValidatesKeyParses()
+    public void Entrypoint_DelegatesPairValidationToStoreHelper()
     {
         var content = ReadEntrypoint();
-        Assert.Contains("openssl rsa -in", content);
-    }
-
-    [Fact]
-    public void Entrypoint_ValidatesCertKeyMatch()
-    {
-        var content = ReadEntrypoint();
-        // Must use public-key SHA-256 digest comparison (RSA + EC)
-        Assert.Contains("-pubkey", content);
-        Assert.Contains("openssl pkey", content);
-        Assert.Contains("dgst -sha256", content);
-        Assert.Contains("do not match", content);
-        // Must NOT use modulus comparison (broken for EC)
+        // The helper owns key matching, dates, SAN, EKU and chain order.
+        Assert.DoesNotContain("openssl rsa -in", content);
         Assert.DoesNotContain("-modulus", content);
-        Assert.DoesNotContain("EC_KEY_SKIP_MODULUS_CHECK", content);
+        Assert.DoesNotContain("checkend", content);
+        Assert.DoesNotContain("subjectAltName", content);
+        Assert.Contains("TLS validation complete", content);
     }
 
     [Fact]
-    public void Entrypoint_ValidatesNotAfter()
+    public void Entrypoint_ReportsSanMatchesAfterStoreValidation()
     {
         var content = ReadEntrypoint();
-        Assert.Contains("checkend", content);
-        Assert.Contains("has expired", content);
-    }
-
-    [Fact]
-    public void Entrypoint_ValidatesNotBefore()
-    {
-        var content = ReadEntrypoint();
-        Assert.Contains("notBefore", content);
-        Assert.Contains("not yet valid", content);
-    }
-
-    [Fact]
-    public void Entrypoint_ValidatesSanMatchesPublicUrl()
-    {
-        var content = ReadEntrypoint();
-        Assert.Contains("subjectAltName", content);
-        Assert.Contains("SAN_MATCHES", content);
-    }
-
-    [Fact]
-    public void Entrypoint_SanMismatchFailsClosed()
-    {
-        var content = ReadEntrypoint();
-        // SAN mismatch must be a fatal error, not a warning
-        Assert.Contains("FATAL: SAN does not contain DNS:", content);
-        Assert.Contains("exit 1", content);
-    }
-
-    [Fact]
-    public void Entrypoint_NoSanWarningContinueBehavior()
-    {
-        var content = ReadEntrypoint();
-        // Must NOT have the old WARNING + continue behavior
-        Assert.DoesNotContain("WARNING: SAN", content);
-        Assert.DoesNotContain("expected for self-signed certs", content);
+        // The store helper rejects a SAN mismatch, so a started nginx reports a match.
+        Assert.Contains("SEALFORGE_TLS_SAN_MATCHES=\"${SAN_MATCHES:-true}\"", content);
     }
 
     [Fact]
@@ -1942,106 +1920,187 @@ public class NginxEntrypointTests
     }
 
     [Fact]
-    public void Entrypoint_BackwardCompatOldCertNames()
-    {
-        var content = ReadEntrypoint();
-        // Must fall back to sealforge.crt / sealforge.key if new defaults absent
-        Assert.Contains("sealforge.crt", content);
-        Assert.Contains("sealforge.key", content);
-    }
-
-    [Fact]
-    public void Entrypoint_UnknownModeFails()
-    {
-        var content = ReadEntrypoint();
-        Assert.Contains("Unknown SEALFORGE_TLS_MODE", content);
-        Assert.Contains("exit 1", content);
-    }
-
-    /// <summary>Extract lines belonging to a shell case arm.</summary>
-    private static string ExtractCaseSection(string content, string caseLabel)
-    {
-        var lines = content.Split('\n');
-        var result = new System.Text.StringBuilder();
-        bool inSection = false;
-
-        for (int i = 0; i < lines.Length; i++)
-        {
-            var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith(caseLabel + ")"))
-            {
-                inSection = true;
-                continue;
-            }
-            if (inSection)
-            {
-                // Stop at ;;  (end of case arm) or next case pattern or esac
-                if (trimmed == ";;" || trimmed.StartsWith("*)") || trimmed == "esac")
-                    break;
-                result.AppendLine(lines[i]);
-            }
-        }
-        return result.ToString();
-    }
-
-    [Fact]
-    public void Entrypoint_NoSubstringGrepForSanMatching()
-    {
-        var content = ReadEntrypoint();
-        // Must NOT use grep -iq "DNS:$PUBLIC_URL_HOST" substring regex matching
-        Assert.DoesNotContain("grep -iq \"DNS:", content, StringComparison.Ordinal);
-        // Must NOT use grep -i (case-insensitive) for SAN matching at all
-        Assert.DoesNotContain("grep -i \"DNS:", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Entrypoint_UsesExactSanMatching()
-    {
-        var content = ReadEntrypoint();
-        // Must normalize SAN entries (one per line, lowercase)
-        Assert.Contains("SAN_NORMALIZED", content, StringComparison.Ordinal);
-        // Must split by comma to get one entry per line
-        Assert.Contains("tr ',' '\\n'", content, StringComparison.Ordinal);
-        // Must use case-insensitive normalization
-        Assert.Contains("tr '[:upper:]' '[:lower:]'", content, StringComparison.Ordinal);
-        // Must use exact case comparison (not grep substring)
-        Assert.Contains("case \"$entry\" in", content, StringComparison.Ordinal);
-        Assert.Contains("\"dns:$public_url_host_lower\"", content, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Entrypoint_SupportsIpSanMatching()
-    {
-        var content = ReadEntrypoint();
-        // Must handle IP addresses in SAN
-        Assert.Contains("IS_IP_ADDR", content, StringComparison.Ordinal);
-        // Must accept both IP Address: and ipaddress: SAN formats
-        Assert.Contains("ip address:", content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("ipaddress:", content, StringComparison.OrdinalIgnoreCase);
-        // Must also accept DNS:<ip> for IP addresses
-        Assert.Contains("\"dns:$PUBLIC_URL_HOST_LOWER\"", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Entrypoint_SupportsWildcardSanMatching()
-    {
-        var content = ReadEntrypoint();
-        // Must handle wildcard DNS entries (e.g. dns:*.example.com)
-        Assert.Contains("\"dns:*.\"*", content, StringComparison.Ordinal);
-        // Wildcard matching must use a real shell glob against the host, not a quoted literal asterisk.
-        Assert.Contains("*.\"$WC_DOMAIN\"", content, StringComparison.Ordinal);
-        Assert.DoesNotContain("\".*.$WC_DOMAIN\"", content, StringComparison.Ordinal);
-        // Must enforce single-label subdomain only (not multi-level)
-        Assert.Contains("WC_DOMAIN", content, StringComparison.Ordinal);
-        Assert.Contains("PREFIX", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Entrypoint_ExtractsBracketedIpv6PublicUrlHost()
     {
         var content = ReadEntrypoint();
         Assert.Contains("PUBLIC_URL_HOST_RAW", content, StringComparison.Ordinal);
         Assert.Contains(@"^\[([^]]+)\]", content, StringComparison.Ordinal);
+    }
+}
+
+public class NginxTlsStoreScriptTests
+{
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "src", "SealForge.Web")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate repo root");
+    }
+
+    private string RepoRoot => FindRepoRoot();
+    private string HelperPath => Path.Combine(RepoRoot, "deploy", "nginx", "sealforge-tls.sh");
+
+    private string ReadHelper()
+    {
+        Assert.True(File.Exists(HelperPath), "deploy/nginx/sealforge-tls.sh must exist");
+        return File.ReadAllText(HelperPath);
+    }
+
+    [Fact]
+    public void Helper_Exists()
+    {
+        Assert.True(File.Exists(HelperPath));
+    }
+
+    [Fact]
+    public void Helper_HasNoTlsModeSelection()
+    {
+        var content = ReadHelper();
+        Assert.DoesNotContain("local-self-signed", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE:-external", content);
+    }
+
+    [Fact]
+    public void Helper_GeneratesOnlyForAnUninitializedStore()
+    {
+        var content = ReadHelper();
+        Assert.Contains("if [ -f \"$STATE_FILE\" ]", content);
+        Assert.Contains("was initialized but the active pair is missing", content);
+    }
+
+    [Fact]
+    public void Helper_SupportsLegacyImportSources()
+    {
+        var content = ReadHelper();
+        Assert.Contains("SEALFORGE_TLS_CERT_FILE", content);
+        Assert.Contains("sealforge.crt", content);
+        Assert.Contains("sealforge.key", content);
+    }
+
+    [Fact]
+    public void Helper_ValidatesKeyParses()
+    {
+        var content = ReadHelper();
+        Assert.Contains("openssl pkey -in", content);
+    }
+
+    [Fact]
+    public void Helper_ValidatesCertKeyMatch()
+    {
+        var content = ReadHelper();
+        // Public-key SHA-256 digest comparison works for RSA and EC keys.
+        Assert.Contains("-pubkey", content);
+        Assert.Contains("openssl pkey", content);
+        Assert.Contains("dgst -sha256", content);
+        Assert.Contains("do not match", content);
+        Assert.DoesNotContain("-modulus", content);
+    }
+
+    [Fact]
+    public void Helper_ValidatesValidityWindow()
+    {
+        var content = ReadHelper();
+        Assert.Contains("checkend", content);
+        Assert.Contains("has expired", content);
+        Assert.Contains("not yet valid", content);
+    }
+
+    [Fact]
+    public void Helper_ValidatesServerAuthUsage()
+    {
+        var content = ReadHelper();
+        Assert.Contains("extendedKeyUsage", content);
+        Assert.Contains("TLS Web Server Authentication", content);
+    }
+
+    [Fact]
+    public void Helper_ValidatesChainOrder()
+    {
+        var content = ReadHelper();
+        Assert.Contains("validate_chain_order", content);
+        Assert.Contains("certificate chain is not ordered leaf first", content);
+    }
+
+    [Fact]
+    public void Helper_NoSubstringGrepForSanMatching()
+    {
+        var content = ReadHelper();
+        Assert.DoesNotContain("grep -iq \"DNS:", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("grep -i \"DNS:", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Helper_UsesExactSanMatching()
+    {
+        var content = ReadHelper();
+        Assert.Contains("san_list", content, StringComparison.Ordinal);
+        Assert.Contains("tr ',' '\\n'", content, StringComparison.Ordinal);
+        Assert.Contains("tr '[:upper:]' '[:lower:]'", content, StringComparison.Ordinal);
+        Assert.Contains("case \"$entry\" in", content, StringComparison.Ordinal);
+        Assert.Contains("\"dns:$expected_lower\"", content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Helper_SupportsIpSanMatching()
+    {
+        var content = ReadHelper();
+        Assert.Contains("is_ip_host", content, StringComparison.Ordinal);
+        Assert.Contains("ip address:", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ipaddress:", content, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IP:%s", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Helper_SupportsWildcardSanMatching()
+    {
+        var content = ReadHelper();
+        Assert.Contains("\"dns:*.\"*", content, StringComparison.Ordinal);
+        Assert.Contains("*.\"$wc_domain\"", content, StringComparison.Ordinal);
+        Assert.Contains("prefix", content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Helper_GeneratesServerAuthSelfSignedSan()
+    {
+        var content = ReadHelper();
+        Assert.Contains("openssl req -x509", content);
+        Assert.Contains("subjectAltName=$entry", content);
+        Assert.Contains("extendedKeyUsage=serverAuth", content);
+        Assert.Contains("rsa:4096", content);
+    }
+
+    [Fact]
+    public void Helper_KeepsOnePendingKeyAndRollbackPair()
+    {
+        var content = ReadHelper();
+        Assert.Contains("$PENDING_DIR/key.pem", content);
+        Assert.Contains("$PREVIOUS_DIR/fullchain.pem", content);
+        Assert.Contains("rm -f \"$PENDING_DIR/key.pem\"", content);
+    }
+
+    [Fact]
+    public void Helper_KeyFilesAreMode600()
+    {
+        var content = ReadHelper();
+        Assert.Contains("chmod 600 \"$CERT_DIR/.key.pem.new\"", content);
+        Assert.Contains("chmod 600 \"$PENDING_DIR/key.pem\"", content);
+        Assert.Contains("chmod 600 \"$PREVIOUS_DIR/key.pem\"", content);
+    }
+
+    [Fact]
+    public void Helper_IsTestedByTheCiScript()
+    {
+        var script = Path.Combine(RepoRoot, "tests", "ci", "verify-tls-store.sh");
+        Assert.True(File.Exists(script), "tests/ci/verify-tls-store.sh must exist");
+        var content = File.ReadAllText(script);
+        Assert.Contains("install-response", content);
+        Assert.Contains("rollback", content);
+        Assert.Contains("IP Address:", content);
     }
 }
 
@@ -2258,9 +2317,9 @@ public class NginxConfigTemplateTests
     [Fact]
     public void Template_LocalSelfSignedVolumePath()
     {
-        var entrypointPath = Path.Combine(RepoRoot, "deploy", "nginx", "entrypoint.sh");
-        var entrypoint = File.ReadAllText(entrypointPath);
-        Assert.Contains("/var/lib/sealforge/nginx-certs", entrypoint);
+        var helperPath = Path.Combine(RepoRoot, "deploy", "nginx", "sealforge-tls.sh");
+        var helper = File.ReadAllText(helperPath);
+        Assert.Contains("/var/lib/sealforge/nginx-certs", helper);
     }
 }
 
@@ -2325,7 +2384,6 @@ public class NginxComposeIntegrationTests
         var content = ReadCompose();
         var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("SEALFORGE_TLS_MODE", proxyText);
         Assert.Contains("SEALFORGE_PUBLIC_URL", proxyText);
         Assert.Contains("SEALFORGE_TLS_CERT_FILE", proxyText);
         Assert.Contains("SEALFORGE_TLS_KEY_FILE", proxyText);
@@ -2333,12 +2391,21 @@ public class NginxComposeIntegrationTests
     }
 
     [Fact]
-    public void Compose_NginxDefaultModeExternal()
+    public void Compose_NginxHasNoTlsModeSelection()
     {
         var content = ReadCompose();
         var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("SEALFORGE_TLS_MODE:-external}", proxyText);
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE", proxyText);
+        Assert.DoesNotContain("local-self-signed", proxyText);
+    }
+
+    [Fact]
+    public void ProdCompose_HasNoDedicatedTlsSetting()
+    {
+        var content = ReadProdCompose();
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE", content);
+        Assert.DoesNotContain("SEALFORGE_PUBLIC_URL", content);
     }
 
     [Fact]

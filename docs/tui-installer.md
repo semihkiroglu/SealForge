@@ -71,7 +71,8 @@ starting services. It still reads Docker state for the preflight.
 | Status and health | Compose service state and the `/health` response. |
 | Show logs | Tail 120 lines for one service or all services. |
 | Set up first administrator | Create the first Local administrator (password read without echo). |
-| Restart nginx + web | Apply replaced TLS certificates without restarting the worker. |
+| TLS certificate | Show the active certificate, import a PEM pair, generate a CSR, install a signed response, or restart nginx + web. |
+| Restart nginx + web | Restart the proxy and Web service without restarting the worker. |
 | Sync deployment files | Copy the current Compose files, Dockerfiles and source into the deployment directory. `.env`, `certs/`, `pkcs11/` and `trust/` are never touched. |
 | Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using GitHub Releases metadata and protected-register digests. |
 | Uninstall / remove data | Remove containers, optionally volumes, the hotplug chain and the deployment directory. |
@@ -148,11 +149,10 @@ managed at runtime in the Admin UI.
 | `WORKER_MEM_LIMIT` | `256m` | Worker memory limit; equal memory and swap limit means no swap. |
 | `PKCS11_DIR` | `./pkcs11` | Host directory mounted read-only at `/usr/lib/pkcs11`. |
 | `TRUST_DIR` | `./trust` | Host CA directory imported into the worker trust store. |
-| `SEALFORGE_TLS_MODE` | `local-self-signed` | `external` uses `./certs`; `local-self-signed` is for lab/demo only. |
 | `SEALFORGE_HTTPS_PORT` | `443` | Host HTTPS port; TUI validates 1–65535. Container listens on `443`. |
-| `SEALFORGE_PUBLIC_URL` | `https://localhost` | Client-facing URL. Custom port is needed for direct access. |
-| `SEALFORGE_TLS_CERT_FILE` | `/etc/nginx/certs/fullchain.pem` | Certificate path inside the nginx container. |
-| `SEALFORGE_TLS_KEY_FILE` | `/etc/nginx/certs/key.pem` | Private-key path inside the nginx container. |
+| `SEALFORGE_PUBLIC_URL` | `https://<hostname>` | Client-facing URL; the certificate must match this host. |
+| `SEALFORGE_TLS_CERT_FILE` | `/etc/nginx/certs/fullchain.pem` | First-start import source only; the managed store is authoritative afterwards. |
+| `SEALFORGE_TLS_KEY_FILE` | `/etc/nginx/certs/key.pem` | First-start import source only; the managed store is authoritative afterwards. |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024` | Upload limit in MiB, integer `1`–`4096`. The Web service receives the value with an `m` suffix. |
 | `SEALFORGE_IMAGE_VERSION` | empty | Strict SemVer release tag; Docker Hub mode only. |
 | `SEALFORGE_WEB_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
@@ -169,15 +169,41 @@ ownership.
 
 ### TLS
 
-For `external` mode, place the certificate and key under
-`<deployment>/certs/`. The TUI maps the basenames of
-`SEALFORGE_TLS_CERT_FILE` and `SEALFORGE_TLS_KEY_FILE` into that directory and
-refuses to deploy when either file is missing. It also accepts
-`sealforge.crt`/`sealforge.key` as fallbacks. Replace certificates, then use
-**Restart nginx + web** so nginx reloads them.
+HTTPS is mandatory and there is no install-time TLS mode. During the first
+install the wizard offers two options after the public URL:
 
-`local-self-signed` generates a certificate inside the nginx volume. Use it
-only for a lab or an initial smoke test.
+- **Provide a PEM certificate chain and private key.** Both files are validated
+  before deployment (format, key match, validity, SAN, serverAuth usage, chain
+  order). A rejected file aborts the install; it is never treated as "skip".
+  The pair is copied under `<deployment>/certs/` and imported into the managed
+  store on the first start.
+- **Generate a self-signed certificate.** One certificate is generated for the
+  public URL host and reused on every restart. Clients do not trust it by
+  default; replace it for production.
+
+The active pair lives in the `nginx-local-certs` volume, not in
+`<deployment>/certs/`. `certs/` is a first-start import source only: files
+dropped there later are ignored, and nested `sealforge.crt`/`sealforge.key`
+names are accepted only for that first import.
+
+The **TLS certificate** menu manages the store at any time:
+
+| Entry | Action |
+| --- | --- |
+| Status | Active subject, issuer, validity, SAN, type, SHA-256 fingerprint and pending CSR. |
+| Upload PEM pair | Validate and activate a supplied chain and key. |
+| Generate CSR | Create one pending key and CSR for the public host; only the CSR leaves the host. |
+| Install signed certificate | Combine the CA response with the pending key and activate it. |
+| Restart nginx + web | Restart without changing the certificate. |
+
+Activation stops nginx, restarts `sealforge-web`, starts nginx again, then
+verifies the served certificate by SNI and SHA-256 fingerprint followed by
+`/health`. A short outage is expected; the worker is not restarted. On failure
+the previous pair is restored and verified.
+
+The managed store is part of the encrypted system backup, so a restore keeps
+the active certificate. Client trust in the issuing CA remains the operator's
+responsibility: install the CA root on browsers, API consumers and CI runners.
 
 ### Changing HTTPS port
 
@@ -254,7 +280,7 @@ name under **Advanced settings** to start clean.
 ## Install flow
 
 1. Preflight: Linux, architecture, Docker, Compose, required commands.
-2. Image source, TLS mode, public URL, PostgreSQL user, passwords and USB
+2. Image source, TLS certificate choice, public URL, PostgreSQL user, passwords and USB
    overlay. Docker Hub mode additionally asks for the release tag and digests.
 3. Optional **Advanced settings** review of all 17 values.
 4. Confirmation and a review screen; secrets are never printed.

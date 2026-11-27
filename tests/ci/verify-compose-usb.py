@@ -322,6 +322,67 @@ def check_nginx_port_overlay(files: tuple[str, ...], expected_host_port: str) ->
         expect(published == expected_host_port, f"overlay {files}: host port must be {expected_host_port}, got {published}")
 
 
+def check_nginx_tls_store(config: dict[str, Any], label: str) -> None:
+    nginx = service(config, NGINX)
+    store = volume(nginx, "/var/lib/sealforge/nginx-certs")
+    expect(
+        store.get("type") == "volume",
+        f"{label}: the managed TLS store must be a named volume",
+    )
+    legacy = volume(nginx, "/etc/nginx/certs")
+    expect(
+        legacy.get("read_only") is True,
+        f"{label}: the legacy import directory must stay read-only",
+    )
+    environment = nginx.get("environment", {})
+    expect(
+        "SEALFORGE_TLS_MODE" not in environment,
+        f"{label}: nginx must not select a TLS mode",
+    )
+    expect(
+        environment.get("SEALFORGE_PUBLIC_URL") is not None,
+        f"{label}: nginx must receive the public URL",
+    )
+
+
+def check_production_fail_closed() -> None:
+    required = (
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "WORKER_DB_PASSWORD",
+        "SEALFORGE_IMAGE_VERSION",
+        "SEALFORGE_WEB_IMAGE_DIGEST",
+        "SEALFORGE_WORKER_IMAGE_DIGEST",
+        "SEALFORGE_NGINX_IMAGE_DIGEST",
+    )
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME", ""),
+        "POSTGRES_USER": "ci_probe_user",
+        "POSTGRES_PASSWORD": "ci_probe_password",
+        "WORKER_DB_PASSWORD": "ci_probe_worker_password",
+        "SEALFORGE_IMAGE_VERSION": "ci-structural-only",
+        "SEALFORGE_WEB_IMAGE_DIGEST": "1" * 64,
+        "SEALFORGE_WORKER_IMAGE_DIGEST": "1" * 64,
+        "SEALFORGE_NGINX_IMAGE_DIGEST": "1" * 64,
+    }
+    for key in required:
+        missing = dict(env)
+        missing.pop(key)
+        result = subprocess.run(
+            ["docker", "compose", "-f", BASE, "-f", PROD, "config", "--quiet"],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            env=missing,
+        )
+        expect(
+            result.returncode != 0,
+            f"production must fail closed when {key} is unset",
+        )
+
+
 base_without_usb = compose_config(BASE)
 expect(PCSCD not in base_without_usb.get("services", {}), "pcscd must be inactive in the base stack")
 base = compose_config(BASE, profiles=("usb",))
@@ -329,6 +390,10 @@ usb = compose_config(BASE, USB)
 production = compose_config(BASE, PROD)
 production_usb = compose_config(BASE, PROD, USB)
 
+check_nginx_tls_store(base, "base")
+check_nginx_tls_store(usb, "base+usb")
+check_nginx_tls_store(production, "base+prod")
+check_nginx_tls_store(production_usb, "base+prod+usb")
 check_base(base)
 check_nginx_ports(base)
 check_usb(usb)
@@ -339,6 +404,7 @@ check_nginx_default_port()
 check_nginx_custom_port()
 check_nginx_port_overlay((BASE, PROD), "8443")
 check_nginx_port_overlay((BASE, PROD, USB), "8443")
+check_production_fail_closed()
 
 if failures:
     print("Compose security contract FAILED:", file=sys.stderr)

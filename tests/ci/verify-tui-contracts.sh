@@ -18,6 +18,23 @@ count=$(grep -c 'local port="${VALUES\[SEALFORGE_HTTPS_PORT\]:-443}"' scripts/in
 [[ "$count" -eq 2 ]] || { echo "FAIL: expected 2 'local port=\"\${VALUES[SEALFORGE_HTTPS_PORT]:-443}\"' assignments (wait_health + cmd_status), found $count" >&2; exit 1; }
 grep -q 'https://127.0.0.1:.*${port}/health' scripts/installer/sealforge-tui.sh || { echo "FAIL: no generated URL using \${port} for /health" >&2; exit 1; }
 
+# TLS is mandatory and certificate input is optional; the removed install mode
+# must not come back through Compose or the installer.
+if grep -q 'SEALFORGE_TLS_MODE' docker-compose.yml; then
+    echo "FAIL: docker-compose.yml still configures SEALFORGE_TLS_MODE" >&2
+    exit 1
+fi
+if grep -q 'SEALFORGE_TLS_MODE' docker-compose.prod.yml; then
+    echo "FAIL: docker-compose.prod.yml configures SEALFORGE_TLS_MODE" >&2
+    exit 1
+fi
+grep -q 'cmd_tls_menu' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI has no TLS certificate menu" >&2; exit 1; }
+grep -q 'install-response' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI has no signed-certificate install step" >&2; exit 1; }
+[[ -f deploy/nginx/sealforge-tls.sh ]] \
+    || { echo "FAIL: missing deploy/nginx/sealforge-tls.sh" >&2; exit 1; }
+
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 
@@ -31,8 +48,19 @@ run_flow() {
     fi
 }
 
-# Local build flow.
-printf 'install\nlocal\nlocal-self-signed\n\n\ny\nn\nn\ny\nquit\n' \
+# The TLS menu is usable when the stack is not running and reports through the
+# helper inside the nginx image contract.
+mkdir -p "$workdir/tls-status"
+printf 'PROJECT_NAME=sealforge-tls-contract\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
+    >"$workdir/tls-status/.sealforge-tui-state"
+printf 'tls\nstatus\nquit\n' \
+    | run_flow tls-status bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-status"
+grep -Fq 'tls helper: status' "$workdir/tls-status.log" \
+    || { echo "FAIL: TLS status did not use the store helper" >&2; exit 1; }
+
+# Local build flow: HTTPS is always on; no certificate is supplied, so the
+# first start generates exactly one self-signed certificate.
+printf 'install\nlocal\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
     | run_flow local-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/local-flow"
 [[ ! -e "$workdir/local-flow" ]] \
     || { echo "dry run created files: $workdir/local-flow" >&2; exit 1; }
@@ -45,12 +73,39 @@ grep -Fq 'MFA is not enrolled yet' scripts/installer/sealforge-tui.sh \
 ! grep -q 'INITIAL SETUP CODE\|setupcode' scripts/installer/sealforge-tui.sh \
     || { echo "TUI still exposes the removed setup-code flow" >&2; exit 1; }
 
+# Supplied certificate flow: a valid pair is validated before any deployment
+# action and staged for the first start. A rejected pair aborts the install
+# instead of being treated as "skip".
+fixtures="$workdir/tls-fixtures"
+mkdir -p "$fixtures"
+openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=tls.test" \
+    -addext "subjectAltName=DNS:tls.test" -keyout "$fixtures/key.pem" \
+    -out "$fixtures/cert.pem" >/dev/null 2>&1
+printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\ny\nn\nn\ny\nquit\n' \
+    "$fixtures/cert.pem" "$fixtures/key.pem" \
+    | run_flow tls-provide bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-provide"
+grep -Fq 'Would place the validated certificate' "$workdir/tls-provide.log" \
+    || { echo "FAIL: a validated supplied certificate was not staged" >&2; exit 1; }
+[[ ! -e "$workdir/tls-provide" ]] \
+    || { echo "dry run created files: $workdir/tls-provide" >&2; exit 1; }
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=other.test" \
+    -addext "subjectAltName=DNS:other.test" -keyout "$fixtures/other-key.pem" \
+    -out "$fixtures/other-cert.pem" >/dev/null 2>&1
+printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\nquit\n' \
+    "$fixtures/other-cert.pem" "$fixtures/other-key.pem" \
+    | run_flow tls-reject bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-reject"
+grep -Fq 'TLS certificate rejected' "$workdir/tls-reject.log" \
+    || { echo "FAIL: a certificate with the wrong SAN was not rejected" >&2; exit 1; }
+[[ ! -e "$workdir/tls-reject" ]] \
+    || { echo "rejected TLS input still wrote deployment files" >&2; exit 1; }
+
 # Docker Hub flow: tag + three 64-character digests; the preflight decides
 # whether the published manifest covers the host platform.
 digest_a="$(printf 'a%.0s' {1..64})"
 digest_b="$(printf 'b%.0s' {1..64})"
 digest_c="$(printf 'c%.0s' {1..64})"
-printf 'install\nhub\nv1.2.3\n%s\n%s\n%s\nlocal-self-signed\n\n\ny\nn\nn\ny\nquit\n' \
+printf 'install\nhub\nv1.2.3\n%s\n%s\n%s\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
     "$digest_a" "$digest_b" "$digest_c" \
     | run_flow hub-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
 [[ ! -e "$workdir/hub-flow" ]] \
@@ -224,6 +279,8 @@ make_upgrade_deploy "$upgrade_deploy5" "v1.2.3"
 )
 # In dry-run mode, write_env_file returns early — .env stays unchanged.
 # Verify the flow completed without error (exit code checked by run_flow).
+grep -Fq 'Migrating the legacy TLS mode setting' "$workdir/upgrade-dry-run-ok.log" \
+    || { echo "FAIL: upgrade did not announce the one-time TLS migration" >&2; exit 1; }
 
 # Upgrade test 6: non-hub source rejects upgrade.
 upgrade_deploy6="$workdir/upgrade-non-hub"

@@ -189,11 +189,16 @@ jobs:
           set -euo pipefail
           bash -n bootstrap.sh
           bash -n deploy/scripts/resolve-opensc-module.sh
+          bash -n deploy/nginx/sealforge-tls.sh
+          bash -n tests/ci/verify-tls-store.sh
           bash -n tests/ci/smoke-test-usb-token.sh
           bash -n tests/ci/verify-usb-contracts.sh
           bash -n tests/ci/build-release.sh
           bash -n tests/ci/verify-production-image-preflight.sh
-          echo "Bootstrap, resolver, smoke, release builder, and harness syntax: PASS"
+          echo "Bootstrap, resolver, TLS helper, smoke, release builder, and harness syntax: PASS"
+
+      - name: Managed TLS certificate store behaviour
+        run: bash tests/ci/verify-tls-store.sh
 
       - name: TUI installer contracts and dry runs
         run: bash tests/ci/verify-tui-contracts.sh

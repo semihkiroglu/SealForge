@@ -505,13 +505,14 @@ be defined as a worker-specific secret mount.
 ## TLS private key boundary
 
 **Only the nginx container (`nginx`) can access the TLS private key.** The
-TLS certificate and key files are mounted into Nginx with
-`./certs/:/etc/nginx/certs:ro`. No other container mounts any path under
-`./certs/`.
+read-only `./certs/` directory is a first-start import source; the active pair
+lives in the `nginx-local-certs` volume, mounted only into `nginx`. The
+`sealforge-tls.sh` helper inside that container is the only writer. No other
+container mounts either path.
 
 | Container | TLS key access | Mechanism |
 |-----------|---------------|-----------|
-| `nginx` | **Yes** — mounts `./certs/` ro, reads certificate + key | Nginx reads via `/etc/nginx/certs/` |
+| `nginx` | **Yes** — imports `./certs/` ro and owns `nginx-local-certs` rw | Managed certificate store |
 | `sealforge-web` | **No** — never mounts certs/ | Receives only public metadata via HTTP headers |
 | `sealforge-worker-jsign` | **No** — never mounts certs/ | Has no TLS key access at all |
 
@@ -523,7 +524,12 @@ configuration files.
 
 ### Certificate rotation
 
-When the TLS certificate is replaced:
+The TUI **TLS certificate** menu performs a verified rotation: it validates the
+candidate pair, stops nginx, restarts `sealforge-web`, starts nginx, then
+verifies the served SHA-256 fingerprint and `/health`. A failed verification
+restores the previous pair from the store.
+
+Manual rotation follows the same rule:
 
 1. The nginx container must be restarted to pick up the new certificate
    (runtime copies under `/run/nginx-certs/` are not hot-applied).

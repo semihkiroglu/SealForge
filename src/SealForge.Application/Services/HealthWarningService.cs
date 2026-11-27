@@ -122,12 +122,12 @@ public class HealthWarningService : IHealthWarningService
 
             if (tlsStatus.HasMetadata)
             {
-                if (string.Equals(tlsStatus.CachedMetadata!.Mode, "local-self-signed", StringComparison.OrdinalIgnoreCase))
+                if (tlsStatus.CachedMetadata!.SelfSigned)
                 {
                     warnings.Add(new HealthWarning
                     {
                         Code = "TLS_LOCAL_SELF_SIGNED",
-                        Message = "SealForge is running with a locally generated self-signed TLS certificate. This mode is for local, demo, or lab environments only — do NOT use in production.",
+                        Message = "SealForge is serving HTTPS with a self-signed TLS certificate. Clients do not trust it by default. Import a CA-issued certificate from the TUI 'TLS certificate' menu for production use.",
                         Severity = HealthWarningSeverity.Warning
                     });
                 }

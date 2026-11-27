@@ -1,24 +1,28 @@
 #!/bin/sh
 # SealForge Nginx Entrypoint
 #
-# TLS certificate validation, runtime copy, optional self-signed generation,
-# config template rendering, then nginx startup.
+# HTTPS is mandatory. The managed TLS store is the single source of the active
+# certificate: a supplied PEM pair, a one-time import of an existing legacy
+# pair, or a self-signed certificate generated for a brand-new deployment.
+# The store helper validates the pair, this script copies it to tmpfs, injects
+# public-only metadata headers, renders the config and starts nginx.
 #
 # Environment variables:
-#   SEALFORGE_TLS_MODE          — "external" (default) or "local-self-signed"
 #   SEALFORGE_PUBLIC_URL        — public-facing URL (default https://sealforge.example.com)
-#   SEALFORGE_TLS_CERT_FILE     — path to TLS certificate (default /etc/nginx/certs/fullchain.pem)
-#   SEALFORGE_TLS_KEY_FILE      — path to TLS private key (default /etc/nginx/certs/key.pem)
 #   SEALFORGE_MAX_UPLOAD_SIZE   — max upload size in MiB (default 1024)
+#   SEALFORGE_CERT_DIR          — managed certificate store (default /var/lib/sealforge/nginx-certs)
+#   SEALFORGE_TLS_CERT_FILE     — legacy import source, used only on first start
+#   SEALFORGE_TLS_KEY_FILE      — legacy import source, used only on first start
 
 set -e
 
 # ── Defaults ────────────────────────────────────────────────────────────────
-SEALFORGE_TLS_MODE="${SEALFORGE_TLS_MODE:-external}"
 SEALFORGE_PUBLIC_URL="${SEALFORGE_PUBLIC_URL:-https://sealforge.example.com}"
-SEALFORGE_TLS_CERT_FILE="${SEALFORGE_TLS_CERT_FILE:-/etc/nginx/certs/fullchain.pem}"
-SEALFORGE_TLS_KEY_FILE="${SEALFORGE_TLS_KEY_FILE:-/etc/nginx/certs/key.pem}"
 SEALFORGE_MAX_UPLOAD_SIZE="${SEALFORGE_MAX_UPLOAD_SIZE:-1024}"
+TLS_STORE_DIR="${SEALFORGE_CERT_DIR:-/var/lib/sealforge/nginx-certs}"
+TLS_HELPER="/usr/local/bin/sealforge-tls.sh"
+export SEALFORGE_PUBLIC_URL
+export SEALFORGE_CERT_DIR="$TLS_STORE_DIR"
 
 # Compute derived values
 PUBLIC_URL_HOST_RAW=$(echo "$SEALFORGE_PUBLIC_URL" | sed -E 's|^[a-zA-Z][a-zA-Z0-9+.-]*://||')
@@ -29,66 +33,25 @@ esac
 CLIENT_MAX_BODY_SIZE="$((SEALFORGE_MAX_UPLOAD_SIZE + 5))m"
 
 echo "=== SealForge Nginx Entrypoint ==="
-echo "TLS mode:     $SEALFORGE_TLS_MODE"
 echo "Public URL:   $SEALFORGE_PUBLIC_URL"
 echo "Public host:  $PUBLIC_URL_HOST"
+echo "TLS store:    $TLS_STORE_DIR"
 
-# ── Mode-specific cert/key resolution ──────────────────────────────────────
+# ── Managed certificate store ──────────────────────────────────────────────
+# The helper is fail-closed: it validates an existing pair, imports a legacy
+# pair only when the store was never initialized, and generates a self-signed
+# certificate only for a genuinely empty store.
 
-case "$SEALFORGE_TLS_MODE" in
-    external)
-        # Primary certificate file
-        if [ ! -f "$SEALFORGE_TLS_CERT_FILE" ]; then
-            # Backward compat: try old default names
-            if [ -f /etc/nginx/certs/sealforge.crt ]; then
-                echo "Certificate not at $SEALFORGE_TLS_CERT_FILE — falling back to /etc/nginx/certs/sealforge.crt"
-                SEALFORGE_TLS_CERT_FILE=/etc/nginx/certs/sealforge.crt
-                SEALFORGE_TLS_KEY_FILE=/etc/nginx/certs/sealforge.key
-            else
-                echo "FATAL: TLS certificate not found at $SEALFORGE_TLS_CERT_FILE" >&2
-                echo "       Place your certificate and key in ./certs/ (fullchain.pem + key.pem)" >&2
-                exit 1
-            fi
-        fi
-        if [ ! -f "$SEALFORGE_TLS_KEY_FILE" ]; then
-            echo "FATAL: TLS key not found at $SEALFORGE_TLS_KEY_FILE" >&2
-            exit 1
-        fi
-        # external mode must NOT generate certificates
-        echo "Using externally-provided TLS certificate: $SEALFORGE_TLS_CERT_FILE"
-        ;;
-    local-self-signed)
-        LOCAL_CERTS_DIR="/var/lib/sealforge/nginx-certs"
-        mkdir -p "$LOCAL_CERTS_DIR"
+if ! "$TLS_HELPER" ensure; then
+    echo "FATAL: TLS certificate validation failed. Use the TUI 'TLS certificate'" >&2
+    echo "       menu to supply a valid PEM chain and key." >&2
+    exit 1
+fi
 
-        SEALFORGE_TLS_CERT_FILE="${LOCAL_CERTS_DIR}/fullchain.pem"
-        SEALFORGE_TLS_KEY_FILE="${LOCAL_CERTS_DIR}/key.pem"
-
-        if [ ! -f "$SEALFORGE_TLS_CERT_FILE" ] || [ ! -f "$SEALFORGE_TLS_KEY_FILE" ]; then
-            echo "Generating self-signed certificate for $PUBLIC_URL_HOST..."
-            openssl req -x509 -newkey rsa:4096 \
-                -keyout "$SEALFORGE_TLS_KEY_FILE" \
-                -out "$SEALFORGE_TLS_CERT_FILE" \
-                -days 365 -nodes \
-                -subj "/CN=$PUBLIC_URL_HOST" \
-                -addext "subjectAltName=DNS:$PUBLIC_URL_HOST"
-            chmod 600 "$SEALFORGE_TLS_KEY_FILE"
-            echo "Self-signed certificate generated at $SEALFORGE_TLS_CERT_FILE"
-        else
-            echo "Using existing self-signed certificate: $SEALFORGE_TLS_CERT_FILE"
-        fi
-        ;;
-    *)
-        echo "FATAL: Unknown SEALFORGE_TLS_MODE '$SEALFORGE_TLS_MODE'. Must be 'external' or 'local-self-signed'." >&2
-        exit 1
-        ;;
-esac
-
-# ── Certificate validation ─────────────────────────────────────────────────
+SEALFORGE_TLS_CERT_FILE="$TLS_STORE_DIR/fullchain.pem"
+SEALFORGE_TLS_KEY_FILE="$TLS_STORE_DIR/key.pem"
 
 echo "Validating TLS certificate..."
-
-# 1. File existence
 if [ ! -f "$SEALFORGE_TLS_CERT_FILE" ]; then
     echo "FATAL: Certificate file $SEALFORGE_TLS_CERT_FILE does not exist" >&2
     exit 1
@@ -97,135 +60,12 @@ if [ ! -f "$SEALFORGE_TLS_KEY_FILE" ]; then
     echo "FATAL: Key file $SEALFORGE_TLS_KEY_FILE does not exist" >&2
     exit 1
 fi
-
-# 2. Certificate parses
 if ! openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout 2>/dev/null; then
     echo "FATAL: Certificate file $SEALFORGE_TLS_CERT_FILE cannot be parsed" >&2
     exit 1
 fi
 echo "  ✓ Certificate parses as valid X.509"
-
-# 3. Key parses (RSA or EC)
-if openssl rsa -in "$SEALFORGE_TLS_KEY_FILE" -noout 2>/dev/null; then
-    echo "  ✓ RSA key parses successfully"
-elif openssl ec -in "$SEALFORGE_TLS_KEY_FILE" -noout 2>/dev/null; then
-    echo "  ✓ EC key parses successfully"
-else
-    echo "FATAL: Key file $SEALFORGE_TLS_KEY_FILE cannot be parsed (not RSA or EC)" >&2
-    exit 1
-fi
-
-# 4. Certificate and key match — public-key SHA-256 digest comparison (RSA + EC)
-CERT_PUBKEY_HASH=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -pubkey -noout | \
-    openssl pkey -pubin -outform DER 2>/dev/null | openssl dgst -sha256)
-KEY_PUBKEY_HASH=$(openssl pkey -in "$SEALFORGE_TLS_KEY_FILE" -pubout -outform DER 2>/dev/null | \
-    openssl dgst -sha256)
-
-if [ "$CERT_PUBKEY_HASH" != "$KEY_PUBKEY_HASH" ]; then
-    echo "FATAL: Certificate and private key do not match (public key mismatch)" >&2
-    exit 1
-fi
-echo "  ✓ Certificate and key match"
-
-# 5. Certificate validity period
-# Check notAfter (has not expired)
-if ! openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -checkend 0 >/dev/null 2>&1; then
-    echo "FATAL: Certificate has expired (notAfter < now)" >&2
-    exit 1
-fi
-echo "  ✓ Certificate notAfter is in the future"
-
-# Check notBefore (is already valid)
-NOT_BEFORE_RAW=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -startdate | sed 's/notBefore=//')
-NOT_BEFORE_EPOCH=$(date -d "$NOT_BEFORE_RAW" +%s 2>/dev/null || echo 0)
-NOW_EPOCH=$(date +%s)
-if [ "$NOW_EPOCH" -lt "$NOT_BEFORE_EPOCH" ]; then
-    echo "FATAL: Certificate is not yet valid (notBefore > now)" >&2
-    exit 1
-fi
-echo "  ✓ Certificate notBefore is in the past"
-
-# 6. SAN matches public URL host — fail closed on mismatch
-SAN_RAW=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -ext subjectAltName 2>/dev/null || echo "")
-
-# Normalize SAN: skip header line, split by comma, trim spaces, lowercase
-SAN_NORMALIZED=$(echo "$SAN_RAW" | tail -n +2 | tr ',' '\n' | sed 's/^ *//;s/ *$//' | tr '[:upper:]' '[:lower:]' | grep -v '^[[:space:]]*$')
-
-# Determine if PUBLIC_URL_HOST is an IP address (IPv4 or IPv6)
-IS_IP_ADDR="false"
-case "$PUBLIC_URL_HOST" in
-    *[!0-9.]*)
-        # Contains non-digit/dot characters — check for IPv6 (contains colon)
-        case "$PUBLIC_URL_HOST" in
-            *:*) IS_IP_ADDR="true" ;;
-        esac
-        ;;
-    *)
-        # Only digits and dots — valid IPv4 if exactly 4 octets
-        OCTET_COUNT=$(echo "$PUBLIC_URL_HOST" | tr '.' '\n' | grep -c .)
-        [ "$OCTET_COUNT" -eq 4 ] && IS_IP_ADDR="true"
-        ;;
-esac
-
-PUBLIC_URL_HOST_LOWER=$(echo "$PUBLIC_URL_HOST" | tr '[:upper:]' '[:lower:]')
-SAN_MATCHES="false"
-
-while IFS= read -r entry; do
-    [ -z "$entry" ] && continue
-
-    if [ "$IS_IP_ADDR" = "true" ]; then
-        # IP matching: accept DNS:<ip>, IP Address:<ip>, ipaddress:<ip>
-        case "$entry" in
-            "dns:$PUBLIC_URL_HOST_LOWER"|"ip address:$PUBLIC_URL_HOST_LOWER"|"ipaddress:$PUBLIC_URL_HOST_LOWER")
-                SAN_MATCHES="true"
-                break
-                ;;
-        esac
-    else
-        # DNS name matching
-        case "$entry" in
-            "dns:$PUBLIC_URL_HOST_LOWER")
-                SAN_MATCHES="true"
-                break
-                ;;
-            "dns:*."*)
-                WC_DOMAIN="${entry#dns:\*.}"
-                case "$PUBLIC_URL_HOST_LOWER" in
-                    *."$WC_DOMAIN")
-                        PREFIX="${PUBLIC_URL_HOST_LOWER%.$WC_DOMAIN}"
-                        if [ -n "$PREFIX" ] && [ "${PREFIX#*.}" = "$PREFIX" ]; then
-                            SAN_MATCHES="true"
-                            break
-                        fi
-                        ;;
-                esac
-                ;;
-        esac
-    fi
-done <<EOF
-$SAN_NORMALIZED
-EOF
-
-if [ "$SAN_MATCHES" = "true" ]; then
-    echo "  ✓ SAN matches configured public URL host '$PUBLIC_URL_HOST'"
-else
-    echo "FATAL: SAN does not contain DNS:$PUBLIC_URL_HOST" >&2
-    echo "       Certificate subjectAltName does not match SEALFORGE_PUBLIC_URL host" >&2
-    exit 1
-fi
-
-# 7. Self-signed detection
-ISSUER_DN=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -issuer | sed 's/^issuer= *//')
-SUBJECT_DN=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -subject | sed 's/^subject= *//')
-if [ "$ISSUER_DN" = "$SUBJECT_DN" ]; then
-    SELF_SIGNED="true"
-    echo "  ✓ Certificate is self-signed"
-else
-    SELF_SIGNED="false"
-    echo "  ✓ Certificate is issued by a CA (not self-signed)"
-fi
-
-echo "TLS validation complete."
+echo "TLS validation complete (certificate and key checked by the store helper)."
 
 # ── Runtime copy to tmpfs ──────────────────────────────────────────────────
 
@@ -255,6 +95,17 @@ sanitize_nginx() {
     echo "$1" | tr -d '\r' | tr '\n' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\037\177'
 }
 
+# Self-signed detection and the derived (never configured) TLS mode.
+if [ "$ISSUER_RAW" = "$SUBJECT_RAW" ]; then
+    SELF_SIGNED="true"
+    SEALFORGE_TLS_MODE="self-signed"
+    echo "  ✓ Certificate is self-signed"
+else
+    SELF_SIGNED="false"
+    SEALFORGE_TLS_MODE="ca-issued"
+    echo "  ✓ Certificate is issued by a CA (not self-signed)"
+fi
+
 export SEALFORGE_SERVER_NAME="${PUBLIC_URL_HOST}"
 export SEALFORGE_CLIENT_MAX_BODY_SIZE="${CLIENT_MAX_BODY_SIZE}"
 export SEALFORGE_TLS_FINGERPRINT_SHA256="${FINGERPRINT_SHA256}"
@@ -262,8 +113,8 @@ export SEALFORGE_TLS_SUBJECT="$(sanitize_nginx "$SUBJECT_RAW")"
 export SEALFORGE_TLS_ISSUER="$(sanitize_nginx "$ISSUER_RAW")"
 export SEALFORGE_TLS_NOT_BEFORE="$(sanitize_nginx "$NOT_BEFORE")"
 export SEALFORGE_TLS_NOT_AFTER="$(sanitize_nginx "$NOT_AFTER")"
-export SEALFORGE_TLS_SAN_MATCHES="${SAN_MATCHES:-false}"
-export SEALFORGE_TLS_SELF_SIGNED="${SELF_SIGNED:-false}"
+export SEALFORGE_TLS_SAN_MATCHES="${SAN_MATCHES:-true}"
+export SEALFORGE_TLS_SELF_SIGNED="${SELF_SIGNED}"
 export SEALFORGE_TLS_MODE="${SEALFORGE_TLS_MODE}"
 
 # ── Render nginx config template ──────────────────────────────────────────

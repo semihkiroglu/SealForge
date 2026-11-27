@@ -84,6 +84,11 @@ ordering. Set `SEALFORGE_TEST_BACKUP_POSTGRES=1` to also exercise native
 PostgreSQL backup and restore in two temporary Docker projects. The test
 does not connect to the SealForge deployment database.
 
+Run `bash tests/ci/verify-tls-store.sh` to exercise the managed TLS certificate
+store: single-identity generation, fail-closed validation, PEM import, CSR
+round trip, rollback and IP SAN handling. It uses host `openssl`, temporary
+directories and fixture certificates only.
+
 ## UI test selectors
 
 Production markup carries no test-only attributes such as `data-testid`.

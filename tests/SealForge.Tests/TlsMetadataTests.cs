@@ -164,7 +164,7 @@ public class TlsCertificateMetadataServiceTests
         var service = new TlsCertificateMetadataService();
         var metadata = new TlsCertificateMetadata
         {
-            Mode = "local-self-signed",
+            Mode = "self-signed",
             Subject = "CN=test.local",
             Issuer = "CN=test-ca.local",
             NotBefore = "2025-01-01T00:00:00Z",
@@ -179,7 +179,7 @@ public class TlsCertificateMetadataServiceTests
 
         Assert.True(status.HasMetadata);
         Assert.NotNull(status.CachedMetadata);
-        Assert.Equal("local-self-signed", status.CachedMetadata!.Mode);
+        Assert.Equal("self-signed", status.CachedMetadata!.Mode);
         Assert.Equal("AB:CD:EF:12:34:56", status.CachedMetadata.FingerprintSha256);
         Assert.True(status.CachedMetadata.SanMatchesPublicUrl);
         Assert.True(status.CachedMetadata.SelfSigned);
@@ -658,13 +658,13 @@ public class HealthWarningServiceTlsTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_SelfSigned_ReturnsWarning_WhenModeIsLocalSelfSigned()
+    public async Task GetWarningsAsync_SelfSignedCertificate_ReturnsWarning()
     {
         var tlsService = new TlsCertificateMetadataService();
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "AA:BB",
-            Mode = "local-self-signed",
+            Mode = "self-signed",
             SelfSigned = true
         });
 
@@ -676,18 +676,18 @@ public class HealthWarningServiceTlsTests
         Assert.NotNull(selfSignedWarning);
         Assert.Equal(HealthWarningSeverity.Warning, selfSignedWarning!.Severity);
         Assert.Contains("self-signed", selfSignedWarning.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("TLS certificate", selfSignedWarning.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public async Task GetWarningsAsync_ExternalSelfSigned_DoesNotEmitLocalSelfSignedWarning()
+    public async Task GetWarningsAsync_CaIssuedCertificate_DoesNotEmitSelfSignedWarning()
     {
-        // External mode with a self-signed user-provided cert should NOT emit TLS_LOCAL_SELF_SIGNED
         var tlsService = new TlsCertificateMetadataService();
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "CC:DD",
-            Mode = "external",
-            SelfSigned = true
+            Mode = "ca-issued",
+            SelfSigned = false
         });
 
         var service = new HealthWarningService(tlsService);
@@ -698,15 +698,14 @@ public class HealthWarningServiceTlsTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_LocalSelfSignedWithoutSelfSignedFlag_StillEmitsWarning()
+    public async Task GetWarningsAsync_SelfSignedFlagAlone_EmitsWarningWithoutMode()
     {
-        // Mode = "local-self-signed" should emit the warning even if SelfSigned boolean is false
+        // The warning follows the certificate itself, not a removed install mode.
         var tlsService = new TlsCertificateMetadataService();
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "EE:FF",
-            Mode = "local-self-signed",
-            SelfSigned = false
+            SelfSigned = true
         });
 
         var service = new HealthWarningService(tlsService);

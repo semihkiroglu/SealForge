@@ -3,7 +3,8 @@
 # runtime copy, and proxy header injection.
 #
 # Build: docker build -f deploy/nginx/Dockerfile .
-# Runtime vars: SEALFORGE_TLS_MODE, SEALFORGE_PUBLIC_URL, etc.
+# Runtime vars: SEALFORGE_PUBLIC_URL, SEALFORGE_MAX_UPLOAD_SIZE, etc.
+# The active TLS certificate is derived from the managed store, not configured.
 
 FROM nginx:alpine
 
@@ -13,9 +14,11 @@ RUN apk add --no-cache \
     coreutils \
     gettext
 
-# Copy entrypoint script
+# Copy entrypoint and the managed TLS store helper. The TUI runs the same
+# helper inside this image, so it never needs a second image or Docker socket.
 COPY deploy/nginx/entrypoint.sh /usr/local/bin/sealforge-entrypoint.sh
-RUN chmod +x /usr/local/bin/sealforge-entrypoint.sh
+COPY deploy/nginx/sealforge-tls.sh /usr/local/bin/sealforge-tls.sh
+RUN chmod +x /usr/local/bin/sealforge-entrypoint.sh /usr/local/bin/sealforge-tls.sh
 
 # Copy nginx config template (rendered by entrypoint via envsubst)
 COPY deploy/nginx/default.conf.template /etc/nginx/templates/default.conf.template

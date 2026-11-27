@@ -39,10 +39,12 @@ the expected value must come from a channel independent of that download.
 ## What the TUI configures
 
 The wizard supports local source builds or digest-pinned Docker Hub images,
-generated database credentials, TLS mode and public URL, USB token access and
-hotplug, and deployment settings. USB hotplug requires host `systemd` and
-`udev`. TLS can use supplied certificates or a self-signed certificate for
-lab/demo use.
+generated database credentials, the public URL, an optional PEM certificate
+(or a generated self-signed one), USB token access and hotplug, and deployment
+settings. USB hotplug requires host `systemd` and `udev`. HTTPS is always
+enabled. A TUI deployment can replace the certificate at any time from the
+**TLS certificate** menu, including a CSR flow for an external CA; clients must
+trust the issuing CA, and that trust is the operator's responsibility.
 
 After the stack starts, complete administrator setup, configure the PKCS#11
 provider and timestamp authority, enroll the token and certificates, then
