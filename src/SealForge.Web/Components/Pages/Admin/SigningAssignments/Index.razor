@@ -66,7 +66,7 @@
     </MudPaper>
 }
 
-@if (!string.IsNullOrEmpty(StatusMessage))
+@if (!string.IsNullOrEmpty(StatusMessage) && !_showPermissionDialog)
 {
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
@@ -407,10 +407,11 @@ else
     private void CloseDialog()
     {
         // Closing must not hide the source view while the save is still in flight.
-        if (_saving)
+        if (_saving || !_showPermissionDialog)
             return;
 
         _showPermissionDialog = false;
+        StatusMessage = null;
         editingAssignmentId = null;
         ClearForm();
     }

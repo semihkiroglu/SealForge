@@ -32,7 +32,8 @@
     </div>
 </div>
 
-@if (!string.IsNullOrEmpty(StatusMessage))
+@if (!string.IsNullOrEmpty(StatusMessage) && !showCreateDialog
+     && !(showManageDialog && _selectedClient is not null) && !showKeyDialog)
 {
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
@@ -137,6 +138,13 @@ else
                                aria-label="Close create client dialog" />
             </div>
             <div class="sf-modal__body">
+            @if (!string.IsNullOrEmpty(StatusMessage))
+            {
+                <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                    @StatusMessage
+                </MudAlert>
+            }
+
             <div class="mb-3">
                 <MudTextField @bind-Value="createName" Variant="Variant.Outlined" FullWidth="true" Immediate="true" Label="Name" Placeholder="e.g. CI Pipeline" />
             </div>
@@ -195,7 +203,7 @@ else
 
             <div class="sf-modal__body sf-modal__body--tabs">
                 @* Actions taken inside this modal report here, not on the page behind it. *@
-                @if (!string.IsNullOrEmpty(StatusMessage))
+                @if (!showKeyDialog && !string.IsNullOrEmpty(StatusMessage))
                 {
                     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
                         @StatusMessage
@@ -388,6 +396,13 @@ else
                                aria-label="Close generated key dialog" />
             </div>
             <div class="sf-modal__body">
+            @if (!string.IsNullOrEmpty(StatusMessage))
+            {
+                <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                    @StatusMessage
+                </MudAlert>
+            }
+
             <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
                 <strong>Important:</strong> This key will only be shown once.
                 Copy it now — it cannot be retrieved later.
@@ -719,7 +734,7 @@ else
     private void CloseManageDialog()
     {
         // Source callbacks queued behind a busy action or the one-time key dialog must not close it.
-        if (_manageActionBusy || showKeyDialog)
+        if (_manageActionBusy || showKeyDialog || !showManageDialog)
             return;
 
         showManageDialog = false;
@@ -730,6 +745,8 @@ else
         _editExpiry = null;
         _editIpAllowlist = string.Empty;
         _deleteArmed = false;
+        StatusMessage = null;
+        StatusMessageIsError = false;
     }
 
     // ── Create ──────────────────────────────────────────────────
@@ -751,10 +768,12 @@ else
     private void CloseCreateDialog()
     {
         // Closing must not clear an in-flight create lock (a queued close can arrive mid-request).
-        if (isCreating)
+        if (isCreating || !showCreateDialog)
             return;
 
         showCreateDialog = false;
+        StatusMessage = null;
+        StatusMessageIsError = false;
     }
 
     private async Task CreateClient()
@@ -1230,10 +1249,15 @@ else
 
     private void CloseKeyDialog()
     {
+        if (!showKeyDialog)
+            return;
+
         showKeyDialog = false;
         plaintextKey = string.Empty;
         keyDialogTitle = string.Empty;
         keyDialogClientName = string.Empty;
+        StatusMessage = null;
+        StatusMessageIsError = false;
     }
 
     private async Task CopyKeyToClipboard()

@@ -311,7 +311,10 @@ public sealed class AuditLogUiTests
             .Single(button => button.TextContent.Trim() == "Export")
             .ClickAsync(new MouseEventArgs());
         Assert.Empty(navigation.History);
-        Assert.Contains("From date cannot be later than To date.", cut.Markup);
+        var dialog = cut.Find("[role='dialog'][aria-label='Export audit log']");
+        Assert.Contains("From date cannot be later than To date.", dialog.TextContent);
+        Assert.Single(cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("From date cannot be later than To date.", StringComparison.Ordinal));
     }
 
     [Fact]

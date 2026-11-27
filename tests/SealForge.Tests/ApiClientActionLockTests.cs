@@ -26,6 +26,8 @@ public sealed class ApiClientActionLockTests
         var cut = context.Render<ApiClientsPage>();
         await OpenCreateDialog(cut, fixture.AdminUserId);
         FillCreateName(cut);
+        var staleCancel = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Cancel").Instance.OnClick;
 
         var createClick = CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() =>
@@ -51,6 +53,8 @@ public sealed class ApiClientActionLockTests
         cut.WaitForAssertion(() => Assert.Contains("Client Created", cut.Markup));
         Assert.Equal(1, fixture.Credentials.CreateCalls);
         Assert.False(FindButton(cut, "Done").HasAttribute("disabled"));
+        await cut.InvokeAsync(() => staleCancel.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("created successfully.", cut.Find("[role='dialog'][aria-label='Generated client key']").TextContent);
 
         await FindButton(cut, "Create").ClickAsync(new MouseEventArgs());
         Assert.DoesNotContain("Expiry (optional)", cut.Markup);
@@ -226,8 +230,163 @@ public sealed class ApiClientActionLockTests
         Assert.False(FindCloseManageButton(cut).HasAttribute("disabled"));
     }
 
+    [Fact]
+    public async Task ManageDialog_ClientRemovedDuringRefresh_ShowsStatusOnPage()
+    {
+        var fixture = CreateFixture(seedClient: true);
+        fixture.Context.Services.AddSingleton<IAuditService>(new DeleteClientDuringAudit(fixture.Options));
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button"), button => button.TextContent.Trim() == "Details"));
+        await cut.InvokeAsync(() => FindButton(cut, "Details").ClickAsync(new MouseEventArgs()));
+        await cut.InvokeAsync(() => FindButton(cut, "Disable").ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Empty(cut.FindAll("[role='dialog']"));
+            Assert.Contains("Client disabled successfully.", cut.Markup);
+        });
+    }
+
+    [Fact]
+    public async Task CreateClient_ValidationErrorRendersInsideCreateDialog_NotPage()
+    {
+        var fixture = CreateFixture();
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            var dialog = cut.Find("[role='dialog'][aria-label='Create Client']");
+            Assert.Contains("Name is required.", dialog.TextContent);
+            Assert.Single(cut.FindAll(".mud-alert"),
+                alert => alert.TextContent.Contains("Name is required.", StringComparison.Ordinal));
+        });
+
+        await cut.InvokeAsync(() => FindCreateDialogButton(cut, "Cancel").ClickAsync(new MouseEventArgs()));
+        Assert.DoesNotContain("Name is required.", cut.Markup);
+    }
+
+    [Fact]
+    public async Task CreateClient_SuccessMessageRendersInsideKeyDialog()
+    {
+        var fixture = CreateFixture();
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        FillCreateName(cut);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            var dialog = cut.Find("[role='dialog'][aria-label='Generated client key']");
+            Assert.Contains("Client \"CI Pipeline\" created successfully.", dialog.TextContent);
+            Assert.Single(cut.FindAll(".mud-alert"),
+                alert => alert.TextContent.Contains("created successfully.", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public async Task CopyKey_MessageRendersOnlyInsideKeyDialog_NotDuplicated()
+    {
+        var fixture = CreateFixture();
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        FillCreateName(cut);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Generated client key']")));
+
+        var textField = cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
+        await cut.InvokeAsync(() => textField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            var dialog = cut.Find("[role='dialog'][aria-label='Generated client key']");
+            Assert.Contains("please copy it manually", dialog.TextContent);
+            Assert.Single(cut.FindAll(".mud-alert"),
+                alert => alert.TextContent.Contains("please copy it manually", StringComparison.Ordinal));
+        });
+
+        await cut.InvokeAsync(() => FindButton(cut, "Done").ClickAsync(new MouseEventArgs()));
+        Assert.DoesNotContain("please copy it manually", cut.Markup);
+    }
+
+    [Fact]
+    public async Task RotateKey_MessageRendersOnlyInKeyDialog_NotInManageDialog()
+    {
+        var fixture = CreateFixture(seedClient: true);
+
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await cut.InvokeAsync(() => FindButton(cut, "Details").ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() => Assert.Contains("Disable", cut.Markup));
+        await cut.InvokeAsync(() => FindButton(cut, "Rotate Key").ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+        {
+            var keyDialog = cut.Find("[role='dialog'][aria-label='Generated client key']");
+            var manageDialog = cut.Find("[role='dialog'][aria-label='Client — CI Pipeline']");
+            Assert.Contains("Key rotated successfully", keyDialog.TextContent);
+            Assert.DoesNotContain("Key rotated successfully", manageDialog.TextContent);
+            Assert.Single(cut.FindAll(".mud-alert"),
+                alert => alert.TextContent.Contains("Key rotated successfully", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public async Task KeyDialog_StaleCloseDoesNotClearNewCreateError()
+    {
+        var fixture = CreateFixture();
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        FillCreateName(cut);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Generated client key']")));
+
+        var staleDone = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Done").Instance.OnClick;
+        await cut.InvokeAsync(() => FindButton(cut, "Done").ClickAsync(new MouseEventArgs()));
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() => Assert.Contains("Name is required.", cut.Markup));
+        await cut.InvokeAsync(() => staleDone.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("Name is required.", cut.Find("[role='dialog'][aria-label='Create Client']").TextContent);
+    }
+
+    [Fact]
+    public async Task ManageDialog_StaleCloseDoesNotClearNewCreateError()
+    {
+        var fixture = CreateFixture(seedClient: true);
+        await using var context = fixture.Context;
+        var cut = context.Render<ApiClientsPage>();
+        await cut.InvokeAsync(() => FindButton(cut, "Details").ClickAsync(new MouseEventArgs()));
+        cut.WaitForAssertion(() => Assert.Contains("Rotate Key", cut.Markup));
+
+        var staleClose = cut.FindComponents<MudIconButton>()
+            .Single(button => button.Markup.Contains("aria-label=\"Close client details\"", StringComparison.Ordinal))
+            .Instance.OnClick;
+        await cut.InvokeAsync(() => FindCloseManageButton(cut).ClickAsync(new MouseEventArgs()));
+        await OpenCreateDialog(cut, fixture.AdminUserId);
+        await cut.InvokeAsync(() => CreateDialogPrimary(cut).ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() => Assert.Contains("Name is required.", cut.Markup));
+        await cut.InvokeAsync(() => staleClose.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("Name is required.", cut.Find("[role='dialog'][aria-label='Create Client']").TextContent);
+    }
+
     private static (BunitContext Context, GatedAdminAuthorizationService Authorization,
-        GatedSessionGuard Guard, RecordingApiKeyCredentialService Credentials, Guid AdminUserId)
+        GatedSessionGuard Guard, RecordingApiKeyCredentialService Credentials, Guid AdminUserId,
+        DbContextOptions<SealForgeDbContext> Options)
         CreateFixture(bool seedClient = false)
     {
         var context = UiRenderTestHelpers.CreateContext();
@@ -251,7 +410,7 @@ public sealed class ApiClientActionLockTests
         context.Services.AddSingleton<IApiKeyCredentialService>(credentials);
         context.Services.AddSingleton<IAuditService>(new UiAuditService());
         context.Services.AddScoped<AdminApiClientService, AdminApiClientService>();
-        return (context, authorization, guard, credentials, admin.Id);
+        return (context, authorization, guard, credentials, admin.Id, options);
     }
 
     private static async Task OpenCreateDialog(IRenderedComponent<ApiClientsPage> cut, Guid ownerId)
@@ -323,6 +482,23 @@ public sealed class ApiClientActionLockTests
             await gate;
             return result;
         }
+    }
+
+    private sealed class DeleteClientDuringAudit(DbContextOptions<SealForgeDbContext> options) : IAuditService
+    {
+        public async Task RecordAuditAsync(AuditRecord record, CancellationToken cancellationToken = default)
+        {
+            if (record.EventType != AuditEventTypes.ApiClientDisabled)
+                return;
+
+            await using var db = new SealForgeDbContext(options);
+            var client = await db.ApiClients.SingleAsync(cancellationToken);
+            client.Delete();
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        public Task RecordAccessAsync(AccessRecord record, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 
     private sealed class GatedSessionGuard : ISessionAuthorizationGuard

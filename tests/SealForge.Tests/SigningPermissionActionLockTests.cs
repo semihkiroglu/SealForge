@@ -20,6 +20,8 @@ public sealed class SigningPermissionActionLockTests
         await using var context = fixture.Context;
         var cut = context.Render<AssignmentsPage>();
         await OpenDialog(cut);
+        var staleCancel = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Cancel").Instance.OnClick;
 
         var saveClick = FindSaveButton(cut).ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() =>
@@ -45,6 +47,8 @@ public sealed class SigningPermissionActionLockTests
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         cut.WaitForAssertion(() => Assert.Contains("Permission granted successfully.", cut.Markup));
+        await cut.InvokeAsync(() => staleCancel.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("Permission granted successfully.", cut.Markup);
         Assert.Equal(1, fixture.Assignments.CreateCalls);
     }
 
@@ -173,6 +177,10 @@ public sealed class SigningPermissionActionLockTests
 
         cut.WaitForAssertion(() => Assert.Contains("Permission name is already used.", cut.Markup));
         Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']"));
+        var dialog = cut.Find("[role='dialog'][aria-label$='Permission']");
+        Assert.Contains("Permission name is already used.", dialog.TextContent);
+        Assert.Single(cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("Permission name is already used.", StringComparison.Ordinal));
         Assert.False(FindSaveButton(cut).HasAttribute("disabled"));
         Assert.False(FindCancelButton(cut).HasAttribute("disabled"));
 
@@ -181,6 +189,26 @@ public sealed class SigningPermissionActionLockTests
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Equal(2, fixture.Assignments.CreateCalls);
+    }
+
+    [Fact]
+    public async Task CancelAssignment_AfterFailure_DoesNotShowModalErrorOnPage()
+    {
+        var fixture = CreateFixture();
+        fixture.Assignments.Result = SigningAssignmentManagementResult.Failure("Permission name is already used.");
+
+        await using var context = fixture.Context;
+        var cut = context.Render<AssignmentsPage>();
+        await OpenDialog(cut);
+        await cut.InvokeAsync(() => FindSaveButton(cut).ClickAsync(new MouseEventArgs()));
+
+        cut.WaitForAssertion(() =>
+            Assert.Contains("Permission name is already used.",
+                cut.Find("[role='dialog'][aria-label$='Permission']").TextContent));
+        await cut.InvokeAsync(() => FindCancelButton(cut).ClickAsync(new MouseEventArgs()));
+
+        Assert.Empty(cut.FindAll("[role='dialog'][aria-label$='Permission']"));
+        Assert.DoesNotContain("Permission name is already used.", cut.Markup);
     }
 
     private static (BunitContext Context, GatedAdminAuthorizationService Authorization,

@@ -25,7 +25,7 @@
                    OnClick="@(() => _showFilters = !_showFilters)">
             @GetFilterButtonText()
         </MudButton>
-        <MudMenu Class="d-inline-block">
+        <MudMenu Class="d-inline-block" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
             <ActivatorContent Context="menuCtx">
                 <MudButton Variant="Variant.Filled" Color="Color.Primary"
                            StartIcon="@Icons.Material.Filled.Add"
@@ -42,7 +42,8 @@
     </div>
 </div>
 
-@if (!string.IsNullOrEmpty(StatusMessage))
+@if (!string.IsNullOrEmpty(StatusMessage) && !showCreateDialog && !_showTestCredentialModal
+     && !(showDetailsDialog && _selectedRealm is not null))
 {
     <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
         @StatusMessage
@@ -194,7 +195,6 @@ else
                         <MudTextField @bind-Value="_createFilter" Label="Search Filter"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Placeholder="(sAMAccountName={0})"
-                                      HelperText="Use {0} for the username. Examples: (sAMAccountName={0}) or (uid={0})"
                                       MaxLength="500"
                                       Error="@(_filterError is not null)" ErrorText="@_filterError" />
                     </MudItem>
@@ -345,6 +345,13 @@ else
             </div>
 
             <div class="sf-modal__body">
+            @if (!string.IsNullOrEmpty(StatusMessage))
+            {
+                <MudAlert Severity="@(StatusMessageIsError ? Severity.Error : Severity.Success)" Dense="true" Class="mb-4">
+                    @StatusMessage
+                </MudAlert>
+            }
+
             @if (_deleteConfirmMode)
             {
                 @if (_deleteError is not null)
@@ -424,11 +431,6 @@ else
                         </MudItem>
                     </MudGrid>
                 </MudForm>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
-                           Disabled="@(_realmStateBusy || _testBusy)"
-                           OnClick="@OpenEditTestCredentialModal">
-                    @(_testBusy ? "Testing…" : "Test")
-                </MudButton>
             }
             else
             {
@@ -451,7 +453,15 @@ else
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__secondary-actions sf-detail-actions" @key="_selectedRealm.Id">
-                    @if (!_deleteConfirmMode && _selectedRealm.IsLdap)
+                    @if (_editMode)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary"
+                                   Disabled="@(_realmStateBusy || _testBusy)"
+                                   OnClick="@OpenEditTestCredentialModal">
+                            @(_testBusy ? "Testing…" : "Test")
+                        </MudButton>
+                    }
+                    else if (!_deleteConfirmMode && _selectedRealm.IsLdap)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small"
                                    Color="@(_selectedRealm.Enabled ? Color.Error : Color.Success)"
@@ -521,6 +531,8 @@ else
 }
 
 @code {
+    private const string DefaultCreateFilter = "(sAMAccountName={0})";
+
     private List<AuthRealm>? realms;
     private bool _showFilters;
     private string searchText = string.Empty;
@@ -537,7 +549,7 @@ else
     private string _createBaseDn = string.Empty;
     private string _createBindDn = string.Empty;
     private string _createBindSecret = string.Empty;
-    private string _createFilter = AuthRealm.DefaultLdapFilter;
+    private string _createFilter = DefaultCreateFilter;
     private bool _createEnabled = true;
     private bool _testBusy;
     private bool _testSucceeded;
@@ -659,7 +671,7 @@ else
         _createBaseDn = string.Empty;
         _createBindDn = string.Empty;
         _createBindSecret = string.Empty;
-        _createFilter = AuthRealm.DefaultLdapFilter;
+        _createFilter = DefaultCreateFilter;
         _createEnabled = true;
         _testBusy = false;
         _testSucceeded = false;
@@ -685,8 +697,66 @@ else
 
     private void OpenTestCredentialModal()
     {
+        _testMessage = null;
+        _testSucceeded = false;
+        ClearFieldErrors();
+
+        if (!ValidateCreateForm())
+            return;
+
         _testForEdit = false;
         OpenCredentialModal();
+    }
+
+    private bool ValidateCreateForm()
+    {
+        var valid = true;
+
+        if (string.IsNullOrWhiteSpace(_createName))
+        {
+            _nameError = "Realm name is required.";
+            valid = false;
+        }
+
+        if (string.IsNullOrWhiteSpace(_createServer))
+        {
+            _serverError = "LDAP server is required.";
+            valid = false;
+        }
+
+        if (!int.TryParse(_createPort?.Trim(), out var port) || port is < 1 or > 65535)
+        {
+            _portError = "Port must be between 1 and 65535.";
+            valid = false;
+        }
+
+        if (string.IsNullOrWhiteSpace(_createBaseDn))
+        {
+            _baseDnError = "Base DN is required.";
+            valid = false;
+        }
+
+        var hasBindDn = !string.IsNullOrWhiteSpace(_createBindDn);
+        var hasBindSecret = !string.IsNullOrWhiteSpace(_createBindSecret);
+        if (hasBindDn && !hasBindSecret)
+        {
+            _bindSecretError = "Bind secret is required when a bind DN is configured.";
+            valid = false;
+        }
+        else if (!hasBindDn && hasBindSecret)
+        {
+            _bindDnError = "Bind DN is required when a bind secret is configured.";
+            valid = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_createFilter)
+            && !_createFilter.Contains("{0}", StringComparison.Ordinal))
+        {
+            _filterError = "Search filter must contain the {0} username placeholder.";
+            valid = false;
+        }
+
+        return valid;
     }
 
     private void OpenEditTestCredentialModal()
@@ -933,6 +1003,7 @@ else
         if (_selectedRealm is null || !_selectedRealm.IsLdap)
             return;
 
+        StatusMessage = null;
         _editMode = true;
         _editName = _selectedRealm.Name;
         _editServer = _selectedRealm.LdapServer ?? string.Empty;
@@ -1132,13 +1203,18 @@ else
 
     private void OpenDetailsDialog(AuthRealm realm)
     {
+        StatusMessage = null;
         _selectedRealm = realm;
         showDetailsDialog = true;
     }
 
     private void CloseDetailsDialog()
     {
+        if (!showDetailsDialog)
+            return;
+
         showDetailsDialog = false;
+        StatusMessage = null;
         _selectedRealm = null;
         _editMode = false;
         _deleteConfirmMode = false;
@@ -1160,6 +1236,7 @@ else
 
         var realmId = _selectedRealm.Id;
         _realmStateBusy = true;
+        StatusMessage = null;
         _deleteError = null;
         _deleteConfirmMode = false;
         _deleteImpact = null;

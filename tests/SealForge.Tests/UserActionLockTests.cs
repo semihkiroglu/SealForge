@@ -210,14 +210,30 @@ public sealed class UserActionLockTests
         await page.Button("Reset Password").ClickAsync(new MouseEventArgs());
         Assert.Equal(1, await page.CountResetCodesAsync());
 
+        var codeField = page.Cut.FindComponents<MudTextField<string>>()
+            .Single(field => field.Instance.ReadOnly && field.Instance.AdornmentIcon == Icons.Material.Filled.ContentCopy);
+        await page.Cut.InvokeAsync(() => codeField.Instance.OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
+        var codeDialog = page.Cut.Find("[role='dialog'][aria-label='Password Reset Code Generated']");
+        Assert.Contains("Code displayed above — please copy it manually.", codeDialog.TextContent);
+        Assert.Single(page.Cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("Code displayed above — please copy it manually.", StringComparison.Ordinal));
+
+        var staleDone = page.Cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Done").Instance.OnClick;
         await page.Button("Done").ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() =>
         {
             Assert.DoesNotContain("Password Reset Code Generated", page.Cut.Markup);
+            Assert.DoesNotContain("Code displayed above — please copy it manually.", page.Cut.Markup);
             Assert.False(page.Button("Reset Password").HasAttribute("disabled"));
             Assert.False(page.CloseButton.HasAttribute("disabled"));
         });
+
+        await page.Cut.InvokeAsync(() => page.Button("Make Admin").ClickAsync(new MouseEventArgs()));
+        page.Cut.WaitForAssertion(() => Assert.Contains("Admin role granted successfully.", page.Cut.Markup));
+        await page.Cut.InvokeAsync(() => staleDone.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("Admin role granted successfully.", page.Cut.Markup);
     }
 
     [Fact]
@@ -589,6 +605,37 @@ public sealed class UserActionLockTests
         Assert.Equal(1, page.Users.CreateUserCalls);
     }
 
+    [Fact]
+    public async Task CreateUser_GeneratedPasswordDialogOwnsCreationMessage()
+    {
+        await using var page = await PageFixture.CreateAsync(openDetails: false);
+        page.Users.CreateResult = UserManagementResult.Success(true) with
+        {
+            InitialPassword = Guid.NewGuid().ToString("N")
+        };
+
+        await page.Track(page.Cut.InvokeAsync(() => page.Cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Create User")
+            .ClickAsync(new MouseEventArgs())));
+        page.FieldInput("Display Name").Input("New User");
+        page.FieldInput("Username").Input("new-user@example.com");
+
+        await page.Track(page.Cut.InvokeAsync(() =>
+        {
+            var createDialog = page.Cut.Find("[role='dialog'][aria-label='Create User']");
+            return createDialog.QuerySelectorAll("button")
+                .Single(button => button.TextContent.Trim() == "Create")
+                .ClickAsync(new MouseEventArgs());
+        }));
+
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='User Created']")));
+        var passwordDialog = page.Cut.Find("[role='dialog'][aria-label='User Created']");
+        Assert.Contains("User created successfully.", passwordDialog.TextContent);
+        Assert.Single(page.Cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("User created successfully.", StringComparison.Ordinal));
+    }
+
     private static async Task WaitForAsync(Func<bool> condition, string description)
     {
         var deadline = DateTime.UtcNow + WaitTimeout;
@@ -905,6 +952,7 @@ public sealed class UserActionLockTests
         public TaskCompletionSource? SetAdminGate { get; set; }
         public UserManagementResult SetEnabledResult { get; set; } = UserManagementResult.Success(true);
         public UserManagementResult SetAdminResult { get; set; } = UserManagementResult.Success(true);
+        public UserManagementResult CreateResult { get; set; } = UserManagementResult.Success(true);
         public Func<Guid, bool, Task>? SetEnabledEffect { get; set; }
         public Func<Guid, bool, Task>? SetAdminEffect { get; set; }
 
@@ -956,7 +1004,7 @@ public sealed class UserActionLockTests
             CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _createUserCalls);
-            return Task.FromResult(UserManagementResult.Success(true));
+            return Task.FromResult(CreateResult);
         }
     }
 }

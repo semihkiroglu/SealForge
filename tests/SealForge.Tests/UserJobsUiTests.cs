@@ -195,12 +195,36 @@ public sealed class UserJobsUiTests
         using (var db = new SealForgeDbContext(options))
             await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
         var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
+        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile { Size = long.MaxValue }));
+        var requestDialog = cut.Find("[role='dialog'][aria-label='New Job']");
+        Assert.Contains("The selected file exceeds the configured upload limit", requestDialog.TextContent);
+        Assert.Single(cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("The selected file exceeds the configured upload limit", StringComparison.Ordinal));
+
+        await cut.InvokeAsync(() => cut.Find("[role='dialog'][aria-label='New Job']")
+            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Cancel")
+            .ClickAsync(new MouseEventArgs()));
+        Assert.DoesNotContain("The selected file exceeds the configured upload limit", cut.Markup);
+
+        await cut.InvokeAsync(() => cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New Job")
+            .ClickAsync(new MouseEventArgs()));
+        permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
+            .Single(select => select.Instance.Label == "Signing Permission");
+        using (var db = new SealForgeDbContext(options))
+            await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
+        upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
         await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile()));
+        var staleCancel = cut.FindComponents<MudButton>()
+            .Single(button => button.Find("button").TextContent.Trim() == "Cancel").Instance.OnClick;
         var submit = cut.FindAll("button")
             .Single(button => button.TextContent.Trim() is "Submit" or "Sign");
         Assert.False(submit.HasAttribute("disabled"));
         await submit.ClickAsync(new MouseEventArgs()).WaitAsync(TimeSpan.FromSeconds(5));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[role='dialog'][aria-label='New Job']")));
+        Assert.Contains("The signing job was queued.", cut.Markup);
+        await cut.InvokeAsync(() => staleCancel.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("The signing job was queued.", cut.Markup);
         Assert.Contains("new-installer.exe", cut.Find("tbody").TextContent);
         using (var db = new SealForgeDbContext(options))
         {
@@ -216,7 +240,7 @@ public sealed class UserJobsUiTests
     {
         public string Name => "new-installer.exe";
         public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
-        public long Size => 2;
+        public long Size { get; init; } = 2;
         public string ContentType => "application/octet-stream";
         public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
             => new MemoryStream([0x4d, 0x5a]);

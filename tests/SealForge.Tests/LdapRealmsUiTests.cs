@@ -296,16 +296,16 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
-    public async Task AddDialog_SearchFilter_HasHelperTextAndMaxLength()
+    public async Task AddDialog_SearchFilter_DefaultsToSamAccountNameWithoutExamples()
     {
         await using var page = await PageFixture.CreateAsync();
 
         await page.OpenCreateDialogAsync();
 
         var filterField = page.Field("Search Filter");
-        Assert.Contains("{0}", filterField.HelperText);
-        Assert.Contains("sAMAccountName", filterField.HelperText);
-        Assert.Contains("uid", filterField.HelperText);
+        Assert.Equal("(sAMAccountName={0})", filterField.GetState(x => x.Value));
+        Assert.True(string.IsNullOrEmpty(filterField.HelperText));
+        Assert.DoesNotContain("Examples:", page.Cut.Find("[role='dialog'][aria-label='Add Realm']").TextContent);
         Assert.Equal(500, filterField.MaxLength);
 
         var filterInput = page.Cut.FindComponents<MudTextField<string>>()
@@ -313,6 +313,16 @@ public sealed class LdapRealmsUiTests
             .Find("input");
         Assert.Equal("text", filterInput.GetAttribute("type"));
         Assert.Equal("500", filterInput.GetAttribute("maxlength"));
+    }
+
+    [Fact]
+    public async Task AddMenu_AlignsToButtonRight()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        var menu = page.Cut.FindComponent<MudMenu>();
+        Assert.Equal(Origin.BottomRight, menu.Instance.AnchorOrigin);
+        Assert.Equal(Origin.TopRight, menu.Instance.TransformOrigin);
     }
 
     [Fact]
@@ -381,6 +391,35 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
+    public async Task EditDialog_FooterShowsTestOnLeftAndRestoresDetailActionsAfterCancel()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+
+        var footer = page.Cut.Find(".sf-modal__footer");
+        var secondaryActions = footer.Children.First();
+        Assert.Contains("sf-modal__secondary-actions", secondaryActions.GetAttribute("class") ?? string.Empty);
+        var editButtons = secondaryActions.QuerySelectorAll("button")
+            .Select(button => button.TextContent.Trim())
+            .ToArray();
+        Assert.Equal(new[] { "Test" }, editButtons);
+        Assert.DoesNotContain("Disable", footer.TextContent);
+        Assert.DoesNotContain("Edit", footer.TextContent);
+        Assert.DoesNotContain("Delete", footer.TextContent);
+
+        await FindButton(page.Cut, "Cancel").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+        {
+            var detailFooter = page.Cut.Find(".sf-modal__footer");
+            Assert.Contains("Disable", detailFooter.TextContent);
+            Assert.Contains("Edit", detailFooter.TextContent);
+            Assert.Contains("Delete", detailFooter.TextContent);
+            Assert.DoesNotContain("Test", detailFooter.TextContent);
+        });
+    }
+
+    [Fact]
     public async Task EditDialog_SearchFilter_IsEditableShowsStoredValueAndMaxLength()
     {
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
@@ -412,6 +451,15 @@ public sealed class LdapRealmsUiTests
         await FindButton(page.Cut, "Save").ClickAsync(new MouseEventArgs());
 
         page.Cut.WaitForAssertion(() => Assert.Contains("Realm updated.", page.Cut.Markup));
+        var dialog = page.Cut.Find("[role='dialog'][aria-label^='Realm details']");
+        Assert.Contains("Realm updated.", dialog.TextContent);
+        Assert.Single(page.Cut.FindAll(".mud-alert"),
+            alert => alert.TextContent.Contains("Realm updated.", StringComparison.Ordinal));
+        var footer = page.Cut.Find(".sf-modal__footer");
+        Assert.Contains("Disable", footer.TextContent);
+        Assert.Contains("Edit", footer.TextContent);
+        Assert.Contains("Delete", footer.TextContent);
+        Assert.DoesNotContain("Test", footer.TextContent);
 
         await using var db = new SealForgeDbContext(page.DbOptions);
         var realm = await db.AuthRealms.AsNoTracking()
@@ -421,13 +469,27 @@ public sealed class LdapRealmsUiTests
         var audit = Assert.Single(page.Audit.AuditRecords, record => record.EventType == "AuthRealmUpdated");
         Assert.Equal("(sAMAccountName={0})", audit.Metadata!["PreviousLdapFilter"]);
         Assert.Equal("(uid={0})", audit.Metadata["CurrentLdapFilter"]);
+
+        var staleClose = page.Cut.FindComponents<MudIconButton>()
+            .Single(button => button.Markup.Contains("aria-label=\"Close realm details\"", StringComparison.Ordinal))
+            .Instance.OnClick;
+        await page.Cut.InvokeAsync(() =>
+            page.Cut.Find("button[aria-label='Close realm details']").ClickAsync(new MouseEventArgs()));
+        Assert.DoesNotContain("Realm updated.", page.Cut.Markup);
+
+        await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync(name: "Another LDAP");
+        await page.ClickCreateAsync();
+        page.Cut.WaitForAssertion(() => Assert.Contains("LDAP realm created successfully.", page.Cut.Markup));
+        await page.Cut.InvokeAsync(() => staleClose.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("LDAP realm created successfully.", page.Cut.Markup);
     }
 
     [Fact]
-    public async Task EditDialog_KeepsLeftSideMfaProtectedEnableDisableAndNoEnabledSwitch()
+    public async Task DetailsDialog_KeepsLeftSideMfaProtectedEnableDisableAndNoEnabledSwitch()
     {
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true, freshMfa: false);
-        await page.OpenEditDialogAsync();
+        await page.OpenDetailsDialogAsync();
 
         var dialog = page.Cut.Find(".sf-modal[role='dialog']");
         Assert.Empty(dialog.QuerySelectorAll(".mud-switch"));
@@ -452,13 +514,13 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
-    public async Task EditDialog_KeepsEnableMfaProtectedForDisabledRealm()
+    public async Task DetailsDialog_KeepsEnableMfaProtectedForDisabledRealm()
     {
         await using var page = await PageFixture.CreateAsync(
             seedLdapRealm: true,
             seedLdapRealmEnabled: false,
             freshMfa: false);
-        await page.OpenEditDialogAsync();
+        await page.OpenDetailsDialogAsync();
 
         var dialog = page.Cut.Find(".sf-modal[role='dialog']");
         var secondaryActions = dialog.QuerySelector(".sf-modal__secondary-actions");
@@ -717,7 +779,7 @@ public sealed class LdapRealmsUiTests
                 Assert.Single(Cut.FindAll("[role='dialog'][aria-label='Add Realm']")));
         }
 
-        public async Task OpenEditDialogAsync()
+        public async Task OpenDetailsDialogAsync()
         {
             var ldapRow = Cut.FindAll("tbody tr")
                 .Single(row => row.TextContent.Contains("Corporate EU", StringComparison.Ordinal));
@@ -726,6 +788,11 @@ public sealed class LdapRealmsUiTests
                 .ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() =>
                 Assert.Single(Cut.FindAll(".sf-modal[role='dialog']")));
+        }
+
+        public async Task OpenEditDialogAsync()
+        {
+            await OpenDetailsDialogAsync();
 
             await FindButton(Cut, "Edit").ClickAsync(new MouseEventArgs());
             Cut.WaitForAssertion(() =>
@@ -906,6 +973,7 @@ public sealed class LdapRealmsUiTests
     {
         await using var page = await PageFixture.CreateAsync();
         await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync();
 
         await page.ClickTestAsync();
 
@@ -914,10 +982,29 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
+    public async Task TestButton_EmptyForm_ShowsValidationErrorsWithoutCredentialModal()
+    {
+        await using var page = await PageFixture.CreateAsync();
+        await page.OpenCreateDialogAsync();
+
+        await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+
+        page.Cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("Realm name is required.", page.Cut.Markup);
+            Assert.Contains("LDAP server is required.", page.Cut.Markup);
+            Assert.Contains("Base DN is required.", page.Cut.Markup);
+        });
+        Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Test LDAP Authentication']"));
+        Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='Add Realm']"));
+    }
+
+    [Fact]
     public async Task CredentialModal_ShowsAccountLockoutWarning()
     {
         await using var page = await PageFixture.CreateAsync();
         await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync();
         await page.ClickTestAsync();
 
         page.Cut.WaitForAssertion(() =>
@@ -1000,7 +1087,7 @@ public sealed class LdapRealmsUiTests
     {
         await using var page = await PageFixture.CreateAsync();
         await page.OpenCreateDialogAsync();
-        await page.SetFieldAsync("Name", "preserved-realm");
+        await page.FillValidFormAsync(name: "preserved-realm");
         await page.ClickTestAsync();
 
         await page.SetCredentialFieldAsync("Password", "s3cr3t");
@@ -1019,6 +1106,7 @@ public sealed class LdapRealmsUiTests
     {
         await using var page = await PageFixture.CreateAsync();
         await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync();
         await page.ClickTestAsync();
 
         await page.SetCredentialFieldAsync("Password", "s3cr3t");
@@ -1029,6 +1117,7 @@ public sealed class LdapRealmsUiTests
         Assert.Empty(page.Cut.FindAll("[role='dialog'][aria-label='Test LDAP Authentication']"));
 
         await page.OpenCreateDialogAsync();
+        await page.FillValidFormAsync();
         await page.ClickTestAsync();
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
             .Single(c => c.Instance.Label == "Password");

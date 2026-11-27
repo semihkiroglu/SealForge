@@ -25,7 +25,7 @@
             @GetFilterButtonText()
         </MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@isLoading"
-                   OnClick="@(() => _showExportModal = true)">
+                   OnClick="OpenExportDialog">
             Export Audit Log
         </MudButton>
     </div>
@@ -116,6 +116,10 @@ else
                                aria-label="Close export dialog" />
             </div>
             <div class="sf-modal__body">
+            @if (!string.IsNullOrWhiteSpace(_exportError))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">@_exportError</MudAlert>
+            }
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
                 Exports are limited to the latest @AuditLogExportFormatter.MaxExportRecords.ToString("N0", CultureInfo.InvariantCulture) matching records.
                 Timestamps are UTC; source IP addresses are excluded and sensitive data is redacted.
@@ -215,6 +219,7 @@ else
     private string outcomeFilter = string.Empty;
     private string exportFormat = "csv";
     private string? validationMessage;
+    private string? _exportError;
     private bool isLoading;
     private int _loadVersion;
     // The page shares the circuit's scoped DbContext with other operations.
@@ -315,11 +320,19 @@ else
         }
     }
 
+    private void OpenExportDialog()
+    {
+        _exportError = null;
+        _showExportModal = true;
+    }
+
     private void ConfirmExport()
     {
+        _exportError = null;
         if (!TryGetDateRange(out _, out _))
         {
-            _showExportModal = false;
+            _exportError = validationMessage;
+            validationMessage = null;
             return;
         }
 

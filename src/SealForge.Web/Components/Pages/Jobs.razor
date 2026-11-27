@@ -47,7 +47,7 @@
     </div>
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_message))
+@if (!string.IsNullOrWhiteSpace(_message) && !_showRequestDialog)
 {
     <MudAlert Severity="@_messageSeverity" Class="mb-4">
         @_message
@@ -159,12 +159,6 @@ else
                         </MudPaper>
                     }
 
-                    @if (_selectedFile is not null && _selectedFile.Size > _maxUploadSizeBytes)
-                    {
-                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
-                            The selected file exceeds the configured upload limit of @FormatBytes(_maxUploadSizeBytes).
-                        </MudAlert>
-                    }
                 </MudForm>
 
                 @* Upload and polling progress stay inside the modal while it is busy. *@
@@ -340,10 +334,11 @@ else
     {
         // While an upload or status poll is in flight the modal stays open so the
         // running request is never silently discarded.
-        if (IsBusy)
+        if (IsBusy || !_showRequestDialog)
             return;
 
         _showRequestDialog = false;
+        _message = null;
     }
 
     private async Task OpenJobDetailsAsync(Guid jobId)
