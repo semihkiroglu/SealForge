@@ -355,6 +355,115 @@ public class ApiIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SubmitSigningJob_WithInnerExtensions_RecordsPackageInnerSelection()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        ((TestArtifactTypeDetector)_factory.Services.GetRequiredService<IArtifactTypeDetector>())
+            .DetectedType = ArtifactType.Nupkg;
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(NupkgContent(), "artifact", "package.nupkg");
+        formContent.Add(new StringContent(".exe"), "innerExtensions");
+        formContent.Add(new StringContent(".dll"), "innerExtensions");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Created, body);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var job = db.SigningJobs.Single();
+        Assert.Equal(ArtifactType.Exe | ArtifactType.Dll, job.NupkgInnerArtifactTypes);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithoutInnerExtensions_KeepsPackageOnly()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        ((TestArtifactTypeDetector)_factory.Services.GetRequiredService<IArtifactTypeDetector>())
+            .DetectedType = ArtifactType.Nupkg;
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(NupkgContent(), "artifact", "package.nupkg");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        var job = db.SigningJobs.Single();
+        Assert.Equal(0, (int)job.NupkgInnerArtifactTypes);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithUnsupportedInnerExtension_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+        ((TestArtifactTypeDetector)_factory.Services.GetRequiredService<IArtifactTypeDetector>())
+            .DetectedType = ArtifactType.Nupkg;
+
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(NupkgContent(), "artifact", "package.nupkg");
+        formContent.Add(new StringContent(".msi"), "innerExtensions");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+    }
+
+    [Fact]
+    public async Task SubmitSigningJob_WithInnerExtensionsOnExe_ReturnsBadRequest()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _plaintextKey);
+
+        var artifactContent = new ByteArrayContent(new byte[] { 0x4D, 0x5A });
+        artifactContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var formContent = new MultipartFormDataContent();
+        formContent.Add(new StringContent(_primaryPermissionId.ToString()), "assignmentId");
+        formContent.Add(artifactContent, "artifact", "tool.exe");
+        formContent.Add(new StringContent(".exe"), "innerExtensions");
+
+        var response = await client.PostAsync("/api/v1/signing-jobs", formContent);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SealForgeDbContext>();
+        Assert.Empty(db.SigningJobs);
+    }
+
+    private static ByteArrayContent NupkgContent()
+    {
+        using var buffer = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(
+                   buffer, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("Test.nuspec");
+            using var stream = entry.Open();
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(
+                "<?xml version=\"1.0\"?><package><metadata><id>Test</id><version>1.0.0</version>" +
+                "<authors>SealForge</authors><description>fixture</description></metadata></package>"));
+        }
+
+        var content = new ByteArrayContent(buffer.ToArray());
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        return content;
+    }
+
+    [Fact]
     public async Task GetStatus_AfterSubmitWithValidApiKey_ReturnsQueuedJob()
     {
         var client = _factory.CreateClient();
@@ -1027,6 +1136,7 @@ internal class TestArtifactTypeDetector : IArtifactTypeDetector
 {
     public bool FailWithUnsupported { get; set; }
     public bool FailWithContentMismatch { get; set; }
+    public ArtifactType DetectedType { get; set; } = ArtifactType.Exe;
 
     public Task<ArtifactTypeDetectionResult> DetectAsync(
         string fileName, Stream contentStream, CancellationToken ct = default)
@@ -1039,6 +1149,6 @@ internal class TestArtifactTypeDetector : IArtifactTypeDetector
             return Task.FromResult(
                 ArtifactTypeDetectionResult.Unsupported(
                     "Test: unsupported artifact type"));
-        return Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+        return Task.FromResult(ArtifactTypeDetectionResult.Success(DetectedType));
     }
 }

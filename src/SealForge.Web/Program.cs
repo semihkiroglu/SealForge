@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Primitives;
 using SealForge.Application;
 using SealForge.Application.Dtos;
 using SealForge.Application.Interfaces;
@@ -631,6 +632,38 @@ static Guid? GetApiClientId(ClaimsPrincipal principal)
     return Guid.TryParse(value, out var id) ? id : null;
 }
 
+/// <summary>
+/// Parses the repeated innerExtensions multipart field into the artifact types
+/// that must be signed inside a .nupkg. An absent field means package-only.
+/// </summary>
+static (ArtifactType Types, string? Error) ParseInnerExtensions(StringValues values)
+{
+    var types = (ArtifactType)0;
+
+    foreach (var raw in values)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return (types, "innerExtensions must list .exe or .dll.");
+
+        foreach (var part in raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            switch (part.ToLowerInvariant())
+            {
+                case ".exe":
+                    types |= ArtifactType.Exe;
+                    break;
+                case ".dll":
+                    types |= ArtifactType.Dll;
+                    break;
+                default:
+                    return (types, $"Unsupported inner extension '{part}'. Allowed values: .exe, .dll.");
+            }
+        }
+    }
+
+    return (types, null);
+}
+
 static Guid? GetInteractiveAdminUserId(ClaimsPrincipal principal)
 {
     var value = principal.FindFirst(AuthConstants.AdminUserIdClaim)?.Value;
@@ -813,6 +846,14 @@ v1Api.MapPost("/signing-jobs", async (
     var form = await request.ReadFormAsync(ct);
     var file = form.Files["artifact"];
     var clientCorrelationId = form["clientCorrelationId"].FirstOrDefault();
+    var innerExtensions = ParseInnerExtensions(form["innerExtensions"]);
+    if (innerExtensions.Error is not null)
+    {
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Invalid innerExtensions value" }, cancellationToken: ct);
+        return Results.BadRequest(new { error = innerExtensions.Error });
+    }
     if (form["assignmentId"].Count != 1 || !Guid.TryParse(form["assignmentId"][0], out var assignmentId) || assignmentId == Guid.Empty)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 400,
@@ -919,6 +960,19 @@ v1Api.MapPost("/signing-jobs", async (
         return Results.Problem("An unexpected error occurred while processing the artifact.");
     }
 
+    if (innerExtensions.Types != 0 && artifactType != ArtifactType.Nupkg)
+    {
+        await storage.DeleteAsync(inputArtifactReference, CancellationToken.None);
+        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,
+            clientCorrelationId: clientCorrelationId,
+            metadata: new Dictionary<string, object?>
+            {
+                ["reason"] = "Inner extensions require a NuGet package",
+                ["artifactType"] = artifactType.ToString()
+            }, cancellationToken: ct);
+        return Results.BadRequest(new { error = "innerExtensions is only valid for .nupkg artifacts." });
+    }
+
     var currentPermission = await permissions.AuthorizeAsync(assignmentId, null, apiClientId, ct);
     if (!currentPermission.IsAuthorized || currentPermission.Assignment!.Revision != permission.Assignment!.Revision)
     {
@@ -935,6 +989,8 @@ v1Api.MapPost("/signing-jobs", async (
 
     job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
     job.SetInputArtifactReference(inputArtifactReference);
+    if (innerExtensions.Types != 0)
+        job.SelectNupkgInnerArtifacts(innerExtensions.Types);
     job.Enqueue();
 
     db.SigningJobs.Add(job);
@@ -957,7 +1013,8 @@ v1Api.MapPost("/signing-jobs", async (
         metadata: new Dictionary<string, object?>
         {
             ["fileName"] = job.FileName,
-            ["artifactType"] = job.ArtifactType.ToString()
+            ["artifactType"] = job.ArtifactType.ToString(),
+            ["nupkgInnerArtifactTypes"] = job.NupkgInnerArtifactTypes.ToString()
         }, cancellationToken: ct);
 
     return Results.Created($"/api/v1/signing-jobs/{job.Id}", response);

@@ -179,6 +179,58 @@ Invoke-RestMethod -Uri "https://sealforge.example.com/api/v1/signing-jobs" `
 }
 ```
 
+### Signing files inside a .nupkg
+
+By default a `.nupkg` is signed as a package only. To give the selected
+files inside the package their own Authenticode signature, repeat the
+`innerExtensions` field with `.exe` and/or `.dll`:
+
+```bash
+curl -X POST https://sealforge.example.com/api/v1/signing-jobs \
+  -H "Authorization: Bearer ${SEALFORGE_API_KEY}" \
+  -F "artifact=@wix-setup.nupkg" \
+  -F "assignmentId=b7c1e0f2-9a34-4c1d-8e56-1f0a2b3c4d5e" \
+  -F "innerExtensions=.exe" \
+  -F "innerExtensions=.dll"
+```
+
+Rules:
+
+- `innerExtensions` is valid only for `.nupkg` artifacts; any other artifact
+  type returns `400 Bad Request`.
+- An unknown value returns `400 Bad Request`. Allowed values are `.exe` and `.dll`.
+- Omitting the field keeps package-only signing.
+- The worker signs and verifies each selected file, rebuilds the package, and
+  only then signs the package itself. Nothing is downloadable until both
+  layers pass.
+
+A selected file that already carries an Authenticode signature fails the
+job; the signature is never appended to, replaced, or silently skipped.
+Packages that are already author-signed are refused for the same reason.
+The failure is asynchronous, so poll the job status for:
+
+```json
+{
+  "status": "Failed",
+  "errorCode": "NUPKG_INNER_ALREADY_SIGNED",
+  "failureReason": "Selected file 'tools/wix.exe' is already Authenticode-signed. Upload a package with unsigned files of the selected types."
+}
+```
+
+| `errorCode` | Meaning |
+|---|---|
+| `NUPKG_INNER_ALREADY_SIGNED` | A selected file already has an Authenticode signature |
+| `NUPKG_ALREADY_SIGNED` | The package already has an author signature |
+| `NUPKG_INNER_NONE_FOUND` | No file matched the selected extensions |
+| `NUPKG_INNER_UNSAFE_ENTRY` | The package contains an unsafe entry path |
+| `NUPKG_INNER_DUPLICATE_ENTRY` | The package contains a duplicated entry path |
+| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits (1024 entries, 16 files, 128 MiB per file, 256 MiB total) |
+| `NUPKG_INNER_MISSING_ENTRY` | A selected entry disappeared from the package |
+| `NUPKG_INNER_INVALID_PE` | A selected file is not a valid Windows executable |
+| `NUPKG_INNER_INVALID_ARCHIVE` | The package is not a readable NuGet ZIP archive |
+| `NUPKG_INNER_TIMEOUT` | The inner stage exceeded its time budget or the job lease |
+| `NUPKG_INNER_FAILED` | Any other inner-signing failure |
+
 ## Check Job Status
 
 ```http
