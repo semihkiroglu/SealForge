@@ -1532,6 +1532,9 @@ html[data-theme-mode="light"] {
 .sf-mfa-overlay {
     background-color: rgba(33, 33, 33, 0.5); /* backdrop, matching MudDialog scrim */
 }
+.sf-modal-overlay--top {
+    z-index: 1500;
+}
 .sf-mfa-modal {
     margin: 0;
     overflow: hidden;

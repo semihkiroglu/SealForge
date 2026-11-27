@@ -208,7 +208,11 @@ public sealed class LdapRealmsUiTests
 
         await page.ClickCreateAsync();
         page.Cut.WaitForAssertion(() =>
-            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']")));
+        {
+            Assert.Single(page.Cut.FindAll("[role='dialog'][aria-label='MFA verification']"));
+            Assert.Single(page.Cut.FindAll(
+                ".sf-modal-overlay--top [role='dialog'][aria-label='MFA verification']"));
+        });
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         Assert.True(FindButton(page.Cut, "Creating…").HasAttribute("disabled"));
 
@@ -1217,6 +1221,9 @@ public sealed class LdapRealmsUiTests
         await page.SetFieldAsync("Bind DN", "CN=svc-new,DC=corp,DC=example");
 
         await FindButton(page.Cut, "Test").ClickAsync(new MouseEventArgs());
+        page.Cut.WaitForAssertion(() =>
+            Assert.Single(page.Cut.FindAll(
+                ".sf-modal-overlay--top [role='dialog'][aria-label='Test LDAP Authentication']")));
         await page.SetCredentialFieldAsync("Username", "edit-user");
         await page.SetCredentialFieldAsync("Password", "edit-password");
         await page.ClickTestCredentialAsync();
