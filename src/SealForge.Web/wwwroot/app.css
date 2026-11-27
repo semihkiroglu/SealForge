@@ -1651,6 +1651,11 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
 }
 .sf-main-content {
     flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+.sf-main-content__body {
+    flex: 1 1 auto;
 }
 
 /* App footer: brand/version on the left, product line and year on the right.
@@ -1670,7 +1675,7 @@ html[data-theme-mode="dark"] .sf-brand-logo img.sf-brand-logo__dark {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem 1.5rem;
-    max-width: 1440px;
+    max-width: 1280px;
     margin: 0 auto;
 }
 

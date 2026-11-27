@@ -140,26 +140,27 @@
         </div>
     </MudDrawer>
 
-    <MudMainContent Class="px-6 pt-18 pt-sm-20 pb-6 mud-background-gray sf-main-content">
-        <MudContainer MaxWidth="MaxWidth.Large">
-            @Body
-        </MudContainer>
-    </MudMainContent>
-
-    <footer class="sf-footer">
-        <div class="sf-footer__inner">
-            <div class="sf-footer__brand">
-                <span class="sf-footer__name">SealForge</span>
-                <span class="sf-footer__sep" aria-hidden="true">·</span>
-                <span>v@(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")</span>
-            </div>
-            <div class="sf-footer__meta">
-                <span>Self-hosted code signing</span>
-                <span class="sf-footer__sep" aria-hidden="true">·</span>
-                <span>&copy; @DateTime.Now.Year</span>
-            </div>
+    <MudMainContent Class="pt-18 pt-sm-20 mud-background-gray sf-main-content">
+        <div class="px-6 pb-6 sf-main-content__body">
+            <MudContainer MaxWidth="MaxWidth.Large">
+                @Body
+            </MudContainer>
         </div>
-    </footer>
+        <footer class="sf-footer">
+            <div class="sf-footer__inner">
+                <div class="sf-footer__brand">
+                    <span class="sf-footer__name">SealForge</span>
+                    <span class="sf-footer__sep" aria-hidden="true">·</span>
+                    <span>v@(Assembly.GetEntryAssembly()?.GetName()?.Version?.ToString(3) ?? "1.0.0")</span>
+                </div>
+                <div class="sf-footer__meta">
+                    <span>Sign code, keep your keys.</span>
+                    <span class="sf-footer__sep" aria-hidden="true">·</span>
+                    <span>&copy; @DateTime.Now.Year</span>
+                </div>
+            </div>
+        </footer>
+    </MudMainContent>
     <div id="blazor-error-ui"></div>
 </MudLayout>
 

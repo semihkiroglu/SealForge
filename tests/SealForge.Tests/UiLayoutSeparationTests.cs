@@ -118,6 +118,21 @@ public class UiLayoutSeparationTests
         Assert.Matches("text-align\\s*:\\s*right\\s*;", declarations);
     }
 
+    [Fact]
+    public void MainLayout_FooterStaysInsideMainContentAndUsesProductSlogan()
+    {
+        var layout = ReadFileFromWeb("Components/Layout/MainLayout.razor");
+        var mainStart = layout.IndexOf("<MudMainContent", StringComparison.Ordinal);
+        var footerStart = layout.IndexOf("<footer class=\"sf-footer\">", StringComparison.Ordinal);
+        var mainEnd = layout.IndexOf("</MudMainContent>", StringComparison.Ordinal);
+
+        Assert.True(mainStart >= 0, "Expected MudMainContent in MainLayout.razor");
+        Assert.True(footerStart > mainStart, "Expected the footer inside MudMainContent so the drawer offset applies");
+        Assert.True(footerStart < mainEnd, "Expected the footer before the closing MudMainContent tag");
+        Assert.Contains("Sign code, keep your keys.", layout);
+        Assert.DoesNotContain("Self-hosted code signing", layout);
+    }
+
     private static string[] ClassTokens(string tag)
     {
         var classAttribute = Regex.Match(tag, "\\bClass=\"([^\"]*)\"");

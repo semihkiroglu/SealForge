@@ -5,7 +5,7 @@
 SealForge exposes a REST API for submitting signing jobs, checking job status,
 downloading signed artifacts, and administering the system.
 
-**Base URL**: `https://your-sealforge-host/api/v1`
+**Base URL**: `https://your-sealforge-host:your-sealforge-port/api/v1`
 **Swagger UI**: Available at `/swagger` when running in development mode.
 
 ## Authentication

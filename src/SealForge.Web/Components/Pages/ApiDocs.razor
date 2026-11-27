@@ -16,7 +16,7 @@
             </MudText>
             <div class="sf-api-hero-meta">
                 <span class="sf-api-version">v1</span>
-                <span><code>https://your-sealforge-host</code></span>
+                <span><code>https://your-sealforge-host:your-sealforge-port</code></span>
             </div>
         </div>
         <div class="sf-api-hero-icon" aria-hidden="true">
@@ -144,7 +144,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>multipart/form-data</span></div>
                             <pre class="sf-code-block"><code>curl --request POST \
-  --url https://your-sealforge-host/api/v1/signing-jobs \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs \
   --header "Authorization: Bearer YOUR_API_KEY" \
   --form "artifact=&#64;my-app.exe" \
   --form "clientCorrelationId=build-123"</code></pre>
@@ -202,7 +202,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>read-only</span></div>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
   --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
                         </div>
                         <div>
@@ -256,7 +256,7 @@
                             </table>
                             <div class="sf-code-caption"><span>cURL</span><span>binary response</span></div>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
+  --url https://your-sealforge-host:your-sealforge-port/api/v1/signing-jobs/a1b2c3d4-e5f6-7890-abcd-ef1234567890/download \
   --header "Authorization: Bearer YOUR_API_KEY" \
   --output my-app-signed.exe</code></pre>
                         </div>
@@ -296,7 +296,7 @@
                         <div>
                             <MudText Typo="Typo.subtitle1" Class="sf-example-title">Public request</MudText>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host/health</code></pre>
+  --url https://your-sealforge-host:your-sealforge-port/health</code></pre>
                             <div class="sf-health-status-list">
                                 <div><span class="sf-status sf-status-success">200 OK</span><span>Healthy or Degraded</span></div>
                                 <div><span class="sf-status sf-status-error">503 Service Unavailable</span><span>Unhealthy</span></div>
@@ -315,7 +315,7 @@
                         <div>
                             <MudText Typo="Typo.subtitle1" Class="sf-example-title">Detailed request (API key)</MudText>
                             <pre class="sf-code-block"><code>curl --request GET \
-  --url https://your-sealforge-host/health \
+  --url https://your-sealforge-host:your-sealforge-port/health \
   --header "Authorization: Bearer YOUR_API_KEY"</code></pre>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary mt-2">
                                 Requires <code>health:read</code> scope on the client's API key.
