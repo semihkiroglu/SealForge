@@ -1466,29 +1466,31 @@ html[data-theme-mode="light"] {
 .sf-token-wizard-dialog .mud-stepper-content {
     padding-bottom: 0;
 }
-/* Add Token wizard: labels-only minimal stepper on the setup layout. */
+/* Add Token wizard: tiny labels-only stepper. */
+.sf-token-stepper-nav {
+    min-height: 0;
+    padding: 0;
+}
 .sf-token-stepper-nav > .mud-step {
     flex: 1 1 0;
     min-width: 0;
-    padding: 0.25rem 0.5rem;
+    min-height: 0;
+    padding: 0.1rem 0.25rem;
     justify-content: center;
+    background: transparent;
 }
-.sf-token-stepper-nav > .mud-step .mud-step-label-icon {
-    display: none;
-}
-.sf-token-stepper-nav > .mud-step .mud-step-label {
-    gap: 0;
-    justify-content: center;
-}
-.sf-token-stepper-nav > .mud-step .mud-step-label-content-title {
-    font-size: 0.75rem;
-    line-height: 1.25;
+.sf-token-stepper-label {
+    display: block;
+    font-size: 0.6875rem;
+    line-height: 1.15;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
-}
-.sf-token-stepper-nav > .mud-step:not(.active) .mud-step-label-content-title {
     color: var(--mud-palette-text-secondary);
+}
+.sf-token-stepper-nav > .mud-step.active .sf-token-stepper-label {
+    color: var(--mud-palette-primary);
+    font-weight: 600;
 }
 .sf-token-stepper-nav > .mud-stepper-nav-connector {
     flex: 1 1 0;
@@ -1499,6 +1501,20 @@ html[data-theme-mode="light"] {
     .sf-token-stepper-nav > .mud-stepper-nav-connector {
         display: none;
     }
+}
+/* First scan alert with a spinner pinned to the far right edge. */
+.sf-first-scan-alert {
+    position: relative;
+    margin-top: 1.5rem;
+}
+.sf-first-scan-alert .mud-alert {
+    padding-right: 2.75rem;
+}
+.sf-first-scan-alert__spinner {
+    position: absolute;
+    right: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
 }
 .sf-token-wizard-dialog .mud-table-container {
     overflow-x: auto;

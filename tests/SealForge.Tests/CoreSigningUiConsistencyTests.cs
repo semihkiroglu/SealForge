@@ -337,6 +337,8 @@ public sealed class CoreSigningUiConsistencyTests
 
         Assert.Single(cut.FindAll(".setup-stepper-nav"));
         Assert.Single(cut.FindAll(".sf-token-stepper-nav"));
+        Assert.Equal(3, cut.FindAll(".sf-token-stepper-label").Count);
+        Assert.Empty(cut.FindAll(".sf-token-stepper-nav .mud-step-label-icon"));
 
         await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Detected certificates (2)", cut.Markup));
