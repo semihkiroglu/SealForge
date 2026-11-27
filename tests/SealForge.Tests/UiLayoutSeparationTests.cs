@@ -106,6 +106,27 @@ public class UiLayoutSeparationTests
     }
 
     [Fact]
+    public void SharedInputActionGroup_AlignsActionWithFieldBorderBox()
+    {
+        var css = ReadFileFromWeb("wwwroot/app.css");
+        var group = Regex.Match(css, "\\.sf-input-action-group\\s*\\{([^}]*)\\}");
+        Assert.True(group.Success, "Expected a .sf-input-action-group rule in app.css");
+
+        var declarations = group.Groups[1].Value;
+        Assert.Matches("align-items\\s*:\\s*flex-start\\s*;", declarations);
+        // MudBlazor's outlined field reserves label room with asymmetric
+        // margins; the group owns that room so the button matches the border.
+        Assert.Matches("padding-top\\s*:\\s*8px\\s*;", declarations);
+        Assert.Matches("padding-bottom\\s*:\\s*4px\\s*;", declarations);
+        Assert.Matches(
+            @"\.sf-input-action-group\s+\.mud-input-control\.mud-input-outlined-with-label\s*\{[^}]*margin-top\s*:\s*0\s*;[^}]*margin-bottom\s*:\s*0\s*;",
+            css);
+        Assert.Matches(
+            @"\.sf-input-action-group\s+\.mud-tooltip-root\s*\{[^}]*display\s*:\s*flex\s*;",
+            css);
+    }
+
+    [Fact]
     public void SharedActionsCellCss_StaysNarrowRightAlignedAndNonWrapping()
     {
         var css = ReadFileFromWeb("wwwroot/app.css");

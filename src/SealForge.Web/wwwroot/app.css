@@ -2665,6 +2665,23 @@ a:hover {
 
 .sf-input-action-group {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     gap: 8px;
+    /* MudBlazor gives an outlined field asymmetric margins (8px top, 4px
+       bottom) to reserve room for its floating label. Move that room to the
+       group so the action button aligns with the field's border box, not its
+       margin box. */
+    padding-top: 8px;
+    padding-bottom: 4px;
+}
+
+.sf-input-action-group .mud-input-control.mud-input-outlined-with-label {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* A tooltip wrapper is inline-block by default; make it a flex box so the
+   button takes part in the same top alignment as the field. */
+.sf-input-action-group .mud-tooltip-root {
+    display: flex;
 }
