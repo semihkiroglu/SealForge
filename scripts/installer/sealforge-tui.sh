@@ -1529,7 +1529,6 @@ Latest GitHub release: $github_release_tag
 This is a major version bump. Review the release notes before proceeding.
 
 Release notes: https://github.com/SealForgeProject/sealforge/releases/tag/$github_release_tag
-Changelog: https://github.com/SealForgeProject/sealforge/blob/main/CHANGELOG.md
 
 Do you want to continue with the upgrade?" ; then
                 tui_msg "Upgrade cancelled" "No changes were made."

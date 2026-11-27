@@ -55,6 +55,5 @@ reference for operators and developers.
 ## Quick links
 
 - [Main README](../README.md)
-- [Changelog](../CHANGELOG.md)
 - [Main Compose file](../docker-compose.yml)
 - [Nginx configuration](../deploy/nginx/default.conf)
