@@ -237,7 +237,7 @@ public sealed class SessionManagementService
     /// Registers a new session in the activity store after successful sign-in.
     /// Called from the sign-in endpoint.
     /// </summary>
-    public void RegisterSession(ClaimsPrincipal principal)
+    public void RegisterSession(ClaimsPrincipal principal, DateTimeOffset? now = null)
     {
         var sid = principal.FindFirst(AuthConstants.SessionIdClaim)?.Value;
         if (string.IsNullOrWhiteSpace(sid)) return;
@@ -247,7 +247,10 @@ public sealed class SessionManagementService
 
         if (TryReadTimestamp(principal, AuthConstants.SessionCreatedAtClaim, out var createdAt))
         {
-            _sessionStore.Register(sid, userId.Value, createdAt);
+            // Re-registration (login, MFA re-verification) must not rewind the
+            // idle clock to the session creation time; doing so expired any
+            // session older than the idle timeout the moment MFA was re-entered.
+            _sessionStore.Register(sid, userId.Value, createdAt, now ?? DateTimeOffset.UtcNow);
         }
     }
 

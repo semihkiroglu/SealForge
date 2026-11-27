@@ -497,6 +497,31 @@ public sealed class SessionActivityStoreTests
             (await service.ValidateAsync(absoluteExpired, now)).ExpiryReason);
     }
 
+    [Fact]
+    public void RegisterSession_AfterMfaReverification_DoesNotRewindIdleClock()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var userId = Guid.NewGuid();
+        var createdAt = now.AddMinutes(-40);
+        var principal = CreatePrincipal(userId, "sid-mfa-register", createdAt, createdAt);
+        var store = CreateStore();
+        var service = new SessionManagementService(
+            new NoOpAuditService(),
+            store,
+            NullLogger<SessionManagementService>.Instance);
+
+        service.RegisterSession(principal, now);
+
+        var deadlines = store.GetDeadlines(
+            "sid-mfa-register", now,
+            AuthConstants.SessionAbsoluteLifetime,
+            AuthConstants.SessionIdleTimeout);
+
+        Assert.NotNull(deadlines);
+        Assert.Equal(now, deadlines!.IdleDeadline - AuthConstants.SessionIdleTimeout);
+        Assert.Equal(createdAt, deadlines.AbsoluteDeadline - AuthConstants.SessionAbsoluteLifetime);
+    }
+
     private static ClaimsPrincipal CreatePrincipal(
         Guid userId,
         string sid,
