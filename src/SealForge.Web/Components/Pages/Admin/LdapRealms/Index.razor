@@ -195,6 +195,7 @@ else
                         <MudTextField @bind-Value="_createFilter" Label="Search Filter"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Placeholder="(sAMAccountName={0})"
+                                      HelperText="Use {0} for the username."
                                       MaxLength="500"
                                       Error="@(_filterError is not null)" ErrorText="@_filterError" />
                     </MudItem>

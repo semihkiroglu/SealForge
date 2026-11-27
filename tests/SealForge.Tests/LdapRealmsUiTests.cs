@@ -296,7 +296,7 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
-    public async Task AddDialog_SearchFilter_DefaultsToSamAccountNameWithoutExamples()
+    public async Task AddDialog_SearchFilter_ShowsPlaceholderMeaningWithoutExamples()
     {
         await using var page = await PageFixture.CreateAsync();
 
@@ -304,7 +304,9 @@ public sealed class LdapRealmsUiTests
 
         var filterField = page.Field("Search Filter");
         Assert.Equal("(sAMAccountName={0})", filterField.GetState(x => x.Value));
-        Assert.True(string.IsNullOrEmpty(filterField.HelperText));
+        Assert.False(string.IsNullOrEmpty(filterField.HelperText));
+        Assert.Contains("Use {0} for the username", filterField.HelperText, StringComparison.Ordinal);
+        Assert.DoesNotContain("uid", filterField.HelperText, StringComparison.Ordinal);
         Assert.DoesNotContain("Examples:", page.Cut.Find("[role='dialog'][aria-label='Add Realm']").TextContent);
         Assert.Equal(500, filterField.MaxLength);
 
