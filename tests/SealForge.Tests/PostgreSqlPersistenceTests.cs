@@ -148,6 +148,37 @@ public class PostgreSqlPersistenceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SigningJob_PersistsNupkgInnerSelection()
+    {
+        var job = new SigningJob("pg-inner-selection", "package.nupkg", ArtifactType.Nupkg);
+        job.SelectNupkgInnerArtifacts(ArtifactType.Exe | ArtifactType.Dll);
+        job.SetInputArtifactReference("input/package.nupkg");
+        job.Enqueue();
+        _db.SigningJobs.Add(job);
+        await _db.SaveChangesAsync();
+
+        _db.ChangeTracker.Clear();
+        var retrieved = await _db.SigningJobs.SingleAsync(j => j.Id == job.Id);
+
+        Assert.Equal(ArtifactType.Exe | ArtifactType.Dll, retrieved.NupkgInnerArtifactTypes);
+    }
+
+    [Fact]
+    public async Task SigningJob_PackageOnlyJobPersistsZeroInnerSelection()
+    {
+        var job = new SigningJob("pg-package-only", "package.nupkg", ArtifactType.Nupkg);
+        job.SetInputArtifactReference("input/package-only.nupkg");
+        job.Enqueue();
+        _db.SigningJobs.Add(job);
+        await _db.SaveChangesAsync();
+
+        _db.ChangeTracker.Clear();
+        var retrieved = await _db.SigningJobs.SingleAsync(j => j.Id == job.Id);
+
+        Assert.Equal(0, (int)retrieved.NupkgInnerArtifactTypes);
+    }
+
+    [Fact]
     public async Task ApiClient_PersistsWithHashedKey()
     {
         // Arrange

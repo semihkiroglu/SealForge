@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SealForge.Domain.Entities;
+using SealForge.Domain.Enums;
 
 namespace SealForge.Infrastructure.Persistence.Configurations;
 
@@ -16,6 +17,7 @@ public class SigningJobConfiguration : IEntityTypeConfiguration<SigningJob>
         builder.Property(e => e.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.Property(e => e.FailureReason).HasMaxLength(2000);
         builder.Property(e => e.ErrorCode).HasMaxLength(100);
+        builder.Property(e => e.NupkgInnerArtifactTypes).HasConversion<int>().HasDefaultValue((ArtifactType)0);
         builder.Property(e => e.FailureDetail).HasMaxLength(4000);
         builder.Property(e => e.InputArtifactReference).HasMaxLength(2048);
         builder.Property(e => e.OutputArtifactReference).HasMaxLength(2048);

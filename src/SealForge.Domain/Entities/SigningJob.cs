@@ -40,6 +40,11 @@ public class SigningJob
     public Guid? PermissionRevision { get; private set; }
     public Guid? RegisteredTokenId { get; private set; }
     public Guid? TokenCertificateId { get; private set; }
+    /// <summary>
+    /// Artifact types inside a NuGet package that must receive their own
+    /// Authenticode signature. Zero means package-only signing.
+    /// </summary>
+    public ArtifactType NupkgInnerArtifactTypes { get; private set; }
     public string? CertificateThumbprint { get; private set; }
     public string? CertificateFingerprint { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -116,6 +121,25 @@ public class SigningJob
         CertificateFingerprint = certificate.Fingerprint;
         UserId = permission.UserId;
         ApiClientId = permission.ApiClientId;
+    }
+
+    /// <summary>
+    /// Records which files inside a NuGet package must be signed before the
+    /// package itself. Only .exe and .dll are supported; zero means package-only.
+    /// The selection is fixed once the job is enqueued.
+    /// </summary>
+    public void SelectNupkgInnerArtifacts(ArtifactType innerTypes)
+    {
+        const ArtifactType supported = ArtifactType.Exe | ArtifactType.Dll;
+
+        if (Status != SigningJobStatus.Created)
+            throw new InvalidOperationException("The NuGet inner-file selection cannot change after enqueue.");
+        if (ArtifactType != ArtifactType.Nupkg)
+            throw new InvalidOperationException("Inner-file signing is only available for NuGet packages.");
+        if ((innerTypes & ~supported) != 0)
+            throw new ArgumentException("Only .exe and .dll files can be signed inside a NuGet package.", nameof(innerTypes));
+
+        NupkgInnerArtifactTypes = innerTypes;
     }
 
     /// <summary>

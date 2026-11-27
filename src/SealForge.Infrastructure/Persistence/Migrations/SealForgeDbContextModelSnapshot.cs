@@ -692,6 +692,11 @@ namespace SealForge.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<int>("NupkgInnerArtifactTypes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("OutputArtifactReference")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");

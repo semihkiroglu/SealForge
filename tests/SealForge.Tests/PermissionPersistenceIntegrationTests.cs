@@ -95,6 +95,36 @@ public sealed class PermissionPersistenceIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WorkerRole_ReadsButCannotChangeNupkgInnerSelection()
+    {
+        await using var admin = Context();
+        await admin.Database.MigrateAsync();
+        var (token, certificate, _, _, permission, _) = await SeedAsync(admin);
+        var job = new SigningJob("inner-selection-job", "package.nupkg", ArtifactType.Nupkg);
+        job.SelectNupkgInnerArtifacts(ArtifactType.Exe);
+        job.BindPermission(permission, certificate, token);
+        job.SetInputArtifactReference("input/package.nupkg");
+        job.Enqueue();
+        admin.SigningJobs.Add(job);
+        await admin.SaveChangesAsync();
+
+        const string password = "only-a-test-worker-role-inner";
+        await DbRoleBootstrapper.EnsureWorkerRoleAsync(admin, password);
+        var connection = new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            Username = DbRoleBootstrapper.WorkerRoleName, Password = password
+        }.ConnectionString;
+        await using var worker = Context(connection);
+
+        var loaded = await worker.SigningJobs.SingleAsync(j => j.Id == job.Id);
+        Assert.Equal(ArtifactType.Exe, loaded.NupkgInnerArtifactTypes);
+
+        var updateError = await Assert.ThrowsAsync<PostgresException>(() => worker.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE signing_jobs SET \"NupkgInnerArtifactTypes\" = {(int)ArtifactType.Dll} WHERE \"Id\" = {job.Id}"));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, updateError.SqlState);
+    }
+
+    [Fact]
     public async Task DatabaseRejectsPermissionWithZeroPrincipals()
     {
         await using var db = Context();
