@@ -24,7 +24,7 @@ public sealed class AdminSettingsUiContractTests
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         var runtime = new RecordingRuntimeConfigurationService();
         context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
-        AddWorkerModuleCandidates(context);
+        AddWorkerModuleCandidates(context, "/usr/lib/pkcs11/vendor-one.so");
 
         var cut = context.Render<SettingsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
@@ -37,11 +37,11 @@ public sealed class AdminSettingsUiContractTests
 
         // No TSA is injected by default; the field is editable and explains the
         // fail-closed behavior when empty.
-        Assert.Single(TextFields(cut, "Additional PKCS#11 modules (one absolute .so path per line)"));
+        Assert.Empty(TextFields(cut, "PKCS#11 modules (one absolute .so path per line)"));
         Assert.Contains("Required. An empty value blocks signing.", cut.Markup);
 
         Input(cut, "Timestamp authority URL (RFC 3161)", "https://tsa.example.test/timestamp");
-        Input(cut, "Additional PKCS#11 modules (one absolute .so path per line)", "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so");
+        ToggleModule(cut, "vendor-one.so", selected: true);
         SaveButton(cut).Click();
 
         cut.WaitForAssertion(() =>
@@ -50,7 +50,7 @@ public sealed class AdminSettingsUiContractTests
                 (RuntimeConfigurationDefaults.TimestampUrlKey, "https://tsa.example.test/timestamp"),
                 runtime.Writes);
             Assert.Contains(
-                (RuntimeConfigurationDefaults.Pkcs11ModulesKey, "/usr/lib/pkcs11/vendor-one.so\n/usr/lib/pkcs11/vendor-two.so"),
+                (RuntimeConfigurationDefaults.Pkcs11ModulesKey, "/usr/lib/pkcs11/vendor-one.so"),
                 runtime.Writes);
             Assert.Contains("Runtime settings saved", cut.Markup);
             Assert.Contains("https://tsa.example.test/timestamp", cut.Markup);
@@ -106,14 +106,14 @@ public sealed class AdminSettingsUiContractTests
     }
 
     [Fact]
-    public async Task SigningSettings_ListsMountedModuleCandidates_AddsSelection_AndLinksToTokens()
+    public async Task SigningSettings_ListsMountedModuleCandidates_FiltersAndTogglesCheckboxes()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
         context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(new UiAdminAuthorizationService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
-        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(
-            new RecordingRuntimeConfigurationService()));
+        var runtime = new RecordingRuntimeConfigurationService();
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
         AddWorkerModuleCandidates(context,
             "/usr/lib/pkcs11/vendor-one.so",
             "/usr/lib/pkcs11/vendor-two.so");
@@ -125,30 +125,73 @@ public sealed class AdminSettingsUiContractTests
             .Single(item => item.TextContent.Trim() == "Signing")
             .ClickAsync(new MouseEventArgs());
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("button.sf-module-candidate").Count));
-        Assert.Contains("Modules found under /usr/lib/pkcs11", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".sf-module-candidate").Count));
         var tokensLink = cut.Find("a[href='/admin/tokens']");
         Assert.Contains("Tokens", tokensLink.TextContent);
 
-        await cut.FindAll("button.sf-module-candidate")
-            .Single(button => button.TextContent.Contains("vendor-one.so", StringComparison.Ordinal))
-            .ClickAsync(new MouseEventArgs());
+        ToggleModule(cut, "vendor-one.so", selected: true);
+        cut.WaitForAssertion(() => Assert.True(ModuleCheckBox(cut, "vendor-one.so").Instance.GetState(x => x.Value)));
 
-        cut.WaitForAssertion(() =>
-        {
-            var modules = TextFields(cut, "Additional PKCS#11 modules (one absolute .so path per line)")
-                .Single()
-                .Instance
-                .GetState(field => field.Value);
-            Assert.Equal("/usr/lib/pkcs11/vendor-one.so", modules);
-        });
-        Assert.True(cut.FindAll("button.sf-module-candidate")
-            .Single(button => button.TextContent.Contains("vendor-one.so", StringComparison.Ordinal))
-            .HasAttribute("disabled"));
+        Input(cut, "Filter modules", "two");
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-module-candidate")));
+        Assert.Contains("vendor-two.so", cut.Markup);
+
+        Input(cut, "Filter modules", "no-such-module");
+        cut.WaitForAssertion(() => Assert.Contains("No modules match the filter.", cut.Markup));
+
+        Input(cut, "Filter modules", "");
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".sf-module-candidate").Count));
+
+        ToggleModule(cut, "vendor-one.so", selected: false);
+        cut.WaitForAssertion(() => Assert.False(ModuleCheckBox(cut, "vendor-one.so").Instance.GetState(x => x.Value)));
     }
 
     [Fact]
-    public async Task ResetAll_LeavesTimestampAndModuleSelectionUnchanged()
+    public async Task SigningSettings_ShowsSelectedUndiscoveredModules_AndKeepsRawListEscapeHatch()
+    {
+        await using var context = UiRenderTestHelpers.CreateContext();
+        UiRenderTestHelpers.SetUser(context, isAdmin: true);
+        context.Services.Add(ServiceDescriptor.Singleton<IAdminActionAuthorizationService>(new UiAdminAuthorizationService()));
+        context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
+        var runtime = new RecordingRuntimeConfigurationService();
+        runtime.SeedPkcs11Modules("/opt/vendor/custom.so");
+        context.Services.Add(ServiceDescriptor.Singleton<IRuntimeConfigurationService>(runtime));
+        AddWorkerModuleCandidates(context, "/usr/lib/pkcs11/vendor-one.so");
+
+        var cut = context.Render<SettingsPage>();
+        cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
+
+        await cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Signing")
+            .ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".sf-module-candidate").Count));
+
+        var customRow = cut.FindAll(".sf-module-candidate")
+            .Single(row => row.TextContent.Contains("custom.so", StringComparison.Ordinal));
+        Assert.Contains("not found under /usr/lib/pkcs11", customRow.TextContent);
+        Assert.True(ModuleCheckBox(cut, "custom.so").Instance.GetState(x => x.Value));
+
+        var candidateRow = cut.FindAll(".sf-module-candidate")
+            .Single(row => row.TextContent.Contains("vendor-one.so", StringComparison.Ordinal));
+        Assert.DoesNotContain("not found under /usr/lib/pkcs11", candidateRow.TextContent);
+
+        // The collapsed raw list stays available and edits the same value.
+        Assert.Empty(TextFields(cut, "PKCS#11 modules (one absolute .so path per line)"));
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "Advanced: edit raw list")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "PKCS#11 modules (one absolute .so path per line)")));
+        Input(cut, "PKCS#11 modules (one absolute .so path per line)", "/opt/vendor/custom.so\n/usr/lib/pkcs11/vendor-one.so");
+
+        SaveButton(cut).Click();
+        cut.WaitForAssertion(() => Assert.Contains(
+            (RuntimeConfigurationDefaults.Pkcs11ModulesKey, "/opt/vendor/custom.so\n/usr/lib/pkcs11/vendor-one.so"),
+            runtime.Writes));
+    }
+
+    [Fact]
+    public async Task ResetToRecommended_IsScopedToActiveSection_AndAbsentOnSigning()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -161,35 +204,44 @@ public sealed class AdminSettingsUiContractTests
         var cut = context.Render<SettingsPage>();
         cut.WaitForAssertion(() => Assert.Contains("Runtime Settings", cut.Markup));
 
+        InputNumeric(cut, "Never-downloaded artifact TTL (minutes)", "2880");
+        await cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Authentication & MFA")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(NumericFields(cut, "MFA freshness window (minutes)")));
+        InputNumeric(cut, "MFA freshness window (minutes)", "30");
+
+        await cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Artifact Retention")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(NumericFields(cut, "Never-downloaded artifact TTL (minutes)")));
+        await ResetButton(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(
+                RuntimeConfigurationDefaults.NeverDownloadedTtlDefaultMinutes,
+                NumericFields(cut, "Never-downloaded artifact TTL (minutes)").Single().Instance.GetState(x => x.Value));
+        });
+
+        await cut.FindAll(".sf-settings-nav__item")
+            .Single(item => item.TextContent.Trim() == "Authentication & MFA")
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Equal(
+            30,
+            NumericFields(cut, "MFA freshness window (minutes)").Single().Instance.GetState(x => x.Value)));
+
+        await ResetButton(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Equal(
+            RuntimeConfigurationDefaults.MfaFreshnessWindowDefaultMinutes,
+            NumericFields(cut, "MFA freshness window (minutes)").Single().Instance.GetState(x => x.Value)));
+
         await cut.FindAll(".sf-settings-nav__item")
             .Single(item => item.TextContent.Trim() == "Signing")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(TextFields(cut, "Timestamp authority URL (RFC 3161)")));
-
-        const string timestampUrl = "https://tsa.example.test/keep";
-        const string modules = "/usr/lib/pkcs11/vendor-one.so";
-        Input(cut, "Timestamp authority URL (RFC 3161)", timestampUrl);
-        Input(cut, "Additional PKCS#11 modules (one absolute .so path per line)", modules);
-
-        await cut.FindAll("button")
-            .Single(button => button.TextContent.Trim() == "Reset other settings to recommended")
-            .ClickAsync(new MouseEventArgs());
-
-        cut.WaitForAssertion(() =>
-        {
-            var timestamp = TextFields(cut, "Timestamp authority URL (RFC 3161)")
-                .Single()
-                .Instance
-                .GetState(field => field.Value);
-            var moduleField = TextFields(cut, "Additional PKCS#11 modules (one absolute .so path per line)")
-                .Single()
-                .Instance
-                .GetState(field => field.Value);
-            Assert.Equal(timestampUrl, timestamp);
-            Assert.Equal(modules, moduleField);
-        });
         Assert.DoesNotContain(cut.FindAll("button"),
-            button => button.TextContent.Contains("Reset additional PKCS#11 modules", StringComparison.Ordinal));
+            button => button.TextContent.Trim() == "Reset to recommended");
     }
 
     private static IEnumerable<IRenderedComponent<MudTextField<string>>> TextFields(
@@ -209,6 +261,24 @@ public sealed class AdminSettingsUiContractTests
 
     private static void Input(IRenderedComponent<SettingsPage> cut, string label, string value)
         => TextFields(cut, label).Single().Find("input, textarea").Input(value);
+
+    private static void InputNumeric(IRenderedComponent<SettingsPage> cut, string label, string value)
+        => NumericFields(cut, label).Single().Find("input").Input(value);
+
+    private static IRenderedComponent<MudCheckBox<bool>> ModuleCheckBox(
+        IRenderedComponent<SettingsPage> cut,
+        string pathFragment)
+        => cut.FindComponents<MudCheckBox<bool>>()
+            .Single(component => component.Instance.Label?.Contains(pathFragment, StringComparison.Ordinal) == true);
+
+    private static void ToggleModule(IRenderedComponent<SettingsPage> cut, string pathFragment, bool selected)
+        => cut.FindAll(".sf-module-candidate")
+            .Single(row => row.TextContent.Contains(pathFragment, StringComparison.Ordinal))
+            .QuerySelector("input")!
+            .Change(selected);
+
+    private static AngleSharp.Dom.IElement ResetButton(IRenderedComponent<SettingsPage> cut)
+        => cut.FindAll("button").Single(button => button.TextContent.Trim() == "Reset to recommended");
 
     private static void AddWorkerModuleCandidates(BunitContext context, params string[] candidates)
     {
@@ -233,6 +303,9 @@ public sealed class AdminSettingsUiContractTests
         public RuntimeConfigurationSnapshot Current { get; private set; } = RuntimeConfigurationSnapshot.Defaults;
 
         public List<(string Key, string Value)> Writes { get; } = [];
+
+        public void SeedPkcs11Modules(string value)
+            => Current = Current with { Pkcs11Modules = value };
 
         public Task<RuntimeConfigurationSnapshot> RefreshAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(Current);
