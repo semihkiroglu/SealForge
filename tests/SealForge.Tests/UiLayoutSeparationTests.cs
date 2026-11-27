@@ -357,8 +357,14 @@ public class UiLayoutSeparationTests
             });
 
         var css = ReadFileFromWeb("wwwroot/app.css");
-        Assert.Contains("html[data-theme-mode=\"dark\"] .sf-api-hero-mark__light", css, StringComparison.Ordinal);
-        Assert.Contains("html[data-theme-mode=\"dark\"] .sf-api-hero-mark__dark", css, StringComparison.Ordinal);
+        Assert.Matches(@"\.sf-api-hero-mark__light\s*\{\s*display:\s*block\s*;", css);
+        Assert.Matches(@"\.sf-api-hero-mark__dark\s*\{\s*display:\s*none\s*;", css);
+        Assert.Matches(
+            @"html\[data-theme-mode=""dark""\]\s+\.sf-api-hero-mark__light\s*\{\s*display:\s*none\s*;",
+            css);
+        Assert.Matches(
+            @"html\[data-theme-mode=""dark""\]\s+\.sf-api-hero-mark__dark\s*\{\s*display:\s*block\s*;",
+            css);
     }
 
     [Fact]
