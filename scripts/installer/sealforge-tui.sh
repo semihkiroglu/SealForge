@@ -1140,6 +1140,8 @@ tls_wait_and_verify() {
         presented="$(tls_presented_fingerprint "$port" "$host" || true)"
         if [[ -n "$presented" && "$presented" == "$expected" ]]; then
             printf ' OK\n'
+            # Identity is proven by the fingerprint above; curl only checks that
+            # the application answers, so -k here is not the acceptance proof.
             if curl -kfsS --max-time 5 -H "Host: $host" "https://127.0.0.1:${port}/health" >/dev/null 2>&1; then
                 return 0
             fi

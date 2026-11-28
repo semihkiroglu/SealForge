@@ -153,7 +153,10 @@ validate_pair() {
 
     openssl x509 -in "$cert" -checkend 0 >/dev/null 2>&1 || die "$label has expired"
     not_before=$(openssl x509 -in "$cert" -noout -startdate | sed 's/notBefore=//')
-    not_before_epoch=$(date -d "$not_before" +%s 2>/dev/null || echo 0)
+    # A date implementation that cannot parse the certificate must not turn the
+    # notBefore check into a silent pass (busybox `date` on some base images).
+    not_before_epoch=$(date -d "$not_before" +%s 2>/dev/null) \
+        || die "$label notBefore cannot be parsed: $not_before"
     [ "$(date +%s)" -ge "$not_before_epoch" ] || die "$label is not yet valid"
 
     if ! san_matches_host "$cert" "$(host)"; then

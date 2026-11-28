@@ -137,4 +137,22 @@ openssl x509 -in "$store3/fullchain.pem" -noout -ext subjectAltName | grep -Fq "
 SEALFORGE_CERT_DIR="$store3" SEALFORGE_PUBLIC_URL="https://10.20.30.41" sh "$helper" ensure >/dev/null 2>&1 \
     && fail "ensure accepted a certificate for a different IP"
 
+# --- an unparsable notBefore must fail closed, not pass silently ----------
+store4="$work/store4"
+SEALFORGE_CERT_DIR="$store4" sh "$helper" ensure >/dev/null
+mkdir -p "$work/nodate"
+cat >"$work/nodate/date" <<'DATE'
+#!/bin/sh
+# Simulates a date implementation without certificate-date parsing while
+# still answering "now", so only the notBefore check is affected.
+[ "$1" = "-d" ] && exit 1
+exec /bin/date "$@"
+DATE
+chmod +x "$work/nodate/date"
+if SEALFORGE_CERT_DIR="$store4" PATH="$work/nodate:$PATH" sh "$helper" ensure >/dev/null 2>&1; then
+    fail "an unparsable notBefore passed validation"
+fi
+SEALFORGE_CERT_DIR="$store4" sh "$helper" ensure >/dev/null \
+    || fail "the store was damaged by the failed date check"
+
 echo "TLS certificate store: PASS"
