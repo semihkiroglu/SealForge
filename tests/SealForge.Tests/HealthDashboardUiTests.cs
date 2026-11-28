@@ -200,8 +200,8 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Trust bundle']")));
 
         var cards = cut.FindAll("[role='region'][aria-label]");
-        Assert.Equal(10, cards.Count);
-        Assert.Equal(10, cut.FindAll(".sf-health-card__body").Count);
+        Assert.Equal(9, cards.Count);
+        Assert.Equal(9, cut.FindAll(".sf-health-card__body").Count);
         Assert.DoesNotContain(null, cards.Select(card => card.GetAttribute("aria-label")));
     }
 

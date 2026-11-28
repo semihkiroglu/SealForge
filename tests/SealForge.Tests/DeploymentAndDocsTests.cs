@@ -2071,7 +2071,8 @@ public class SharedArtifactDeploymentConsistencyTests
         Assert.Contains("SecretProtector__FailOnMissingKey=true", web);
         Assert.Contains("app-secrets:/run/sealforge-secrets:ro", web);
         Assert.DoesNotContain("./secrets/", web, StringComparison.Ordinal);
-        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(prod, "nginx"), StringComparison.Ordinal);
+        // Nginx comes from the base Compose file (prod does not redefine it).
+        Assert.DoesNotContain("sealforge_protector_key", GetServiceSection(baseCompose, "nginx"), StringComparison.Ordinal);
         // The worker mounts the shared volume in the base compose (needs
         // Worker__InternalApiSecret) but never references the protector key path.
         Assert.DoesNotContain("sealforge_protector_key", baseWorker, StringComparison.Ordinal);
