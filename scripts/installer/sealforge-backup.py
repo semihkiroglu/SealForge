@@ -168,46 +168,43 @@ def collect_tree(root, prefix, keep_owner):
     yield from walk(root, prefix)
 
 
-# TLS allowlist for collect_tree filtering.
-_TLS_ACTIVE = {"fullchain.pem", "key.pem", "ca.pem"}
-_TLS_PENDING = {"key.pem", "request.csr"}
-
-
 def _collect_tls(root, prefix):
-    """Collect only whitelisted TLS files; reject symlinks, hardlinks, and unknown names."""
-    def walk(path, name):
-        info = path.lstat()
-        # Reject symlinks (including dangling) and hardlinks.
-        require(not stat.S_ISLNK(info.st_mode), "host/tls must not contain symbolic links.")
-        require(info.st_nlink == 1, "host/tls must not contain hardlinks.")
-        member = tarfile.TarInfo(name)
-        member.mode = stat.S_IMODE(info.st_mode) & 0o777
-        if stat.S_ISDIR(info.st_mode):
-            member.type = tarfile.DIRTYPE
-            yield member, None
-            for child in sorted(path.iterdir()):
-                yield from walk(child, f"{name}/{child.name}")
-        else:
-            require(stat.S_ISREG(info.st_mode), "host/tls contains an unsupported file type.")
-            member.size = info.st_size
-            yield member, path
-    # Yield the root directory entry.
     root_info = root.lstat()
-    root_member = tarfile.TarInfo(prefix)
-    root_member.mode = stat.S_IMODE(root_info.st_mode) & 0o777
-    root_member.type = tarfile.DIRTYPE
-    yield root_member, None
-    # Filter root children: allow only active, previous, pending, .lock; skip staging.
-    valid_root_children = {"active", "previous", "pending", ".lock"}
+    require(stat.S_ISDIR(root_info.st_mode) and not stat.S_ISLNK(root_info.st_mode),
+            "host/tls must be a real directory.")
+    root_member = tarfile.TarInfo(prefix); root_member.mode = stat.S_IMODE(root_info.st_mode) & 0o777
+    root_member.type = tarfile.DIRTYPE; yield root_member, None
+    allowed = {"active": ({"fullchain.pem", "key.pem"}, {"fullchain.pem", "key.pem", "ca.pem"}, True),
+               "previous": ({"fullchain.pem", "key.pem"}, {"fullchain.pem", "key.pem", "ca.pem"}, False),
+               "pending": ({"key.pem", "request.csr"}, {"key.pem", "request.csr"}, False)}
     for child in sorted(root.iterdir()):
-        if child.name.startswith(".stage-"):
+        if child.name == ".lock" or child.name.startswith(".stage-"):
             continue
-        if child.name not in valid_root_children:
+        require(child.name in allowed, f"Unexpected host/tls entry: {child.name}")
+        info = child.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and info.st_nlink == 1,
+                f"host/tls/{child.name} must be a real directory.")
+        required, valid, must_exist = allowed[child.name]
+        files = {}
+        for item in sorted(child.iterdir()):
+            if item.name == "instance.conf":
+                continue
+            require(item.name in valid, f"Unexpected file host/tls/{child.name}/{item.name}")
+            item_info = item.lstat()
+            require(stat.S_ISREG(item_info.st_mode) and not stat.S_ISLNK(item_info.st_mode)
+                    and item_info.st_nlink == 1, f"host/tls/{child.name}/{item.name} must be a regular file.")
+            files[item.name] = item
+        if not required <= set(files):
+            require(not must_exist, f"host/tls/{child.name} must contain {sorted(required)}")
             continue
-        if child.name == ".lock":
-            continue
-        if child.is_dir():
-            yield from walk(child, f"{prefix}/{child.name}")
+        member = tarfile.TarInfo(f"{prefix}/{child.name}"); member.mode = stat.S_IMODE(info.st_mode) & 0o777
+        member.type = tarfile.DIRTYPE; yield member, None
+        for name in sorted(files):
+            item = files[name]; item_info = item.lstat()
+            file_member = tarfile.TarInfo(f"{prefix}/{child.name}/{name}")
+            file_member.mode = stat.S_IMODE(item_info.st_mode) & 0o777
+            file_member.size = item_info.st_size
+            yield file_member, item
 
 
 def write_archive(stream, manifest, env, compose_files, dump, entries):
@@ -239,7 +236,7 @@ def read_archive(stream, destination=None, dump=None):
         require(first and first.name == "manifest.json" and first.isreg(), "Invalid backup manifest.")
         manifest = read_manifest(read_small(archive.extractfile(first)))
         compose_files = {f"host/{name}": digest for name, digest in manifest["compose"].items()}
-        required = roots | set(compose_files) | {"host/.env", "database.dump", PROTECTOR, INTERNAL_SECRET}
+        required = roots | set(compose_files) | {"host/.env", "database.dump", PROTECTOR, INTERNAL_SECRET, "host/tls/active", "host/tls/active/fullchain.pem", "host/tls/active/key.pem"}
         while (member := archive.next()) is not None:
             name = member.name
             path = PurePosixPath(name)
@@ -271,37 +268,22 @@ def read_archive(stream, destination=None, dump=None):
             root = "/".join(path.parts[:2])
             require(root in roots and (name != root or member.isdir()), "Unexpected backup member.")
             if name == "host/tls":
-                # TLS allowlist enforcement: reject anything outside the whitelisted names.
-                require(member.isdir(), "host/tls root entry must be a directory.")
-                require(len(path.parts) == 2, "host/tls entries must be immediate children of host/tls.")
-                require(not member.linkname, "host/tls must not contain symlinks.")
-                child = path.parts[2]
-                valid_children = {"active", "previous", "pending", ".lock"}
-                require(child in valid_children, "Unexpected host/tls entry.")
+                require(member.isdir() and not member.issym() and not member.islnk(), "host/tls must be a real directory.")
                 continue
             if name.startswith("host/tls/"):
+                require(not member.issym() and not member.islnk(), "host/tls must not contain links.")
                 depth = len(path.parts)
                 if depth == 3:
-                    require(path.parts[2] in ("active", "previous", "pending"),
+                    require(path.parts[2] in ("active", "previous", "pending") and member.isdir(),
                             "host/tls subdirectory must be active, previous, or pending.")
-                    require(member.isdir(), "host/tls subdirectory entry must be a directory.")
-                    require(not member.linkname, "host/tls subdirectory must not be a symlink.")
                     continue
                 if depth == 4:
-                    parent = path.parts[2]
-                    if parent == "active":
-                        valid = {"fullchain.pem", "key.pem", "ca.pem"}
-                    elif parent == "previous":
-                        valid = {"fullchain.pem", "key.pem", "ca.pem"}
-                    elif parent == "pending":
-                        valid = {"key.pem", "request.csr"}
-                    else:
-                        valid = set()
-                    require(path.parts[3] in valid, f"Unexpected file {path.parts[3]} in host/tls/{parent}/.")
-                    require(member.isreg(), f"host/tls/{parent}/ entry must be a regular file.")
-                    require(not member.linkname, "host/tls files must not be symlinks.")
+                    parent, filename = path.parts[2], path.parts[3]
+                    valid = {"fullchain.pem", "key.pem", "ca.pem"} if parent in ("active", "previous") else ({"key.pem", "request.csr"} if parent == "pending" else set())
+                    require(parent in ("active", "previous", "pending") and filename in valid and member.isreg(),
+                            f"Unexpected host/tls entry: {name}")
                     continue
-                require(False, "Unexpected depth in host/tls entry.")
+                require(False, f"Unexpected host/tls entry: {name}")
             if name in (PROTECTOR, INTERNAL_SECRET):
                 require(member.isreg() and (member.size == 32 if name == PROTECTOR else member.size > 0),
                         "Required application key material is missing or invalid.")
@@ -322,27 +304,21 @@ def read_archive(stream, destination=None, dump=None):
                         shutil.copyfileobj(data, out)
                         apply_permissions(out.fileno(), member, root)
         require(required <= seen, "Required backup entries are missing.")
-        # Validate TLS boundary: active cert+key required, previous must be complete pair or absent.
-        tls_seen = [n for n in seen if n.startswith("host/tls/")]
-        has_active = "host/tls/active" in seen
-        has_active_key = "host/tls/active/key.pem" in seen
-        has_active_cert = "host/tls/active/fullchain.pem" in seen
-        require(has_active and has_active_key and has_active_cert,
-                "host/tls/active directory must contain fullchain.pem and key.pem.")
-        # optional previous: if any previous entry exists, require complete pair
-        has_prev = "host/tls/previous" in seen
-        if has_prev:
-            has_prev_key = "host/tls/previous/key.pem" in seen
-            has_prev_cert = "host/tls/previous/fullchain.pem" in seen
-            require(has_prev_key and has_prev_cert,
-                    "host/tls/previous must contain both key.pem and fullchain.pem if present.")
+        for parent, pair in (("previous", {"key.pem", "fullchain.pem"}),
+                             ("pending", {"key.pem", "request.csr"})):
+            if f"host/tls/{parent}" in seen:
+                require(all(f"host/tls/{parent}/{name}" in seen for name in pair),
+                        f"host/tls/{parent} must contain {sorted(pair)} when present.")
         # Drain tar's read-ahead as well as the pipe, so age authenticates the final chunk.
         while data := archive.fileobj.read(65536):
             require(not any(data), "Unexpected data after the backup archive.")
     for dest, member, keep_owner, is_tls in reversed(owners):
         if keep_owner:
             os.chown(dest, member.uid, member.gid)
-        os.chmod(dest, 0o700 if is_tls and member.isdir() else (member.mode & 0o777 if keep_owner else 0o755))
+        if is_tls:
+            os.chmod(dest, 0o700 if member.isdir() else 0o600)
+        else:
+            os.chmod(dest, member.mode & 0o777 if keep_owner else 0o755)
     return manifest, env
 
 
@@ -494,27 +470,26 @@ def verify_recipe(manifest, directory):
 
 def verify_mounts(containers, paths):
     matched = set()
-    nginx_mount_found = False
     for container in containers:
         service = container["Config"]["Labels"].get("com.docker.compose.service")
-        if service not in DATA_MOUNTS:
-            continue
         mounts = {mount["Destination"]: mount for mount in container["Mounts"]
                   if mount.get("Source")}
-        require(all(mounts.get(destination)["Source"] == str(paths[root]) for destination, root in DATA_MOUNTS[service].items()),
-                "The running containers use different data mounts than the TUI settings.")
-        matched.add(service)
-        # Check for nginx TLS mount on this container
-        if service == "sealforge-web":
-            nginx_mount = mounts.get("/etc/nginx/sealforge-tls")
-            if nginx_mount:
-                nginx_mount_found = True
-                require(nginx_mount.get("Type") == "bind", "nginx TLS mount must be a bind mount.")
-                require(nginx_mount.get("RW") is False, "nginx TLS mount must be read-only.")
-                require(Path(nginx_mount["Source"]).resolve() == paths["host/tls"] / "active",
-                        "nginx TLS mount source must resolve to host/tls/active.")
+        if service == "nginx":
+            mount = mounts.get("/etc/nginx/sealforge-tls")
+            require(mount is not None, "nginx must mount /etc/nginx/sealforge-tls.")
+            require(mount.get("Type") == "bind" and mount.get("RW") is False,
+                    "nginx TLS mount must be a read-only bind mount.")
+            require(Path(mount["Source"]).resolve() == Path(paths["host/tls"]).resolve() / "active",
+                    "nginx TLS mount source must resolve to host/tls/active.")
+            matched.add("nginx")
+        if service in DATA_MOUNTS:
+            for destination, root in DATA_MOUNTS[service].items():
+                mount = mounts.get(destination)
+                require(mount is not None, f"{service} is missing the {destination} mount.")
+                require(Path(mount["Source"]).resolve() == Path(paths[root]).resolve(),
+                        "The running containers use different data mounts than the TUI settings.")
+            matched.add(service)
     require(set(WRITERS) <= matched, "The deployment is missing a managed application container.")
-    require(nginx_mount_found, "The deployment is missing a nginx TLS bind mount at /etc/nginx/sealforge-tls.")
 
 
 def create(source, target, installer):
@@ -541,8 +516,13 @@ def create(source, target, installer):
     require(tls_path != Path("/") and not stack.directory.is_relative_to(tls_path),
             "Select dedicated certificate, trust, and PKCS#11 directories.")
     require(not target.is_relative_to(tls_path), "Write the backup outside the selected host directories.")
-    require(tls_path not in (Path(values.get("PKCS11_DIR", "")), Path(values.get("TRUST_DIR", ""))),
-            "TLS directory must not overlap with PKCS#11 or TRUST directories.")
+    tls_real = Path(os.path.realpath(tls_path))
+    for key, default in (("PKCS11_DIR", "./pkcs11"), ("TRUST_DIR", "./trust")):
+        value = values.get(key) or default
+        other = Path(os.path.realpath(value if os.path.isabs(value) else stack.directory / value))
+        common = os.path.commonpath([str(tls_real), str(other)])
+        require(common not in (str(tls_real), str(other)),
+                "TLS directory must not overlap with PKCS#11 or TRUST directories.")
     paths["host/tls"] = tls_path
     for name in HOST_DIRS:
         path = stack.directory / values.get({"pkcs11": "PKCS11_DIR", "trust": "TRUST_DIR"}.get(name, ""),
