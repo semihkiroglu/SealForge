@@ -1118,7 +1118,7 @@ public class ReleaseBuilderContractTests
             var builderPath = Path.Combine(ciDirectory, "build-release.sh");
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"), builderPath);
             File.Copy(Path.Combine(sourceRoot, "deploy", "scripts", "version-grammar.sh"),
-                      Path.Combine(ciDirectory, "version-grammar.sh"));
+                      Path.Combine(fixtureRoot, "deploy", "scripts", "version-grammar.sh"));
             File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(fixtureRoot, "bootstrap.sh"));
             File.WriteAllText(
                 Path.Combine(fixtureRoot, "install-manifest.sha256"),
@@ -1281,7 +1281,7 @@ public class ReleaseBuilderContractTests
         File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"),
                   Path.Combine(ciDirectory, "build-release.sh"));
         File.Copy(Path.Combine(sourceRoot, "deploy", "scripts", "version-grammar.sh"),
-                  Path.Combine(ciDirectory, "version-grammar.sh"));
+                  Path.Combine(fixtureRoot, "deploy", "scripts", "version-grammar.sh"));
         File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(fixtureRoot, "bootstrap.sh"));
         MakeExecutable(Path.Combine(ciDirectory, "build-release.sh"));
 
@@ -1483,7 +1483,7 @@ public class ReleaseBuilderContractTests
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"),
                       Path.Combine(preflightCi, "build-release.sh"));
             File.Copy(Path.Combine(sourceRoot, "deploy", "scripts", "version-grammar.sh"),
-                      Path.Combine(preflightCi, "version-grammar.sh"));
+                      Path.Combine(preflightFixture, "deploy", "scripts", "version-grammar.sh"));
             File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(preflightFixture, "bootstrap.sh"));
             MakeExecutable(Path.Combine(preflightCi, "build-release.sh"));
 

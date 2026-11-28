@@ -49,7 +49,7 @@ grep -q 'tls_init_if_needed' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: TUI does not initialize the TLS store before install" >&2; exit 1; }
 grep -q 'tls_prepare_check' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: TUI does not check the saved TLS store before saving settings" >&2; exit 1; }
-grep -q 'tls_prepare_apply' scripts/installer/sealforge-tui.sh \
+grep -q 'tls_prepare_effective' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: TUI does not prepare the TLS config before up" >&2; exit 1; }
 grep -q 'compose pull nginx' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: local installs do not prepare the stock nginx image" >&2; exit 1; }
@@ -80,6 +80,22 @@ printf 'tls\nstatus\nquit\n' \
     | run_flow tls-status bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-status"
 grep -Fq 'State: not initialized' "$workdir/tls-status.log" \
     || { echo "FAIL: TLS status did not use the host store helper" >&2; exit 1; }
+
+# Dry-run rollback: confirms the guard blocks any tls data creation.
+mkdir -p "$workdir/tls-rollback-dryrun"
+printf 'PROJECT_NAME=sealforge-tls-rb\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
+    >"$workdir/tls-rollback-dryrun/.sealforge-tui-state"
+(
+    export PATH="$workdir/stub:$PATH"
+    printf 'tls\nrollback\ny\nquit\n' \
+        | run_flow tls-rollback-dryrun bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-rollback-dryrun"
+)
+grep -Fq '[DRY-RUN]' "$workdir/tls-rollback-dryrun.log" \
+    || { echo "FAIL: dry-run rollback did not emit [DRY-RUN]" >&2; exit 1; }
+grep -Fq 'tls_runtime rollback' "$workdir/tls-rollback-dryrun.log" \
+    || { echo "FAIL: dry-run rollback did not reference tls_runtime rollback" >&2; exit 1; }
+[[ ! -d "$workdir/tls-rollback-dryrun/tls" ]] \
+    || { echo "FAIL: dry-run rollback created tls data" >&2; exit 1; }
 
 # Local build flow: HTTPS is always on; no certificate is supplied, so the
 # first start generates exactly one self-signed certificate.

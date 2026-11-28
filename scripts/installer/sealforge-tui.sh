@@ -40,7 +40,6 @@ DB_SECRET_CHANGED=false
 TLS_IMPORT_CERT=""
 TLS_IMPORT_KEY=""
 TLS_IMPORT_CA=""
-TLS_RECONFIGURE=false
 
 ENV_FILE=""
 STATE_FILE=""
@@ -574,12 +573,13 @@ validate_setting() {
             [[ "$value" =~ ^[0-9]+$ ]] && (( value >= 1 && value <= 4096 )) || { err "Use an integer from 1 to 4096."; return 1; } ;;
         SEALFORGE_IMAGE_VERSION)
             [[ -n "$value" ]] || { err "Release tag is required for Docker Hub mode."; return 1; }
-            if [[ -f "$SCRIPT_DIR/deploy/scripts/version-grammar.sh" ]]; then
+            if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/deploy/scripts/version-grammar.sh" ]]; then
                 # shellcheck disable=SC1091
                 . "$SCRIPT_DIR/deploy/scripts/version-grammar.sh"
                 is_strict_semver "$value" || { err "Use a strict SemVer tag such as v1.2.3 or v1.2.3-beta.1."; return 1; }
             else
-                [[ "$value" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { err "Use a strict SemVer tag such as v1.2.3."; return 1; }
+                err "deploy/scripts/version-grammar.sh not found at $SCRIPT_DIR/deploy/scripts/version-grammar.sh"
+                return 1
             fi ;;
         SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST)
             [[ "$value" =~ ^[0-9a-f]{64}$ ]] || { err "Use the 64-character lowercase SHA-256 index digest."; return 1; } ;;
@@ -948,10 +948,11 @@ compose() {
     while IFS= read -r line; do
         args+=("$line")
     done < <(compose_args)
-    for key in "${ENV_KEYS[@]}" COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES; do
+    for key in "${ENV_KEYS[@]}" COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES \
+        DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
         scrub+=(-u "$key")
     done
-    env "${scrub[@]}" docker compose --project-directory "$DEPLOY_DIR" -p "$PROJECT_NAME" "${args[@]}" "$@"
+    env "${scrub[@]}" docker --host unix:///var/run/docker.sock compose --project-directory "$DEPLOY_DIR" -p "$PROJECT_NAME" "${args[@]}" "$@"
 }
 
 run() {
@@ -1150,26 +1151,6 @@ tls_prepare_effective() {
     tls_runtime prepare
 }
 
-# Render the managed instance.conf before up. A changed file needs an
-# nginx-only recreate because Compose does not see bind-mounted content.
-tls_prepare_apply() {
-    if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would validate and prepare the managed TLS configuration."
-        return 0
-    fi
-    local conf="$DEPLOY_DIR/tls/active/instance.conf" before="" after=""
-    if [[ -f "$conf" ]]; then
-        before="$(sha256sum "$conf" | awk '{print $1}')"
-    fi
-    if ! tls_runtime prepare; then
-        return 1
-    fi
-    if [[ -f "$conf" ]]; then
-        after="$(sha256sum "$conf" | awk '{print $1}')"
-    fi
-    return 0
-}
-
 wait_health() {
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would verify the TLS endpoint and application health with the host helper."
@@ -1222,36 +1203,45 @@ Edit them under Update environment settings, or switch to the local build source
         fi
     fi
 
-    if [[ "$TLS_RECONFIGURE" == "true" ]]; then
-        if ! tls_prepare_apply; then
-            warn "TLS configuration preparation failed. The stack was not started."
-            return 1
+    local nginx_id_before="" nginx_id_after="" conf_hash_before="" conf_hash_after=""
+    if [[ "$DRY_RUN" != "true" ]]; then
+        nginx_id_before="$(compose ps -q nginx 2>/dev/null || true)"
+        local conf="$DEPLOY_DIR/tls/active/instance.conf"
+        if [[ -f "$conf" ]]; then
+            conf_hash_before="$(sha256sum "$conf" | awk '{print $1}')"
         fi
-    elif ! tls_prepare_effective; then
+    fi
+
+    if ! tls_prepare_effective; then
         warn "TLS configuration preparation failed. The stack was not started."
         return 1
     fi
 
     info "Starting the stack ..."
+    if [[ "$DRY_RUN" == "true" ]]; then
+        ok "Dry run complete. No host changes were made."
+        return 0
+    fi
     if ! run compose up -d --remove-orphans; then
         warn "Compose startup failed. Inspect the service logs from the main menu."
         return 1
     fi
 
-    if [[ "$TLS_RECONFIGURE" == "true" ]]; then
-        info "Recreating nginx to load the updated proxy configuration ..."
-        if ! compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
-            warn "nginx recreation failed after the TLS configuration changed."
-            return 1
+    nginx_id_after="$(compose ps -q nginx 2>/dev/null || true)"
+    if [[ -n "$nginx_id_before" && "$nginx_id_before" == "$nginx_id_after" ]]; then
+        if [[ -f "$conf" ]]; then
+            conf_hash_after="$(sha256sum "$conf" | awk '{print $1}')"
         fi
-        if ! tls_runtime probe; then
-            warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
+        if [[ -n "$conf_hash_before" && "$conf_hash_before" != "$conf_hash_after" ]]; then
+            info "Recreating nginx to load the updated proxy configuration ..."
+            if ! compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
+                warn "nginx recreation failed after the TLS configuration changed."
+                return 1
+            fi
+            if ! tls_runtime probe; then
+                warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
+            fi
         fi
-    fi
-
-    if [[ "$DRY_RUN" == "true" ]]; then
-        ok "Dry run complete. No host changes were made."
-        return 0
     fi
 
     if wait_health; then
@@ -1334,7 +1324,6 @@ Reconfigure and redeploy it with the current settings?"; then
         fi
         init_values
         settings_menu || return 0
-        TLS_RECONFIGURE=true
         tls_prepare_check || return 0
         prepare_deploy_dir
         if [[ "$DB_SECRET_CHANGED" == "true" ]]; then
@@ -1377,7 +1366,6 @@ Apply the change to PostgreSQL separately, or keep the original credentials."
     fi
     tui_text "Review" "$(review_text)"
     tui_yesno "Apply settings" "Write the settings and redeploy now?" || return 0
-    TLS_RECONFIGURE=true
     tls_prepare_check || return 0
     write_env_file
     save_state
@@ -1461,7 +1449,7 @@ cmd_tls_import() {
     local -a args=(--cert "$cert" --key "$key")
     [[ -n "$ca" ]] && args+=(--ca "$ca")
     if ! out="$(tls_runtime import "${args[@]}" 2>&1)"; then
-        tui_msg "TLS certificate rejected" "The certificate and key were not accepted. Nothing was changed.
+        tui_msg "TLS certificate rejected" "The certificate and key were not accepted.
 
 $out"
         return 1
@@ -1527,12 +1515,24 @@ The Web and signing Worker containers were not restarted."
 
 cmd_tls_rollback() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    init_values
     tui_yesno "Rollback TLS configuration" "This will restore the previous TLS configuration from the backup store.
 
 The Web and signing Worker containers are not restarted.
 
 Continue?" || return 0
-    tls_runtime rollback
+    local result
+    if result="$(run tls_runtime rollback 2>&1)"; then
+        tui_msg "TLS rolled back" "The helper reported:
+$result
+
+The Web and signing Worker containers were not restarted."
+    else
+        tui_msg "Rollback failed" "The helper reported:
+$result
+
+Nothing was changed. Fix the issue and retry."
+    fi
 }
 
 cmd_tls_menu() {
@@ -2094,7 +2094,7 @@ self_test() {
         tls_helper_path tls_helper tls_runtime tls_validate_settings \
         tls_validate_supplied tls_check_path_overlap tls_validate_final_settings \
         tls_init_if_needed \
-        tls_prepare_check tls_prepare_effective tls_prepare_apply \
+        tls_prepare_check tls_prepare_effective \
         cmd_tls_status cmd_tls_import \
         cmd_tls_csr cmd_tls_install_response cmd_tls_menu; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
