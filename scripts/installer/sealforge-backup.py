@@ -564,7 +564,9 @@ def create(source, target, installer):
                                         + sum(member.size + 1024 for member, _ in entries) + 64 * 1024,
                                         "Not enough free space for the backup.")
                                 write_archive(age.stdin, manifest, env, compose_files, dump, entries)
-                    age.stdin.close()
+                            finally:
+                                fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_UN)
+                        age.stdin.close()
                     require(age.wait() == 0, "Backup encryption failed.")
                     encrypted.flush()
                     os.fsync(encrypted.fileno())
