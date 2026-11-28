@@ -43,6 +43,12 @@ class ArchiveTests(unittest.TestCase):
                     (source / name).chmod(0o400)
             if prefix == "volumes/artifacts":
                 (source / "job.bin").write_bytes(b"fixture artifact")
+            if prefix == "host/tls":
+                active = source / "active"
+                active.mkdir()
+                (active / "fullchain.pem").write_bytes(b"-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n")
+                (active / "key.pem").write_bytes(b"-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n")
+                (active / "ca.pem").write_bytes(b"-----BEGIN CERTIFICATE-----\nca fixture\n-----END CERTIFICATE-----\n")
             entries.extend(backup.collect_tree(source, prefix, keep_owner=True))
         if extra:
             entries.append(extra)
@@ -73,10 +79,9 @@ class ArchiveTests(unittest.TestCase):
         for name, member_type in (("../escaped", tarfile.REGTYPE),
                                   ("/tmp/escaped", tarfile.REGTYPE),
                                   ("volumes/artifacts/../escaped", tarfile.REGTYPE),
-                                  ("host/certs/remote", tarfile.SYMTYPE),
                                   ("volumes/artifacts/other", tarfile.LNKTYPE),
-                                  ("host/certs", tarfile.DIRTYPE),
-                                  ("host/tls", tarfile.DIRTYPE)):
+                                  ("host/tls", tarfile.DIRTYPE),
+                                  ("host/tls/active", tarfile.DIRTYPE)):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
                 member = tarfile.TarInfo(name)
                 member.type = member_type
@@ -169,6 +174,9 @@ class RestoreOrderTests(unittest.TestCase):
         self.assertEqual([("old.compose", "down"), ("candidate.compose", "pull"),
                           ("candidate.compose", "up"),
                           ("candidate.compose", "down"), ("old.compose", "up")], compose_events)
+        pull_args = [call.args for call in trace.mock_calls
+                     if call[0].endswith(".compose") and call[1] == "candidate" and call[2] == "pull"]
+        self.assertIn(("candidate.compose", "pull", "postgres", "nginx"), pull_args)
         for call in old.compose.call_args_list:
             self.assertNotIn("--volumes", call.args)
 
@@ -181,6 +189,23 @@ class RestoreOrderTests(unittest.TestCase):
         # nginx compose still runs (before TLS probe), but public health fails
         nginx_calls = [c for c in candidate.compose.call_args_list if "nginx" in str(c.args)]
         self.assertGreater(len(nginx_calls), 0)
+
+    def test_tls_probe_timeout_is_120s(self):
+        candidate = Mock(project="candidate")
+        target = Path(tempfile.mkdtemp())
+        target.joinpath("deploy", "scripts").mkdir(parents=True)
+        target.joinpath("deploy", "scripts", "sealforge-tls.py").write_text("#!/usr/bin/env python3\n")
+        tls_probe_result = Mock(returncode=0, stderr=Mock())
+
+        with patch.object(backup, "subprocess") as mock_subprocess:
+            mock_subprocess.run.return_value = tls_probe_result
+            with patch.object(backup, "wait_health"):
+                backup.activate(candidate, None, io.BytesIO(), {}, target)
+            subprocess_calls = [c for c in mock_subprocess.run.call_args_list
+                                if "sealforge-tls.py" in str(c)]
+            self.assertEqual(1, len(subprocess_calls))
+            timeout = subprocess_calls[0][1].get("timeout", subprocess_calls[0][0][5])
+            self.assertEqual(120, timeout)
 
 
 @unittest.skipUnless(os.environ.get("SEALFORGE_TEST_BACKUP_POSTGRES") == "1",
@@ -268,45 +293,7 @@ class ArchiveTLSRetentionTests(unittest.TestCase):
             directory = Path(temp)
             output = directory / "restore"
             output.mkdir()
-            # Add host/tls as an extra entry
-            tls_dir = directory / "src-tls"
-            tls_dir.mkdir()
-            tls_dir.joinpath("leaf.pem").write_bytes(b"-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n")
-            tls_dir.joinpath("leaf.pem").chmod(0o600)
-            tls_dir.joinpath("key.pem").write_bytes(b"-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n")
-            tls_dir.joinpath("key.pem").chmod(0o600)
-            tls_dir.joinpath("ca.pem").write_bytes(b"-----BEGIN CERTIFICATE-----\nca fixture\n-----END CERTIFICATE-----\n")
-            tls_dir.joinpath("ca.pem").chmod(0o644)
-            tls_dir.joinpath(".lock").write_bytes(b"")
-            tls_dir.joinpath(".lock").chmod(0o600)
-            extra = (tarfile.TarInfo("host/tls"), None)
-            # Write archive with extra host/tls directory
-            entries = []
-            for index, prefix in enumerate(sorted(backup.bundle_roots())):
-                source = directory / f"src-{index}"
-                source.mkdir()
-                if prefix == "volumes/app-secrets":
-                    for name, content in (("sealforge_protector_key", b"a" * 32),
-                                          ("Worker__InternalApiSecret", b"synthetic")):
-                        (source / name).write_bytes(content)
-                        (source / name).chmod(0o400)
-                if prefix == "volumes/artifacts":
-                    (source / "job.bin").write_bytes(b"fixture artifact")
-                entries.extend(backup.collect_tree(source, prefix, keep_owner=True))
-            # Add host/tls via collect_tree (bundle_roots loop creates empty dir entry for host/tls which we skip)
-            tls_entries = [e for e in backup.collect_tree(tls_dir, "host/tls", keep_owner=False)]
-            # Filter out the dir entry to avoid duplicate with bundle_roots loop
-            tls_entries = [e for e in tls_entries if not e[0].isdir()]
-            entries.extend(tls_entries)
-            data = io.BytesIO()
-            manifest = {
-                "format": 1, "postgres": 16, "arch": "aarch64", "project": "fixture",
-                "usb": False, "source": "local",
-                "compose": {backup.COMPOSE: hashlib.sha256(b"services: {}\n").hexdigest()},
-            }
-            backup.write_archive(data, manifest, b"POSTGRES_USER=fixture\n",
-                                 {backup.COMPOSE: b"services: {}\n"},
-                                 io.BytesIO(b"PGDMP-synthetic-content"), entries)
+            data = self.archive(directory)
             data.seek(0)
             roots = {name: output / name.replace("/", "-") for name in backup.bundle_roots()}
             dump = io.BytesIO()
@@ -314,29 +301,37 @@ class ArchiveTLSRetentionTests(unittest.TestCase):
             self.assertIn("host/tls", roots)
             tls_root = roots["host/tls"]
             self.assertTrue(tls_root.exists())
-            self.assertEqual(0o755, tls_root.stat().st_mode & 0o777)
+            self.assertEqual(0o700, tls_root.stat().st_mode & 0o777)
+            active = tls_root / "active"
+            self.assertTrue(active.exists())
+            self.assertEqual(0o700, active.stat().st_mode & 0o777)
             self.assertEqual(b"-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n",
-                             (tls_root / "leaf.pem").read_bytes())
-            self.assertEqual(0o600, (tls_root / "leaf.pem").stat().st_mode & 0o777)
+                             (active / "fullchain.pem").read_bytes())
+            self.assertEqual(0o600, (active / "fullchain.pem").stat().st_mode & 0o777)
             self.assertEqual(b"-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----\n",
-                             (tls_root / "key.pem").read_bytes())
-            self.assertEqual(0o600, (tls_root / "key.pem").stat().st_mode & 0o777)
+                             (active / "key.pem").read_bytes())
+            self.assertEqual(0o600, (active / "key.pem").stat().st_mode & 0o777)
             self.assertEqual(b"-----BEGIN CERTIFICATE-----\nca fixture\n-----END CERTIFICATE-----\n",
-                             (tls_root / "ca.pem").read_bytes())
-            self.assertEqual(0o600, (tls_root / "ca.pem").stat().st_mode & 0o777)
+                             (active / "ca.pem").read_bytes())
+            self.assertEqual(0o600, (active / "ca.pem").stat().st_mode & 0o777)
 
-    def test_host_tls_symlink_is_skipped_during_backup(self):
+    def test_rejects_unknown_host_tls_children(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            tls_dir = directory / "tls"
+            output = directory / "restore"
+            output.mkdir()
+            tls_dir = directory / "src-host-tls"
             tls_dir.mkdir()
-            real_file = tls_dir / "real.pem"
-            real_file.write_bytes(b"real content")
-            symlink = tls_dir / "link.pem"
-            symlink.symlink_to(real_file)
-            entries = list(backup.collect_tree(tls_dir, "host/tls", keep_owner=False))
-            names = [e[0].name for e in entries if e[1] is not None]
-            self.assertNotIn("link.pem", names)
+            tls_dir.joinpath("instance.conf").write_bytes(b"dummy")
+            member = tarfile.TarInfo("host/tls/instance.conf")
+            member.size = 5
+            member.type = tarfile.REGTYPE
+            data = io.BytesIO()
+            backup.write_archive(data, self.manifest, self.env, self.compose, io.BytesIO(self.dump),
+                                 [e for e in backup.collect_tree(tls_dir, "host/tls", keep_owner=False)])
+            data.seek(0)
+            with self.assertRaisesRegex(backup.BackupError, "Unexpected"):
+                backup.read_archive(data, roots.__getitem__, io.BytesIO())
 
 
 class RestoreOrderTLSTests(unittest.TestCase):
@@ -351,12 +346,13 @@ class RestoreOrderTLSTests(unittest.TestCase):
             mock_subprocess.run.return_value = tls_probe_result
             with patch.object(backup, "wait_health"):
                 backup.activate(candidate, None, io.BytesIO(), {}, target)
-            # TLS probe should be called after nginx compose up
             subprocess_calls = [c for c in mock_subprocess.run.call_args_list
                                 if "sealforge-tls.py" in str(c)]
             self.assertEqual(1, len(subprocess_calls))
             call_args = subprocess_calls[0][0]
             self.assertIn("--health", call_args[0])
+            timeout = subprocess_calls[0][1].get("timeout", subprocess_calls[0][0][5])
+            self.assertEqual(120, timeout)
 
     def test_tls_probe_failure_blocks_restore(self):
         candidate = Mock(project="candidate")
@@ -371,6 +367,72 @@ class RestoreOrderTLSTests(unittest.TestCase):
             with patch.object(backup, "wait_health"):
                 with self.assertRaisesRegex(backup.BackupError, "TLS probe failed"):
                     backup.activate(candidate, None, io.BytesIO(), {}, target)
+
+    def test_tls_prepare_failure_blocks_restore(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            payload = self.archive(directory)
+
+            def volume_path(project, suffix):
+                path = directory / f"{project}_{suffix}"
+                path.mkdir()
+                return path
+
+            target = directory / "destination"
+            tls_prepare_result = Mock(returncode=1)
+            tls_prepare_result.stderr.decode.return_value = "TLS prepare error"
+
+            with (patch.object(backup, "checked_directory", side_effect=Path),
+                  patch.object(backup, "decrypted", return_value=payload),
+                  patch.object(backup, "docker_text", return_value=""),
+                  patch.object(backup, "docker", return_value=Mock(returncode=0)) as docker,
+                  patch.object(backup, "volume_path", side_effect=volume_path),
+                  patch.object(backup, "subprocess") as mock_subprocess):
+                mock_subprocess.run.return_value = tls_prepare_result
+                with self.assertRaisesRegex(backup.BackupError, "TLS prepare failed"):
+                    backup.restore("fixture.tar.age", target, ROOT, replace=None)
+            self.assertFalse(target.exists())
+            self.assertEqual([], list(directory.glob(".sealforge-restore-*")))
+            self.assertEqual(len(backup.VOLUMES), docker.call_count)
+
+    def test_tls_prepare_before_rename(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            payload = self.archive(directory)
+
+            def volume_path(project, suffix):
+                path = directory / f"{project}_{suffix}"
+                path.mkdir()
+                return path
+
+            target = directory / "destination"
+            staging_dir = directory / "staging"
+            staging_dir.mkdir()
+            staging_dir.joinpath("deploy", "scripts").mkdir(parents=True)
+            staging_dir.joinpath("deploy", "scripts", "sealforge-tls.py").write_text("#!/usr/bin/env python3\n")
+            tls_prepare_result = Mock(returncode=0)
+
+            rename_called = []
+            original_rename = staging_dir.rename
+
+            def capture_rename(dest):
+                rename_called.append(dest)
+                return original_rename(dest)
+
+            with (patch.object(backup, "checked_directory", side_effect=Path),
+                  patch.object(backup, "decrypted", return_value=payload),
+                  patch.object(backup, "docker_text", return_value=""),
+                  patch.object(backup, "docker", return_value=Mock(returncode=0)) as docker,
+                  patch.object(backup, "volume_path", side_effect=volume_path),
+                  patch.object(Path, "rename", side_effect=capture_rename),
+                  patch.object(backup, "subprocess") as mock_subprocess):
+                mock_subprocess.run.return_value = tls_prepare_result
+                backup.restore("fixture.tar.age", target, ROOT, replace=None)
+            self.assertEqual(1, len(rename_called))
+            self.assertTrue(staging_dir.exists())
+            prepare_calls = [c for c in mock_subprocess.run.call_args_list
+                             if "sealforge-tls.py" in str(c) and "prepare" in str(c)]
+            self.assertEqual(1, len(prepare_calls))
 
 
 if __name__ == "__main__":

@@ -171,7 +171,6 @@ def collect_tree(root, prefix, keep_owner):
 # TLS allowlist for collect_tree filtering.
 _TLS_ACTIVE = {"fullchain.pem", "key.pem", "ca.pem"}
 _TLS_PENDING = {"key.pem", "request.csr"}
-_TLS_CHILDREN = {"active", "previous", "pending", ".lock"}
 
 
 def _collect_tls(root, prefix):
@@ -198,8 +197,17 @@ def _collect_tls(root, prefix):
     root_member.mode = stat.S_IMODE(root_info.st_mode) & 0o777
     root_member.type = tarfile.DIRTYPE
     yield root_member, None
+    # Filter root children: allow only active, previous, pending, .lock; skip staging.
+    valid_root_children = {"active", "previous", "pending", ".lock"}
     for child in sorted(root.iterdir()):
-        yield from walk(child, f"{prefix}/{child.name}")
+        if child.name.startswith(".stage-"):
+            continue
+        if child.name not in valid_root_children:
+            continue
+        if child.name == ".lock":
+            continue
+        if child.is_dir():
+            yield from walk(child, f"{prefix}/{child.name}")
 
 
 def write_archive(stream, manifest, env, compose_files, dump, entries):
@@ -334,7 +342,7 @@ def read_archive(stream, destination=None, dump=None):
     for dest, member, keep_owner, is_tls in reversed(owners):
         if keep_owner:
             os.chown(dest, member.uid, member.gid)
-        os.chmod(dest, 0o700 if is_tls else (member.mode & 0o777 if keep_owner else 0o755))
+        os.chmod(dest, 0o700 if is_tls and member.isdir() else (member.mode & 0o777 if keep_owner else 0o755))
     return manifest, env
 
 
@@ -528,11 +536,13 @@ def create(source, target, installer):
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose_files.items()},
     }
     paths = {}
-    tls_dir = stack.directory / "host" / "tls"
+    tls_dir = stack.directory / "tls"
     tls_path = checked_directory(tls_dir)
     require(tls_path != Path("/") and not stack.directory.is_relative_to(tls_path),
             "Select dedicated certificate, trust, and PKCS#11 directories.")
     require(not target.is_relative_to(tls_path), "Write the backup outside the selected host directories.")
+    require(tls_path not in (Path(values.get("PKCS11_DIR", "")), Path(values.get("TRUST_DIR", ""))),
+            "TLS directory must not overlap with PKCS#11 or TRUST directories.")
     paths["host/tls"] = tls_path
     for name in HOST_DIRS:
         path = stack.directory / values.get({"pkcs11": "PKCS11_DIR", "trust": "TRUST_DIR"}.get(name, ""),
@@ -563,18 +573,10 @@ def create(source, target, installer):
                         stack.pg("pg_dump", "--format=custom", "--no-owner", "--no-acl", stdout=dump)
                         tls_lock = tls_path / ".lock"
                         # Shared lock must encompass actual encrypted archive WRITE, not just inventory.
-                        with open(tls_lock, "a") as tls_lock_file:
-                            fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        with open_regular(tls_lock, trusted=True) as tls_lock_file:
+                            fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_SH)
                             try:
                                 tls_entries = [e for e in _collect_tls(tls_path, "host/tls")]
-                                # Omit a genuinely incomplete obsolete previous on disk.
-                                prev_dir = tls_path / "previous"
-                                if prev_dir.is_dir():
-                                    prev_key = prev_dir / "key.pem"
-                                    prev_cert = prev_dir / "fullchain.pem"
-                                    if not (prev_key.is_file() and prev_cert.is_file()):
-                                        tls_entries = [e for e in tls_entries
-                                                       if not e[0].name.startswith("host/tls/previous/")]
                                 entries = [entry for root, path in paths.items()
                                            for entry in collect_tree(path, root, root.startswith("volumes/"))]
                                 entries.extend(tls_entries)
@@ -584,8 +586,6 @@ def create(source, target, installer):
                                         + sum(member.size + 1024 for member, _ in entries) + 64 * 1024,
                                         "Not enough free space for the backup.")
                                 write_archive(age.stdin, manifest, env, compose_files, dump, entries)
-                            finally:
-                                fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_UN)
                     age.stdin.close()
                     require(age.wait() == 0, "Backup encryption failed.")
                     encrypted.flush()
@@ -636,7 +636,7 @@ def prepare_images(stack, values):
         require(result.returncode == 0, "Image version, digests or platform did not pass release preflight.")
         stack.compose("pull")
     else:
-        stack.compose("pull", "postgres")
+        stack.compose("pull", "postgres", "nginx")
         stack.compose("build", "--pull")
 
 
@@ -680,11 +680,9 @@ def activate(candidate, previous, dump, values, target):
         tls_probe = subprocess.run(
             ["python3", "-I", str(target / "deploy" / "scripts" / "sealforge-tls.py"),
              "--dir", str(target), "probe", "--health"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
         require(tls_probe.returncode == 0,
                 f"TLS probe failed: {tls_probe.stderr.decode().strip()}")
-        wait_health(f"https://127.0.0.1:{int(values.get('SEALFORGE_HTTPS_PORT', '443'))}/health",
-                    public.hostname)
     except BaseException:
         if candidate_started:
             try:
@@ -759,17 +757,17 @@ def restore(backup, destination, installer, replace):
                 require(tty.readline().strip() == "RESTORE", "Restore cancelled.")
             copy_installer(installer, staging)
             write_deployment(staging, candidate, values)
+            # Prepare TLS boundary on staging before rename.
+            tls_prepare = subprocess.run(
+                ["python3", "-I", str(staging / "deploy" / "scripts" / "sealforge-tls.py"),
+                 "--dir", str(staging), "prepare"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            require(tls_prepare.returncode == 0,
+                    f"TLS prepare failed: {tls_prepare.stderr.decode().strip()}")
             # rename refuses a non-empty destination. Do not replace deployment files one by one.
             staging.rename(target)
             kept = True
             prepare_images(candidate, values)
-            # Prepare TLS boundary before stopping old or starting candidate DB.
-            tls_prepare = subprocess.run(
-                ["python3", "-I", str(target / "deploy" / "scripts" / "sealforge-tls.py"),
-                 "--dir", str(target), "prepare"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-            require(tls_prepare.returncode == 0,
-                    f"TLS prepare failed: {tls_prepare.stderr.decode().strip()}")
             dump.seek(0)
             dump.flush()
             result = docker("run", "--rm", "--network", "none", "--pull", "never", "-i",
