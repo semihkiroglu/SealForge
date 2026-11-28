@@ -210,7 +210,10 @@ internal sealed class UiArtifactTypeDetector : IArtifactTypeDetector
         string fileName,
         Stream contentStream,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
+        => Task.FromResult(ArtifactTypeDetectionResult.Success(
+            string.Equals(Path.GetExtension(fileName), ".nupkg", StringComparison.OrdinalIgnoreCase)
+                ? ArtifactType.Nupkg
+                : ArtifactType.Exe));
 }
 
 internal sealed class UiTotpVerificationService : ITotpVerificationService

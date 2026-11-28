@@ -159,6 +159,27 @@ else
                         </MudPaper>
                     }
 
+                    @if (_isNupkgSelected)
+                    {
+                        <MudPaper Class="pa-4 mt-4" Outlined="true">
+                            <MudText Typo="Typo.subtitle1">Files inside the package</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                                The package is always signed. Select which files inside it must also carry their own signature.
+                                A selected file that is already signed fails the job.
+                            </MudText>
+                            <MudCheckBox T="bool" @bind-Value="_signInnerExe" Disabled="@IsBusy" Label=".exe files" Dense="true" />
+                            <MudCheckBox T="bool" @bind-Value="_signInnerDll" Disabled="@IsBusy" Label=".dll files" Dense="true" />
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary"
+                                       Disabled="@IsBusy"
+                                       OnClick="@(() => { _signInnerExe = true; _signInnerDll = true; })">
+                                Select all supported
+                            </MudButton>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @(InnerSelection == 0 ? "Package only" : "Package and the selected inner files")
+                            </MudText>
+                        </MudPaper>
+                    }
+
                 </MudForm>
 
                 @* Upload and polling progress stay inside the modal while it is busy. *@
@@ -297,6 +318,16 @@ else
         _searchText = string.Empty;
         _statusFilter = null;
     }
+    private bool _signInnerExe;
+    private bool _signInnerDll;
+    private bool _isNupkgSelected =>
+        _selectedFile is not null &&
+        Path.GetExtension(_selectedFile.Name).Equals(".nupkg", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Package-internal types the user wants signed; empty means package only.</summary>
+    private ArtifactType InnerSelection =>
+        (_signInnerExe ? ArtifactType.Exe : 0) | (_signInnerDll ? ArtifactType.Dll : 0);
+
     private bool CanSubmit => !IsBusy && _assignmentId.HasValue && _selectedFile is not null && _selectedFile.Size <= _maxUploadSizeBytes;
 
     protected override async Task OnInitializedAsync()
@@ -357,6 +388,9 @@ else
     private void OnFileSelected(IBrowserFile file)
     {
         _selectedFile = file;
+        // The inner-file choice belongs to one artifact; never carry it over.
+        _signInnerExe = false;
+        _signInnerDll = false;
         _jobStatus = null;
         _message = null;
         _messageSeverity = Severity.Info;
@@ -483,11 +517,16 @@ else
                 detection.DetectedType!.Value);
             job.BindPermission(currentPermission.Assignment!, currentPermission.Certificate!, currentPermission.Certificate!.RegisteredToken);
             job.SetInputArtifactReference(inputArtifactReference);
+            var innerSelection = detection.DetectedType == ArtifactType.Nupkg ? InnerSelection : 0;
+            if (innerSelection != 0)
+                job.SelectNupkgInnerArtifacts(innerSelection);
             job.Enqueue();
 
             Db.SigningJobs.Add(job);
             await Db.SaveChangesAsync(_lifetimeCts.Token);
             inputArtifactReference = null;
+            _signInnerExe = false;
+            _signInnerDll = false;
 
             _jobStatus = ToStatusResponse(job);
             _message = "The signing job was queued. Its progress will update in the list.";

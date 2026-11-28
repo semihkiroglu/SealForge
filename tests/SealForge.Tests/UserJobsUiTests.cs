@@ -236,9 +236,95 @@ public sealed class UserJobsUiTests
         }
     }
 
+    [Fact]
+    public async Task JobsPage_NupkgShowsInnerFileChoice_DefaultsToPackageOnlyAndSelectAllMarksBoth()
+    {
+        await using var context = CreateContext(false, out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=UI nupkg fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.3") }, true));
+            using var publicCertificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+            var token = new RegisteredToken(44, "/usr/lib/pkcs11/ui-nupkg.so", "UI nupkg token", "UI-003", "Test vendor");
+            var certificate = new TokenCertificate(token.Id, "UI nupkg certificate", publicCertificate.RawData, "eeff");
+            var permission = new SigningAssignment("UI nupkg permission");
+            permission.Configure("UI nupkg permission", CurrentUserId, null, certificate.Id, true);
+            db.RegisteredTokens.Add(token);
+            db.TokenCertificates.Add(certificate);
+            db.SigningAssignments.Add(permission);
+            db.SaveChanges();
+            context.Services.AddSingleton<ISigningPermissionAuthorizationService>(new UiSigningPermissionAuthorizationService
+            {
+                Decision = new SigningPermissionDecision(permission, certificate)
+            });
+        }
+
+        var cut = context.Render<JobsPage>();
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New")
+            .ClickAsync(new MouseEventArgs());
+        var permissionSelect = cut.FindComponents<MudSelect<Guid?>>()
+            .Single(select => select.Instance.Label == "Signing Permission");
+        using (var db = new SealForgeDbContext(options))
+            await cut.InvokeAsync(() => permissionSelect.Instance.ValueChanged.InvokeAsync((Guid?)db.SigningAssignments.Single().Id));
+
+        var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
+        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(
+            new BrowserFile { Name = "wix-setup.nupkg", Size = 4096 }));
+
+        var dialog = cut.Find("[role='dialog'][aria-label='New Job']");
+        Assert.Contains("Files inside the package", dialog.TextContent);
+        Assert.Contains("Package only", dialog.TextContent);
+
+        await cut.Find("[role='dialog'][aria-label='New Job']")
+            .QuerySelectorAll("button").Single(button => button.TextContent.Trim() == "Select all supported")
+            .ClickAsync(new MouseEventArgs());
+
+        dialog = cut.Find("[role='dialog'][aria-label='New Job']");
+        Assert.Contains("Package and the selected inner files", dialog.TextContent);
+        Assert.Equal(2, dialog.QuerySelectorAll("input[type='checkbox']").Length);
+    }
+
+    [Fact]
+    public async Task JobsPage_NonNupkgArtifact_DoesNotOfferInnerFileChoice()
+    {
+        await using var context = CreateContext(false, out var options);
+        using (var db = new SealForgeDbContext(options))
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=UI nupkg fixture", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.3") }, true));
+            using var publicCertificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+            var token = new RegisteredToken(45, "/usr/lib/pkcs11/ui-nupkg2.so", "UI nupkg token 2", "UI-004", "Test vendor");
+            var certificate = new TokenCertificate(token.Id, "UI nupkg certificate 2", publicCertificate.RawData, "aabbcc");
+            var permission = new SigningAssignment("UI nupkg permission 2");
+            permission.Configure("UI nupkg permission 2", CurrentUserId, null, certificate.Id, true);
+            db.RegisteredTokens.Add(token);
+            db.TokenCertificates.Add(certificate);
+            db.SigningAssignments.Add(permission);
+            db.SaveChanges();
+            context.Services.AddSingleton<ISigningPermissionAuthorizationService>(new UiSigningPermissionAuthorizationService
+            {
+                Decision = new SigningPermissionDecision(permission, certificate)
+            });
+        }
+
+        var cut = context.Render<JobsPage>();
+        await cut.FindAll("button")
+            .Single(button => button.TextContent.Trim() == "New")
+            .ClickAsync(new MouseEventArgs());
+        var upload = cut.FindComponent<MudFileUpload<IBrowserFile>>();
+        await cut.InvokeAsync(() => upload.Instance.FilesChanged.InvokeAsync(new BrowserFile()));
+
+        Assert.DoesNotContain("Files inside the package", cut.Markup);
+    }
+
     private sealed class BrowserFile : IBrowserFile
     {
-        public string Name => "new-installer.exe";
+        public string Name { get; init; } = "new-installer.exe";
         public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
         public long Size { get; init; } = 2;
         public string ContentType => "application/octet-stream";
