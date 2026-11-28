@@ -167,8 +167,7 @@ class NginxRuntimeTests(unittest.TestCase):
             f"        target: /etc/nginx/conf.d\n"
             f"        read_only: true\n"
             f"        bind:\n"
-            f"          create_host_path: false\n"
-            f"networks:\n",
+            f"          create_host_path: false\n",
             encoding="ascii")
 
     def _setup_fixture(self, deploy_dir):
@@ -308,6 +307,9 @@ class NginxRuntimeTests(unittest.TestCase):
             "-keyout", str(key), "-out", str(cert),
             "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign"])
+        # The helper rejects group/world-writable key material
+        os.chmod(key, 0o600)
+        os.chmod(cert, 0o644)
         return key, cert
 
     def _generate_leaf(self, work, name, ca_key, ca_cert):
@@ -328,6 +330,9 @@ class NginxRuntimeTests(unittest.TestCase):
               str(ca_cert), "-CAkey", str(ca_key), "-CAcreateserial",
               "-days", "30", "-sha256", "-extfile", str(ext),
               "-out", str(cert)])
+        # The helper rejects group/world-writable key material
+        os.chmod(key, 0o600)
+        os.chmod(cert, 0o644)
         return key, cert
 
     def _tls_main_with_args(self, deploy_dir, args):
