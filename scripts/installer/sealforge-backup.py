@@ -12,6 +12,7 @@ import platform
 import re
 import secrets
 import shutil
+import fcntl
 import signal
 import stat
 import subprocess
@@ -25,11 +26,10 @@ from urllib.parse import urlsplit
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
 # certs/ holds CSR output only; the TLS certificate lives in its own volume.
-HOST_DIRS = ("certs", "pkcs11", "trust")
-VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "nginx-local-certs")
-WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
+HOST_DIRS = ("pkcs11", "trust")
+VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store")
+WRITERS = ("sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
-    "nginx": {"/var/lib/sealforge/nginx-certs": "volumes/nginx-local-certs"},
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
                       "/run/sealforge-secrets": "volumes/app-secrets",
                       "/var/lib/sealforge/dataprotection-keys": "volumes/dataprotection-keys"},
@@ -134,7 +134,7 @@ def read_manifest(data):
 
 
 def bundle_roots():
-    return {*(f"host/{name}" for name in HOST_DIRS), *(f"volumes/{name}" for name in VOLUMES)}
+    return {*(f"host/{name}" for name in HOST_DIRS), "host/tls", *(f"volumes/{name}" for name in VOLUMES)}
 
 
 def write_member(archive, name, data):
@@ -263,7 +263,7 @@ def apply_permissions(fd, member, root):
         os.fchown(fd, member.uid, member.gid)
         os.fchmod(fd, member.mode & (0o700 if root != "volumes/artifacts" else 0o777))
     else:
-        os.fchmod(fd, 0o600 if root == "host/certs" else 0o644)
+        os.fchmod(fd, 0o600 if root == "host/certs" or root == "host/tls" else 0o644)
 
 
 @contextlib.contextmanager
@@ -437,6 +437,12 @@ def create(source, target, installer):
         "compose": {name: hashlib.sha256(data).hexdigest() for name, data in compose_files.items()},
     }
     paths = {}
+    tls_dir = stack.directory / "host" / "tls"
+    tls_path = checked_directory(tls_dir.resolve(strict=True))
+    require(tls_path != Path("/") and not stack.directory.is_relative_to(tls_path),
+            "Select dedicated certificate, trust, and PKCS#11 directories.")
+    require(not target.is_relative_to(tls_path), "Write the backup outside the selected host directories.")
+    paths["host/tls"] = tls_path
     for name in HOST_DIRS:
         path = stack.directory / values.get({"pkcs11": "PKCS11_DIR", "trust": "TRUST_DIR"}.get(name, ""),
                                             f"./{name}")
@@ -464,8 +470,14 @@ def create(source, target, installer):
                     stack.quiesce(running)
                     with tempfile.TemporaryFile(dir=target.parent) as dump:
                         stack.pg("pg_dump", "--format=custom", "--no-owner", "--no-acl", stdout=dump)
-                        entries = [entry for root, path in paths.items()
-                                   for entry in collect_tree(path, root, root.startswith("volumes/"))]
+                        tls_lock = tls_path / ".lock"
+                        with open(tls_lock, "a") as lock_file:
+                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                            try:
+                                entries = [entry for root, path in paths.items()
+                                           for entry in collect_tree(path, root, root.startswith("volumes/"))]
+                            finally:
+                                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
                         require(len(entries) + len(compose_files) + 3 <= 200_000,
                                 "The selected files exceed the supported archive member count.")
                         require(shutil.disk_usage(target.parent).free >= dump.seek(0, os.SEEK_END)
@@ -528,7 +540,7 @@ def prepare_images(stack, values):
 
 def wait_health(url, host):
     for _ in range(30):
-        result = subprocess.run(["curl", "--insecure", "--silent", "--fail", "--noproxy", "*",
+        result = subprocess.run(["curl", "--silent", "--fail", "--noproxy", "*",
                                  "--max-time", "3", "--header", f"Host: {host}", url],
                                 stdout=subprocess.PIPE, timeout=5)
         if result.returncode == 0:
@@ -541,7 +553,7 @@ def wait_health(url, host):
     raise BackupError("Restored service did not report a healthy or degraded status.")
 
 
-def activate(candidate, previous, dump, values):
+def activate(candidate, previous, dump, values, target):
     running = previous.running() if previous else []
     old_removed = candidate_started = False
     up = ("up", "-d", "--no-build", "--pull", "never")
@@ -552,6 +564,7 @@ def activate(candidate, previous, dump, values):
             # Compose uses a fixed subnet and port. Release them, but keep every old volume.
             previous.compose("down", "--timeout", "60", timeout=180)
         candidate_started = True
+        candidate.compose("pull", "postgres", "nginx", timeout=120)
         candidate.compose(*up, "--wait", "--wait-timeout", "60", "postgres", timeout=100)
         candidate.postgres16()
         dump.seek(0)
@@ -562,6 +575,12 @@ def activate(candidate, previous, dump, values):
         wait_health("http://172.30.0.3:8080/health", public.hostname)
         candidate.compose(*up, "--wait", "--wait-timeout", "60", "sealforge-worker-jsign", timeout=150)
         candidate.compose(*up, "nginx", timeout=120)
+        tls_probe = subprocess.run(
+            ["python3", "-I", str(target / "deploy" / "scripts" / "sealforge-tls.py"),
+             "--dir", str(target), "probe", "--health"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        require(tls_probe.returncode == 0,
+                f"TLS probe failed: {tls_probe.stderr.decode().strip()}")
         wait_health(f"https://127.0.0.1:{int(values.get('SEALFORGE_HTTPS_PORT', '443'))}/health",
                     public.hostname)
     except BaseException:
@@ -642,13 +661,20 @@ def restore(backup, destination, installer, replace):
             staging.rename(target)
             kept = True
             prepare_images(candidate, values)
+            # Prepare TLS boundary before stopping old or starting candidate DB.
+            tls_prepare = subprocess.run(
+                ["python3", "-I", str(target / "deploy" / "scripts" / "sealforge-tls.py"),
+                 "--dir", str(target), "prepare"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+            require(tls_prepare.returncode == 0,
+                    f"TLS prepare failed: {tls_prepare.stderr.decode().strip()}")
             dump.seek(0)
             dump.flush()
             result = docker("run", "--rm", "--network", "none", "--pull", "never", "-i",
                             "postgres:16-alpine", "pg_restore", "--list",
                             stdin=dump, stdout=subprocess.DEVNULL, timeout=30)
             require(result.returncode == 0, "PostgreSQL archive validation failed.")
-            activate(candidate, previous, dump, values)
+            activate(candidate, previous, dump, values, target)
             print(f"Restored SealForge at {target}. Start the manager with --dir {target}.")
     finally:
         if not kept:
