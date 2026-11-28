@@ -3,7 +3,7 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-source "$ROOT/tests/ci/version-grammar.sh"
+source "$ROOT/deploy/scripts/version-grammar.sh"
 VERSION=""
 OUTPUT_DIR=""
 SIGNING_KEY=""

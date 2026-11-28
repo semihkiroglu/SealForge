@@ -12,7 +12,7 @@ VERSION="${SEALFORGE_IMAGE_VERSION:?SEALFORGE_IMAGE_VERSION is required from the
 REGISTRY="docker.io/sealforge"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-source "$ROOT/tests/ci/version-grammar.sh"
+source "$ROOT/deploy/scripts/version-grammar.sh"
 
 fail() {
     printf 'ERROR: %s\n' "$*" >&2
@@ -54,7 +54,24 @@ inspect_image() {
     case "$component" in
         WEB) tag_reference="${REGISTRY}/web:${VERSION}" ;;
         WORKER) tag_reference="${REGISTRY}/worker-jsign:${VERSION}" ;;
-        NGINX) tag_reference="${REGISTRY}/nginx:${VERSION}" ;;
+        NGINX)
+            # Nginx uses the stock official image; read the pinned digest
+            # from the base Compose file instead of an operator env var.
+            local compose_file="$ROOT/docker-compose.yml"
+            [[ -f "$compose_file" ]] \
+                || fail "base docker-compose.yml not found at $compose_file"
+            local nginx_image
+            nginx_image="$(awk '/^  nginx:/{found=1} found && /image:/{gsub(/^ *image: *"/, ""); gsub(/"$/, ""); print; exit}' "$compose_file")"
+            [[ -n "$nginx_image" ]] \
+                || fail "could not parse nginx image from $compose_file"
+            # Validate the image string: official index, tag, and digest.
+            if [[ "$nginx_image" =~ ^docker\.io/library/nginx:([0-9A-Za-z._-]+)@sha256:([0-9a-f]{64})$ ]]; then
+                tag_reference="docker.io/library/nginx:${BASH_REMATCH[1]}"
+                digest="${BASH_REMATCH[2]}"
+            else
+                fail "nginx image in $compose_file is not a pinned official index: $nginx_image"
+            fi
+            ;;
         *) fail "unknown production image component: $component" ;;
     esac
 

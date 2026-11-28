@@ -155,7 +155,6 @@ managed at runtime in the Admin UI.
 | `SEALFORGE_IMAGE_VERSION` | empty | Strict SemVer release tag; Docker Hub mode only. |
 | `SEALFORGE_WEB_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
 | `SEALFORGE_WORKER_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
-| `SEALFORGE_NGINX_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
 
 Passwords are generated with `openssl rand -hex 24` and are displayed only as
 `********`. Changing `POSTGRES_USER` or `POSTGRES_PASSWORD` in `.env` after the

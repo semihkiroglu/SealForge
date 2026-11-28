@@ -114,7 +114,7 @@ use `latest` and always pin tag + digest.
 grammar, because it is interpolated into every image reference in this section.
 A SemVer prerelease identifier may be a single hyphen (for example, `v1.2.3--`),
 but `+build` metadata is rejected because Docker tag grammar does not accept
-`+`. The rule is shared by two scripts: `tests/ci/version-grammar.sh`.
+`+`. The rule is shared by two scripts: `deploy/scripts/version-grammar.sh`.
 
 Export `VERSION` with the verified release tag from the protected release
 register; the commands below only read that exported value:
@@ -150,8 +150,8 @@ done
 
 The protected release register binds the release tag and commit to these three
 image index digests and the observed platform set. Deployment exports those
-register values as `SEALFORGE_WEB_IMAGE_DIGEST`,
-`SEALFORGE_WORKER_IMAGE_DIGEST`, and `SEALFORGE_NGINX_IMAGE_DIGEST`;
+register values as `SEALFORGE_WEB_IMAGE_DIGEST` and
+`SEALFORGE_WORKER_IMAGE_DIGEST`;
 `deploy/scripts/verify-production-images.sh` verifies the exact digest and the
 host platform (`linux/amd64` or `linux/arm64`) before Compose runs (attestation
 `unknown/unknown` entries are not counted as a platform). The repositories are

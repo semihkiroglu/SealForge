@@ -136,7 +136,6 @@ POSTGRES_PASSWORD=change-me
 # SEALFORGE_IMAGE_VERSION=<current-release-tag>
 # SEALFORGE_WEB_IMAGE_DIGEST=<64 lowercase hex characters>
 # SEALFORGE_WORKER_IMAGE_DIGEST=<64 lowercase hex characters>
-# SEALFORGE_NGINX_IMAGE_DIGEST=<64 lowercase hex characters>
 ```
 
 > **PIN in production:** the production path stores only a browser-encrypted
@@ -166,7 +165,6 @@ Checklist before every production deploy:
    export SEALFORGE_IMAGE_VERSION='<current-release-tag>'
    export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest from the protected register>'
    export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest from the protected register>'
-   export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest from the protected register>'
    bash deploy/scripts/verify-production-images.sh
    ```
    The preflight verifies registry access, exact tag-to-register digest
@@ -313,7 +311,6 @@ docker login docker.io
 export SEALFORGE_IMAGE_VERSION='<current-release-tag>'
 export SEALFORGE_WEB_IMAGE_DIGEST='<web index digest>'
 export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
-export SEALFORGE_NGINX_IMAGE_DIGEST='<nginx index digest>'
 
 # 5. Fail-closed digest and platform preflight.
 bash deploy/scripts/verify-production-images.sh

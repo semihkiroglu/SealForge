@@ -64,7 +64,6 @@ readonly ENV_KEYS=(
     SEALFORGE_IMAGE_VERSION
     SEALFORGE_WEB_IMAGE_DIGEST
     SEALFORGE_WORKER_IMAGE_DIGEST
-    SEALFORGE_NGINX_IMAGE_DIGEST
     SEALFORGE_HTTPS_PORT
 )
 
@@ -479,7 +478,7 @@ default_value() {
             printf 'https://%s' "$(hostname -f 2>/dev/null || hostname 2>/dev/null || printf 'sealforge.local')" ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf '1024' ;;
         SEALFORGE_IMAGE_VERSION) printf '' ;;
-        SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST|SEALFORGE_NGINX_IMAGE_DIGEST) printf '' ;;
+        SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST) printf '' ;;
         SEALFORGE_HTTPS_PORT) printf '443' ;;
         *) printf '' ;;
     esac
@@ -512,7 +511,6 @@ setting_label() {
         SEALFORGE_IMAGE_VERSION) printf 'Docker Hub release tag' ;;
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image digest' ;;
         SEALFORGE_WORKER_IMAGE_DIGEST) printf 'Worker image digest' ;;
-        SEALFORGE_NGINX_IMAGE_DIGEST) printf 'Nginx image digest' ;;
         SEALFORGE_HTTPS_PORT) printf 'HTTPS port' ;;
         *) printf '%s' "$1" ;;
     esac
@@ -532,7 +530,6 @@ setting_help() {
         SEALFORGE_IMAGE_VERSION) printf 'Signed release tag from the protected register.' ;;
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image index digest (64 lowercase hex).' ;;
         SEALFORGE_WORKER_IMAGE_DIGEST) printf 'Worker image index digest (64 lowercase hex).' ;;
-        SEALFORGE_NGINX_IMAGE_DIGEST) printf 'Nginx image index digest (64 lowercase hex).' ;;
         SEALFORGE_HTTPS_PORT) printf 'Host port for HTTPS traffic. Default 443; must be 1-65535.' ;;
         *) printf '%s' "$1" ;;
     esac
@@ -577,14 +574,14 @@ validate_setting() {
             [[ "$value" =~ ^[0-9]+$ ]] && (( value >= 1 && value <= 4096 )) || { err "Use an integer from 1 to 4096."; return 1; } ;;
         SEALFORGE_IMAGE_VERSION)
             [[ -n "$value" ]] || { err "Release tag is required for Docker Hub mode."; return 1; }
-            if [[ -f "$SCRIPT_DIR/tests/ci/version-grammar.sh" ]]; then
+            if [[ -f "$SCRIPT_DIR/deploy/scripts/version-grammar.sh" ]]; then
                 # shellcheck disable=SC1091
-                . "$SCRIPT_DIR/tests/ci/version-grammar.sh"
+                . "$SCRIPT_DIR/deploy/scripts/version-grammar.sh"
                 is_strict_semver "$value" || { err "Use a strict SemVer tag such as v1.2.3 or v1.2.3-beta.1."; return 1; }
             else
                 [[ "$value" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { err "Use a strict SemVer tag such as v1.2.3."; return 1; }
             fi ;;
-        SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST|SEALFORGE_NGINX_IMAGE_DIGEST)
+        SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST)
             [[ "$value" =~ ^[0-9a-f]{64}$ ]] || { err "Use the 64-character lowercase SHA-256 index digest."; return 1; } ;;
         SEALFORGE_HTTPS_PORT)
             [[ "$value" =~ ^[0-9]+$ ]] || { err "Port must be a decimal number."; return 1; }
@@ -680,7 +677,7 @@ prompt_hub_inputs() {
         validate_setting SEALFORGE_IMAGE_VERSION "$version" && break
     done
     VALUES[SEALFORGE_IMAGE_VERSION]="$version"
-    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST SEALFORGE_NGINX_IMAGE_DIGEST; do
+    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST; do
         while :; do
             digest=$(tui_input "$(setting_label "$key")" "$(setting_help "$key")
 
@@ -979,7 +976,6 @@ verify_hub_images() {
         export SEALFORGE_IMAGE_VERSION="${VALUES[SEALFORGE_IMAGE_VERSION]}"
         export SEALFORGE_WEB_IMAGE_DIGEST="${VALUES[SEALFORGE_WEB_IMAGE_DIGEST]}"
         export SEALFORGE_WORKER_IMAGE_DIGEST="${VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]}"
-        export SEALFORGE_NGINX_IMAGE_DIGEST="${VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]}"
         cd "$DEPLOY_DIR"
         bash "$script"
     ); then
@@ -1180,20 +1176,8 @@ tls_prepare_apply() {
         if ! tls_runtime probe; then
             warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
         fi
-    else
-        if ! tls_runtime probe; then
-            warn "The existing TLS endpoint did not pass the pre-deploy probe; the redeploy will continue."
-        fi
     fi
     return 0
-}
-
-public_host() {
-    local url="${VALUES[SEALFORGE_PUBLIC_URL]:-https://localhost}"
-    url="${url#https://}"
-    url="${url%%/*}"
-    url="${url%%:*}"
-    printf '%s' "$url"
 }
 
 wait_health() {
@@ -1214,7 +1198,7 @@ deploy_stack() {
     if [[ "$SOURCE" == "hub" ]]; then
         local hub_key
         for hub_key in SEALFORGE_IMAGE_VERSION SEALFORGE_WEB_IMAGE_DIGEST \
-            SEALFORGE_WORKER_IMAGE_DIGEST SEALFORGE_NGINX_IMAGE_DIGEST; do
+            SEALFORGE_WORKER_IMAGE_DIGEST; do
             validate_setting "$hub_key" "${VALUES[$hub_key]:-}" || {
                 tui_msg "Docker Hub inputs" "Docker Hub mode requires the release tag and all three 64-character image digests from the protected register.
 
@@ -1441,18 +1425,6 @@ cmd_logs() {
     tui_text "Logs — $choice" "$output"
 }
 
-cmd_restart_proxy() {
-    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
-    tui_yesno "Restart proxy and web" "Restart nginx and sealforge-web?
-
-The signing worker is not restarted." || return 0
-    if run compose restart nginx sealforge-web; then
-        ok "nginx and sealforge-web restarted."
-    else
-        die "Restart failed."
-    fi
-}
-
 # --- TLS certificate menu ----------------------------------------------
 
 cmd_tls_status() {
@@ -1506,7 +1478,7 @@ cmd_tls_csr() {
     init_values
     local csr
     if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would generate a pending key and CSR for $(public_host) in the host TLS store."
+        dim "[DRY-RUN] Would generate a pending key and CSR in the host TLS store."
         return 0
     fi
     if ! csr="$(tls_runtime csr)"; then
@@ -1552,6 +1524,36 @@ SHA-256: ${expected:-reported in the terminal log}
 The Web and signing Worker containers were not restarted."
 }
 
+cmd_tls_rollback() {
+    [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
+    tui_yesno "Rollback TLS configuration" "This will restore the previous TLS configuration from the backup store and recreate nginx.
+
+The Web and signing Worker containers are not restarted.
+
+Continue?" || return 0
+    local backup_dir="$DEPLOY_DIR/tls/rollback"
+    if [[ ! -d "$backup_dir" ]]; then
+        tui_msg "Rollback failed" "No rollback backup found at $backup_dir."
+        return 1
+    fi
+    local active_dir="$DEPLOY_DIR/tls/active"
+    if ! cp -a "$backup_dir/"* "$active_dir/"; then
+        tui_msg "Rollback failed" "Could not copy rollback files to the active TLS store."
+        return 1
+    fi
+    if ! tls_runtime prepare; then
+        tui_msg "Rollback failed" "TLS configuration preparation failed after restoring the backup."
+        return 1
+    fi
+    info "Recreating nginx to load the restored proxy configuration ..."
+    if compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
+        ok "TLS configuration rolled back and nginx recreated."
+    else
+        warn "nginx recreation failed after rollback; the TLS files were restored."
+        return 1
+    fi
+}
+
 cmd_tls_menu() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
     local choice
@@ -1559,12 +1561,14 @@ cmd_tls_menu() {
         status "Show the active certificate and pending CSR" \
         import "Upload a PEM certificate chain and private key" \
         csr "Generate a CSR for a new private key" \
-        install "Install a signed certificate for the pending CSR") || return 0
+        install "Install a signed certificate for the pending CSR" \
+        rollback "Confirm manual rollback to the previous TLS configuration") || return 0
     case "$choice" in
         status) cmd_tls_status ;;
         import) cmd_tls_import ;;
         csr) cmd_tls_csr ;;
         install) cmd_tls_install_response ;;
+        rollback) cmd_tls_rollback ;;
     esac
 }
 
@@ -1827,9 +1831,9 @@ No update is available."
     fi
 
     # 5. Validate SemVer and check for downgrade.
-    if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/tests/ci/version-grammar.sh" ]]; then
+    if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/deploy/scripts/version-grammar.sh" ]]; then
         # shellcheck disable=SC1091
-        . "$SCRIPT_DIR/tests/ci/version-grammar.sh"
+        . "$SCRIPT_DIR/deploy/scripts/version-grammar.sh"
     fi
     if [[ -n "$current_version" ]] && declare -F is_strict_semver >/dev/null 2>&1; then
         is_strict_semver "$current_version" || current_version=""
@@ -1904,13 +1908,12 @@ Continue?"; then
     local orig_version="${VALUES[SEALFORGE_IMAGE_VERSION]:-}"
     local orig_web_digest="${VALUES[SEALFORGE_WEB_IMAGE_DIGEST]:-}"
     local orig_worker_digest="${VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]:-}"
-    local orig_nginx_digest="${VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]:-}"
 
     local target_tag="${github_release_tag}"
     tui_msg "Digest collection" "The latest release tag is: $target_tag
 
 The protected release register is not publicly accessible. Please provide
-the three SHA-256 digests from the protected register for this release.
+the two SHA-256 digests from the protected register for this release.
 
 Target tag is locked to: $target_tag"
 
@@ -1920,7 +1923,7 @@ Target tag is locked to: $target_tag"
     # Prompt digests (reuse the same validation as prompt_hub_inputs).
     # Digest inputs blank by default.
     local key digest
-    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST SEALFORGE_NGINX_IMAGE_DIGEST; do
+    for key in SEALFORGE_WEB_IMAGE_DIGEST SEALFORGE_WORKER_IMAGE_DIGEST; do
         while :; do
             local current_val="${VALUES[$key]:-}"
             digest=$(tui_input "$(setting_label "$key")" "$(setting_help "$key")
@@ -1942,7 +1945,6 @@ No changes were made to your deployment. Check the digests and retry."
         VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
         VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
         VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
-        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
         return 0
     fi
 
@@ -1959,10 +1961,6 @@ No changes were made to your deployment. Check the digests and retry."
         diff_lines+="  worker: ${orig_worker_digest:0:16}… -> ${VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]:0:16}…
 "
     fi
-    if [[ -n "$orig_nginx_digest" ]]; then
-        diff_lines+="  nginx:  ${orig_nginx_digest:0:16}… -> ${VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]:0:16}…
-"
-    fi
     diff_lines+="
 
 This will pull new images and redeploy the stack. Your .env credentials,
@@ -1975,7 +1973,6 @@ are preserved. Containers will be briefly interrupted."
         VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
         VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
         VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
-        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
         return 0
     fi
 
@@ -1996,7 +1993,6 @@ are preserved. Containers will be briefly interrupted."
         VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
         VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
         VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
-        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
         write_env_file
         save_state
         warn "Check Docker Hub access and credentials, then retry."
@@ -2008,7 +2004,6 @@ are preserved. Containers will be briefly interrupted."
         VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
         VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
         VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
-        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
         write_env_file
         save_state
         return 1
@@ -2020,7 +2015,6 @@ are preserved. Containers will be briefly interrupted."
         VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
         VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
         VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
-        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
         write_env_file
         save_state
         warn "Check the logs and retry."
@@ -2058,7 +2052,6 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         logs "Show logs" \
         setupadmin "Set up first administrator" \
         tls "TLS certificate (status / import / CSR)" \
-        restart "Restart nginx + web" \
         sync "Sync deployment files from source" \
         uninstall "Uninstall / remove data" \
         quit "Exit") || return 1
@@ -2072,7 +2065,6 @@ Project: $PROJECT_NAME   Source: $SOURCE   USB: $USB" \
         logs) cmd_logs ;;
         setupadmin) cmd_setup_admin ;;
         tls) cmd_tls_menu ;;
-        restart) cmd_restart_proxy ;;
         sync) sync_deploy_files ;;
         uninstall) cmd_uninstall ;;
         quit) return 1 ;;

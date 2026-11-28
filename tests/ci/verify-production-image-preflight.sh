@@ -115,7 +115,6 @@ run_preflight() {
         SEALFORGE_IMAGE_VERSION="$version" \
         SEALFORGE_WEB_IMAGE_DIGEST="$register_digest" \
         SEALFORGE_WORKER_IMAGE_DIGEST="$register_digest" \
-        SEALFORGE_NGINX_IMAGE_DIGEST="$register_digest" \
         FAKE_REGISTER_DIGEST="$register_digest" \
         FAKE_REGISTER_OTHER_DIGEST="$other_digest" \
         FAKE_DOCKER_MODE="$docker_mode" \
@@ -145,9 +144,9 @@ run_expect_rc() {
 # ---------------------------------------------------------------------------
 # Cross-contract version grammar: builder and preflight accept/reject the
 # IDENTICAL set.  Asserted here because the preflight sources
-# tests/ci/version-grammar.sh (shared with build-release.sh).
+# deploy/scripts/version-grammar.sh (shared with build-release.sh).
 # ---------------------------------------------------------------------------
-source "$ROOT/tests/ci/version-grammar.sh"
+source "$ROOT/deploy/scripts/version-grammar.sh"
 
 cross_contract_report=""
 for version in \
@@ -175,7 +174,7 @@ for version in \
         exit 1
     fi
 done
-printf 'Cross-contract version grammar matrix (shared tests/ci/version-grammar.sh):\n%s' "$cross_contract_report"
+printf 'Cross-contract version grammar matrix (shared deploy/scripts/version-grammar.sh):\n%s' "$cross_contract_report"
 
 # ---------------------------------------------------------------------------
 # Builder path: exercise build-release.sh --version directly to prove

@@ -193,7 +193,6 @@ make_upgrade_deploy() {
     mkdir -p "$dir"
     local d1="$(printf 'd%.0s' {1..64})"
     local d2="$(printf 'e%.0s' {1..64})"
-    local d3="$(printf 'f%.0s' {1..64})"
     cat >"$dir/.env" <<ENVEOF
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=aaaaaaaaaaaaaaaaaaaaaaaa
@@ -207,7 +206,6 @@ SEALFORGE_MAX_UPLOAD_SIZE=1024
 SEALFORGE_IMAGE_VERSION=${current_version}
 SEALFORGE_WEB_IMAGE_DIGEST=${d1}
 SEALFORGE_WORKER_IMAGE_DIGEST=${d2}
-SEALFORGE_NGINX_IMAGE_DIGEST=${d3}
 SEALFORGE_HTTPS_PORT=443
 ENVEOF
     chmod 600 "$dir/.env"
@@ -225,17 +223,16 @@ COMPOSEEOF
 
 # Upgrade test 1: cancel at confirmation (no major version bump).
 # Current version v1.2.3, GitHub returns v1.2.4 — minor bump, no major warning.
-# Inputs: upgrade → digest ×3 (valid hex) → cancel(n) → quit
+# Inputs: upgrade → digest ×2 (valid hex) → cancel(n) → quit
 upgrade_deploy1="$workdir/upgrade-cancel-confirm"
 make_upgrade_deploy "$upgrade_deploy1" "v1.2.3"
 (
     export GITHUB_RELEASE_TAG=v1.2.4
     export PATH="$workdir/stub:$PATH"
     export TUI=text
-    printf 'upgrade\n%s\n%s\n%s\nn\nquit\n' \
+    printf 'upgrade\n%s\n%s\nn\nquit\n' \
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" \
-        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" \
         | run_flow upgrade-cancel-confirm bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy1"
 )
 # .env must be unchanged after cancel.
@@ -265,10 +262,9 @@ make_upgrade_deploy "$upgrade_deploy3" ""
     export GITHUB_RELEASE_TAG=v2.0.0
     export PATH="$workdir/stub:$PATH"
     export TUI=text
-    printf 'upgrade\ny\ny\n%s\n%s\n%s\nn\nquit\n' \
+    printf 'upgrade\ny\ny\n%s\n%s\nn\nquit\n' \
         "1111111111111111111111111111111111111111111111111111111111111111" \
         "2222222222222222222222222222222222222222222222222222222222222222" \
-        "3333333333333333333333333333333333333333333333333333333333333333" \
         | run_flow upgrade-unknown-version bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy3"
 )
 # .env must be unchanged after cancel.

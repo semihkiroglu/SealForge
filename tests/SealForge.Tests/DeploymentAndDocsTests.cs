@@ -499,7 +499,6 @@ public class DockerComposeProdTests
         });
         Assert.Contains("SEALFORGE_WEB_IMAGE_DIGEST", compose, StringComparison.Ordinal);
         Assert.Contains("SEALFORGE_WORKER_IMAGE_DIGEST", compose, StringComparison.Ordinal);
-        Assert.Contains("SEALFORGE_NGINX_IMAGE_DIGEST", compose, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1117,7 +1116,7 @@ public class ReleaseBuilderContractTests
 
             var builderPath = Path.Combine(ciDirectory, "build-release.sh");
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"), builderPath);
-            File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
+            File.Copy(Path.Combine(sourceRoot, "deploy", "scripts", "version-grammar.sh"),
                       Path.Combine(ciDirectory, "version-grammar.sh"));
             File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(fixtureRoot, "bootstrap.sh"));
             File.WriteAllText(
@@ -1132,7 +1131,7 @@ public class ReleaseBuilderContractTests
                 fixtureRoot,
                 "add",
                 "tests/ci/build-release.sh",
-                "tests/ci/version-grammar.sh",
+                "deploy/scripts/version-grammar.sh",
                 "bootstrap.sh",
                 "install-manifest.sha256");
             RunGit(fixtureRoot, "commit", "-m", "fixture release tree");
@@ -1305,7 +1304,7 @@ public class ReleaseBuilderContractTests
         {
             "add",
             "tests/ci/build-release.sh",
-            "tests/ci/version-grammar.sh",
+            "deploy/scripts/version-grammar.sh",
             "bootstrap.sh",
         };
         if (addManifestToGit)
@@ -1490,7 +1489,7 @@ public class ReleaseBuilderContractTests
             RunGit(preflightFixture, "config", "user.email", "fixture@example.invalid");
             RunGit(preflightFixture, "add",
                 "tests/ci/build-release.sh",
-                "tests/ci/version-grammar.sh",
+                "deploy/scripts/version-grammar.sh",
                 "bootstrap.sh");
             RunGit(preflightFixture, "commit", "-m", "fixture tree");
 
