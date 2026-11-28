@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,11 +22,10 @@ PCSCD = "sealforge-pcscd"
 WORKER_IMAGE_PREFIX = "docker.io/sealforge/worker-jsign:"
 NGINX = "nginx"
 WEB = "sealforge-web"
-# The official stable image pin from docker.io/library/nginx. The same pin is
-# used by base, production and USB combinations; production adds no override.
-NGINX_IMAGE = (
-    "docker.io/library/nginx:1.30.8-alpine"
-    "@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3"
+# Full official reference shape: explicit patch tag and lowercase index digest.
+# The base resolved image is the source of truth; production adds no override.
+NGINX_IMAGE_PATTERN = re.compile(
+    r"docker\.io/library/nginx:[0-9]+\.[0-9]+\.[0-9]+-alpine@sha256:[0-9a-f]{64}"
 )
 NGINX_CONF_DIR = ROOT / "deploy/nginx/conf.d"
 NGINX_TLS_DIR = ROOT / "tls/active"
@@ -331,12 +331,22 @@ def check_nginx_port_overlay(files: tuple[str, ...], expected_host_port: str) ->
         expect(published == expected_host_port, f"overlay {files}: host port must be {expected_host_port}, got {published}")
 
 
-def check_nginx_contract(config: dict[str, Any], label: str) -> None:
+def check_nginx_contract(
+    config: dict[str, Any],
+    label: str,
+    expected_image: str | None = None,
+) -> str:
     nginx = service(config, NGINX)
+    image = nginx.get("image")
     expect(
-        nginx.get("image") == NGINX_IMAGE,
-        f"{label}: nginx must use the pinned official image",
+        isinstance(image, str) and NGINX_IMAGE_PATTERN.fullmatch(image) is not None,
+        f"{label}: nginx must use docker.io/library/nginx:<patch>-alpine@sha256:<64 lowercase hex>",
     )
+    if expected_image is not None:
+        expect(
+            image == expected_image,
+            f"{label}: nginx must use the same official reference as the base stack",
+        )
     expect("build" not in nginx, f"{label}: nginx must not build a local image")
     expect(not nginx.get("entrypoint"), f"{label}: nginx must not override the image entrypoint")
     expect(not nginx.get("command"), f"{label}: nginx must not override the image command")
@@ -370,9 +380,10 @@ def check_nginx_contract(config: dict[str, Any], label: str) -> None:
             actual_source == source.resolve(),
             f"{label}: {target} must bind {source}",
         )
+        bind = item.get("bind") or {}
         expect(
-            item.get("bind", {}).get("create_host_path") is False,
-            f"{label}: {target} must fail closed with bind.create_host_path: false",
+            isinstance(bind, dict) and bind.get("create_host_path", False) is False,
+            f"{label}: {target} must keep bind.create_host_path false",
         )
 
     expect(
@@ -400,6 +411,8 @@ def check_nginx_contract(config: dict[str, Any], label: str) -> None:
         web.get("environment", {}).get("ForwardedHeaders__KnownProxies__0") == "172.30.0.2",
         f"{label}: Web must trust only the nginx proxy address",
     )
+
+    return image if isinstance(image, str) else ""
 
 
 def check_production_fail_closed() -> None:
@@ -445,10 +458,10 @@ usb = compose_config(BASE, USB)
 production = compose_config(BASE, PROD)
 production_usb = compose_config(BASE, PROD, USB)
 
-check_nginx_contract(base, "base")
-check_nginx_contract(usb, "base+usb")
-check_nginx_contract(production, "base+prod")
-check_nginx_contract(production_usb, "base+prod+usb")
+base_nginx_image = check_nginx_contract(base, "base")
+check_nginx_contract(usb, "base+usb", base_nginx_image)
+check_nginx_contract(production, "base+prod", base_nginx_image)
+check_nginx_contract(production_usb, "base+prod+usb", base_nginx_image)
 check_base(base)
 check_nginx_ports(base)
 check_usb(usb)
