@@ -1780,20 +1780,11 @@ public class NginxEntrypointTests
     }
 
     [Fact]
-    public void Entrypoint_HasNoTlsModeSelection()
+    public void Entrypoint_ReportsSelfSignedOnly()
     {
         var content = ReadEntrypoint();
-        Assert.DoesNotContain("SEALFORGE_TLS_MODE:-external", content);
-        Assert.DoesNotContain("local-self-signed", content);
-        Assert.DoesNotContain("Unknown SEALFORGE_TLS_MODE", content);
-    }
-
-    [Fact]
-    public void Entrypoint_DerivesModeFromIssuer()
-    {
-        var content = ReadEntrypoint();
-        Assert.Contains("SEALFORGE_TLS_MODE=\"self-signed\"", content);
-        Assert.Contains("SEALFORGE_TLS_MODE=\"ca-issued\"", content);
+        Assert.Contains("SEALFORGE_TLS_SELF_SIGNED=", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE", content);
     }
 
     [Fact]
@@ -1961,8 +1952,7 @@ public class NginxTlsStoreScriptTests
     public void Helper_HasNoTlsModeSelection()
     {
         var content = ReadHelper();
-        Assert.DoesNotContain("local-self-signed", content);
-        Assert.DoesNotContain("SEALFORGE_TLS_MODE:-external", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE", content);
     }
 
     [Fact]
@@ -1974,12 +1964,24 @@ public class NginxTlsStoreScriptTests
     }
 
     [Fact]
-    public void Helper_SupportsLegacyImportSources()
+    public void Helper_HasNoLegacyImportPath()
+    {
+        // There is no released version to migrate from: the helper only ever
+        // reads the managed store.
+        var content = ReadHelper();
+        Assert.DoesNotContain("SEALFORGE_TLS_CERT_FILE", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_KEY_FILE", content);
+        Assert.DoesNotContain("sealforge.crt", content);
+        Assert.DoesNotContain("sealforge.key", content);
+        Assert.DoesNotContain("/etc/nginx/certs", content);
+    }
+
+    [Fact]
+    public void Helper_ReportsTypeNotMode()
     {
         var content = ReadHelper();
-        Assert.Contains("SEALFORGE_TLS_CERT_FILE", content);
-        Assert.Contains("sealforge.crt", content);
-        Assert.Contains("sealforge.key", content);
+        Assert.Contains("ca-issued", content);
+        Assert.DoesNotContain("SEALFORGE_TLS_MODE", content);
     }
 
     [Fact]
@@ -2226,14 +2228,15 @@ public class NginxConfigTemplateTests
     }
 
     [Fact]
-    public void Template_HasModeHeader()
+    public void Template_HasNoModeHeader()
     {
+        // Mode was a duplicate of the self-signed flag; it is not a separate fact.
         var content = ReadTemplate();
-        Assert.Contains("X-SealForge-Tls-Mode", content);
+        Assert.DoesNotContain("X-SealForge-Tls-Mode", content);
     }
 
     [Fact]
-    public void Template_HasAllEightRequiredHeaders()
+    public void Template_HasAllSevenRequiredHeaders()
     {
         var content = ReadTemplate();
         var requiredHeaders = new[]
@@ -2245,7 +2248,6 @@ public class NginxConfigTemplateTests
             "X-SealForge-Tls-Not-After",
             "X-SealForge-Tls-San-Matches-Public-Url",
             "X-SealForge-Tls-Self-Signed",
-            "X-SealForge-Tls-Mode",
         };
         foreach (var header in requiredHeaders)
         {
@@ -2278,7 +2280,6 @@ public class NginxConfigTemplateTests
         Assert.Contains("${SEALFORGE_TLS_NOT_AFTER}", content);
         Assert.Contains("${SEALFORGE_TLS_SAN_MATCHES}", content);
         Assert.Contains("${SEALFORGE_TLS_SELF_SIGNED}", content);
-        Assert.Contains("${SEALFORGE_TLS_MODE}", content);
     }
 
     [Fact]
@@ -2385,9 +2386,9 @@ public class NginxComposeIntegrationTests
         var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.Contains("SEALFORGE_PUBLIC_URL", proxyText);
-        Assert.Contains("SEALFORGE_TLS_CERT_FILE", proxyText);
-        Assert.Contains("SEALFORGE_TLS_KEY_FILE", proxyText);
         Assert.Contains("SEALFORGE_MAX_UPLOAD_SIZE", proxyText);
+        Assert.DoesNotContain("SEALFORGE_TLS_CERT_FILE", proxyText);
+        Assert.DoesNotContain("SEALFORGE_TLS_KEY_FILE", proxyText);
     }
 
     [Fact]
@@ -2397,7 +2398,6 @@ public class NginxComposeIntegrationTests
         var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
         Assert.DoesNotContain("SEALFORGE_TLS_MODE", proxyText);
-        Assert.DoesNotContain("local-self-signed", proxyText);
     }
 
     [Fact]
@@ -2422,12 +2422,15 @@ public class NginxComposeIntegrationTests
     }
 
     [Fact]
-    public void Compose_NginxCertsMount()
+    public void Compose_NginxHasNoCertsBindMount()
     {
+        // The managed store is the only certificate input; a bind mount would
+        // be an unused second source of truth.
         var content = ReadCompose();
         var proxySection = GetNginxSection(content);
         var proxyText = string.Join("\n", proxySection);
-        Assert.Contains("./certs:/etc/nginx/certs:ro", proxyText);
+        Assert.DoesNotContain("/etc/nginx/certs", proxyText);
+        Assert.DoesNotContain("./certs", proxyText);
     }
 
     [Fact]

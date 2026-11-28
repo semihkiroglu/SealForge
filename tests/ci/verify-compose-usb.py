@@ -329,11 +329,12 @@ def check_nginx_tls_store(config: dict[str, Any], label: str) -> None:
         store.get("type") == "volume",
         f"{label}: the managed TLS store must be a named volume",
     )
-    legacy = volume(nginx, "/etc/nginx/certs")
-    expect(
-        legacy.get("read_only") is True,
-        f"{label}: the legacy import directory must stay read-only",
-    )
+    for item in nginx.get("volumes", []):
+        target = item.get("target", "")
+        expect(
+            target != "/etc/nginx/certs",
+            f"{label}: the managed store must be the only certificate input",
+        )
     environment = nginx.get("environment", {})
     expect(
         "SEALFORGE_TLS_MODE" not in environment,

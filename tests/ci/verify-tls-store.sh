@@ -48,7 +48,7 @@ out="$(run ensure)" || fail "ensure on an empty store failed"
 first="$(fingerprint "$active_cert")"
 run ensure >/dev/null || fail "second ensure failed"
 [[ "$(fingerprint "$active_cert")" == "$first" ]] || fail "restart regenerated the certificate"
-[[ "$(run mode)" == "self-signed" ]] || fail "generated certificate is not reported self-signed"
+[[ "$(run type)" == "self-signed" ]] || fail "generated certificate is not reported self-signed"
 openssl x509 -in "$active_cert" -noout -ext subjectAltName | grep -Fq "DNS:$host" \
     || fail "generated certificate SAN does not match the public URL"
 grep -Fq "replace it" <<<"$out" || fail "generation did not warn about replacing the certificate"
@@ -75,7 +75,7 @@ run2 import --cert "$work/leaf.pem" --key "$work/leaf.key" >/dev/null \
     || fail "valid CA pair import failed"
 [[ "$(fingerprint "$store2/fullchain.pem")" == "$(fingerprint "$work/leaf.pem")" ]] \
     || fail "import did not activate the supplied certificate"
-[[ "$(run2 mode)" == "ca-issued" ]] || fail "imported CA certificate is reported self-signed"
+[[ "$(run2 type)" == "ca-issued" ]] || fail "imported CA certificate is reported self-signed"
 
 run2 import --cert "$work/leaf.pem" --key "$work/ca.key" >/dev/null 2>&1 \
     && fail "import accepted a mismatched key"

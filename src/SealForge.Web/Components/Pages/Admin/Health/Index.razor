@@ -781,8 +781,7 @@
         if (GetStatus(TlsEntry) == HealthStatus.Degraded)
             return "Expiry warning";
 
-        var mode = GetTlsMode();
-        return mode == "Not observed" ? mode : "Certificate valid";
+        return _tlsStatus?.CachedMetadata is null ? "Not observed" : "Certificate valid";
     }
 
     private string GetHeartbeatLabel() =>
@@ -920,12 +919,6 @@
         string key)
     {
         return GetDataDictionary(GetDataValue(data, key));
-    }
-
-    private string GetTlsMode()
-    {
-        var mode = _tlsStatus?.CachedMetadata?.Mode ?? GetDataString(TlsEntry, "mode");
-        return string.IsNullOrWhiteSpace(mode) ? "Not observed" : mode;
     }
 
     private string GetTlsExpiryLabel()
@@ -1097,7 +1090,6 @@
     {
         var details = new List<DetailItem>
         {
-            new("Mode", GetTlsMode()),
             new("Self-signed", GetTlsSelfSignedLabel()),
             new("Valid until", GetTlsExpiryLabel()),
             new("Fingerprint", GetTlsFingerprintLabel())

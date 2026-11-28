@@ -505,7 +505,6 @@ public class HealthEndpointIntegrationTests
         {
             CachedMetadata = new TlsCertificateMetadata
             {
-                Mode = "HTTPS",
                 Subject = "CN=test",
                 Issuer = "CN=CA",
                 NotBefore = "2025-01-01T00:00:00Z",

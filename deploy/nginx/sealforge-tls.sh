@@ -9,10 +9,10 @@
 #   <dir>/previous/          one previous active pair for rollback
 #
 # Commands:
-#   ensure                  initialise/import/generate the active pair and validate it
+#   ensure                  initialise or validate the active pair
 #   status                  human-readable state of the store
 #   fingerprint             SHA-256 fingerprint of the active certificate (hex)
-#   mode                    self-signed | ca-issued (derived, not configured)
+#   type                    self-signed | ca-issued (derived from the certificate)
 #   import --cert F --key F [--ca F]
 #   csr                     create one pending key + CSR (prints the CSR)
 #   install-response --cert F [--ca F]
@@ -23,7 +23,6 @@
 set -eu
 
 CERT_DIR="${SEALFORGE_CERT_DIR:-/var/lib/sealforge/nginx-certs}"
-LEGACY_DIR="${SEALFORGE_LEGACY_CERT_DIR:-/etc/nginx/certs}"
 PUBLIC_URL="${SEALFORGE_PUBLIC_URL:-https://sealforge.example.com}"
 
 ACTIVE_CERT="$CERT_DIR/fullchain.pem"
@@ -266,24 +265,6 @@ case "$cmd" in
         if [ -f "$STATE_FILE" ]; then
             die "certificate store was initialized but the active pair is missing; supply a certificate from the TUI 'TLS certificate' menu"
         fi
-        legacy_cert="${SEALFORGE_TLS_CERT_FILE:-$LEGACY_DIR/fullchain.pem}"
-        legacy_key="${SEALFORGE_TLS_KEY_FILE:-$LEGACY_DIR/key.pem}"
-        if [ -e "$legacy_cert" ] || [ -e "$legacy_key" ]; then
-            [ -f "$legacy_cert" ] && [ -f "$legacy_key" ] \
-                || die "legacy certificate input is incomplete ($legacy_cert / $legacy_key)"
-            validate_pair "$legacy_cert" "$legacy_key" "legacy TLS certificate"
-            install_active "$legacy_cert" "$legacy_key" false
-            echo "Imported the existing TLS certificate into the managed store."
-            exit 0
-        fi
-        if [ -e "$LEGACY_DIR/sealforge.crt" ] || [ -e "$LEGACY_DIR/sealforge.key" ]; then
-            [ -f "$LEGACY_DIR/sealforge.crt" ] && [ -f "$LEGACY_DIR/sealforge.key" ] \
-                || die "legacy sealforge.crt/sealforge.key input is incomplete"
-            validate_pair "$LEGACY_DIR/sealforge.crt" "$LEGACY_DIR/sealforge.key" "legacy TLS certificate"
-            install_active "$LEGACY_DIR/sealforge.crt" "$LEGACY_DIR/sealforge.key" false
-            echo "Imported the existing sealforge.crt/sealforge.key into the managed store."
-            exit 0
-        fi
         generate_self_signed
         ;;
     status)
@@ -314,7 +295,7 @@ case "$cmd" in
         [ -f "$ACTIVE_CERT" ] || die "no active TLS certificate"
         fingerprint_of "$ACTIVE_CERT"
         ;;
-    mode)
+    type)
         [ -f "$ACTIVE_CERT" ] || die "no active TLS certificate"
         if is_self_signed "$ACTIVE_CERT"; then echo "self-signed"; else echo "ca-issued"; fi
         ;;
@@ -383,7 +364,7 @@ case "$cmd" in
         echo "Previous TLS certificate restored: $(fingerprint_of "$ACTIVE_CERT")"
         ;;
     *)
-        echo "Usage: sealforge-tls.sh {ensure|status|fingerprint|mode|host|import|csr|install-response|rollback}" >&2
+        echo "Usage: sealforge-tls.sh {ensure|status|fingerprint|type|host|import|csr|install-response|rollback}" >&2
         exit 2
         ;;
 esac

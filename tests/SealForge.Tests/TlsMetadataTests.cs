@@ -21,7 +21,6 @@ public class TlsCertificateMetadataModelTests
     {
         var meta = new TlsCertificateMetadata
         {
-            Mode = "external",
             Subject = "CN=example.com",
             Issuer = "CN=CA",
             NotBefore = "2025-01-01T00:00:00Z",
@@ -31,7 +30,6 @@ public class TlsCertificateMetadataModelTests
             SelfSigned = false
         };
 
-        Assert.Equal("external", meta.Mode);
         Assert.Equal("CN=example.com", meta.Subject);
         Assert.Equal("CN=CA", meta.Issuer);
         Assert.Equal("2025-01-01T00:00:00Z", meta.NotBefore);
@@ -45,7 +43,6 @@ public class TlsCertificateMetadataModelTests
     public void TlsCertificateMetadata_DefaultsToEmptyStrings()
     {
         var meta = new TlsCertificateMetadata();
-        Assert.Equal(string.Empty, meta.Mode);
         Assert.Equal(string.Empty, meta.FingerprintSha256);
         Assert.False(meta.SanMatchesPublicUrl);
         Assert.False(meta.SelfSigned);
@@ -164,7 +161,6 @@ public class TlsCertificateMetadataServiceTests
         var service = new TlsCertificateMetadataService();
         var metadata = new TlsCertificateMetadata
         {
-            Mode = "self-signed",
             Subject = "CN=test.local",
             Issuer = "CN=test-ca.local",
             NotBefore = "2025-01-01T00:00:00Z",
@@ -179,7 +175,6 @@ public class TlsCertificateMetadataServiceTests
 
         Assert.True(status.HasMetadata);
         Assert.NotNull(status.CachedMetadata);
-        Assert.Equal("self-signed", status.CachedMetadata!.Mode);
         Assert.Equal("AB:CD:EF:12:34:56", status.CachedMetadata.FingerprintSha256);
         Assert.True(status.CachedMetadata.SanMatchesPublicUrl);
         Assert.True(status.CachedMetadata.SelfSigned);
@@ -419,7 +414,6 @@ public class TlsMetadataMiddlewareTrustTests
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Parse("8.8.8.8"); // public DNS
         context.Request.Headers["X-SealForge-Tls-Fingerprint-Sha256"] = "SOME:FINGERPRINT";
-        context.Request.Headers["X-SealForge-Tls-Mode"] = "external";
 
         // Act
         await middleware.InvokeAsync(context);
@@ -441,7 +435,6 @@ public class TlsMetadataMiddlewareTrustTests
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Loopback; // 127.0.0.1
         context.Request.Headers["X-SealForge-Tls-Fingerprint-Sha256"] = "AB:CD:EF:12:34:56";
-        context.Request.Headers["X-SealForge-Tls-Mode"] = "external";
         context.Request.Headers["X-SealForge-Tls-Subject"] = "CN=test.local";
         context.Request.Headers["X-SealForge-Tls-Issuer"] = "CN=test-ca.local";
         context.Request.Headers["X-SealForge-Tls-Not-Before"] = "2025-01-01T00:00:00Z";
@@ -456,7 +449,6 @@ public class TlsMetadataMiddlewareTrustTests
         var status = tlsService.GetStatus();
         Assert.True(status.HasMetadata);
         Assert.NotNull(status.CachedMetadata);
-        Assert.Equal("external", status.CachedMetadata!.Mode);
         Assert.Equal("CN=test.local", status.CachedMetadata.Subject);
         Assert.Equal("CN=test-ca.local", status.CachedMetadata.Issuer);
         Assert.Equal("AB:CD:EF:12:34:56", status.CachedMetadata.FingerprintSha256);
@@ -496,7 +488,6 @@ public class TlsMetadataMiddlewareTrustTests
 
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.IPv6Loopback;
-        context.Request.Headers["X-SealForge-Tls-Mode"] = "external";
         context.Request.Headers["X-SealForge-Tls-Subject"] = "CN=sealforge.example.com";
         context.Request.Headers["X-SealForge-Tls-Issuer"] = "CN=R3,O=Let's Encrypt";
         context.Request.Headers["X-SealForge-Tls-Not-Before"] = "Jan 1 00:00:00 2025 GMT";
@@ -512,7 +503,6 @@ public class TlsMetadataMiddlewareTrustTests
         var status = tlsService.GetStatus();
         Assert.True(status.HasMetadata);
         var meta = status.CachedMetadata!;
-        Assert.Equal("external", meta.Mode);
         Assert.Equal("CN=sealforge.example.com", meta.Subject);
         Assert.Equal("CN=R3,O=Let's Encrypt", meta.Issuer);
         Assert.Equal("Jan 1 00:00:00 2025 GMT", meta.NotBefore);
@@ -532,7 +522,6 @@ public class TlsMetadataMiddlewareTrustTests
 
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Loopback;
-        context.Request.Headers["X-SealForge-Tls-Mode"] = "external";
         // No fingerprint header
 
         await middleware.InvokeAsync(context);
@@ -664,7 +653,6 @@ public class HealthWarningServiceTlsTests
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "AA:BB",
-            Mode = "self-signed",
             SelfSigned = true
         });
 
@@ -686,7 +674,6 @@ public class HealthWarningServiceTlsTests
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "CC:DD",
-            Mode = "ca-issued",
             SelfSigned = false
         });
 
@@ -788,7 +775,6 @@ public class HealthWarningServiceTlsTests
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "HH:II",
-            Mode = "external",
             SanMatchesPublicUrl = false
         });
 
@@ -807,7 +793,6 @@ public class HealthWarningServiceTlsTests
         tlsService.Observe(new TlsCertificateMetadata
         {
             FingerprintSha256 = "JJ:KK",
-            Mode = "external",
             SanMatchesPublicUrl = true
         });
 

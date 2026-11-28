@@ -30,8 +30,7 @@ public sealed class TlsCertificateHealthCheck : IHealthCheck
             ["observed"] = status.HasMetadata,
             ["fingerprintChanged"] = status.FingerprintChanged,
             ["expiryWarning"] = expiryWarning,
-            ["notAfter"] = metadata?.NotAfter ?? string.Empty,
-            ["mode"] = metadata?.Mode ?? string.Empty
+            ["notAfter"] = metadata?.NotAfter ?? string.Empty
         };
 
         if (status.FingerprintChanged)

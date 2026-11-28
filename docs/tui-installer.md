@@ -151,8 +151,6 @@ managed at runtime in the Admin UI.
 | `TRUST_DIR` | `./trust` | Host CA directory imported into the worker trust store. |
 | `SEALFORGE_HTTPS_PORT` | `443` | Host HTTPS port; TUI validates 1–65535. Container listens on `443`. |
 | `SEALFORGE_PUBLIC_URL` | `https://<hostname>` | Client-facing URL; the certificate must match this host. |
-| `SEALFORGE_TLS_CERT_FILE` | `/etc/nginx/certs/fullchain.pem` | First-start import source only; the managed store is authoritative afterwards. |
-| `SEALFORGE_TLS_KEY_FILE` | `/etc/nginx/certs/key.pem` | First-start import source only; the managed store is authoritative afterwards. |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | `1024` | Upload limit in MiB, integer `1`–`4096`. The Web service receives the value with an `m` suffix. |
 | `SEALFORGE_IMAGE_VERSION` | empty | Strict SemVer release tag; Docker Hub mode only. |
 | `SEALFORGE_WEB_IMAGE_DIGEST` | empty | 64-character lowercase SHA-256 index digest; Docker Hub mode only. |
@@ -175,16 +173,15 @@ install the wizard offers two options after the public URL:
 - **Provide a PEM certificate chain and private key.** Both files are validated
   before deployment (format, key match, validity, SAN, serverAuth usage, chain
   order). A rejected file aborts the install; it is never treated as "skip".
-  The pair is copied under `<deployment>/certs/` and imported into the managed
-  store on the first start.
+  The validated pair is imported straight into the managed store before the
+  stack starts for the first time.
 - **Generate a self-signed certificate.** One certificate is generated for the
   public URL host and reused on every restart. Clients do not trust it by
   default; replace it for production.
 
-The active pair lives in the `nginx-local-certs` volume, not in
-`<deployment>/certs/`. `certs/` is a first-start import source only: files
-dropped there later are ignored, and nested `sealforge.crt`/`sealforge.key`
-names are accepted only for that first import.
+The active pair lives in the `nginx-local-certs` volume. That store is the only
+certificate input: there is no host directory or environment variable that
+feeds a second copy in.
 
 The **TLS certificate** menu manages the store at any time:
 
@@ -340,8 +337,8 @@ The archive contains:
 - PostgreSQL, artifacts, `app-secrets`, `dataprotection-keys`, `pin-store`,
   and the local nginx certificate volume.
 - `.env`, Compose project and profile metadata, and copies of the selected
-  Compose files for verification. Host inputs come from `certs/`, `PKCS11_DIR`
-  and `TRUST_DIR`. File symlinks are copied only if the target stays inside
+  Compose files for verification. Host inputs come from `PKCS11_DIR` and
+  `TRUST_DIR`; `certs/` only holds CSR output. File symlinks are copied only if the target stays inside
   the selected directory. Copy vendor libraries only if permitted.
 
 It does not contain Docker images, the Docker/OS installation, hardware tokens

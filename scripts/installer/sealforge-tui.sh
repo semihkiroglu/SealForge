@@ -58,8 +58,6 @@ readonly ENV_KEYS=(
     PKCS11_DIR
     TRUST_DIR
     SEALFORGE_PUBLIC_URL
-    SEALFORGE_TLS_CERT_FILE
-    SEALFORGE_TLS_KEY_FILE
     SEALFORGE_MAX_UPLOAD_SIZE
     SEALFORGE_IMAGE_VERSION
     SEALFORGE_WEB_IMAGE_DIGEST
@@ -477,8 +475,6 @@ default_value() {
         TRUST_DIR) printf './trust' ;;
         SEALFORGE_PUBLIC_URL)
             printf 'https://%s' "$(hostname -f 2>/dev/null || hostname 2>/dev/null || printf 'sealforge.local')" ;;
-        SEALFORGE_TLS_CERT_FILE) printf '/etc/nginx/certs/fullchain.pem' ;;
-        SEALFORGE_TLS_KEY_FILE) printf '/etc/nginx/certs/key.pem' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf '1024' ;;
         SEALFORGE_IMAGE_VERSION) printf '' ;;
         SEALFORGE_WEB_IMAGE_DIGEST|SEALFORGE_WORKER_IMAGE_DIGEST|SEALFORGE_NGINX_IMAGE_DIGEST) printf '' ;;
@@ -492,10 +488,6 @@ init_values() {
     VALUES=()
     if [[ -f "$ENV_FILE" ]]; then
         load_env_file
-    fi
-    LEGACY_TLS_MODE=""
-    if [[ -f "$ENV_FILE" ]]; then
-        LEGACY_TLS_MODE="$(sed -n 's/^SEALFORGE_TLS_MODE=//p' "$ENV_FILE" | head -n 1)"
     fi
     for key in "${ENV_KEYS[@]}"; do
         if [[ -z "${VALUES[$key]:-}" ]]; then
@@ -514,8 +506,6 @@ setting_label() {
         PKCS11_DIR) printf 'PKCS#11 module directory' ;;
         TRUST_DIR) printf 'CA trust directory' ;;
         SEALFORGE_PUBLIC_URL) printf 'Public URL' ;;
-        SEALFORGE_TLS_CERT_FILE) printf 'Legacy TLS certificate (first start)' ;;
-        SEALFORGE_TLS_KEY_FILE) printf 'Legacy TLS key (first start)' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf 'Max upload size (MiB)' ;;
         SEALFORGE_IMAGE_VERSION) printf 'Docker Hub release tag' ;;
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image digest' ;;
@@ -536,8 +526,6 @@ setting_help() {
         PKCS11_DIR) printf 'Host directory mounted read-only at /usr/lib/pkcs11.' ;;
         TRUST_DIR) printf 'Host CA directory imported into the worker trust store.' ;;
         SEALFORGE_PUBLIC_URL) printf 'HTTPS URL used for SAN validation and generated links.' ;;
-        SEALFORGE_TLS_CERT_FILE) printf 'Import source for the very first start only; the managed store is authoritative afterwards.' ;;
-        SEALFORGE_TLS_KEY_FILE) printf 'Import source for the very first start only; the managed store is authoritative afterwards.' ;;
         SEALFORGE_MAX_UPLOAD_SIZE) printf 'Upload limit in MiB (1-4096).' ;;
         SEALFORGE_IMAGE_VERSION) printf 'Signed release tag from the protected register.' ;;
         SEALFORGE_WEB_IMAGE_DIGEST) printf 'Web image index digest (64 lowercase hex).' ;;
@@ -583,8 +571,6 @@ validate_setting() {
             [[ -n "$value" ]] || { err "Path cannot be empty."; return 1; } ;;
         SEALFORGE_PUBLIC_URL)
             [[ "$value" =~ ^https://[^/[:space:]]+(/[^[:space:]]*)?$ ]] || { err "Use an https:// URL without spaces."; return 1; } ;;
-        SEALFORGE_TLS_CERT_FILE|SEALFORGE_TLS_KEY_FILE)
-            [[ "$value" =~ ^/etc/nginx/certs/[A-Za-z0-9._-]+$ ]] || { err "Use a file under /etc/nginx/certs/ (for example /etc/nginx/certs/fullchain.pem)."; return 1; } ;;
         SEALFORGE_MAX_UPLOAD_SIZE)
             [[ "$value" =~ ^[0-9]+$ ]] && (( value >= 1 && value <= 4096 )) || { err "Use an integer from 1 to 4096."; return 1; } ;;
         SEALFORGE_IMAGE_VERSION)
@@ -1031,24 +1017,21 @@ The terminal log shows the exact validation failure. Fix the files and rerun the
     rm -rf "$staging"
 }
 
+# A supplied pair is validated before any deployment file is written, so a
+# rejected certificate aborts the install instead of being treated as "skip".
 install_tls_inputs() {
     [[ -n "${TLS_IMPORT_CERT:-}" ]] || return 0
     tls_validate_supplied || return 1
+    ok "TLS certificate validated; it is imported before the first start."
+}
 
-    if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would place the validated certificate in $DEPLOY_DIR/certs for the first start."
-        return 0
-    fi
-    mkdir -p "$DEPLOY_DIR/certs"
-    if [[ "$(realpath -m "$TLS_IMPORT_CERT")" != "$(realpath -m "$DEPLOY_DIR/certs/fullchain.pem")" ]]; then
-        cp -f "$TLS_IMPORT_CERT" "$DEPLOY_DIR/certs/fullchain.pem"
-    fi
-    if [[ "$(realpath -m "$TLS_IMPORT_KEY")" != "$(realpath -m "$DEPLOY_DIR/certs/key.pem")" ]]; then
-        cp -f "$TLS_IMPORT_KEY" "$DEPLOY_DIR/certs/key.pem"
-    fi
-    chmod 644 "$DEPLOY_DIR/certs/fullchain.pem"
-    chmod 600 "$DEPLOY_DIR/certs/key.pem"
-    ok "TLS certificate staged for the first start."
+# Import happens with the prepared nginx image, which carries the store helper.
+import_tls_inputs() {
+    [[ -n "${TLS_IMPORT_CERT:-}" ]] || return 0
+    tls_store_import "$TLS_IMPORT_CERT" "$TLS_IMPORT_KEY" || {
+        err "TLS certificate import into the managed store failed. The stack was not started."
+        return 1
+    }
 }
 
 tls_store_import() {
@@ -1062,49 +1045,6 @@ tls_store_import() {
         -v "$cert:/run/tls-input/cert.pem:ro" \
         -v "$key:/run/tls-input/key.pem:ro" \
         nginx import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem
-}
-
-# One-time migration of the removed SEALFORGE_TLS_MODE setting. Only a real
-# "external" deployment needs an import; a former "local-self-signed" store
-# already holds the active pair, so its fingerprint stays unchanged.
-migrate_legacy_tls() {
-    local mode
-    mode="${LEGACY_TLS_MODE:-}"
-    if [[ -z "$mode" && -f "$ENV_FILE" ]]; then
-        mode="$(sed -n 's/^SEALFORGE_TLS_MODE=//p' "$ENV_FILE" | head -n 1)"
-    fi
-    [[ -n "$mode" ]] || return 0
-    info "Migrating the legacy TLS mode setting (one time) ..."
-    if [[ "$DRY_RUN" == "true" ]]; then
-        if [[ "$mode" == "external" ]]; then
-            dim "[DRY-RUN] Would import a legacy external certificate into the managed store and stop writing SEALFORGE_TLS_MODE."
-        else
-            dim "[DRY-RUN] Would keep the existing store certificate and stop writing the removed SEALFORGE_TLS_MODE."
-        fi
-        return 0
-    fi
-    if [[ "$mode" == "external" ]]; then
-        local cert key
-        cert="${VALUES[SEALFORGE_TLS_CERT_FILE]:-}"
-        key="${VALUES[SEALFORGE_TLS_KEY_FILE]:-}"
-        cert="${cert:-/etc/nginx/certs/fullchain.pem}"
-        key="${key:-/etc/nginx/certs/key.pem}"
-        local host_cert="$DEPLOY_DIR/certs/$(basename "$cert")"
-        local host_key="$DEPLOY_DIR/certs/$(basename "$key")"
-        [[ -f "$host_cert" ]] || host_cert="$DEPLOY_DIR/certs/sealforge.crt"
-        [[ -f "$host_key" ]] || host_key="$DEPLOY_DIR/certs/sealforge.key"
-        if [[ ! -f "$host_cert" || ! -f "$host_key" ]]; then
-            err "Legacy TLS mode was external, but $DEPLOY_DIR/certs does not contain the certificate pair."
-            err "Place the certificate and key there, or use the TLS certificate menu after installing."
-            return 1
-        fi
-        if ! tls_store_import "$host_cert" "$host_key"; then
-            err "Legacy certificate import failed. No deployment change was made."
-            return 1
-        fi
-        ok "Legacy TLS certificate imported into the managed store."
-    fi
-    LEGACY_TLS_MODE=""
 }
 
 tls_store() {
@@ -1249,9 +1189,7 @@ Edit them under Update environment settings, or switch to the local build source
         fi
     fi
 
-    # Runs with the freshly prepared nginx image, which carries the store helper.
-    if ! migrate_legacy_tls; then
-        warn "Legacy TLS certificate migration failed. The stack was not started."
+    if ! import_tls_inputs; then
         return 1
     fi
 
@@ -1975,11 +1913,6 @@ are preserved. Containers will be briefly interrupted."
     fi
 
     # Write the new pin set. Keep the previous values in memory for rollback.
-    local env_backup=""
-    if [[ "$DRY_RUN" != "true" ]]; then
-        env_backup="$(mktemp "${TMPDIR:-/tmp}/sealforge-env.XXXXXX")"
-        cp "$ENV_FILE" "$env_backup"
-    fi
     write_env_file
     save_state
 
@@ -1987,7 +1920,6 @@ are preserved. Containers will be briefly interrupted."
     info "Pulling new images from Docker Hub ..."
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would pull and redeploy with updated images."
-        migrate_legacy_tls || return 1
         ok "Dry run upgrade complete. No host changes were made."
         return 0
     fi
@@ -2003,18 +1935,6 @@ are preserved. Containers will be briefly interrupted."
         warn "Check Docker Hub access and credentials, then retry."
         return 1
     fi
-
-    # The new nginx image carries the TLS store helper. Migrate the removed
-    # SEALFORGE_TLS_MODE setting before the stack is recreated.
-    if ! migrate_legacy_tls; then
-        warn "Legacy TLS certificate migration failed. Rolling back .env to the previous state."
-        cp -f "$env_backup" "$ENV_FILE"
-        chmod 600 "$ENV_FILE"
-        rm -f "$env_backup"
-        warn "No deployment change was made."
-        return 1
-    fi
-    rm -f "$env_backup"
 
     info "Redeploying the stack ..."
     if ! run compose up -d --remove-orphans; then
@@ -2120,7 +2040,8 @@ self_test() {
         prompt_hub_inputs assert_separate_dirs check_project_collision \
         assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade cmd_setup_admin \
         cmd_system_backup cmd_restore_system_backup \
-        install_tls_inputs migrate_legacy_tls tls_apply_and_verify cmd_tls_menu; do
+        install_tls_inputs import_tls_inputs tls_validate_supplied \
+        tls_apply_and_verify cmd_tls_menu; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 

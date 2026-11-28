@@ -13,16 +13,11 @@ services:
     ports:
       - "${SEALFORGE_HTTPS_PORT:-443}:443"
     volumes:
-      - ./certs:/etc/nginx/certs:ro
       - nginx-local-certs:/var/lib/sealforge/nginx-certs
     tmpfs:
       - /run/nginx-certs
     environment:
       - SEALFORGE_PUBLIC_URL=${SEALFORGE_PUBLIC_URL:-https://sealforge.example.com}
-      # First-start import sources only. The managed certificate store under
-      # /var/lib/sealforge/nginx-certs is authoritative after that.
-      - SEALFORGE_TLS_CERT_FILE=${SEALFORGE_TLS_CERT_FILE:-/etc/nginx/certs/fullchain.pem}
-      - SEALFORGE_TLS_KEY_FILE=${SEALFORGE_TLS_KEY_FILE:-/etc/nginx/certs/key.pem}
       - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}
     depends_on:
       - sealforge-web

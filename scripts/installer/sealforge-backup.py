@@ -45,9 +45,6 @@ ENV_KEYS = (
     "SEALFORGE_IMAGE_VERSION", "SEALFORGE_WEB_IMAGE_DIGEST", "SEALFORGE_WORKER_IMAGE_DIGEST",
     "SEALFORGE_NGINX_IMAGE_DIGEST", "SEALFORGE_HTTPS_PORT",
 )
-# Accepted from older backups only. The removed install-time TLS mode is not
-# written back: the managed certificate store replaces it.
-LEGACY_ENV_KEYS = ("SEALFORGE_TLS_MODE",)
 PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 LITERAL = re.compile(r"[A-Za-z0-9_./:@%+=,-]*")
 METADATA_LIMIT = 64 * 1024
@@ -101,17 +98,12 @@ def settings(data, allowed):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         key, separator, value = line.partition("=")
-        require(separator and (key in allowed or key in LEGACY_ENV_KEYS) and key not in values,
-                "Unsupported deployment settings.")
+        require(separator and key in allowed and key not in values, "Unsupported deployment settings.")
         if not LITERAL.fullmatch(value):
             require(len(value) > 1 and value.startswith("'") and value.endswith("'")
                     and "'" not in value[1:-1] and value.isprintable(),
                     "Unsupported deployment setting value.")
             value = value[1:-1]
-        if key in LEGACY_ENV_KEYS:
-            # Dropped on purpose; a restored deployment derives its TLS state
-            # from the certificate store.
-            continue
         values[key] = value
     return values
 

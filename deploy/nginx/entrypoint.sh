@@ -11,8 +11,6 @@
 #   SEALFORGE_PUBLIC_URL        — public-facing URL (default https://sealforge.example.com)
 #   SEALFORGE_MAX_UPLOAD_SIZE   — max upload size in MiB (default 1024)
 #   SEALFORGE_CERT_DIR          — managed certificate store (default /var/lib/sealforge/nginx-certs)
-#   SEALFORGE_TLS_CERT_FILE     — legacy import source, used only on first start
-#   SEALFORGE_TLS_KEY_FILE      — legacy import source, used only on first start
 
 set -e
 
@@ -48,20 +46,20 @@ if ! "$TLS_HELPER" ensure; then
     exit 1
 fi
 
-SEALFORGE_TLS_CERT_FILE="$TLS_STORE_DIR/fullchain.pem"
-SEALFORGE_TLS_KEY_FILE="$TLS_STORE_DIR/key.pem"
+ACTIVE_CERT="$TLS_STORE_DIR/fullchain.pem"
+ACTIVE_KEY="$TLS_STORE_DIR/key.pem"
 
 echo "Validating TLS certificate..."
-if [ ! -f "$SEALFORGE_TLS_CERT_FILE" ]; then
-    echo "FATAL: Certificate file $SEALFORGE_TLS_CERT_FILE does not exist" >&2
+if [ ! -f "$ACTIVE_CERT" ]; then
+    echo "FATAL: Certificate file $ACTIVE_CERT does not exist" >&2
     exit 1
 fi
-if [ ! -f "$SEALFORGE_TLS_KEY_FILE" ]; then
-    echo "FATAL: Key file $SEALFORGE_TLS_KEY_FILE does not exist" >&2
+if [ ! -f "$ACTIVE_KEY" ]; then
+    echo "FATAL: Key file $ACTIVE_KEY does not exist" >&2
     exit 1
 fi
-if ! openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout 2>/dev/null; then
-    echo "FATAL: Certificate file $SEALFORGE_TLS_CERT_FILE cannot be parsed" >&2
+if ! openssl x509 -in "$ACTIVE_CERT" -noout 2>/dev/null; then
+    echo "FATAL: Certificate file $ACTIVE_CERT cannot be parsed" >&2
     exit 1
 fi
 echo "  ✓ Certificate parses as valid X.509"
@@ -72,8 +70,8 @@ echo "TLS validation complete (certificate and key checked by the store helper).
 RUNTIME_CERT_DIR="/run/nginx-certs"
 mkdir -p "$RUNTIME_CERT_DIR"
 
-cp "$SEALFORGE_TLS_CERT_FILE" "$RUNTIME_CERT_DIR/fullchain.pem"
-cp "$SEALFORGE_TLS_KEY_FILE" "$RUNTIME_CERT_DIR/key.pem"
+cp "$ACTIVE_CERT" "$RUNTIME_CERT_DIR/fullchain.pem"
+cp "$ACTIVE_KEY" "$RUNTIME_CERT_DIR/key.pem"
 chmod 600 "$RUNTIME_CERT_DIR/key.pem"
 
 echo "Certificate and key copied to $RUNTIME_CERT_DIR/"
@@ -82,27 +80,25 @@ echo "Certificate and key copied to $RUNTIME_CERT_DIR/"
 
 echo "Extracting TLS metadata for proxy headers..."
 
-FINGERPRINT_SHA256=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -outform DER | openssl dgst -sha256 | sed 's/^.* //')
+FINGERPRINT_SHA256=$(openssl x509 -in "$ACTIVE_CERT" -outform DER | openssl dgst -sha256 | sed 's/^.* //')
 echo "  Fingerprint-SHA256: $FINGERPRINT_SHA256"
 
-SUBJECT_RAW=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -subject | sed 's/^subject= *//')
-ISSUER_RAW=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -issuer | sed 's/^issuer= *//')
-NOT_BEFORE=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -startdate | sed 's/^notBefore=//')
-NOT_AFTER=$(openssl x509 -in "$SEALFORGE_TLS_CERT_FILE" -noout -enddate | sed 's/^notAfter=//')
+SUBJECT_RAW=$(openssl x509 -in "$ACTIVE_CERT" -noout -subject | sed 's/^subject= *//')
+ISSUER_RAW=$(openssl x509 -in "$ACTIVE_CERT" -noout -issuer | sed 's/^issuer= *//')
+NOT_BEFORE=$(openssl x509 -in "$ACTIVE_CERT" -noout -startdate | sed 's/^notBefore=//')
+NOT_AFTER=$(openssl x509 -in "$ACTIVE_CERT" -noout -enddate | sed 's/^notAfter=//')
 
 # Sanitize values for safe nginx config rendering
 sanitize_nginx() {
     echo "$1" | tr -d '\r' | tr '\n' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\037\177'
 }
 
-# Self-signed detection and the derived (never configured) TLS mode.
+# Self-signed detection for the public metadata headers.
 if [ "$ISSUER_RAW" = "$SUBJECT_RAW" ]; then
     SELF_SIGNED="true"
-    SEALFORGE_TLS_MODE="self-signed"
     echo "  ✓ Certificate is self-signed"
 else
     SELF_SIGNED="false"
-    SEALFORGE_TLS_MODE="ca-issued"
     echo "  ✓ Certificate is issued by a CA (not self-signed)"
 fi
 
@@ -115,7 +111,6 @@ export SEALFORGE_TLS_NOT_BEFORE="$(sanitize_nginx "$NOT_BEFORE")"
 export SEALFORGE_TLS_NOT_AFTER="$(sanitize_nginx "$NOT_AFTER")"
 export SEALFORGE_TLS_SAN_MATCHES="${SAN_MATCHES:-true}"
 export SEALFORGE_TLS_SELF_SIGNED="${SELF_SIGNED}"
-export SEALFORGE_TLS_MODE="${SEALFORGE_TLS_MODE}"
 
 # ── Render nginx config template ──────────────────────────────────────────
 
@@ -133,8 +128,7 @@ if [ -f "$TEMPLATE_SRC" ]; then
               ${SEALFORGE_TLS_NOT_BEFORE} \
               ${SEALFORGE_TLS_NOT_AFTER} \
               ${SEALFORGE_TLS_SAN_MATCHES} \
-              ${SEALFORGE_TLS_SELF_SIGNED} \
-              ${SEALFORGE_TLS_MODE}' \
+              ${SEALFORGE_TLS_SELF_SIGNED}' \
         < "$TEMPLATE_SRC" > "$CONF_DEST"
     echo "Config rendered to $CONF_DEST"
 else

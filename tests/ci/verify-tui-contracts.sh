@@ -20,12 +20,14 @@ grep -q 'https://127.0.0.1:.*${port}/health' scripts/installer/sealforge-tui.sh 
 
 # TLS is mandatory and certificate input is optional; the removed install mode
 # must not come back through Compose or the installer.
-if grep -q 'SEALFORGE_TLS_MODE' docker-compose.yml; then
-    echo "FAIL: docker-compose.yml still configures SEALFORGE_TLS_MODE" >&2
+if grep -q 'SEALFORGE_TLS_MODE' docker-compose.yml docker-compose.prod.yml \
+    scripts/installer/sealforge-tui.sh .env.example; then
+    echo "FAIL: the removed TLS mode setting is still present" >&2
     exit 1
 fi
-if grep -q 'SEALFORGE_TLS_MODE' docker-compose.prod.yml; then
-    echo "FAIL: docker-compose.prod.yml configures SEALFORGE_TLS_MODE" >&2
+if grep -q 'SEALFORGE_TLS_CERT_FILE\|SEALFORGE_TLS_KEY_FILE' \
+    docker-compose.yml scripts/installer/sealforge-tui.sh .env.example; then
+    echo "FAIL: removed first-start import variables are still present" >&2
     exit 1
 fi
 grep -q 'cmd_tls_menu' scripts/installer/sealforge-tui.sh \
@@ -84,8 +86,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=tls.test" \
 printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\ny\nn\nn\ny\nquit\n' \
     "$fixtures/cert.pem" "$fixtures/key.pem" \
     | run_flow tls-provide bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-provide"
-grep -Fq 'Would place the validated certificate' "$workdir/tls-provide.log" \
-    || { echo "FAIL: a validated supplied certificate was not staged" >&2; exit 1; }
+grep -Fq 'TLS certificate validated; it is imported before the first start' "$workdir/tls-provide.log" \
+    || { echo "FAIL: a supplied certificate was not validated" >&2; exit 1; }
+grep -Fq 'Would import' "$workdir/tls-provide.log" \
+    || { echo "FAIL: a supplied certificate was not imported into the managed store" >&2; exit 1; }
 [[ ! -e "$workdir/tls-provide" ]] \
     || { echo "dry run created files: $workdir/tls-provide" >&2; exit 1; }
 
@@ -173,10 +177,7 @@ APP_UID=1654
 WORKER_MEM_LIMIT=256m
 PKCS11_DIR=./pkcs11
 TRUST_DIR=./trust
-SEALFORGE_TLS_MODE=local-self-signed
 SEALFORGE_PUBLIC_URL=https://localhost
-SEALFORGE_TLS_CERT_FILE=/etc/nginx/certs/fullchain.pem
-SEALFORGE_TLS_KEY_FILE=/etc/nginx/certs/key.pem
 SEALFORGE_MAX_UPLOAD_SIZE=1024
 SEALFORGE_IMAGE_VERSION=${current_version}
 SEALFORGE_WEB_IMAGE_DIGEST=${d1}
@@ -279,8 +280,6 @@ make_upgrade_deploy "$upgrade_deploy5" "v1.2.3"
 )
 # In dry-run mode, write_env_file returns early — .env stays unchanged.
 # Verify the flow completed without error (exit code checked by run_flow).
-grep -Fq 'Migrating the legacy TLS mode setting' "$workdir/upgrade-dry-run-ok.log" \
-    || { echo "FAIL: upgrade did not announce the one-time TLS migration" >&2; exit 1; }
 
 # Upgrade test 6: non-hub source rejects upgrade.
 upgrade_deploy6="$workdir/upgrade-non-hub"
@@ -318,34 +317,5 @@ make_upgrade_deploy "$upgrade_deploy7" "v1.2.3"
 # .env must be unchanged after abort.
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy7/.env" \
     || { echo "FAIL: .env was modified after no-github abort" >&2; exit 1; }
-
-# A legacy deployment reconfigure migrates the removed mode once: an
-# "external" deployment imports ./certs, a local-self-signed one keeps the
-# store already in its nginx volume.
-legacy_deploy="$workdir/legacy-deploy"
-mkdir -p "$legacy_deploy/certs"
-cat >"$legacy_deploy/.env" <<'ENVEOF'
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=aaaaaaaaaaaaaaaaaaaaaaaa
-WORKER_DB_PASSWORD=bbbbbbbbbbbbbbbbbbbbbbbb
-APP_UID=1654
-WORKER_MEM_LIMIT=256m
-PKCS11_DIR=./pkcs11
-TRUST_DIR=./trust
-SEALFORGE_TLS_MODE=local-self-signed
-SEALFORGE_PUBLIC_URL=https://legacy.test
-SEALFORGE_TLS_CERT_FILE=/etc/nginx/certs/fullchain.pem
-SEALFORGE_TLS_KEY_FILE=/etc/nginx/certs/key.pem
-SEALFORGE_MAX_UPLOAD_SIZE=1024
-SEALFORGE_HTTPS_PORT=443
-ENVEOF
-printf 'PROJECT_NAME=sealforge\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
-    >"$legacy_deploy/.sealforge-tui-state"
-printf 'install\ny\nreview\nquit\n' \
-    | run_flow legacy-mode bash scripts/installer/sealforge-tui.sh --dry-run --dir "$legacy_deploy"
-grep -Fq 'Migrating the legacy TLS mode setting' "$workdir/legacy-mode.log" \
-    || { echo "FAIL: legacy mode was not detected" >&2; exit 1; }
-grep -Fq 'Would keep the existing store certificate' "$workdir/legacy-mode.log" \
-    || { echo "FAIL: local-self-signed legacy mode tried to re-import a certificate" >&2; exit 1; }
 
 echo "TUI contracts: PASS"

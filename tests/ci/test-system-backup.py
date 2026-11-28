@@ -106,33 +106,9 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(backup.BackupError, "Unsupported deployment settings"):
                 backup.read_archive(self.archive(Path(temp)))
 
-    def test_legacy_tls_mode_is_accepted_and_dropped(self):
-        # Backups written before the managed certificate store still restore,
-        # but the removed install-time TLS mode is never written back.
-        legacy = b"POSTGRES_USER=u\nSEALFORGE_TLS_MODE=external\nSEALFORGE_PUBLIC_URL=https://a.test\n"
-        values = backup.settings(legacy, backup.ENV_KEYS)
-        self.assertNotIn("SEALFORGE_TLS_MODE", values)
-        self.assertEqual("https://a.test", values["SEALFORGE_PUBLIC_URL"])
-        with tempfile.TemporaryDirectory() as temp:
-            stage = Path(temp)
-            stack = backup.Stack(stage, "fixture", "local", False)
-            backup.write_deployment(stage, stack, values)
-            rewritten = (stage / ".env").read_bytes()
-            self.assertNotIn(b"SEALFORGE_TLS_MODE", rewritten)
-
     def test_backup_still_rejects_unknown_settings(self):
         with self.assertRaisesRegex(backup.BackupError, "Unsupported deployment settings"):
             backup.settings(b"SEALFORGE_CERT_MAGIC=1\n", backup.ENV_KEYS)
-
-    def test_legacy_tls_mode_from_older_backup_is_dropped(self):
-        # Older backups may contain the removed install-time TLS mode. It is
-        # accepted for compatibility but never written back: the managed
-        # certificate store derives TLS state from the certificate itself.
-        self.env += b"SEALFORGE_TLS_MODE=external\nSEALFORGE_PUBLIC_URL=https://a.test\n"
-        with tempfile.TemporaryDirectory() as temp:
-            _, values = backup.read_archive(self.archive(Path(temp)))
-        self.assertNotIn("SEALFORGE_TLS_MODE", values)
-        self.assertEqual("https://a.test", values["SEALFORGE_PUBLIC_URL"])
 
     def test_recovery_relocates_host_mounts_and_keeps_secret_literals(self):
         with tempfile.TemporaryDirectory() as temp:

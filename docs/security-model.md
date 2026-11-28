@@ -505,14 +505,13 @@ be defined as a worker-specific secret mount.
 ## TLS private key boundary
 
 **Only the nginx container (`nginx`) can access the TLS private key.** The
-read-only `./certs/` directory is a first-start import source; the active pair
-lives in the `nginx-local-certs` volume, mounted only into `nginx`. The
-`sealforge-tls.sh` helper inside that container is the only writer. No other
-container mounts either path.
+active pair lives in the `nginx-local-certs` volume, mounted only into `nginx`.
+The `sealforge-tls.sh` helper inside that container is the only writer; no
+host directory or environment variable supplies a second copy.
 
 | Container | TLS key access | Mechanism |
 |-----------|---------------|-----------|
-| `nginx` | **Yes** — imports `./certs/` ro and owns `nginx-local-certs` rw | Managed certificate store |
+| `nginx` | **Yes** — owns `nginx-local-certs` rw | Managed certificate store |
 | `sealforge-web` | **No** — never mounts certs/ | Receives only public metadata via HTTP headers |
 | `sealforge-worker-jsign` | **No** — never mounts certs/ | Has no TLS key access at all |
 

@@ -11,7 +11,7 @@ namespace SealForge.Web.Middleware;
 /// are silently ignored.
 ///
 /// Required headers (all provided by nginx in the deployment:
-/// X-SealForge-Tls-Mode, X-SealForge-Tls-Subject, X-SealForge-Tls-Issuer,
+/// X-SealForge-Tls-Subject, X-SealForge-Tls-Issuer,
 /// X-SealForge-Tls-Not-Before, X-SealForge-Tls-Not-After,
 /// X-SealForge-Tls-Fingerprint-Sha256, X-SealForge-Tls-San-Matches-Public-Url,
 /// X-SealForge-Tls-Self-Signed.
@@ -35,7 +35,6 @@ public class TlsMetadataMiddleware
         {
             var headers = context.Request.Headers;
 
-            var mode = headers["X-SealForge-Tls-Mode"].FirstOrDefault();
             var subject = headers["X-SealForge-Tls-Subject"].FirstOrDefault();
             var issuer = headers["X-SealForge-Tls-Issuer"].FirstOrDefault();
             var notBefore = headers["X-SealForge-Tls-Not-Before"].FirstOrDefault();
@@ -52,7 +51,6 @@ public class TlsMetadataMiddleware
 
                 var metadata = new TlsCertificateMetadata
                 {
-                    Mode = mode ?? string.Empty,
                     Subject = subject ?? string.Empty,
                     Issuer = issuer ?? string.Empty,
                     NotBefore = notBefore ?? string.Empty,

@@ -89,9 +89,7 @@ sealforge-deployment/
 ├── docker-compose.prod.yml    (override — Docker Hub images)
 ├── docker-compose.usb.yml     (required — physical USB token sidecar)
 ├── .env
-├── certs/
-│   ├── fullchain.pem        (HTTPS certificate — production; see TLS section)
-│   └── key.pem              (HTTPS certificate private key — production)
+├── certs/                    (CSR output only; the certificate lives in a volume)
 ├── deploy/
 │   └── nginx/
 │       └── default.conf
@@ -269,12 +267,10 @@ cp /path/to/ca-bundle.crt trust/
 chmod 0755 trust && chmod 0644 trust/*.crt
 
 # 6. TLS: HTTPS is always enabled. The nginx image keeps the active pair in
-#    the managed certificate store (nginx-local-certs volume). Place an
-#    optional PEM pair in ./certs before the first start to import it:
-#      ./certs/fullchain.pem + ./certs/key.pem
-#    Without one, the first start generates a single self-signed certificate.
-#    Replace it later from the TUI "TLS certificate" menu. See TLS/HTTPS
-#    Configuration.
+#    the managed certificate store (nginx-local-certs volume). Without a
+#    supplied pair the first start generates one self-signed certificate.
+#    Import your own pair with the TUI "TLS certificate" menu, or with the
+#    store helper inside the nginx image. See TLS/HTTPS Configuration.
 
 # 7. Start (builds images locally)
 docker compose up -d --build
@@ -659,16 +655,15 @@ never needs a Docker socket or a second image.
 
 1. **Active pair present** — validate and use it. The fingerprint is stable
    across restarts.
-2. **Store never initialized, and `./certs/` has a pair** — import
-   `fullchain.pem` + `key.pem` (or the legacy `sealforge.crt`/`sealforge.key`).
-   This is the upgrade path for an existing deployment, so the active
-   fingerprint does not change. `SEALFORGE_TLS_CERT_FILE` /
-   `SEALFORGE_TLS_KEY_FILE` are honoured only during this first import.
-3. **Nothing at all** — generate exactly one self-signed certificate for the
+2. **Nothing at all** — generate exactly one self-signed certificate for the
    `SEALFORGE_PUBLIC_URL` host (DNS or IP SAN) and log its fingerprint with a
    warning. This applies to production too: HTTPS is never disabled.
-4. **Initialized store with a missing, damaged or expired pair** — fail closed.
+3. **Initialized store with a missing, damaged or expired pair** — fail closed.
    SealForge never regenerates or silently falls back.
+
+There is one certificate input: the managed store. No host directory, bind
+mount or environment variable feeds a second copy of the certificate into the
+container.
 
 ### Certificate Validation (Fail-Closed)
 
@@ -710,16 +705,21 @@ is restored and verified the same way.
 
 ### Certificate Provisioning (Production)
 
-For the first start, place the certificate and private key in `./certs/`:
+Supply the pair from the TUI **TLS certificate** menu, either through the
+initial-install prompt or later. Without a TUI, the same helper runs inside the
+nginx image:
 
-| File | Default path | Purpose |
-|------|-------------|---------|
-| Full chain cert | `./certs/fullchain.pem` | X.509 certificate including any intermediate CA chain |
-| Private key | `./certs/key.pem` | TLS private key (must match the certificate) |
+```bash
+docker compose run --rm --no-deps \
+  -v /path/to/fullchain.pem:/run/tls-input/cert.pem:ro \
+  -v /path/to/key.pem:/run/tls-input/key.pem:ro \
+  --entrypoint /usr/local/bin/sealforge-tls.sh nginx \
+  import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem
+docker compose restart nginx sealforge-web
+```
 
-Alternatively skip `./certs` and import the pair from the TUI after the first
-start. `docker-compose.prod.yml` adds no TLS setting of its own; the behaviour
-above is identical for local builds and digest-pinned production images.
+`docker-compose.prod.yml` adds no TLS setting of its own; the behaviour above
+is identical for local builds and digest-pinned production images.
 
 **Private/internal CA support:** certificates issued by AD CS, another private
 CA, or an enterprise PKI are fully supported. A public/global CA is not
@@ -748,7 +748,7 @@ At startup, Nginx copies the validated certificate and key to `/run/nginx-certs/
 
 | Container | TLS cert/key access |
 |-----------|-------------------|
-| `nginx` | Mounts `./certs/` read-only (first-start import) and the `nginx-local-certs` volume read-write (managed store). Terminates TLS. |
+| `nginx` | Owns the `nginx-local-certs` volume and is the only container that reads or writes the certificate pair. Terminates TLS. |
 | `sealforge-web` | **Never** mounts TLS cert or key files. Receives only public metadata via proxy headers. |
 | `sealforge-worker-jsign` | **Never** mounts TLS cert or key files. No TLS key access. |
 
@@ -760,7 +760,6 @@ Nginx injects the following headers to pass **public-only** TLS metadata to the 
 
 | Header | Content | Contains secrets? |
 |--------|---------|-------------------|
-| `X-SealForge-Tls-Mode` | `self-signed` or `ca-issued` (derived from the certificate) | No |
 | `X-SealForge-Tls-Subject` | Certificate subject DN | No |
 | `X-SealForge-Tls-Issuer` | Certificate issuer DN | No |
 | `X-SealForge-Tls-Not-Before` | Validity start | No |

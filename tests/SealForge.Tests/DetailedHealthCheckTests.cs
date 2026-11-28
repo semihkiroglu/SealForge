@@ -110,7 +110,6 @@ public class DetailedHealthCheckTests
         {
             CachedMetadata = new TlsCertificateMetadata
             {
-                Mode = "external",
                 NotAfter = DateTimeOffset.UtcNow.AddDays(10).ToString("O")
             },
             ExpiryWarning = false

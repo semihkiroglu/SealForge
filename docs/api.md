@@ -467,8 +467,7 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
         "observed": true,
         "fingerprintChanged": false,
         "expiryWarning": false,
-        "notAfter": "2027-03-15T12:00:00Z",
-        "mode": "Production"
+        "notAfter": "2027-03-15T12:00:00Z"
       }
     },
     {
@@ -538,7 +537,6 @@ responses. The anonymous (Mode 1) response contains only `status` and
 | `components[].data.fingerprintChanged` | bool | **tls_certificate** — true if the TLS certificate fingerprint has changed |
 | `components[].data.expiryWarning` | bool | **tls_certificate** — true if the certificate will expire within 30 days |
 | `components[].data.notAfter` | string | **tls_certificate** — certificate expiry date (ISO 8601) |
-| `components[].data.mode` | string | **tls_certificate** — derived certificate type (`self-signed` or `ca-issued`), not an install setting |
 | `components[].data.tokenStatus` | string | **token-health** — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
 | `components[].data.moduleConfigured` | bool | **token-health** — whether the PKCS#11 module path is configured |
 | `components[].data.moduleAvailable` | bool | **token-health** — whether the PKCS#11 module is accessible on disk |

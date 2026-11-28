@@ -169,12 +169,11 @@ public static class PagePollingSemanticComparer
         if (leftMetadata is null || rightMetadata is null)
             return leftMetadata is null && rightMetadata is null;
 
-        return leftMetadata.Mode == rightMetadata.Mode &&
-               leftMetadata.Subject == rightMetadata.Subject &&
-               leftMetadata.Issuer == rightMetadata.Issuer &&
-               leftMetadata.NotBefore == rightMetadata.NotBefore &&
-               leftMetadata.NotAfter == rightMetadata.NotAfter &&
-               leftMetadata.FingerprintSha256 == rightMetadata.FingerprintSha256 &&
+        return string.Equals(leftMetadata.Subject, rightMetadata.Subject, StringComparison.Ordinal) &&
+               string.Equals(leftMetadata.Issuer, rightMetadata.Issuer, StringComparison.Ordinal) &&
+               string.Equals(leftMetadata.NotBefore, rightMetadata.NotBefore, StringComparison.Ordinal) &&
+               string.Equals(leftMetadata.NotAfter, rightMetadata.NotAfter, StringComparison.Ordinal) &&
+               string.Equals(leftMetadata.FingerprintSha256, rightMetadata.FingerprintSha256, StringComparison.Ordinal) &&
                leftMetadata.SanMatchesPublicUrl == rightMetadata.SanMatchesPublicUrl &&
                leftMetadata.SelfSigned == rightMetadata.SelfSigned;
     }

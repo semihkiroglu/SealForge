@@ -7,9 +7,6 @@ namespace SealForge.Application.Interfaces;
 /// </summary>
 public class TlsCertificateMetadata
 {
-    /// <summary>TLS mode string, e.g. "HTTPS" or "TLS".</summary>
-    public string Mode { get; init; } = string.Empty;
-
     /// <summary>Certificate subject distinguished name.</summary>
     public string Subject { get; init; } = string.Empty;
 

@@ -386,8 +386,6 @@ equivalents or override paths.
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
 | `SEALFORGE_PUBLIC_URL` | No | `https://sealforge.example.com` | Public URL (for SAN validation and generated links) |
-| `SEALFORGE_TLS_CERT_FILE` | No | `/etc/nginx/certs/fullchain.pem` | First-start import source only; the managed store is authoritative afterwards |
-| `SEALFORGE_TLS_KEY_FILE` | No | `/etc/nginx/certs/key.pem` | First-start import source only; the managed store is authoritative afterwards |
 | `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Maximum upload size (MiB). Nginx computes `client_max_body_size = this value + 5`. Upper bound: `4096` |
 
 HTTPS is always enabled. There is no install-time TLS mode: the active pair
@@ -466,7 +464,6 @@ extracted from the TLS certificate.
 | `SEALFORGE_TLS_NOT_AFTER` | Extracted from the certificate | `Jan 1 00:00:00 2027 GMT` | Certificate validity end |
 | `SEALFORGE_TLS_SAN_MATCHES` | Computed | `true` | Set after the store helper validated the SAN against the public URL |
 | `SEALFORGE_TLS_SELF_SIGNED` | Computed | `true` / `false` | Whether issuer equals subject (self-signed detection) |
-| `SEALFORGE_TLS_MODE` | Derived | `self-signed` / `ca-issued` | Derived from the certificate; not an install setting |
 
 These are injected as proxy headers (`X-SealForge-Tls-*`) and consumed by the
 `TlsCertificateMetadataService` in the web application for health panel
