@@ -28,7 +28,7 @@ COMPOSE = "docker-compose.yml"
 # certs/ holds CSR output only; the TLS certificate lives in its own volume.
 HOST_DIRS = ("pkcs11", "trust")
 VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store")
-WRITERS = ("sealforge-web", "sealforge-worker-jsign")
+WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
                       "/run/sealforge-secrets": "volumes/app-secrets",
@@ -168,6 +168,40 @@ def collect_tree(root, prefix, keep_owner):
     yield from walk(root, prefix)
 
 
+# TLS allowlist for collect_tree filtering.
+_TLS_ACTIVE = {"fullchain.pem", "key.pem", "ca.pem"}
+_TLS_PENDING = {"key.pem", "request.csr"}
+_TLS_CHILDREN = {"active", "previous", "pending", ".lock"}
+
+
+def _collect_tls(root, prefix):
+    """Collect only whitelisted TLS files; reject symlinks, hardlinks, and unknown names."""
+    def walk(path, name):
+        info = path.lstat()
+        # Reject symlinks (including dangling) and hardlinks.
+        require(not stat.S_ISLNK(info.st_mode), "host/tls must not contain symbolic links.")
+        require(info.st_nlink == 1, "host/tls must not contain hardlinks.")
+        member = tarfile.TarInfo(name)
+        member.mode = stat.S_IMODE(info.st_mode) & 0o777
+        if stat.S_ISDIR(info.st_mode):
+            member.type = tarfile.DIRTYPE
+            yield member, None
+            for child in sorted(path.iterdir()):
+                yield from walk(child, f"{name}/{child.name}")
+        else:
+            require(stat.S_ISREG(info.st_mode), "host/tls contains an unsupported file type.")
+            member.size = info.st_size
+            yield member, path
+    # Yield the root directory entry.
+    root_info = root.lstat()
+    root_member = tarfile.TarInfo(prefix)
+    root_member.mode = stat.S_IMODE(root_info.st_mode) & 0o777
+    root_member.type = tarfile.DIRTYPE
+    yield root_member, None
+    for child in sorted(root.iterdir()):
+        yield from walk(child, f"{prefix}/{child.name}")
+
+
 def write_archive(stream, manifest, env, compose_files, dump, entries):
     with tarfile.open(fileobj=stream, mode="w|") as archive:
         write_member(archive, "manifest.json", json.dumps(manifest).encode())
@@ -228,6 +262,38 @@ def read_archive(stream, destination=None, dump=None):
                 continue
             root = "/".join(path.parts[:2])
             require(root in roots and (name != root or member.isdir()), "Unexpected backup member.")
+            if name == "host/tls":
+                # TLS allowlist enforcement: reject anything outside the whitelisted names.
+                require(member.isdir(), "host/tls root entry must be a directory.")
+                require(len(path.parts) == 2, "host/tls entries must be immediate children of host/tls.")
+                require(not member.linkname, "host/tls must not contain symlinks.")
+                child = path.parts[2]
+                valid_children = {"active", "previous", "pending", ".lock"}
+                require(child in valid_children, "Unexpected host/tls entry.")
+                continue
+            if name.startswith("host/tls/"):
+                depth = len(path.parts)
+                if depth == 3:
+                    require(path.parts[2] in ("active", "previous", "pending"),
+                            "host/tls subdirectory must be active, previous, or pending.")
+                    require(member.isdir(), "host/tls subdirectory entry must be a directory.")
+                    require(not member.linkname, "host/tls subdirectory must not be a symlink.")
+                    continue
+                if depth == 4:
+                    parent = path.parts[2]
+                    if parent == "active":
+                        valid = {"fullchain.pem", "key.pem", "ca.pem"}
+                    elif parent == "previous":
+                        valid = {"fullchain.pem", "key.pem", "ca.pem"}
+                    elif parent == "pending":
+                        valid = {"key.pem", "request.csr"}
+                    else:
+                        valid = set()
+                    require(path.parts[3] in valid, f"Unexpected file {path.parts[3]} in host/tls/{parent}/.")
+                    require(member.isreg(), f"host/tls/{parent}/ entry must be a regular file.")
+                    require(not member.linkname, "host/tls files must not be symlinks.")
+                    continue
+                require(False, "Unexpected depth in host/tls entry.")
             if name in (PROTECTOR, INTERNAL_SECRET):
                 require(member.isreg() and (member.size == 32 if name == PROTECTOR else member.size > 0),
                         "Required application key material is missing or invalid.")
@@ -240,7 +306,7 @@ def read_archive(stream, destination=None, dump=None):
                 if member.isdir():
                     if name != root or not dest.exists():
                         dest.mkdir(mode=0o700)
-                    owners.append((dest, member, root.startswith("volumes/")))
+                    owners.append((dest, member, root.startswith("volumes/"), root.startswith("host/tls")))
                 else:
                     require(shutil.disk_usage(dest.parent).free >= member.size,
                             "Not enough free space for the restore.")
@@ -248,13 +314,27 @@ def read_archive(stream, destination=None, dump=None):
                         shutil.copyfileobj(data, out)
                         apply_permissions(out.fileno(), member, root)
         require(required <= seen, "Required backup entries are missing.")
+        # Validate TLS boundary: active cert+key required, previous must be complete pair or absent.
+        tls_seen = [n for n in seen if n.startswith("host/tls/")]
+        has_active = "host/tls/active" in seen
+        has_active_key = "host/tls/active/key.pem" in seen
+        has_active_cert = "host/tls/active/fullchain.pem" in seen
+        require(has_active and has_active_key and has_active_cert,
+                "host/tls/active directory must contain fullchain.pem and key.pem.")
+        # optional previous: if any previous entry exists, require complete pair
+        has_prev = "host/tls/previous" in seen
+        if has_prev:
+            has_prev_key = "host/tls/previous/key.pem" in seen
+            has_prev_cert = "host/tls/previous/fullchain.pem" in seen
+            require(has_prev_key and has_prev_cert,
+                    "host/tls/previous must contain both key.pem and fullchain.pem if present.")
         # Drain tar's read-ahead as well as the pipe, so age authenticates the final chunk.
         while data := archive.fileobj.read(65536):
             require(not any(data), "Unexpected data after the backup archive.")
-    for dest, member, keep_owner in reversed(owners):
+    for dest, member, keep_owner, is_tls in reversed(owners):
         if keep_owner:
             os.chown(dest, member.uid, member.gid)
-        os.chmod(dest, member.mode & 0o777 if keep_owner else 0o755)
+        os.chmod(dest, 0o700 if is_tls else (member.mode & 0o777 if keep_owner else 0o755))
     return manifest, env
 
 
@@ -263,7 +343,7 @@ def apply_permissions(fd, member, root):
         os.fchown(fd, member.uid, member.gid)
         os.fchmod(fd, member.mode & (0o700 if root != "volumes/artifacts" else 0o777))
     else:
-        os.fchmod(fd, 0o600 if root == "host/certs" or root == "host/tls" else 0o644)
+        os.fchmod(fd, 0o600 if root == "host/tls" else 0o644)
 
 
 @contextlib.contextmanager
@@ -406,16 +486,27 @@ def verify_recipe(manifest, directory):
 
 def verify_mounts(containers, paths):
     matched = set()
+    nginx_mount_found = False
     for container in containers:
         service = container["Config"]["Labels"].get("com.docker.compose.service")
         if service not in DATA_MOUNTS:
             continue
-        mounts = {mount["Destination"]: Path(mount["Source"]).resolve() for mount in container["Mounts"]
+        mounts = {mount["Destination"]: mount for mount in container["Mounts"]
                   if mount.get("Source")}
-        require(all(mounts.get(destination) == paths[root] for destination, root in DATA_MOUNTS[service].items()),
+        require(all(mounts.get(destination)["Source"] == str(paths[root]) for destination, root in DATA_MOUNTS[service].items()),
                 "The running containers use different data mounts than the TUI settings.")
         matched.add(service)
+        # Check for nginx TLS mount on this container
+        if service == "sealforge-web":
+            nginx_mount = mounts.get("/etc/nginx/sealforge-tls")
+            if nginx_mount:
+                nginx_mount_found = True
+                require(nginx_mount.get("Type") == "bind", "nginx TLS mount must be a bind mount.")
+                require(nginx_mount.get("RW") is False, "nginx TLS mount must be read-only.")
+                require(Path(nginx_mount["Source"]).resolve() == paths["host/tls"] / "active",
+                        "nginx TLS mount source must resolve to host/tls/active.")
     require(set(WRITERS) <= matched, "The deployment is missing a managed application container.")
+    require(nginx_mount_found, "The deployment is missing a nginx TLS bind mount at /etc/nginx/sealforge-tls.")
 
 
 def create(source, target, installer):
@@ -438,7 +529,7 @@ def create(source, target, installer):
     }
     paths = {}
     tls_dir = stack.directory / "host" / "tls"
-    tls_path = checked_directory(tls_dir.resolve(strict=True))
+    tls_path = checked_directory(tls_dir)
     require(tls_path != Path("/") and not stack.directory.is_relative_to(tls_path),
             "Select dedicated certificate, trust, and PKCS#11 directories.")
     require(not target.is_relative_to(tls_path), "Write the backup outside the selected host directories.")
@@ -446,7 +537,7 @@ def create(source, target, installer):
     for name in HOST_DIRS:
         path = stack.directory / values.get({"pkcs11": "PKCS11_DIR", "trust": "TRUST_DIR"}.get(name, ""),
                                             f"./{name}")
-        path = checked_directory(path.resolve(strict=True))
+        path = checked_directory(path)
         require(path != Path("/") and not stack.directory.is_relative_to(path),
                 "Select dedicated certificate, trust, and PKCS#11 directories.")
         require(not target.is_relative_to(path), "Write the backup outside the selected host directories.")
@@ -471,19 +562,30 @@ def create(source, target, installer):
                     with tempfile.TemporaryFile(dir=target.parent) as dump:
                         stack.pg("pg_dump", "--format=custom", "--no-owner", "--no-acl", stdout=dump)
                         tls_lock = tls_path / ".lock"
-                        with open(tls_lock, "a") as lock_file:
-                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                        # Shared lock must encompass actual encrypted archive WRITE, not just inventory.
+                        with open(tls_lock, "a") as tls_lock_file:
+                            fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
                             try:
+                                tls_entries = [e for e in _collect_tls(tls_path, "host/tls")]
+                                # Omit a genuinely incomplete obsolete previous on disk.
+                                prev_dir = tls_path / "previous"
+                                if prev_dir.is_dir():
+                                    prev_key = prev_dir / "key.pem"
+                                    prev_cert = prev_dir / "fullchain.pem"
+                                    if not (prev_key.is_file() and prev_cert.is_file()):
+                                        tls_entries = [e for e in tls_entries
+                                                       if not e[0].name.startswith("host/tls/previous/")]
                                 entries = [entry for root, path in paths.items()
                                            for entry in collect_tree(path, root, root.startswith("volumes/"))]
+                                entries.extend(tls_entries)
+                                require(len(entries) + len(compose_files) + 3 <= 200_000,
+                                        "The selected files exceed the supported archive member count.")
+                                require(shutil.disk_usage(target.parent).free >= dump.seek(0, os.SEEK_END)
+                                        + sum(member.size + 1024 for member, _ in entries) + 64 * 1024,
+                                        "Not enough free space for the backup.")
+                                write_archive(age.stdin, manifest, env, compose_files, dump, entries)
                             finally:
-                                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-                        require(len(entries) + len(compose_files) + 3 <= 200_000,
-                                "The selected files exceed the supported archive member count.")
-                        require(shutil.disk_usage(target.parent).free >= dump.seek(0, os.SEEK_END)
-                                + sum(member.size + 1024 for member, _ in entries) + 64 * 1024,
-                                "Not enough free space for the backup.")
-                        write_archive(age.stdin, manifest, env, compose_files, dump, entries)
+                                fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_UN)
                     age.stdin.close()
                     require(age.wait() == 0, "Backup encryption failed.")
                     encrypted.flush()
