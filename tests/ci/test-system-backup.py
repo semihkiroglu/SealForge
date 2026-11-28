@@ -139,7 +139,9 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
                 if member_type == tarfile.SYMTYPE:
                     member.linkname = "key.pem"
                 data = self.archive(Path(temp), extra=(member, None))
-                with self.assertRaisesRegex(backup.BackupError, "Unexpected|Unsafe or duplicate"):
+                with self.assertRaisesRegex(
+                        backup.BackupError,
+                        "Unexpected|Unsafe or duplicate|host/tls subdirectory must be"):
                     backup.read_archive(data)
 
     def test_missing_protector_does_not_pass_verify(self):
