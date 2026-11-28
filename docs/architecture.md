@@ -17,8 +17,8 @@ Browser / API Client → Nginx HTTPS → Web
 
 | Component | Responsibility | Access boundary |
 |---|---|---|
-| `nginx` | HTTPS and Web routing | No token/module/PIN/Jsign access |
-| `sealforge-web` | Blazor UI, REST API, auth, upload, ownership-controlled status/download, retention | PostgreSQL, Web-only protection keys and public TLS metadata; no access to token private keys |
+| `nginx` | HTTPS and Web routing; reads the host-managed `tls/active` store read-only | No token/module/PIN/Jsign access |
+| `sealforge-web` | Blazor UI, REST API, auth, upload, ownership-controlled status/download, retention | PostgreSQL, Web-only protection keys; no access to token private keys or TLS key material |
 | `sealforge-worker-jsign` | Single leased job, PKCS#11 key proof, Jsign, timestamp, verification | Worker-only module/PIN/trust mounts; no public port |
 | `sealforge-worker-ca-init` | Root-only one-shot CA import | No network; only the trust volume |
 | `sealforge-secret-init` | Initial provisioning of the internal API secret and SecretProtector key | No network; does not silently replace an existing secret |

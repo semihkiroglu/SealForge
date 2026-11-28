@@ -386,12 +386,15 @@ equivalents or override paths.
 | Variable | Required | Compose default | Description |
 |---|---|---|---|
 | `SEALFORGE_PUBLIC_URL` | No | `https://sealforge.example.com` | Public URL (for SAN validation and generated links) |
-| `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Maximum upload size (MiB). Nginx computes `client_max_body_size = this value + 5`. Upper bound: `4096` |
+| `SEALFORGE_MAX_UPLOAD_SIZE` | No | `1024` | Maximum upload size (MiB). The TLS helper writes `client_max_body_size = this value + 5` into `tls/active/instance.conf`. Upper bound: `4096` |
 
-HTTPS is always enabled. There is no install-time TLS mode: the active pair
-lives in the `nginx-local-certs` volume, and a deployment without a certificate
-generates one self-signed certificate. Manage it from the TUI **TLS
-certificate** menu (PEM import, CSR, signed response, status).
+HTTPS is always enabled. The stock Docker Official Nginx image is pinned by
+tag and index digest in the base Compose file. The host-managed
+`<deployment>/tls/active` directory is bind-mounted read-only and is the only
+certificate input. Run the host helper's explicit `init` once before the first
+`up`, and `prepare` before every start or restore. Manage certificates from the
+TUI **TLS certificate** menu or the helper (PEM import, CSR, signed response,
+rollback, status, probe).
 
 Production image variables, digest pinning, and the release register are
 documented in the
@@ -447,27 +450,27 @@ of them automatically from the `A` shortcuts above.
 
 ---
 
-### C. Nginx entrypoint — internal / derived variables
+### C. Host TLS store and generated Nginx configuration
 
-These are computed or exported inside the Nginx container at startup. You do
-not set them in `.env` — they are derived from the `A` variables above or
-extracted from the TLS certificate.
+The stock Nginx image has no SealForge entrypoint and consumes no TLS
+environment variables. `deploy/scripts/sealforge-tls.py` runs on the host and
+writes the store; the container reads it through a read-only bind.
 
-| Variable | Source | Example value | Description |
+| Path / value | Source | Example | Description |
 |---|---|---|---|
-| `SEALFORGE_SERVER_NAME` | Derived from `SEALFORGE_PUBLIC_URL` | `sealforge.example.com` | Host extracted from the public URL |
-| `SEALFORGE_CLIENT_MAX_BODY_SIZE` | Derived from `SEALFORGE_MAX_UPLOAD_SIZE + 5` | `1029m` | Nginx `client_max_body_size` |
-| `SEALFORGE_TLS_FINGERPRINT_SHA256` | Extracted from the certificate | `a1b2c3...` | SHA-256 fingerprint of the DER certificate |
-| `SEALFORGE_TLS_SUBJECT` | Extracted from the certificate | `/CN=sealforge.example.com` | Certificate subject DN |
-| `SEALFORGE_TLS_ISSUER` | Extracted from the certificate | `/CN=MyCA` | Certificate issuer DN |
-| `SEALFORGE_TLS_NOT_BEFORE` | Extracted from the certificate | `Jan 1 00:00:00 2026 GMT` | Certificate validity start |
-| `SEALFORGE_TLS_NOT_AFTER` | Extracted from the certificate | `Jan 1 00:00:00 2027 GMT` | Certificate validity end |
-| `SEALFORGE_TLS_SAN_MATCHES` | Computed | `true` | Set after the store helper validated the SAN against the public URL |
-| `SEALFORGE_TLS_SELF_SIGNED` | Computed | `true` / `false` | Whether issuer equals subject (self-signed detection) |
+| `tls/active/fullchain.pem` | `init` / `import` / `install-response` | PEM chain | Active certificate served by Nginx |
+| `tls/active/key.pem` | Same | PEM key, mode `0600` | Matching private key; never sent to Web |
+| `tls/active/instance.conf` | `prepare` | `server_name ...;` and `client_max_body_size ...;` | The only generated Nginx directives; `deploy/nginx/conf.d/default.conf` includes it |
+| `server_name` | Derived from `SEALFORGE_PUBLIC_URL` | `sealforge.example.com` | Host (with non-443 port when applicable) |
+| `client_max_body_size` | `SEALFORGE_MAX_UPLOAD_SIZE + 5` | `1029m` | Multipart header margin |
 
-These are injected as proxy headers (`X-SealForge-Tls-*`) and consumed by the
-`TlsCertificateMetadataService` in the web application for health panel
-display and certificate rotation detection.
+`init` is explicit and runs once before the first Compose start. `prepare`
+validates the active pair and rewrites `instance.conf` before every start,
+restore, or settings change. The helper rejects a key mismatch, invalid dates,
+a typed-SAN mismatch, a bad chain or trust anchor, and a self-signed certificate
+without a valid self-signature. It stops and recreates only Nginx on a
+certificate change; Web and Worker are not restarted and receive no TLS
+metadata.
 
 ---
 

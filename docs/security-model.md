@@ -80,8 +80,8 @@ exists.
 
 | Component | Can access | Must not access |
 |-----------|-----------|----------------|
-| `nginx` | Public HTTPS traffic and in-transit uploads; the TLS certificate/private key; public TLS metadata sent to Web | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
-| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; public TLS metadata; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, signing private keys |
+| `nginx` | Public HTTPS traffic and in-transit uploads; the host-managed `tls/active` certificate store (read-only) | Token PIN, PKCS#11 module, Jsign, signing private keys, PostgreSQL credentials, worker-only trust files |
+| `sealforge-web` | REST/Admin UI; PostgreSQL; SecretProtector key; DataProtection keys; shared artifact storage for upload, type detection, retention, and gated download | Token PIN, PKCS#11 module, Jsign, TLS private key, TLS metadata, signing private keys |
 | `sealforge-worker-ca-init` | Reviewed public CA input; the generated CA store | PIN (plaintext), PKCS#11 module, token, artifacts, network |
 | `sealforge-pcscd` (USB only) | USB/CCID device; trusted PC/SC APDU path; socket volume | PIN file mount, vendor PKCS#11 module, artifacts, network |
 | `sealforge-worker-jsign` | PostgreSQL queue/audit state; Jsign; PKCS#11 middleware; encrypted PIN envelope and short-lived PIN lease; worker trust store; shared artifact storage; signing operations through the token | Public network ports, interactive session secrets, API-key creation, SecretProtector key, DataProtection keys, TLS private key |
@@ -504,41 +504,33 @@ be defined as a worker-specific secret mount.
 
 ## TLS private key boundary
 
-**Only the nginx container (`nginx`) can access the TLS private key.** The
-active pair lives in the `nginx-local-certs` volume, mounted only into `nginx`.
-The `sealforge-tls.sh` helper inside that container is the only writer; no
-host directory or environment variable supplies a second copy.
+**Only the Nginx service can access the TLS private key.** The active pair
+lives in the host-managed `<deployment>/tls/active` directory, which is
+bind-mounted read-only into `nginx`. The host helper
+`deploy/scripts/sealforge-tls.py` is the only writer; no container writes the
+store and no environment variable supplies a second copy.
 
 | Container | TLS key access | Mechanism |
 |-----------|---------------|-----------|
-| `nginx` | **Yes** — owns `nginx-local-certs` rw | Managed certificate store |
-| `sealforge-web` | **No** — never mounts certs/ | Receives only public metadata via HTTP headers |
-| `sealforge-worker-jsign` | **No** — never mounts certs/ | Has no TLS key access at all |
+| `nginx` | **Yes** — reads `tls/active` read-only | Host bind mount |
+| `sealforge-web` | **No** — never mounts TLS files | Receives no TLS metadata |
+| `sealforge-worker-jsign` | **No** — never mounts TLS files | Has no TLS key access at all |
 
-The Web container receives **only public** TLS metadata (mode, subject,
-issuer, validity, fingerprint, SAN match, self-signed flag) via
-`X-SealForge-Tls-*` proxy headers. These headers contain no secrets — the
-private key is never exposed in HTTP headers, environment variables, or
-configuration files.
+Web and Worker receive no TLS certificate metadata, proxy headers, or key
+material. The private key is never exposed in HTTP headers, environment
+variables, or configuration files.
 
 ### Certificate rotation
 
-The TUI **TLS certificate** menu performs a verified rotation: it validates the
-candidate pair, stops nginx, restarts `sealforge-web`, starts nginx, then
-verifies the served SHA-256 fingerprint and `/health`. A failed verification
-restores the previous pair from the store.
+The host helper and the TUI **TLS certificate** menu perform a verified
+rotation: validate the candidate pair, stage it, stop only Nginx, switch the
+active directory, recreate only the Nginx service, then verify the served
+SHA-256 fingerprint and optionally `/health`. A failed verification restores
+and verifies the previous pair. Web and Worker are not restarted; the
+interruption is Nginx-only.
 
-Manual rotation follows the same rule:
-
-1. The nginx container must be restarted to pick up the new certificate
-   (runtime copies under `/run/nginx-certs/` are not hot-applied).
-2. `sealforge-web` must also be restarted. If only nginx restarts with the
-   new certificate, the Web container detects the changed fingerprint and
-   blocks signing jobs with a blocker message.
-3. Both containers must be restarted together:
-   ```bash
-   docker compose restart nginx sealforge-web
-   ```
+There is no Web-side fingerprint cache or rotation blocker. The host store
+holds at most a pending CSR pair and one validated previous pair for rollback.
 
 ## Client trust
 

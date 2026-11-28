@@ -39,19 +39,19 @@ a short-lived RAM lease; no plaintext PIN file is used.
   preflight rejects a host whose platform is not in that index. The mounted
   PKCS#11 module must match the host architecture.
 
-## Relationship to the other SealForge images
+## Relationship to the other SealForge image
 
-This image is one of three images published for a release:
+This image is one of two images published for a release:
 
 | Image | Role |
 |-------|------|
 | `docker.io/sealforge/web` | Web application and REST API |
 | `docker.io/sealforge/worker-jsign` | This image: signing worker and token access |
-| `docker.io/sealforge/nginx` | TLS reverse proxy and public entry point |
 
-All three must come from the same release tag. The web image orchestrates jobs;
-this image performs signing and verification; the nginx image is the only
-public-facing service.
+Both must come from the same release tag. The web image orchestrates jobs;
+this image performs signing and verification. The reverse proxy is the
+unmodified Docker Official Nginx image pinned by tag and index digest in the
+base Compose file; it is not a SealForge release image.
 
 ## Security and license
 

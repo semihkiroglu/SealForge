@@ -12,7 +12,7 @@ reference for operators and developers.
 - [Installation](installation.md) — One-command TUI installer and manual
   Docker Compose option
 - [Terminal TUI installer](tui-installer.md) — Install, reconfigure, update,
-  status/logs, TLS restart, and uninstall over SSH
+  status/logs, TLS certificate management, and uninstall over SSH
 - [Docker Compose deployment](deployment-docker-compose.md) — Manual production
   deployment, TLS, PostgreSQL, secrets, image pinning, USB token and PKCS#11
   configuration
@@ -56,4 +56,4 @@ reference for operators and developers.
 
 - [Main README](../README.md)
 - [Main Compose file](../docker-compose.yml)
-- [Nginx configuration](../deploy/nginx/default.conf)
+- [Nginx configuration](../deploy/nginx/conf.d/default.conf)

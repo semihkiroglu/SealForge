@@ -41,17 +41,11 @@ complete license text is shipped inside the image by the distribution under
 | Swashbuckle.AspNetCore | 10.2.3 | MIT | OpenAPI/Swagger UI | NuGet package metadata (`MIT`) |
 | Npgsql / Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.x | PostgreSQL License | PostgreSQL access | See worker row |
 
-## Nginx image (`sealforge-nginx`)
-
-| Component | Version | License | Distributed as | License/notice location |
-|---|---|---|---|---|
-| nginx | Alpine package | BSD-2-Clause | Reverse proxy | `/usr/share/licenses/nginx/` |
-| OpenSSL | 3.5.7 (Alpine) | Apache-2.0 | TLS | Declared in apk metadata (`apk info`); no license file shipped |
-| coreutils | 9.11 (Alpine) | GPL-3.0-or-later | entrypoint tooling (date) | Declared in apk metadata; no license file shipped |
-| gettext | 1.0 (Alpine) | GPL-3.0-or-later AND LGPL-2.1-or-later AND MIT | envsubst templating | Declared in apk metadata; no license file shipped |
-
 ## Notes
 
+- The reverse proxy runs the unmodified Docker Official Nginx image, pinned by
+  tag and index digest in the base Compose file. SealForge does not rebuild or
+  redistribute that image; its notices are published with the upstream image.
 - No vendor PKCS#11 middleware is bundled; deployers mount their own module
   and are responsible for its license.
 - Microsoft SignTool is not included (Linux-only worker).

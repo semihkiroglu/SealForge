@@ -42,9 +42,16 @@ The wizard supports local source builds or digest-pinned Docker Hub images,
 generated database credentials, the public URL, an optional PEM certificate
 (or a generated self-signed one), USB token access and hotplug, and deployment
 settings. USB hotplug requires host `systemd` and `udev`. HTTPS is always
-enabled. A TUI deployment can replace the certificate at any time from the
-**TLS certificate** menu, including a CSR flow for an external CA; clients must
-trust the issuing CA, and that trust is the operator's responsibility.
+enabled. The TUI initializes the host TLS store before the first start and
+prepares its generated Nginx configuration before every start or restore. A TUI
+deployment can replace the certificate at any time from the **TLS certificate**
+menu, including a CSR flow for an external CA; clients must trust the issuing
+CA, and that trust is the operator's responsibility.
+
+The proxy is the stock Docker Official Nginx image pinned by tag and index
+digest in the base Compose file. The Docker Hub release path requires only the
+Web and Worker image digests from the protected release register; the official
+Nginx pin is updated through a new verified release bundle or installer.
 
 After the stack starts, complete administrator setup, configure the PKCS#11
 provider and timestamp authority, enroll the token and certificates, then
@@ -54,7 +61,9 @@ guide](deployment-docker-compose.md), and [operations guide](operations.md).
 ## Manual Docker Compose
 
 Manual Compose is available for operators who do not want the TUI. Prepare a
-trusted release bundle or checkout, configure production credentials and TLS,
-then use the [Docker Compose deployment guide](deployment-docker-compose.md).
-The production overlay requires a release tag and image digests; the USB
-overlay enables physical token access.
+trusted release bundle or checkout, run the host TLS helper's explicit `init`
+once, configure production credentials, run `prepare`, then use the
+[Docker Compose deployment guide](deployment-docker-compose.md).
+The production overlay requires a release tag and the Web and Worker image
+digests; the official Nginx image stays pinned in the base Compose file. The
+USB overlay enables physical token access.

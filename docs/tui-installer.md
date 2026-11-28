@@ -71,9 +71,8 @@ starting services. It still reads Docker state for the preflight.
 | Status and health | Compose service state and the `/health` response. |
 | Show logs | Tail 120 lines for one service or all services. |
 | Set up first administrator | Create the first Local administrator (password read without echo). |
-| TLS certificate | Show the active certificate, import a PEM pair, generate a CSR, install a signed response, or restart nginx + web. |
-| Restart nginx + web | Restart the proxy and Web service without restarting the worker. |
-| Sync deployment files | Copy the current Compose files, Dockerfiles and source into the deployment directory. `.env`, `certs/`, `pkcs11/` and `trust/` are never touched. |
+| TLS certificate | Show the active certificate, import a PEM pair (optionally with its CA), generate a CSR, install a signed response, roll back, or run a verified probe. |
+| Sync deployment files | Copy the current Compose files, Dockerfiles, scripts and source into the deployment directory. `.env`, `tls/`, `pkcs11/` and `trust/` are never touched. |
 | Upgrade from Docker Hub (pinned tag) | Update to the latest Docker Hub release using GitHub Releases metadata and protected-register digests. |
 | Uninstall / remove data | Remove containers, optionally volumes, the hotplug chain and the deployment directory. |
 
@@ -95,12 +94,13 @@ the protected register, validates them, and redeploys.
    confirmation.
 4. If `SEALFORGE_IMAGE_VERSION` is empty in `.env`, the TUI warns that the
    current version is unknown and asks for confirmation.
-5. Prompts the operator for the three SHA-256 index digests (web, worker, nginx)
+5. Prompts the operator for the two SHA-256 index digests (web and worker)
    from the protected release register for the target tag.
 6. Runs the production image preflight (`verify-production-images.sh`) to verify
-   the tag and digests cover the host architecture.
+   the tag and digests cover the host architecture, and the official Nginx pin
+   from the base Compose file.
 7. Shows the digest differences, requires confirmation, updates
-   `SEALFORGE_IMAGE_VERSION` and the three `*_IMAGE_DIGEST` values, pulls the
+   `SEALFORGE_IMAGE_VERSION` and the two `*_IMAGE_DIGEST` values, pulls the
    new images, and redeploys.
 8. On pull or compose failure, the TUI restores the original digests and version
    in `.env` from memory (rollback). On health-check failure, the stack is left in place for
@@ -115,7 +115,7 @@ the protected register, validates them, and redeploys.
 ### What changes
 
 - `SEALFORGE_IMAGE_VERSION` is updated to the new release tag.
-- The three image digests in `.env` are updated to the new release digests.
+- The two image digests in `.env` are updated to the new release digests.
 - Containers are briefly interrupted during the pull and redeploy.
 - Docker images are pulled from Docker Hub; the host must have network access.
 
@@ -166,40 +166,48 @@ ownership.
 
 ### TLS
 
-HTTPS is mandatory and there is no install-time TLS mode. During the first
-install the wizard offers two options after the public URL:
+HTTPS is mandatory. During the first install the wizard offers two options
+after the public URL:
 
 - **Provide a PEM certificate chain and private key.** Both files are validated
-  before deployment (format, key match, validity, SAN, serverAuth usage, chain
-  order). A rejected file aborts the install; it is never treated as "skip".
-  The validated pair is imported straight into the managed store before the
-  stack starts for the first time.
+  before deployment (format, key match, validity, typed SAN, serverAuth usage,
+  ordered chain, and trust). A rejected file aborts the install; it is never
+  treated as "skip". An optional issuing CA can be supplied separately.
 - **Generate a self-signed certificate.** One certificate is generated for the
   public URL host and reused on every restart. Clients do not trust it by
   default; replace it for production.
 
-The active pair lives in the `nginx-local-certs` volume. That store is the only
-certificate input: there is no host directory or environment variable that
-feeds a second copy in.
+The active pair lives in the host-managed `<deployment>/tls/` store and is
+bind-mounted read-only into the stock Nginx image. There is no managed
+certificate volume and no container-side writer. The TUI runs
+`deploy/scripts/sealforge-tls.py` on the host:
+
+- `init` runs explicitly once before the first Compose `up`;
+- `prepare` runs before every start and restore, and after a settings change
+  that alters `server_name` or the upload limit.
+
+A rejected pair or missing `tls/active` fails closed; it is never skipped.
 
 The **TLS certificate** menu manages the store at any time:
 
 | Entry | Action |
 | --- | --- |
 | Status | Active subject, issuer, validity, SAN, type, SHA-256 fingerprint and pending CSR. |
-| Upload PEM pair | Validate and activate a supplied chain and key. |
+| Upload PEM pair | Validate and activate a supplied chain, key, and optional CA. |
 | Generate CSR | Create one pending key and CSR for the public host; only the CSR leaves the host. |
-| Install signed certificate | Combine the CA response with the pending key and activate it. |
-| Restart nginx + web | Restart without changing the certificate. |
+| Install signed certificate | Combine the CA response with the pending key and activate it, optionally with an explicit CA. |
+| Roll back | Restore and verify the previous validated pair. |
+| Probe | Verify the served leaf by SNI and SHA-256 fingerprint, optionally followed by `/health`. |
 
-Activation stops nginx, restarts `sealforge-web`, starts nginx again, then
-verifies the served certificate by SNI and SHA-256 fingerprint followed by
-`/health`. A short outage is expected; the worker is not restarted. On failure
-the previous pair is restored and verified.
+Activation stops only Nginx, switches `tls/active`, recreates only the Nginx
+service, and verifies the served certificate. The interruption is short and
+Nginx-only; Web and Worker are not restarted. On failure the previous pair is
+restored and verified.
 
-The managed store is part of the encrypted system backup, so a restore keeps
-the active certificate. Client trust in the issuing CA remains the operator's
-responsibility: install the CA root on browsers, API consumers and CI runners.
+The `tls/` store is included in the encrypted system backup, so a restore
+keeps the active certificate. Client trust in the issuing CA remains the
+operator's responsibility: install the CA root on browsers, API consumers and
+CI runners.
 
 ### Changing HTTPS port
 
@@ -231,12 +239,14 @@ The TUI always uses `docker-compose.yml` and adds:
 directory. It works on `x86_64` and `arm64`.
 
 **Docker Hub** pulls digest-pinned images. It requires a strict SemVer tag and
-all three image index digests from the protected release register. The manifest
-must publish the host architecture: `linux/amd64` is the primary target and
-`linux/arm64` is the alternative. The TUI runs
-`deploy/scripts/verify-production-images.sh` before pulling; a tag without the
-three digests is never accepted. The production override fails closed when any
-of these values is missing or the host platform is absent from the manifest.
+the two SealForge image index digests (Web and Worker) from the protected
+release register. The manifest must publish the host architecture:
+`linux/amd64` is the primary target and `linux/arm64` is the alternative. The
+TUI runs `deploy/scripts/verify-production-images.sh` before pulling; a tag
+without both digests is never accepted. The production override fails closed
+when either value is missing or the host platform is absent from the manifest.
+The Nginx service uses the official image pinned by tag and index digest in
+the base Compose file; the TUI does not ask for a separate Nginx digest.
 
 The overlay order is the same as the manual deployment guide:
 `docker-compose.yml`, then `docker-compose.prod.yml`, then
@@ -249,12 +259,13 @@ The overlay order is the same as the manual deployment guide:
 | `/opt/sealforge` | Default deployment directory. |
 | `/opt/sealforge` | Default deployment directory. |
 | `<deployment>/.env` | Managed environment file, mode `600`, root-owned. |
+| `<deployment>/tls/` | Host-managed TLS store: `active/`, optional `pending/` and `previous/`, mode `0700`; private keys `0600`. |
 | `<deployment>/.sealforge-tui-state` | Project name, image source, USB and hotplug state, mode `600`. No secrets. |
 
 The deployment directory must be absolute, must differ from the source
 checkout, must not be inside it, and must not contain it. The TUI refuses to
 install or delete otherwise. Existing non-empty deployment directories are
-only accepted when they contain Compose files or only `certs/`, `pkcs11/`,
+only accepted when they contain Compose files or only `tls/`, `pkcs11/`,
 `trust/`, `.env` and `.env.example`.
 
 The TUI runs as root, so the deployment directory and its Compose files,
@@ -282,11 +293,13 @@ name under **Advanced settings** to start clean.
 4. Confirmation and a review screen; secrets are never printed.
 5. Deployment files copied to the deployment directory; ownership fixed and
    group write removed.
-6. TLS inputs checked, `.env` written, state saved.
+6. TLS inputs validated; `init` is required before the first `up` and
+   `prepare` renders the generated Nginx configuration. `.env` is written and
+   state is saved.
 7. `docker compose config --quiet`, then build or pull.
 8. `docker compose up -d --remove-orphans` (Docker enforces the
    `SEALFORGE_HTTPS_PORT` port binding), then up to 120 seconds of `/health`
-   polling.
+   polling through the verified TLS probe.
 9. Optional USB hotplug chain installation.
 10. **Set up first administrator**: display name, username and a
     twice-entered password, read from the terminal without echo. The command
@@ -334,10 +347,11 @@ passphrase separately; there is no passphrase reset.
 The archive contains:
 
 - PostgreSQL, artifacts, `app-secrets`, `dataprotection-keys`, `pin-store`,
-  and the local nginx certificate volume.
+  and the host `tls/` store (active pair, optional CA, previous pair, optional
+  pending CSR and key). The TLS store is encrypted with the rest of the archive.
 - `.env`, Compose project and profile metadata, and copies of the selected
   Compose files for verification. Host inputs come from `PKCS11_DIR` and
-  `TRUST_DIR`; `certs/` only holds CSR output. File symlinks are copied only if the target stays inside
+  `TRUST_DIR`. File symlinks are copied only if the target stays inside
   the selected directory. Copy vendor libraries only if permitted.
 
 It does not contain Docker images, the Docker/OS installation, hardware tokens
@@ -360,11 +374,12 @@ Compose files or overwrites existing volumes. External trust and module
 directories are restored under the new deployment.
 
 At cutover it releases the old Compose network, restores the database before
-starting Web, and checks internal health before publishing nginx. If startup
-fails, it attempts to stop the candidate and restart the old stack. Keep the
-old directory and volumes until verification is complete. Do not start both
-deployments: the default Compose subnet and HTTPS port can conflict. A hard
-host shutdown can require manual restart of the old project.
+starting Web, and checks internal health before publishing nginx. The restored
+deployment runs the trusted TLS helper `prepare` before the candidate stack
+starts. If startup fails, it attempts to stop the candidate and restart the old
+stack. Keep the old directory and volumes until verification is complete. Do
+not start both deployments: the default Compose subnet and HTTPS port can
+conflict. A hard host shutdown can require manual restart of the old project.
 
 Use `--dir` with the new directory after recovery. Reconnect hardware and
 verify PC/SC and PIN availability separately; the generated project name
@@ -414,12 +429,13 @@ containers or volumes.
   conflicting service or choose another port. The TUI validates the port range
   (1–65535) but does not preflight host availability. Changing the port
   recreates the nginx container and interrupts active connections.
-- **`docker compose config` fails** — Docker Hub mode requires the tag and all
-  three digests; production Compose also requires non-empty database
+- **`docker compose config` fails** — Docker Hub mode requires the tag and both
+  SealForge image digests; production Compose also requires non-empty database
   credentials.
 - **Health does not pass** — inspect Web, nginx and postgres logs; the stack
-  is left running. A self-signed certificate still requires `-k` or the
-  generated CA for manual curl checks.
+  is left running. A self-signed certificate still requires explicit client
+  trust or a CA-issued replacement; use the TLS helper `probe` instead of
+  skipping TLS verification.
 - **No full-screen UI** — install `whiptail` (Debian/Ubuntu) or `dialog`
   (Alpine), or continue with plain prompts.
 - **Compose is too old** — the distribution package must provide Compose

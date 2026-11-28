@@ -41,18 +41,20 @@ timestamping and signature verification.
   preflight rejects a host whose platform is not in that index. The mounted
   PKCS#11 module must match the host architecture.
 
-## Relationship to the other SealForge images
+## Relationship to the other SealForge image
 
-This image is one of three images published for a release:
+This image is one of two images published for a release:
 
 | Image | Role |
 |-------|------|
 | `docker.io/sealforge/web` | This image: web application and REST API |
 | `docker.io/sealforge/worker-jsign` | Isolated signing worker and token access |
-| `docker.io/sealforge/nginx` | TLS reverse proxy and public entry point |
 
-All three must come from the same release tag. The worker image is also used
+Both must come from the same release tag. The worker image is also used
 for the one-shot CA import, secret bootstrap, and pcscd sidecar services.
+
+The reverse proxy is the unmodified Docker Official Nginx image pinned by tag
+and index digest in the base Compose file; it is not a SealForge release image.
 
 ## Security and license
 
@@ -62,7 +64,8 @@ reference Compose stack drops all capabilities, forbids privilege escalation,
 and does not publish a public port for the web, worker, or database services.
 
 No registry credential or secret is embedded in the image. Provision real
-database credentials and TLS material at deployment time.
+database credentials at deployment time. TLS is terminated by the proxy from
+a host-managed store; this image never receives TLS key material.
 
 SealForge is licensed under the Apache License 2.0. Third-party notices are
 included in the image at `/usr/share/doc/sealforge/`.

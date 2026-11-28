@@ -67,8 +67,10 @@ docker compose logs --follow sealforge-web
 
 Use [System backup / restore in the host TUI](tui-installer.md#system-backup-and-recovery).
 Keep an encrypted backup off the host and test recovery into a separate
-installation. A stand-alone database dump does not include signing files or
-the keys that protect stored credentials. `down -v` is not a backup or
+installation. The encrypted system backup includes the host `tls/` certificate
+store (active pair, optional CA, previous pair, and optional pending CSR and
+key). A stand-alone database dump does not include signing files, the TLS store,
+or the keys that protect stored credentials. `down -v` is not a backup or
 maintenance operation.
 
 Manage retention/session thresholds in Admin → Settings. "Disable automatic artifact deletion" (runtime key `artifacts.debug_retention`) stops automatic artifact cleanup. Worker source builds are for development only; production updates require the protected release register, exact image digests, and [image preflight](release-signing.md).

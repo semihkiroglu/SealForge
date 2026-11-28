@@ -21,6 +21,7 @@ development and CI with a software token.
 
 ```bash
 # Development / CI with a software token (build from source)
+# The first start requires the host TLS store init + prepare; see TLS/HTTPS Configuration.
 docker compose up -d
 
 # Local validation with a physical USB token
@@ -28,7 +29,7 @@ docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d
 
 # Production with a physical USB token after the image-register preflight
 bash deploy/scripts/verify-production-images.sh
-# The script requires the three digest variables from the protected register.
+# The script requires the Web and Worker digest variables from the protected register.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.usb.yml up -d
 ```
 
@@ -37,12 +38,14 @@ overlay selection, see the [terminal TUI installer](tui-installer.md).
 
 ### Public release path
 
-The release publishes versioned web, worker and proxy images in the public
-`sealforge` Docker Hub namespace. For this manual path: read the release tag and
-the three image index digests from the protected release register, run the
-preflight, pull the exact digests, start the stack, create the first
-administrator from the [host TUI](tui-installer.md#first-administrator-and-mfa),
-then enroll MFA, enroll the token and grant a Signing Permission. Trust anchors, offline
+The release publishes versioned web and worker images in the public
+`sealforge` Docker Hub namespace. The reverse proxy is the unmodified Docker
+Official Nginx image pinned in the base Compose file. For this manual path:
+read the release tag and the two SealForge image index digests from the
+protected release register, run the preflight, pull the exact digests, start
+the stack, create the first administrator from the
+[host TUI](tui-installer.md#first-administrator-and-mfa), then enroll MFA,
+enroll the token and grant a Signing Permission. Trust anchors, offline
 publication, and digest recording are described in
 [release signing](release-signing.md).
 
@@ -50,7 +53,7 @@ publication, and digest recording are described in
 
 | Service | Image | Public port | Purpose |
 |---------|-------|-------------|---------|
-| `nginx` | Build (local) / immutable `docker.io/sealforge/nginx:<version>@sha256:<register-digest>` (production) | `${SEALFORGE_HTTPS_PORT:-443}` (host) → `443` (container) | TLS termination, routing to web |
+| `nginx` | Docker Official `docker.io/library/nginx:<patch>-alpine@sha256:<index>` pinned in the base Compose file (same local and production) | `${SEALFORGE_HTTPS_PORT:-443}` (host) → `443` (container) | TLS termination, routing to web |
 | `sealforge-web` | Build (local) / immutable `docker.io/sealforge/web:<version>@sha256:<register-digest>` (production) | none (internal) | REST API, Admin UI |
 | `sealforge-worker-ca-init` | Same immutable worker image | none; `network_mode: none` | Root-only, one-shot CA validation/import into the shared trust volume |
 | `sealforge-pcscd` | Same immutable worker image | none; `network_mode: none` | Dedicated USB/CCID resource manager, activated by the physical-token override |
@@ -89,12 +92,15 @@ sealforge-deployment/
 ├── docker-compose.prod.yml    (override — Docker Hub images)
 ├── docker-compose.usb.yml     (required — physical USB token sidecar)
 ├── .env
-├── certs/                    (CSR output only; the certificate lives in a volume)
+├── tls/                      (host-managed certificate store)
+│   └── active/               (fullchain.pem, key.pem, instance.conf[, ca.pem])
 ├── deploy/
-│   └── nginx/
-│       └── default.conf
-├── deploy/scripts/
-│   └── verify-production-images.sh  (authenticated immutable-image preflight)
+│   ├── nginx/
+│   │   └── conf.d/
+│   │       └── default.conf
+│   └── scripts/
+│       ├── sealforge-tls.py         (host TLS store helper)
+│       └── verify-production-images.sh  (immutable-image preflight)
 ├── pkcs11/
 │   └── your-module.so       (your PKCS#11 middleware — optional)
 ├── trust/
@@ -194,7 +200,10 @@ Checklist before every production deploy:
    [SecretProtector Key](#secretprotector-key)).
 6. **Place the PKCS#11 module and trust certificates** — `pkcs11/` and `trust/`
    per [Sensitive Mount Boundaries](#sensitive-mount-boundaries).
-7. **HTTPS certificate** for the reverse proxy — see [TLS/HTTPS Configuration](#tlshttps-configuration).
+7. **Initialize and prepare the host TLS store before the first `up`** — run
+   `init` once, then `prepare`, as described in
+   [TLS/HTTPS Configuration](#tlshttps-configuration). Nginx refuses to start
+   if `tls/active` does not exist because the bind does not create host paths.
 
 ## SecretProtector Key
 
@@ -264,22 +273,20 @@ cp /path/to/your-module.so pkcs11/   # your PKCS#11 module
 cp /path/to/ca-bundle.crt trust/
 chmod 0755 trust && chmod 0644 trust/*.crt
 
-# 6. TLS: HTTPS is always enabled. The nginx image keeps the active pair in
-#    the managed certificate store (nginx-local-certs volume). Without a
-#    supplied pair the first start generates one self-signed certificate.
-#    Import your own pair with the TUI "TLS certificate" menu, or with the
-#    store helper inside the nginx image. See TLS/HTTPS Configuration.
+# 6. TLS: HTTPS is always enabled. Initialize the host-managed store once
+#    before the first start. With no --cert/--key it generates one self-signed
+#    certificate; otherwise it imports the supplied pair. Then render the
+#    generated Nginx directives. See TLS/HTTPS Configuration.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" init
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" prepare
 
 # 7. Start (builds images locally)
 docker compose up -d --build
 
-# 8. Verify
-docker compose ps
-# A generated certificate is self-signed, so this probe uses -k. Confirm the
-# served identity first (the TUI TLS menu shows the expected fingerprint):
-#   openssl s_client -connect 127.0.0.1:443 -servername localhost </dev/null \
-#     | openssl x509 -noout -fingerprint -sha256
-curl -k https://localhost/health
+# 8. Verify the served certificate and application health through the helper.
+#    The self-signed default is not trusted by clients; the helper verifies the
+#    expected leaf over loopback instead of skipping TLS verification.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" probe --health
 ```
 
 > Local SoftHSM development uses the same stack with no override file:
@@ -315,29 +322,36 @@ export SEALFORGE_WORKER_IMAGE_DIGEST='<worker index digest>'
 # 5. Fail-closed digest and platform preflight.
 bash deploy/scripts/verify-production-images.sh
 
-# 6. Start using immutable image references and USB-token passthrough.
+# 6. Initialize the host TLS store once, then prepare the generated Nginx
+#    configuration. Repeat `prepare` before every later start or restore.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" init
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" prepare
+
+# 7. Start using immutable image references and USB-token passthrough.
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.usb.yml up -d
 
-# 7. Verify
+# 8. Verify
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   -f docker-compose.usb.yml ps
 tests/ci/smoke-test-usb-token.sh --prod
-curl -k https://localhost/health
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" probe --health
 ```
 
-Production image references are always of this form:
+Production SealForge image references are always of this form:
 
 ```text
 docker.io/sealforge/web:<version>@sha256:<web-index-digest>
 docker.io/sealforge/worker-jsign:<version>@sha256:<worker-index-digest>
-docker.io/sealforge/nginx:<version>@sha256:<nginx-index-digest>
 ```
 
-`SEALFORGE_IMAGE_VERSION` is mandatory in production mode; all three digest
-variables remain mandatory. A tag without its release-register digest is
-rejected by Compose interpolation. The preflight fails closed when the host
-platform is absent from the selected manifest.
+The Nginx service keeps the official tag + index digest from the base Compose
+file; production does not override it and the release register has no Nginx
+digest input. `SEALFORGE_IMAGE_VERSION` is mandatory in production mode; both
+SealForge digest variables remain mandatory. A tag without its register digest
+is rejected by Compose interpolation. The preflight fails closed when the host
+platform is absent from the selected manifest, and it also verifies the official
+Nginx pin from the base Compose model.
 
 Prerelease versions (`vMAJOR.MINOR.PATCH-<prerelease>`) never receive the
 `latest` tag. A stable release may publish `latest`, but the production
@@ -348,13 +362,17 @@ The default installer path is intentionally unchanged: it uses the signed
 base Compose source and performs a local build. The production override is a
 separate, explicit operator path.
 
-Current immutable image components:
+Current immutable SealForge image components:
 
 | Image | Immutable reference format |
 |-------|----------------------------|
 | `sealforge-web` | `docker.io/sealforge/web:<version>@sha256:<web-index-digest>` |
 | `sealforge-worker-jsign` | `docker.io/sealforge/worker-jsign:<version>@sha256:<worker-index-digest>` |
-| `sealforge-nginx` | `docker.io/sealforge/nginx:<version>@sha256:<nginx-index-digest>` |
+
+The reverse proxy is the unmodified Docker Official Nginx image pinned as
+`docker.io/library/nginx:<patch>-alpine@sha256:<index>` in `docker-compose.yml`.
+Change that pin only from a trusted upstream source through a new verified
+release bundle or installer; never replace it with an ad-hoc tag.
 
 Registry access is public for the `sealforge` Docker Hub repositories.
 Authenticate with `docker login docker.io` only to avoid anonymous pull rate
@@ -369,6 +387,8 @@ importer, the long-lived non-root worker, and the dedicated pcscd sidecar:
 | Resource | Service | Container path | Mode |
 |----------|---------|----------------|------|
 | `app-secrets` (provisioned by `sealforge-secret-init`) | web + worker | `/run/sealforge-secrets` | `ro` (init `rw`) |
+| `./tls/active` (host-managed certificate pair) | `nginx` only | `/etc/nginx/sealforge-tls` | `ro` |
+| `./deploy/nginx/conf.d` (checked-in proxy config) | `nginx` only | `/etc/nginx/conf.d` | `ro` |
 | `dataprotection-keys` (cookie/antiforgery key ring) | web only | `/var/lib/sealforge/dataprotection-keys` | `rw` |
 | `pin-store` (encrypted PIN envelope) | `sealforge-worker-jsign` only | `/var/lib/sealforge/pin` | `rw` |
 | `${PKCS11_DIR:-./pkcs11}` | `sealforge-worker-jsign` only | `/usr/lib/pkcs11` | `ro` |
@@ -632,157 +652,146 @@ Compose command for physical-token deployments.
 
 ## TLS/HTTPS Configuration
 
-HTTPS is mandatory and nginx terminates it. There is no install-time TLS mode:
-the nginx container owns one active certificate pair in the persistent
-`nginx-local-certs` volume.
+HTTPS is mandatory and the stock Nginx image terminates it. The certificate
+pair is not stored in a container volume: it lives in a host-managed directory
+and is bind-mounted read-only.
 
 | Store entry | Purpose |
 |-------------|---------|
-| `fullchain.pem` | Active certificate chain (leaf first) |
-| `key.pem` | Matching private key (mode `600`) |
-| `state/initialized` | Proves the store was provisioned once |
-| `pending/` | One pending CSR and its key; never active |
-| `previous/` | One previous pair used for rollback |
+| `<deploy>/tls/active/fullchain.pem` | Active certificate chain (leaf first) |
+| `<deploy>/tls/active/key.pem` | Matching private key (mode `600`) |
+| `<deploy>/tls/active/instance.conf` | Generated `server_name` and `client_max_body_size` |
+| `<deploy>/tls/active/ca.pem` | Optional explicit issuing CA retained with the pair |
+| `<deploy>/tls/pending/` | One pending key and CSR; never served |
+| `<deploy>/tls/previous/` | One validated previous pair used for rollback |
 
-`deploy/nginx/sealforge-tls.sh` (inside the nginx image and the release bundle)
-is the only writer. The TUI runs that same helper, so certificate management
-never needs a Docker socket or a second image.
+`deploy/scripts/sealforge-tls.py` on the host is the only writer. It requires
+root for `init`, `prepare`, `csr`, `import`, `install-response`, and `rollback`;
+`validate`, `status`, and `probe` are read-only. The TUI runs the same helper,
+so certificate management does not need a Docker socket or a second image.
+The helper takes an exclusive lock on `tls/.lock`; the system backup takes a
+shared lock across its TLS capture.
 
-### First start
+### Explicit first initialization
 
-1. **Active pair present** — validate and use it. The fingerprint is stable
-   across restarts.
-2. **Nothing at all** — generate exactly one self-signed certificate for the
-   `SEALFORGE_PUBLIC_URL` host (DNS or IP SAN) and log its fingerprint with a
-   warning. This applies to production too: HTTPS is never disabled.
-3. **Initialized store with a missing, damaged or expired pair** — fail closed.
-   SealForge never regenerates or silently falls back.
+Run `init` exactly once before the first `docker compose up`. Nginx cannot
+start without `tls/active` because both Compose binds set
+`create_host_path: false`; there is no implicit generation in the container.
 
-There is one certificate input: the managed store. No host directory, bind
-mount or environment variable feeds a second copy of the certificate into the
-container.
+```bash
+# Generate one self-signed certificate for the SEALFORGE_PUBLIC_URL host.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" init
 
-### Certificate Validation (Fail-Closed)
+# Or install an existing chain, private key, and optional explicit CA.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" init \
+  --cert /abs/path/fullchain.pem --key /abs/path/key.pem \
+  --ca /abs/path/issuing-ca.pem
 
-Nginx refuses to start unless all of these pass:
+# Render the two generated Nginx directives from the current settings.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" prepare
+```
 
-1. **File existence** — certificate and key are readable regular files.
-2. **Parse and match** — certificate is X.509; the key is a supported private
-   key (RSA, EC or Ed25519) and shares the certificate public key (SHA-256
-   digest comparison).
-3. **Validity** — `notBefore` is in the past and `notAfter` in the future.
-4. **SAN** — `subjectAltName` contains the public URL host (DNS name,
-   single-label wildcard, or IP address).
+Run `prepare` before every later start, restore, or change to
+`SEALFORGE_PUBLIC_URL` / `SEALFORGE_MAX_UPLOAD_SIZE`; it validates the active
+pair and rewrites `instance.conf`. It never generates or replaces a
+certificate. An initialized store with a missing, damaged, or expired pair
+fails closed; SealForge never silently regenerates over it.
+
+### Certificate validation
+
+The helper refuses a candidate unless all checks pass:
+
+1. **Files** — certificate and key are readable regular files; the store has
+   no links or unexpected entries.
+2. **Key match** — the certificate is X.509 and the key (RSA, EC, or Ed25519)
+   shares its public key, compared by SHA-256 digest.
+3. **Validity** — `notBefore` is in the past and `notAfter` is in the future.
+4. **Typed SAN** — `subjectAltName` contains the public URL host as a DNS name
+   (full-label wildcard allowed) or an IP address SAN for an IP host.
 5. **Usage** — when `extendedKeyUsage` is present, it allows TLS server
    authentication.
-6. **Chain** — the chain starts with the served certificate and each issuer
-   matches the next certificate.
+6. **Chain and trust** — the served chain is certificate-only and ordered leaf
+   first. A public CA is verified against the system anchors. With `--ca`, an
+   explicitly supplied private root is verified independently of the served
+   chain and retained with the pair; a root taken only from `fullchain.pem`
+   is never used as the trust anchor.
+7. **Self-signature** — a self-signed certificate must carry a valid actual
+   self-signature. It is not trusted by clients by default.
 
-An optional issuing-CA file adds an `openssl verify` step. Client trust is not
-part of this validation; see below.
+Client trust is not part of this validation.
+
+### Manual helper CLI
+
+All commands read settings from the deployment `.env` unless an option
+overrides them. Use `--dir` with the deployment root.
+
+```bash
+# Validate settings, or a candidate pair without changing the store.
+python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" validate
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" validate \
+  --cert /abs/path/fullchain.pem --key /abs/path/key.pem [--ca /abs/path/ca.pem]
+
+# Replace the active pair with a validated pair (import) or a signed response.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" import \
+  --cert /abs/path/fullchain.pem --key /abs/path/key.pem [--ca /abs/path/ca.pem]
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" csr > request.csr
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" install-response \
+  --cert /abs/path/response.pem [--ca /abs/path/issuing-ca.pem]
+
+# Restore the previous validated pair, or inspect saved status.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" rollback
+python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" status
+
+# Verify the live proxy's leaf over loopback and, optionally, application health.
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" probe
+sudo python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" probe --health
+```
+
+`csr` creates one pending private key and prints only the CSR. A later `csr`
+replaces the pending request. `install-response` uses the pending key and
+requires the response to match it. `import`, `install-response`, and `rollback`
+stage the whole candidate, stop only Nginx, switch `tls/active`, recreate only
+the Nginx service, and verify the served leaf by public DNS SNI (or IP
+verification) and SHA-256 fingerprint. Failure restores and verifies the
+previous pair. Recovery output is still a failure for the rejected candidate.
+The interruption is Nginx-only and short; Web and Worker are never restarted.
 
 ### Managing the certificate (TUI)
 
-The **TLS certificate** menu provides:
+The **TLS certificate** menu provides status, PEM import with an optional CA,
+CSR generation, signed-response installation with an optional CA, rollback, and
+a verified probe. It runs the same host helper and does not restart Web or the
+Worker on rotation. A self-signed certificate still requires the operator to
+distribute trust separately.
 
-- **Status** — subject, issuer, validity, SAN, type, fingerprint and the pending
-  CSR. Works before the stack is running.
-- **Upload PEM pair** — validates and activates a supplied chain and key.
-- **Generate CSR** — creates one pending key and CSR for the public host. Only
-  the CSR leaves the host; a new run replaces the pending request.
-- **Install signed certificate** — combines the CA response with the pending
-  key, validates it, and activates it.
-- **Restart nginx + web** — restarts without changing the certificate.
+### Client trust
 
-Activation stops nginx, restarts `sealforge-web` (so the Web tier re-caches the
-new fingerprint), starts nginx with the new pair, then verifies the served
-certificate by SNI and SHA-256 fingerprint plus `/health`. A short outage is
-expected; the worker is not restarted. If verification fails, the previous pair
-is restored and verified the same way.
+SealForge validates that the certificate is internally consistent, but it
+cannot verify that clients trust the issuing CA. For a private/AD CS CA,
+install the issuing root on every client machine (browsers, CI/CD runners, API
+consumers). This is the operator's responsibility.
 
-### Certificate Provisioning (Production)
+### TLS private key boundary
 
-Supply the pair from the TUI **TLS certificate** menu, either through the
-initial-install prompt or later. Without a TUI, the same helper runs inside the
-nginx image:
-
-```bash
-docker compose run --rm --no-deps \
-  -v /path/to/fullchain.pem:/run/tls-input/cert.pem:ro \
-  -v /path/to/key.pem:/run/tls-input/key.pem:ro \
-  --entrypoint /usr/local/bin/sealforge-tls.sh nginx \
-  import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem
-docker compose restart nginx sealforge-web
-```
-
-`docker-compose.prod.yml` adds no TLS setting of its own; the behaviour above
-is identical for local builds and digest-pinned production images.
-
-**Private/internal CA support:** certificates issued by AD CS, another private
-CA, or an enterprise PKI are fully supported. A public/global CA is not
-required.
-
-**Client browser trust:** SealForge **cannot verify** that clients trust the
-issuing CA. Deploy the issuing CA's root certificate to every client machine
-(browsers, CI/CD runners, API consumers). This is standard for internal PKI
-deployments.
-
-### Runtime Certificates
-
-At startup, Nginx copies the validated certificate and key to `/run/nginx-certs/`
-(a tmpfs mount) and serves those copies:
-
-- **File changes after startup are not hot-applied.**
-- **Use the TUI TLS menu** to replace a certificate; it restarts nginx and Web in
-  the required order and verifies the result.
-- A manual nginx-only restart with a changed certificate activates the Web
-  fingerprint blocker until `sealforge-web` also restarts (see
-  [TLS Metadata Cache](#tls-metadata-cache)).
-
-### TLS Private Key Boundary
-
-**Only the nginx container** mounts the TLS private key:
+Only the Nginx service reads the TLS key:
 
 | Container | TLS cert/key access |
 |-----------|-------------------|
-| `nginx` | Owns the `nginx-local-certs` volume and is the only container that reads or writes the certificate pair. Terminates TLS. |
-| `sealforge-web` | **Never** mounts TLS cert or key files. Receives only public metadata via proxy headers. |
+| `nginx` | Reads the host-managed `tls/active` directory read-only. The host helper is the only writer. Terminates TLS. |
+| `sealforge-web` | **Never** mounts TLS cert or key files and receives no TLS metadata. |
 | `sealforge-worker-jsign` | **Never** mounts TLS cert or key files. No TLS key access. |
 
-This isolation ensures that if the Web or Worker containers are compromised, the TLS private key remains protected.
+The web tier therefore has no TLS fingerprint cache, metadata headers, or TLS
+rotation blocker. Compromising Web or Worker does not expose the proxy key.
 
-### Proxy Metadata Headers
+### Backup
 
-Nginx injects the following headers to pass **public-only** TLS metadata to the Web container:
-
-| Header | Content | Contains secrets? |
-|--------|---------|-------------------|
-| `X-SealForge-Tls-Subject` | Certificate subject DN | No |
-| `X-SealForge-Tls-Issuer` | Certificate issuer DN | No |
-| `X-SealForge-Tls-Not-Before` | Validity start | No |
-| `X-SealForge-Tls-Not-After` | Validity end | No |
-| `X-SealForge-Tls-Fingerprint-Sha256` | SHA-256 fingerprint of the DER certificate | No |
-| `X-SealForge-Tls-San-Matches-Public-Url` | `true`/`false` | No |
-| `X-SealForge-Tls-Self-Signed` | `true`/`false` | No |
-
-**These headers contain no secrets.** The private key is never exposed in HTTP headers or environment variables.
-
-The Web container accepts these headers **only from trusted IPs** (loopback, RFC 1918 private ranges, link-local, and unique-local IPv6). Headers from public IPs are silently ignored.
-
-### TLS Metadata Cache
-
-The Web container caches TLS certificate metadata from the first trusted proxied request after startup. Once cached:
-
-- The fingerprint is compared on every incoming proxied request.
-- If the fingerprint changes (certificate replaced without restarting sealforge-web), the service sets a **blocker** that prevents new signing jobs.
-- The blocker message reads: *"TLS certificate changed after SealForge Web startup. Restart sealforge-web so the application can re-validate and cache the active TLS certificate before signing resumes."*
-- To clear the blocker, restart both:
-  ```bash
-  docker compose restart nginx sealforge-web
-  ```
-  The TUI **TLS certificate** menu performs this sequence and verifies the new
-  fingerprint; prefer it over manual restarts.
-- Certificate expiry within 30 days also produces a warning in the health panel (non-blocking).
+The host `tls/` store is part of the encrypted system backup. The backup
+whitelists the active pair and optional CA, the previous pair, and an optional
+pending CSR with its key; it does not archive staging or lock files, and it
+never copies a partial pair. Restore recreates the TLS directories at `0700`
+and key files at `0600`, then runs `prepare` before the restored stack starts.
+Keep the backup passphrase separately; it cannot be reset.
 
 ## Host HTTPS Port
 
@@ -829,8 +838,8 @@ whose SAN matches the new hostname.
 - The web container **must not** mount the PIN file, PKCS#11 module, or Jsign.
 - The worker publishes **no public port**.
 - The reverse proxy is the only public-facing service.
-- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` as a bare MiB integer (default `1024`, upper bound `4096`). Compose passes the value to the Web service with an `m` suffix, and Nginx adds a 5 MiB margin for multipart headers (`client_max_body_size 1029m` for the default). Invalid values, suffixes, or values above the upper bound cause the web container to exit on startup.
+- Upload size is configured via `SEALFORGE_MAX_UPLOAD_SIZE` as a bare MiB integer (default `1024`, upper bound `4096`). Compose passes the value to the Web service with an `m` suffix. The host TLS helper adds a 5 MiB margin for multipart headers and writes `client_max_body_size` into `tls/active/instance.conf`. Invalid values, suffixes, or values above the upper bound cause the web container to exit on startup.
 - No vendor PKCS#11 middleware is packaged — the deployment mounts it itself.
 - Jsign is packaged in the worker image with version pinning.
 - Production Docker Hub images are published only by the separately controlled offline operator process; the GitHub workflow is a secret-free notice. See [Release Signing and Bootstrap Trust](release-signing.md) for the buildx publication boundary.
-- Production consumers must supply the three image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; the public images can be pulled anonymously, but mutable tag-only references are not supported.
+- Production consumers must supply the Web and Worker image index digests from the protected release register and run `deploy/scripts/verify-production-images.sh`; the public images can be pulled anonymously, but mutable tag-only references are not supported. The official Nginx pin comes from the base Compose file.

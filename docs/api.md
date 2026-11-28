@@ -459,18 +459,6 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
       }
     },
     {
-      "name": "tls_certificate",
-      "status": "Healthy",
-      "duration": 0.001,
-      "description": "TLS certificate is healthy.",
-      "data": {
-        "observed": true,
-        "fingerprintChanged": false,
-        "expiryWarning": false,
-        "notAfter": "2027-03-15T12:00:00Z"
-      }
-    },
-    {
       "name": "token-health",
       "status": "Healthy",
       "duration": 250.0,
@@ -524,7 +512,7 @@ responses. The anonymous (Mode 1) response contains only `status` and
 | `status` | string | Aggregate status: `Healthy`, `Degraded`, or `Unhealthy` |
 | `duration` | number | Total check duration in milliseconds |
 | `components` | array | Per-component health entries |
-| `components[].name` | string | Component key (`disk-space`, `postgres`, `tls_certificate`, `token-health`, `worker`) |
+| `components[].name` | string | Component key (`disk-space`, `postgres`, `token-health`, `worker`, `trust-bundle`, `rate-limit-persistence`) |
 | `components[].status` | string | Component status: `Healthy`, `Degraded`, or `Unhealthy` |
 | `components[].duration` | number | Component check duration in milliseconds |
 | `components[].description` | string | Human-readable component health description |
@@ -533,10 +521,6 @@ responses. The anonymous (Mode 1) response contains only `status` and
 | `components[].data.thresholdPercentage` | number | **disk-space** — usage percentage that triggers Degraded status |
 | `components[].data.provider` | string | **postgres** — connection provider (`"Npgsql"`) |
 | `components[].data.pgdataVolume` | object | **postgres** — present only when `HealthChecks__PgDataPath` is configured. Fields: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. When not configured, the postgres `data` object contains only `provider` |
-| `components[].data.observed` | bool | **tls_certificate** — whether TLS metadata has been observed via a trusted proxy request |
-| `components[].data.fingerprintChanged` | bool | **tls_certificate** — true if the TLS certificate fingerprint has changed |
-| `components[].data.expiryWarning` | bool | **tls_certificate** — true if the certificate will expire within 30 days |
-| `components[].data.notAfter` | string | **tls_certificate** — certificate expiry date (ISO 8601) |
 | `components[].data.tokenStatus` | string | **token-health** — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
 | `components[].data.moduleConfigured` | bool | **token-health** — whether the PKCS#11 module path is configured |
 | `components[].data.moduleAvailable` | bool | **token-health** — whether the PKCS#11 module is accessible on disk |
@@ -682,7 +666,7 @@ System backup and recovery are [host TUI operations](tui-installer.md#system-bac
 | `415 Unsupported Artifact Type` | File extension is not supported (.exe, .dll, .msi, .nupkg only) |
 | `429 Too Many Requests` | Rate limit exceeded |
 | `500 Internal Server Error` | Unexpected server error |
-| `503 Service Unavailable` | TLS fingerprint blocker active, or a temporary service issue |
+| `503 Service Unavailable` | Temporary service issue |
 | `507 Insufficient Storage` | Storage volume does not have enough capacity to process this artifact |
 
 All error responses except the `403 Forbidden` on the download endpoint follow a

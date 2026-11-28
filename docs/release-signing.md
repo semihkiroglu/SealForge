@@ -95,23 +95,26 @@ does not publish the host platform.
 
 The release tag and the image digests are read from the protected release
 register, not from this document; `docker-compose.prod.yml` requires
-`SEALFORGE_IMAGE_VERSION` together with the `sha256:` digest for every image
-and does not accept a tag-only reference. `deploy/scripts/verify-production-images.sh`
+`SEALFORGE_IMAGE_VERSION` together with the `sha256:` digest for the Web and
+Worker images and does not accept a tag-only reference. `deploy/scripts/verify-production-images.sh`
 requires `SEALFORGE_IMAGE_VERSION` explicitly and has no in-source version
 default, so an unset value fails instead of silently selecting an old release.
 Read the version and digests to publish from the protected release register;
 the `<current-release-tag>` placeholder in this document is the current release
 tag in the register.
 
-Images are published as three independent public repositories:
-`docker.io/sealforge/web`, `docker.io/sealforge/worker-jsign`, and
-`docker.io/sealforge/nginx`. A prerelease tag such as
+SealForge publishes two independent public repositories:
+`docker.io/sealforge/web` and `docker.io/sealforge/worker-jsign`. The reverse
+proxy runs the unmodified Docker Official Nginx image, pinned by tag and index
+digest in the base Compose file. SealForge does not rebuild or publish an Nginx
+image; update that pin only from a trusted upstream source through a new
+verified release bundle or installer. A prerelease tag such as
 `vMAJOR.MINOR.PATCH-beta.N` must never update the `latest` tag. Only a stable
 `vMAJOR.MINOR.PATCH` release may move `latest`; production deployments never
 use `latest` and always pin tag + digest.
 
 `SEALFORGE_IMAGE_VERSION` must satisfy both official SemVer and Docker tag
-grammar, because it is interpolated into every image reference in this section.
+grammar, because it is interpolated into the SealForge image references in this section.
 A SemVer prerelease identifier may be a single hyphen (for example, `v1.2.3--`),
 but `+build` metadata is rejected because Docker tag grammar does not accept
 `+`. The rule is shared by two scripts: `deploy/scripts/version-grammar.sh`.
@@ -130,25 +133,22 @@ REPOSITORY=docker.io/sealforge
 # release: a first public release must publish both platforms.
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 
-# Build and publish the three components from the clean, verified release tree.
+# Build and publish the two SealForge components from the clean, verified release tree.
 docker buildx build --platform "$PLATFORMS" \
   --file deploy/docker/web/Dockerfile \
   --tag "${REPOSITORY}/web:${VERSION}" --push .
 docker buildx build --platform "$PLATFORMS" \
   --file deploy/docker/worker/Dockerfile \
   --tag "${REPOSITORY}/worker-jsign:${VERSION}" --push .
-docker buildx build --platform "$PLATFORMS" \
-  --file deploy/nginx/Dockerfile \
-  --tag "${REPOSITORY}/nginx:${VERSION}" --push .
 
 # While authenticated, inspect every published image. Record the exact index
 # digest and the observed platform set in the protected release register.
-for component in web worker-jsign nginx; do
+for component in web worker-jsign; do
   docker buildx imagetools inspect "${REPOSITORY}/${component}:${VERSION}"
 done
 ```
 
-The protected release register binds the release tag and commit to these three
+The protected release register binds the release tag and commit to these two
 image index digests and the observed platform set. Deployment exports those
 register values as `SEALFORGE_WEB_IMAGE_DIGEST` and
 `SEALFORGE_WORKER_IMAGE_DIGEST`;

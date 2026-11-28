@@ -129,7 +129,7 @@ public class ArtifactStorageCapacityTests
 }
 
 // ══════════════════════════════════════════════════════════════
-// 4. Nginx config — contains client_max_body_size 1029m
+// 4. Nginx static config — upload timeouts and body buffering
 // ══════════════════════════════════════════════════════════════
 
 public class NginxConfigTests
@@ -148,26 +148,14 @@ public class NginxConfigTests
 
     private string RepoRoot => FindRepoRoot();
 
-    private string NginxConfigPath => Path.Combine(RepoRoot, "deploy", "nginx", "default.conf");
+    private string NginxConfigPath =>
+        Path.Combine(RepoRoot, "deploy", "nginx", "conf.d", "default.conf");
 
     [Fact]
     public void NginxConfig_Exists()
     {
-        Assert.True(File.Exists(NginxConfigPath), "deploy/nginx/default.conf must exist");
-    }
-
-    [Fact]
-    public void NginxConfig_HasClientMaxBodySize()
-    {
-        var content = File.ReadAllText(NginxConfigPath);
-        Assert.Contains("client_max_body_size", content, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void NginxConfig_ClientMaxBodySize_Is1029m()
-    {
-        var content = File.ReadAllText(NginxConfigPath);
-        Assert.Contains("client_max_body_size 1029m", content, StringComparison.Ordinal);
+        Assert.True(File.Exists(NginxConfigPath),
+            "deploy/nginx/conf.d/default.conf must exist");
     }
 
     [Fact]
