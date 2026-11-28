@@ -19,6 +19,30 @@ if [[ "${1:-}" == info ]]; then
     exit 0
 fi
 
+# docker compose config --format json — used by verify_official_nginx.
+if [[ "$1" == compose && "$2" == --project-directory && "$4" == -f && "$6" == config && "$7" == --format && "$8" == json && "$9" == nginx ]]; then
+    if [[ "${FAKE_DOCKER_MODE:-match}" == malformed-official-pin ]]; then
+        printf '{"services":{"nginx":{"image":"docker.io/library/nginx:latest"}}}\n'
+    else
+        printf '{"services":{"nginx":{"image":"docker.io/library/nginx:1.27.3-alpine@sha256:%s"}}}\n' "${FAKE_REGISTER_DIGEST}"
+    fi
+    exit 0
+fi
+
+# --raw: buildx imagetools inspect --raw for official nginx index.
+if [[ "$1" == buildx && "$2" == imagetools && "$3" == inspect && "$4" == --raw ]]; then
+    [[ "$5" == "docker.io/library/nginx@sha256:${FAKE_REGISTER_DIGEST}" ]] || {
+        printf 'preflight --raw digest reference mismatch\n' >&2
+        exit 1
+    }
+    case "${FAKE_DOCKER_MODE:-match}" in
+        missing-host-platform)
+            printf '{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","size":1234,"digest":"sha256:%s","platform":{"architecture":"amd64","os":"linux"}}]}\n' "${FAKE_REGISTER_DIGEST}"; exit 0 ;;
+        *)
+            printf '{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","size":1234,"digest":"sha256:%s","platform":{"architecture":"amd64","os":"linux"}},{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","size":1234,"digest":"sha256:%s","platform":{"architecture":"arm64","os":"linux","variant":"v8"}},{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","size":1234,"digest":"sha256:%s","platform":{"architecture":"ppc64le","os":"linux"}}]}\n' "${FAKE_REGISTER_DIGEST}" "${FAKE_REGISTER_DIGEST}" "${FAKE_REGISTER_DIGEST}"; exit 0 ;;
+    esac
+fi
+
 if [[ "${1:-}" != buildx || "${2:-}" != imagetools || "${3:-}" != inspect ]]; then
     printf 'unexpected fake docker call: %s\n' "$*" >&2
     exit 1
@@ -41,7 +65,7 @@ fi
 }
 
 case "${FAKE_DOCKER_MODE:-match}" in
-    match|amd64-only|both|unsupported-platform|format-fallback-match|no-prefix|nested-only|duplicate-mismatch)
+    match|amd64-only|both|unsupported-platform|format-fallback-match|no-prefix|nested-only|duplicate-mismatch|malformed-official-pin|missing-host-platform)
         digest="$FAKE_REGISTER_DIGEST" ;;
     digest-mismatch|format-digest-mismatch)
         digest="$FAKE_REGISTER_OTHER_DIGEST" ;;
@@ -91,6 +115,7 @@ case "${FAKE_DOCKER_MODE:-match}" in
     *)
         printf '  Platform: linux/arm64\n' ;;
 esac
+
 DOCKER
 chmod 0755 "$fake_bin/docker"
 
@@ -325,5 +350,15 @@ run_expect_rc 1 \
     printf 'FAIL: unsupported host architecture did not report the host failure\n%s\n' "$LAST_OUTPUT" >&2
     exit 1
 }
+
+# Official nginx index: malformed pin (no alpine suffix) must reject.
+run_expect_rc 1 \
+    "malformed official nginx pin rejected" \
+    run_preflight v1.2.3 malformed-official-pin aarch64
+
+# Official nginx index: missing host platform must reject.
+run_expect_rc 1 \
+    "missing host platform in official nginx index rejected" \
+    run_preflight v1.2.3 missing-host-platform aarch64
 
 printf 'Production image preflight regression matrix: PASS\n'

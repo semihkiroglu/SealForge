@@ -1167,16 +1167,6 @@ tls_prepare_apply() {
     if [[ -f "$conf" ]]; then
         after="$(sha256sum "$conf" | awk '{print $1}')"
     fi
-    if [[ "$before" != "$after" ]]; then
-        info "Recreating nginx to load the updated proxy configuration ..."
-        if ! compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
-            warn "nginx recreation failed after the TLS configuration changed."
-            return 1
-        fi
-        if ! tls_runtime probe; then
-            warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
-        fi
-    fi
     return 0
 }
 
@@ -1200,7 +1190,7 @@ deploy_stack() {
         for hub_key in SEALFORGE_IMAGE_VERSION SEALFORGE_WEB_IMAGE_DIGEST \
             SEALFORGE_WORKER_IMAGE_DIGEST; do
             validate_setting "$hub_key" "${VALUES[$hub_key]:-}" || {
-                tui_msg "Docker Hub inputs" "Docker Hub mode requires the release tag and all three 64-character image digests from the protected register.
+                tui_msg "Docker Hub inputs" "Docker Hub mode requires the release tag and the two 64-character image digests from the protected register.
 
 Edit them under Update environment settings, or switch to the local build source."
                 return 1
@@ -1246,6 +1236,17 @@ Edit them under Update environment settings, or switch to the local build source
     if ! run compose up -d --remove-orphans; then
         warn "Compose startup failed. Inspect the service logs from the main menu."
         return 1
+    fi
+
+    if [[ "$TLS_RECONFIGURE" == "true" ]]; then
+        info "Recreating nginx to load the updated proxy configuration ..."
+        if ! compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
+            warn "nginx recreation failed after the TLS configuration changed."
+            return 1
+        fi
+        if ! tls_runtime probe; then
+            warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
+        fi
     fi
 
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -1526,32 +1527,12 @@ The Web and signing Worker containers were not restarted."
 
 cmd_tls_rollback() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
-    tui_yesno "Rollback TLS configuration" "This will restore the previous TLS configuration from the backup store and recreate nginx.
+    tui_yesno "Rollback TLS configuration" "This will restore the previous TLS configuration from the backup store.
 
 The Web and signing Worker containers are not restarted.
 
 Continue?" || return 0
-    local backup_dir="$DEPLOY_DIR/tls/rollback"
-    if [[ ! -d "$backup_dir" ]]; then
-        tui_msg "Rollback failed" "No rollback backup found at $backup_dir."
-        return 1
-    fi
-    local active_dir="$DEPLOY_DIR/tls/active"
-    if ! cp -a "$backup_dir/"* "$active_dir/"; then
-        tui_msg "Rollback failed" "Could not copy rollback files to the active TLS store."
-        return 1
-    fi
-    if ! tls_runtime prepare; then
-        tui_msg "Rollback failed" "TLS configuration preparation failed after restoring the backup."
-        return 1
-    fi
-    info "Recreating nginx to load the restored proxy configuration ..."
-    if compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
-        ok "TLS configuration rolled back and nginx recreated."
-    else
-        warn "nginx recreation failed after rollback; the TLS files were restored."
-        return 1
-    fi
+    tls_runtime rollback
 }
 
 cmd_tls_menu() {
@@ -1764,7 +1745,7 @@ cmd_upgrade() {
     # Requires SOURCE=hub, explicit confirmation, and operator-provided digests.
     #
     # Flow: query GitHub Releases for latest stable tag → compare versions →
-    # prompt operator for three digests from protected register → validate → deploy.
+    # prompt operator for two digests from protected register → validate → deploy.
     #
     # We never write SEALFORGE_IMAGE_VERSION=latest. The target SemVer tag is
     # written to .env so that normal TUI actions (reconfigure, redeploy) use it.

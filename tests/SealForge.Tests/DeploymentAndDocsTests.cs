@@ -1112,6 +1112,7 @@ public class ReleaseBuilderContractTests
         {
             var ciDirectory = Path.Combine(fixtureRoot, "tests", "ci");
             Directory.CreateDirectory(ciDirectory);
+            Directory.CreateDirectory(Path.Combine(fixtureRoot, "deploy", "scripts"));
             Directory.CreateDirectory(fakeBin);
 
             var builderPath = Path.Combine(ciDirectory, "build-release.sh");
@@ -1274,11 +1275,12 @@ public class ReleaseBuilderContractTests
         var fakeBin = Path.Combine(Path.GetTempPath(), $"sealforge-release-tools-{Guid.NewGuid():N}");
         var ciDirectory = Path.Combine(fixtureRoot, "tests", "ci");
         Directory.CreateDirectory(ciDirectory);
+        Directory.CreateDirectory(Path.Combine(fixtureRoot, "deploy", "scripts"));
         Directory.CreateDirectory(fakeBin);
 
         File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"),
                   Path.Combine(ciDirectory, "build-release.sh"));
-        File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
+        File.Copy(Path.Combine(sourceRoot, "deploy", "scripts", "version-grammar.sh"),
                   Path.Combine(ciDirectory, "version-grammar.sh"));
         File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(fixtureRoot, "bootstrap.sh"));
         MakeExecutable(Path.Combine(ciDirectory, "build-release.sh"));
@@ -1477,9 +1479,10 @@ public class ReleaseBuilderContractTests
             var preflightFixture = Path.Combine(Path.GetTempPath(), $"sealforge-release-pre-{Guid.NewGuid():N}");
             var preflightCi = Path.Combine(preflightFixture, "tests", "ci");
             Directory.CreateDirectory(preflightCi);
+            Directory.CreateDirectory(Path.Combine(preflightFixture, "deploy", "scripts"));
             File.Copy(Path.Combine(sourceRoot, "tests", "ci", "build-release.sh"),
                       Path.Combine(preflightCi, "build-release.sh"));
-            File.Copy(Path.Combine(sourceRoot, "tests", "ci", "version-grammar.sh"),
+            File.Copy(Path.Combine(sourceRoot, "deploy", "scripts", "version-grammar.sh"),
                       Path.Combine(preflightCi, "version-grammar.sh"));
             File.Copy(Path.Combine(sourceRoot, "bootstrap.sh"), Path.Combine(preflightFixture, "bootstrap.sh"));
             MakeExecutable(Path.Combine(preflightCi, "build-release.sh"));

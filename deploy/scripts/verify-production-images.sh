@@ -35,6 +35,39 @@ esac
 command -v docker >/dev/null 2>&1 || fail "docker CLI is required"
 docker info >/dev/null 2>&1 || fail "Docker Engine is unavailable; authenticate and start Docker before the preflight"
 
+verify_official_nginx() {
+    local nginx_ref
+    nginx_ref="$(docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" config --format json nginx 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["nginx"]["image"])')" || fail "docker compose config --format json nginx failed or produced invalid JSON"
+    [[ -n "$nginx_ref" ]] \
+        || fail "nginx image reference empty from compose config"
+    if [[ "$nginx_ref" =~ ^docker\.io/library/nginx:[0-9]+\.[0-9]+\.[0-9]+-alpine@sha256:([0-9a-f]{64})$ ]]; then
+        local raw_output
+        raw_output="$(docker buildx imagetools inspect --raw "docker.io/library/nginx@${nginx_ref##*@}" 2>/dev/null)" || fail "docker buildx imagetools inspect --raw for official nginx failed"
+        if ! printf '%s' "$raw_output" | python3 -c "
+import json, sys
+
+data = json.load(sys.stdin)
+mt = data.get('mediaType', '')
+ok = mt in ('application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json')
+if not ok:
+    sys.exit(1)
+
+manifests = data.get('manifests', [])
+host_os, host_arch = sys.argv[1].split('/', 1)
+for m in manifests:
+    p = m.get('platform', {})
+    if p.get('os') == host_os and p.get('architecture') == host_arch:
+        sys.exit(0)
+sys.exit(1)
+" "$HOST_PLATFORM" 2>/dev/null; then
+            fail "official nginx image does not publish platform $HOST_PLATFORM"
+        fi
+        pass "official nginx image verified for $HOST_PLATFORM"
+    else
+        fail "nginx image from compose config is not a pinned official alpine index: $nginx_ref"
+    fi
+}
+
 inspect_image() {
     local component="$1"
     local digest_var="SEALFORGE_${component^^}_IMAGE_DIGEST"
@@ -54,24 +87,6 @@ inspect_image() {
     case "$component" in
         WEB) tag_reference="${REGISTRY}/web:${VERSION}" ;;
         WORKER) tag_reference="${REGISTRY}/worker-jsign:${VERSION}" ;;
-        NGINX)
-            # Nginx uses the stock official image; read the pinned digest
-            # from the base Compose file instead of an operator env var.
-            local compose_file="$ROOT/docker-compose.yml"
-            [[ -f "$compose_file" ]] \
-                || fail "base docker-compose.yml not found at $compose_file"
-            local nginx_image
-            nginx_image="$(awk '/^  nginx:/{found=1} found && /image:/{gsub(/^ *image: *"/, ""); gsub(/"$/, ""); print; exit}' "$compose_file")"
-            [[ -n "$nginx_image" ]] \
-                || fail "could not parse nginx image from $compose_file"
-            # Validate the image string: official index, tag, and digest.
-            if [[ "$nginx_image" =~ ^docker\.io/library/nginx:([0-9A-Za-z._-]+)@sha256:([0-9a-f]{64})$ ]]; then
-                tag_reference="docker.io/library/nginx:${BASH_REMATCH[1]}"
-                digest="${BASH_REMATCH[2]}"
-            else
-                fail "nginx image in $compose_file is not a pinned official index: $nginx_image"
-            fi
-            ;;
         *) fail "unknown production image component: $component" ;;
     esac
 
@@ -176,6 +191,6 @@ inspect_image() {
 
 inspect_image WEB
 inspect_image WORKER
-inspect_image NGINX
+verify_official_nginx
 
 pass "production image preflight passed for $VERSION ($HOST_PLATFORM)"

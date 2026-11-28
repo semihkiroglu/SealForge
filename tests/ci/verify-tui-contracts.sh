@@ -129,13 +129,12 @@ grep -Fq 'does not match the public host' "$workdir/tls-reject.log" \
 [[ ! -e "$workdir/tls-reject" ]] \
     || { echo "rejected TLS input still wrote deployment files" >&2; exit 1; }
 
-# Docker Hub flow: tag + three 64-character digests; the preflight decides
+# Docker Hub flow: tag + two 64-character digests; the preflight decides
 # whether the published manifest covers the host platform.
 digest_a="$(printf 'a%.0s' {1..64})"
 digest_b="$(printf 'b%.0s' {1..64})"
-digest_c="$(printf 'c%.0s' {1..64})"
-printf 'install\nhub\nv1.2.3\n%s\n%s\n%s\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
-    "$digest_a" "$digest_b" "$digest_c" \
+printf 'install\nhub\nv1.2.3\n%s\n%s\n\ngenerate\n\ny\nn\nn\ny\nquit\n' \
+    "$digest_a" "$digest_b" \
     | run_flow hub-flow bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/hub-flow"
 [[ ! -e "$workdir/hub-flow" ]] \
     || { echo "dry run created files: $workdir/hub-flow" >&2; exit 1; }
@@ -293,10 +292,9 @@ make_upgrade_deploy "$upgrade_deploy5" "v1.2.3"
     export GITHUB_RELEASE_TAG=v1.3.0
     export PATH="$workdir/stub:$PATH"
     export TUI=text
-    printf 'upgrade\n%s\n%s\n%s\ny\nquit\n' \
+    printf 'upgrade\n%s\n%s\ny\nquit\n' \
         "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" \
         "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" \
-        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" \
         | run_flow upgrade-dry-run-ok bash scripts/installer/sealforge-tui.sh --dry-run --dir "$upgrade_deploy5"
 )
 # In dry-run mode, write_env_file returns early — .env stays unchanged.
