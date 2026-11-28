@@ -56,8 +56,6 @@ public class ReadyForDownloadE2ETests : IAsyncLifetime
                 svcs.AddDbContext<SealForgeDbContext>(o => o.UseNpgsql(cs));
                 var rd = svcs.SingleOrDefault(d => d.ServiceType == typeof(IApiClientRateLimiter)); if (rd != null) svcs.Remove(rd);
                 svcs.AddSingleton<IApiClientRateLimiter>(new TestPermissiveRateLimiter());
-                var td = svcs.SingleOrDefault(d => d.ServiceType == typeof(ITlsCertificateMetadataService)); if (td != null) svcs.Remove(td);
-                svcs.AddSingleton<ITlsCertificateMetadataService>(new TestTlsCertificateMetadataService());
                 svcs.Configure<AuthenticationOptions>(o => o.DefaultForbidScheme = AuthConstants.ApiKeyScheme);
                 var sd = svcs.SingleOrDefault(d => d.ServiceType == typeof(IArtifactStorage)); if (sd != null) svcs.Remove(sd);
                 svcs.AddSingleton<IArtifactStorage>(s);

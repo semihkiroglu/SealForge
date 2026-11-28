@@ -256,7 +256,6 @@ public class UiLayoutSeparationTests
         UiRenderTestHelpers.AddConfiguration(context, "32m");
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactStorage>(new UiArtifactStorage()));
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
-        context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<Jobs>>(NullLogger<Jobs>.Instance));
         context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(
@@ -756,7 +755,6 @@ public class UiLayoutSeparationTests
         UiRenderTestHelpers.AddConfiguration(context, "32m");
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactStorage>(new UiArtifactStorage()));
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new UiArtifactTypeDetector()));
-        context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new UiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<ILogger<Jobs>>(NullLogger<Jobs>.Instance));
         context.Services.Add(ServiceDescriptor.Singleton<ISigningPermissionAuthorizationService>(

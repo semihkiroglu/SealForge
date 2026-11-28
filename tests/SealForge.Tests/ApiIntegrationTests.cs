@@ -119,14 +119,6 @@ public class ApiIntegrationTests : IAsyncLifetime
                     services.AddSingleton<IApiClientRateLimiter>(
                         new TestPermissiveRateLimiter());
 
-                    // Override TLS certificate metadata service to allow submission
-                    var tlsDesc = services.SingleOrDefault(
-                        d => d.ServiceType == typeof(ITlsCertificateMetadataService));
-                    if (tlsDesc != null)
-                        services.Remove(tlsDesc);
-                    services.AddSingleton<ITlsCertificateMetadataService>(
-                        new TestTlsCertificateMetadataService());
-
                     // Ensure Results.Forbid() uses the ApiKey scheme (not Cookie redirect)
                     services.Configure<AuthenticationOptions>(options =>
                         options.DefaultForbidScheme = AuthConstants.ApiKeyScheme);
@@ -1082,13 +1074,6 @@ internal class TestPermissiveRateLimiter : IApiClientRateLimiter
 {
     public bool IsAllowed(Guid clientId) => true;
     public void Reset(Guid clientId) { }
-}
-
-internal class TestTlsCertificateMetadataService : ITlsCertificateMetadataService
-{
-    public void Observe(TlsCertificateMetadata metadata) { }
-    public TlsCertificateMetadataStatus GetStatus() =>
-        new() { FingerprintChanged = false };
 }
 
 internal class TestArtifactStorage : IArtifactStorage

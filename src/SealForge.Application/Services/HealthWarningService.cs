@@ -5,27 +5,23 @@ namespace SealForge.Application.Services;
 /// <summary>
 /// V1 health/security warning service. All emitted warnings are backed by
 /// real data: token/signing-tool state via <see cref="ITokenHealthProvider"/>,
-/// TLS certificate metadata via <see cref="ITlsCertificateMetadataService"/>,
 /// and runtime configuration / API client state via
 /// <see cref="IHealthWarningDataProvider"/>. No static placeholders remain.
 /// </summary>
 public class HealthWarningService : IHealthWarningService
 {
-    private readonly ITlsCertificateMetadataService? _tlsMetadata;
     private readonly ITokenHealthProvider? _tokenHealth;
     private readonly IHealthWarningDataProvider? _dataProvider;
 
     /// <summary>
     /// Creates a HealthWarningService with optional providers. When called
-    /// without arguments (as existing tests may do), no TLS, token, or
+    /// without arguments (as existing tests may do), no token or
     /// DB-backed warnings are emitted.
     /// </summary>
     public HealthWarningService(
-        ITlsCertificateMetadataService? tlsMetadata = null,
         ITokenHealthProvider? tokenHealth = null,
         IHealthWarningDataProvider? dataProvider = null)
     {
-        _tlsMetadata = tlsMetadata;
         _tokenHealth = tokenHealth;
         _dataProvider = dataProvider;
     }
@@ -103,55 +99,6 @@ public class HealthWarningService : IHealthWarningService
                 Message = "Token health provider is unavailable.",
                 Severity = HealthWarningSeverity.Warning
             });
-        }
-
-        // ── Dynamic: TLS Certificate Metadata Warnings ─────────
-        if (_tlsMetadata is not null)
-        {
-            var tlsStatus = _tlsMetadata.GetStatus();
-
-            if (tlsStatus.FingerprintChanged)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "TLS_FINGERPRINT_CHANGED",
-                    Message = tlsStatus.BlockerMessage ?? "TLS certificate fingerprint has changed. Restart sealforge-web before signing resumes.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
-
-            if (tlsStatus.HasMetadata)
-            {
-                if (tlsStatus.CachedMetadata!.SelfSigned)
-                {
-                    warnings.Add(new HealthWarning
-                    {
-                        Code = "TLS_LOCAL_SELF_SIGNED",
-                        Message = "SealForge is serving HTTPS with a self-signed TLS certificate. Clients do not trust it by default. Import a CA-issued certificate from the TUI 'TLS certificate' menu for production use.",
-                        Severity = HealthWarningSeverity.Warning
-                    });
-                }
-
-                if (tlsStatus.CachedMetadata.SanMatchesPublicUrl == false)
-                {
-                    warnings.Add(new HealthWarning
-                    {
-                        Code = "HTTPS_URL_MISCONFIG",
-                        Message = "The TLS certificate subjectAltName does not match the configured public URL (SEALFORGE_PUBLIC_URL). Artifact download links and redirects may be broken — update the public URL or the certificate.",
-                        Severity = HealthWarningSeverity.Critical
-                    });
-                }
-            }
-
-            if (tlsStatus.ExpiryWarning)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "TLS_CERTIFICATE_EXPIRY_SOON",
-                    Message = "The TLS certificate will expire within 30 days. Renew the certificate before the current one expires to avoid service disruption.",
-                    Severity = HealthWarningSeverity.Warning
-                });
-            }
         }
 
         // ── Dynamic: DB-backed configuration warnings ─────────

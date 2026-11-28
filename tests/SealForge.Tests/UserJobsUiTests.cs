@@ -343,7 +343,6 @@ public sealed class UserJobsUiTests
         context.Services.AddLogging();
         context.Services.AddSingleton<IArtifactStorage>(new UiArtifactStorage());
         context.Services.AddSingleton<IArtifactTypeDetector>(new UiArtifactTypeDetector());
-        context.Services.AddSingleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService());
         context.Services.AddSingleton<IAuditService>(new UiAuditService());
         context.Services.AddSingleton<ISigningPermissionAuthorizationService>(new UiSigningPermissionAuthorizationService());
         context.Services.AddSingleton<ISessionAuthorizationGuard>(new StubSessionAuthorizationGuard());

@@ -89,10 +89,6 @@ public class AuditLogExportIntegrationTests : IAsyncLifetime
                             Path.Combine(Path.GetTempPath(),
                                 $"sf-test-dp-{Guid.NewGuid():N}")));
 
-                    services.RemoveAll<ITlsCertificateMetadataService>();
-                    services.AddSingleton<ITlsCertificateMetadataService>(
-                        new StubTlsMetadataService());
-
                     services.RemoveAll<IArtifactTypeDetector>();
                     services.AddSingleton<IArtifactTypeDetector>(
                         new StubArtifactTypeDetector());
@@ -705,12 +701,6 @@ public class TestAdminAuthHandler : AuthenticationHandler<AuthenticationSchemeOp
 }
 
 // ── Stubs ────────────────────────────────────────────────────
-
-public sealed class StubTlsMetadataService : ITlsCertificateMetadataService
-{
-    public void Observe(TlsCertificateMetadata m) { }
-    public TlsCertificateMetadataStatus GetStatus() => new();
-}
 
 public sealed class StubArtifactTypeDetector : IArtifactTypeDetector
 {

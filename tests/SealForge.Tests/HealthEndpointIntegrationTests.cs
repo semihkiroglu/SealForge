@@ -131,18 +131,6 @@ public class HealthEndpointIntegrationTests
     }
 
     [Fact]
-    public async Task PublicTlsCertificateUnhealthy_Returns503()
-    {
-        using var factory = CreateFactory(componentStatuses: new Dictionary<string, HealthStatus>
-        {
-            ["tls_certificate"] = HealthStatus.Unhealthy,
-        });
-        using var client = factory.CreateClient();
-        var response = await client.GetAsync("/health");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-    }
-
-    [Fact]
     public async Task PublicAllUnhealthy_Returns503()
     {
         using var factory = CreateFactory(componentStatuses: new Dictionary<string, HealthStatus>
@@ -150,7 +138,6 @@ public class HealthEndpointIntegrationTests
             ["postgres"] = HealthStatus.Unhealthy,
             ["worker"] = HealthStatus.Unhealthy,
             ["disk-space"] = HealthStatus.Unhealthy,
-            ["tls_certificate"] = HealthStatus.Unhealthy,
         });
         using var client = factory.CreateClient();
         var response = await client.GetAsync("/health");
@@ -331,11 +318,6 @@ public class HealthEndpointIntegrationTests
                         .Options;
                     services.AddScoped(_ => new SealForgeDbContext(dbOptions));
 
-                    // ── Stub TLS metadata service ─────────────────
-                    services.RemoveAll<ITlsCertificateMetadataService>();
-                    services.AddSingleton<ITlsCertificateMetadataService>(
-                        new StubTlsMetadataService());
-
                     // ── Stub audit service ────────────────────────
                     services.RemoveAll<IAuditService>();
                     services.AddSingleton<IAuditService, StubAuditService>();
@@ -345,7 +327,7 @@ public class HealthEndpointIntegrationTests
                     services.PostConfigure<HealthCheckServiceOptions>(options =>
                     {
                         options.Registrations.Clear();
-                        foreach (var name in new[] { "postgres", "worker", "disk-space", "tls_certificate" })
+                        foreach (var name in new[] { "postgres", "worker", "disk-space" })
                         {
                             var status = allHealthy
                                 ? HealthStatus.Healthy
@@ -415,11 +397,6 @@ public class HealthEndpointIntegrationTests
                         .Options;
                     services.AddScoped(_ => new SealForgeDbContext(dbOptions));
 
-                    // ── Stub TLS metadata service ──
-                    services.RemoveAll<ITlsCertificateMetadataService>();
-                    services.AddSingleton<ITlsCertificateMetadataService>(
-                        new StubTlsMetadataService());
-
                     // ── Stub audit service ──
                     services.RemoveAll<IAuditService>();
                     services.AddSingleton<IAuditService, StubAuditService>();
@@ -434,7 +411,7 @@ public class HealthEndpointIntegrationTests
                     services.PostConfigure<HealthCheckServiceOptions>(options =>
                     {
                         options.Registrations.Clear();
-                        foreach (var name in new[] { "postgres", "worker", "disk-space", "tls_certificate" })
+                        foreach (var name in new[] { "postgres", "worker", "disk-space" })
                         {
                             var status = allHealthy
                                 ? HealthStatus.Healthy
@@ -496,26 +473,6 @@ public class HealthEndpointIntegrationTests
                     ["stub"] = true
                 }));
         }
-    }
-
-    private sealed class StubTlsMetadataService : ITlsCertificateMetadataService
-    {
-        public void Observe(TlsCertificateMetadata metadata) { }
-        public TlsCertificateMetadataStatus GetStatus() => new()
-        {
-            CachedMetadata = new TlsCertificateMetadata
-            {
-                Subject = "CN=test",
-                Issuer = "CN=CA",
-                NotBefore = "2025-01-01T00:00:00Z",
-                NotAfter = "2027-01-01T00:00:00Z",
-                FingerprintSha256 = "AA:BB",
-                SanMatchesPublicUrl = true,
-                SelfSigned = false
-            },
-            FingerprintChanged = false,
-            ExpiryWarning = false
-        };
     }
 
     private sealed class StubAuditService : IAuditService

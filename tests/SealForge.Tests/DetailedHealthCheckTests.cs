@@ -103,41 +103,6 @@ public class DetailedHealthCheckTests
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
     }
 
-    [Fact]
-    public async Task TlsCertificateHealthCheck_WhenExpiryIsWithinThirtyDays_ReturnsDegraded()
-    {
-        var tlsService = new StubTlsCertificateMetadataService(new TlsCertificateMetadataStatus
-        {
-            CachedMetadata = new TlsCertificateMetadata
-            {
-                NotAfter = DateTimeOffset.UtcNow.AddDays(10).ToString("O")
-            },
-            ExpiryWarning = false
-        });
-        var check = new TlsCertificateHealthCheck(tlsService);
-
-        var result = await check.CheckHealthAsync(new HealthCheckContext());
-
-        Assert.Equal(HealthStatus.Degraded, result.Status);
-        Assert.True((bool)result.Data["expiryWarning"]);
-    }
-
-    [Fact]
-    public async Task TlsCertificateHealthCheck_WhenFingerprintChanges_ReturnsUnhealthy()
-    {
-        var tlsService = new StubTlsCertificateMetadataService(new TlsCertificateMetadataStatus
-        {
-            FingerprintChanged = true,
-            BlockerMessage = "restart required"
-        });
-        var check = new TlsCertificateHealthCheck(tlsService);
-
-        var result = await check.CheckHealthAsync(new HealthCheckContext());
-
-        Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Equal("restart required", result.Description);
-    }
-
     private static SigningJob CreateLeasedJob(TimeSpan leaseDuration)
     {
         var job = new SigningJob("health-check-job", "artifact.exe", ArtifactType.Exe);
@@ -173,19 +138,5 @@ public class DetailedHealthCheckTests
     private sealed class ThrowingDiskSpaceProbe : IDiskSpaceProbe
     {
         public DiskSpaceSnapshot GetSnapshot(string path) => throw new IOException("probe failure");
-    }
-
-    private sealed class StubTlsCertificateMetadataService : ITlsCertificateMetadataService
-    {
-        private readonly TlsCertificateMetadataStatus _status;
-
-        public StubTlsCertificateMetadataService(TlsCertificateMetadataStatus status)
-        {
-            _status = status;
-        }
-
-        public void Observe(TlsCertificateMetadata metadata) { }
-
-        public TlsCertificateMetadataStatus GetStatus() => _status;
     }
 }

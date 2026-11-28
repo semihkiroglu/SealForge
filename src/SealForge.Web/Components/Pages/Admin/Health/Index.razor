@@ -12,7 +12,6 @@
 @attribute [Authorize(Policy = AuthConstants.InteractiveAdminPolicy)]
 @inject HealthSnapshotService HealthSnapshotService
 @inject IHealthWarningService HealthWarningService
-@inject ITlsCertificateMetadataService TlsCertificateMetadataService
 @inject IDialogService DialogService
 @inject ILogger<Index> Logger
 @inject IPagePollingTimerFactory PagePollingTimerFactory
@@ -132,40 +131,6 @@
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             Artifact storage capacity.
                         </MudText>
-                        <div class="sf-health-card__updated">
-                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Updated @LastUpdatedLabel
-                        </div>
-                    </div>
-                </MudPaper>
-            </MudItem>
-
-            <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="@GetCardClass(TlsEntry)" Elevation="0"
-                          role="region" aria-label="TLS certificate">
-                    <div class="sf-health-card__body"
-                         @onclick="@(() => OpenTlsDialogAsync())"
-                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTlsDialogAsync))"
-                         tabindex="0" role="button">
-                        <div class="sf-health-card__header">
-                            <div class="sf-health-card__title-group">
-                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Small" /></span>
-                                <span class="sf-health-card__label">TLS certificate</span>
-                            </div>
-                            <MudChip T="string" Color="@GetStatusColor(TlsEntry)" Size="Size.Small">
-                                @GetStatusLabel(TlsEntry)
-                            </MudChip>
-                        </div>
-                        <span class="sf-health-card__value">@GetTlsValue()</span>
-                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            @GetDescription(TlsEntry)
-                        </MudText>
-                        @if (GetTlsFingerprintChanged())
-                        {
-                            <MudAlert Severity="Severity.Error" Dense="true" Class="sf-health-inline-alert">
-                                Certificate fingerprint changed; restart required.
-                            </MudAlert>
-                        }
                         <div class="sf-health-card__updated">
                             <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
                             Updated @LastUpdatedLabel
@@ -452,7 +417,6 @@
     private List<IGrouping<HealthWarningSeverity, HealthWarning>> _grouped = [];
     private bool _warningsFailed;
     private IReadOnlyList<HealthVolumeMetric> _volumes = [];
-    private TlsCertificateMetadataStatus? _tlsStatus;
     private DateTimeOffset? _lastUpdatedAt;
     private string? _loadError;
     private bool _loading;
@@ -465,7 +429,6 @@
     private HealthReportEntry? PostgresEntry => GetEntry("postgres");
     private HealthReportEntry? WorkerEntry => GetEntry("worker");
     private HealthReportEntry? DiskEntry => GetEntry("disk-space");
-    private HealthReportEntry? TlsEntry => GetEntry("tls_certificate");
     private HealthReportEntry? TokenEntry => GetEntry("token-health");
     private HealthReportEntry? TrustBundleEntry => GetEntry("trust-bundle");
     private string LastUpdatedLabel => _lastUpdatedAt.HasValue
@@ -518,18 +481,15 @@
         var warningsChanged = await LoadWarningsAsync();
         var volumes = BuildVolumeMetrics(snapshot.Report.Entries.TryGetValue(
             "disk-space", out var diskEntry) ? diskEntry : null);
-        var tlsStatus = TlsCertificateMetadataService.GetStatus();
         var changed = warningsChanged ||
                       !PagePollingSemanticComparer.HealthReportsEqual(_healthReport, snapshot.Report) ||
-                      !_volumes.SequenceEqual(volumes) ||
-                      !PagePollingSemanticComparer.TlsStatusEqual(_tlsStatus, tlsStatus);
+                      !_volumes.SequenceEqual(volumes);
         if (!changed)
             return false;
 
         _healthReport = snapshot.Report;
         _lastUpdatedAt = snapshot.CheckedAtUtc;
         _volumes = volumes;
-        _tlsStatus = tlsStatus;
         _loadError = null;
         return true;
     }
@@ -576,7 +536,6 @@
                 _loadError = null;
 
                 _volumes = BuildVolumeMetrics(DiskEntry);
-                _tlsStatus = TlsCertificateMetadataService.GetStatus();
             }
             catch (Exception exception)
             {
@@ -613,7 +572,6 @@
                 _lastUpdatedAt = snapshot.CheckedAtUtc;
 
                 _volumes = BuildVolumeMetrics(DiskEntry);
-                _tlsStatus = TlsCertificateMetadataService.GetStatus();
                 _loadError = null;
             }
             catch (Exception exception)
@@ -774,16 +732,6 @@
             : "Unavailable";
     }
 
-    private string GetTlsValue()
-    {
-        if (GetTlsFingerprintChanged())
-            return "Fingerprint changed";
-        if (GetStatus(TlsEntry) == HealthStatus.Degraded)
-            return "Expiry warning";
-
-        return _tlsStatus?.CachedMetadata is null ? "Not observed" : "Certificate valid";
-    }
-
     private string GetHeartbeatLabel() =>
         FormatTimestamp(GetDataString(WorkerEntry, "lastHeartbeat"));
 
@@ -920,28 +868,6 @@
     {
         return GetDataDictionary(GetDataValue(data, key));
     }
-
-    private string GetTlsExpiryLabel()
-    {
-        var value = _tlsStatus?.CachedMetadata?.NotAfter ?? GetDataString(TlsEntry, "notAfter");
-        return FormatTimestamp(value);
-    }
-
-    private string GetTlsSelfSignedLabel() =>
-        _tlsStatus?.CachedMetadata is null
-            ? "Not observed"
-            : _tlsStatus.CachedMetadata.SelfSigned ? "Yes" : "No";
-
-    private string GetTlsFingerprintLabel()
-    {
-        var fingerprint = _tlsStatus?.CachedMetadata?.FingerprintSha256;
-        return string.IsNullOrWhiteSpace(fingerprint) ? "Not observed" : fingerprint;
-    }
-
-    private bool GetTlsFingerprintChanged() =>
-        _tlsStatus?.FingerprintChanged
-        ?? GetDataBoolean(TlsEntry?.Data, "fingerprintChanged")
-        ?? false;
 
     private static string FormatTimestamp(string? value)
     {
@@ -1084,18 +1010,6 @@
         };
 
         await DialogService.ShowAsync<HealthCardDetailsDialog>("Disk", parameters, options);
-    }
-
-    private async Task OpenTlsDialogAsync()
-    {
-        var details = new List<DetailItem>
-        {
-            new("Self-signed", GetTlsSelfSignedLabel()),
-            new("Valid until", GetTlsExpiryLabel()),
-            new("Fingerprint", GetTlsFingerprintLabel())
-        };
-        var hasAlert = GetTlsFingerprintChanged() ? "Certificate fingerprint changed; restart required." : null;
-        await ShowCardDetailsDialogAsync("TLS certificate", "tls", TlsEntry, details, hasAlert);
     }
 
     private async Task ShowCardDetailsDialogAsync(

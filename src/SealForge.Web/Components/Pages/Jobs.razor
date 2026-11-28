@@ -16,7 +16,6 @@
 @implements IAsyncDisposable
 @inject IArtifactStorage ArtifactStorage
 @inject IArtifactTypeDetector ArtifactTypeDetector
-@inject ITlsCertificateMetadataService TlsMetadata
 @inject IAuditService AuditService
 @inject ISigningPermissionAuthorizationService SigningPermissions
 @inject ISessionAuthorizationGuard SessionGuard
@@ -438,17 +437,6 @@ else
             {
                 SetError("The signing permission is unavailable or unauthorized.");
                 await RecordAccessSafeAsync(AuditOutcomes.Denied, StatusCodes.Status403Forbidden, userId, reason: "Signing permission denied");
-                return;
-            }
-            var tlsStatus = TlsMetadata.GetStatus();
-            if (tlsStatus.FingerprintChanged)
-            {
-                SetError(tlsStatus.BlockerMessage ?? "Signing is temporarily blocked until the Web service is restarted.");
-                await RecordAccessSafeAsync(
-                    AuditOutcomes.Denied,
-                    StatusCodes.Status503ServiceUnavailable,
-                    userId,
-                    reason: "TLS fingerprint blocker active");
                 return;
             }
 

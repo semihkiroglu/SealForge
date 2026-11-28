@@ -622,8 +622,6 @@ public sealed class HealthDashboardUiTests
         context.Services.AddLogging();
         context.Services.AddSingleton(snapshotService);
         context.Services.AddSingleton(warningService);
-        context.Services.AddSingleton<ITlsCertificateMetadataService>(
-            new UiTlsCertificateMetadataService());
         return context;
     }
 

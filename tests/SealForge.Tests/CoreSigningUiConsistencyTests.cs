@@ -150,7 +150,6 @@ public sealed class CoreSigningUiConsistencyTests
         context.Services.Add(ServiceDescriptor.Singleton<ISessionAuthorizationGuard>(new CoreUiSessionAuthorizationGuard()));
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactStorage>(new CoreUiArtifactStorage()));
         context.Services.Add(ServiceDescriptor.Singleton<IArtifactTypeDetector>(new CoreUiArtifactTypeDetector()));
-        context.Services.Add(ServiceDescriptor.Singleton<ITlsCertificateMetadataService>(new CoreUiTlsCertificateMetadataService()));
         context.Services.Add(ServiceDescriptor.Singleton<IAuditService>(new CoreUiAuditService()));
         context.Services.Add(ServiceDescriptor.Singleton<AuthenticationStateProvider>(
             new CoreUiAuthenticationStateProvider(userId)));
@@ -690,15 +689,6 @@ public sealed class CoreSigningUiConsistencyTests
             Stream contentStream,
             CancellationToken cancellationToken = default)
             => Task.FromResult(ArtifactTypeDetectionResult.Success(ArtifactType.Exe));
-    }
-
-    private sealed class CoreUiTlsCertificateMetadataService : ITlsCertificateMetadataService
-    {
-        public TlsCertificateMetadataStatus Status { get; set; } = new();
-
-        public void Observe(TlsCertificateMetadata metadata) { }
-
-        public TlsCertificateMetadataStatus GetStatus() => Status;
     }
 
     private sealed class CoreUiAuthenticationStateProvider : AuthenticationStateProvider

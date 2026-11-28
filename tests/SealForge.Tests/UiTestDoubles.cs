@@ -41,15 +41,6 @@ internal sealed class UiHealthWarningService : IHealthWarningService
     public Task<List<HealthWarning>> GetWarningsAsync() => Task.FromResult(new List<HealthWarning>());
 }
 
-internal sealed class UiTlsCertificateMetadataService : ITlsCertificateMetadataService
-{
-    public TlsCertificateMetadataStatus Status { get; set; } = new();
-
-    public void Observe(TlsCertificateMetadata metadata) { }
-
-    public TlsCertificateMetadataStatus GetStatus() => Status;
-}
-
 internal sealed class UiTokenConfigurationService : ITokenConfigurationService
 {
     public TokenRegistration? Registration { get; set; }

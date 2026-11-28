@@ -98,7 +98,6 @@ builder.Services.AddHealthChecks()
     .AddCheck<NpgsqlHealthCheck>("postgres", failureStatus: HealthStatus.Unhealthy)
     .AddCheck<WorkerLivenessHealthCheck>("worker", failureStatus: HealthStatus.Degraded)
     .AddCheck<DiskSpaceHealthCheck>("disk-space", failureStatus: HealthStatus.Degraded)
-    .AddCheck<TlsCertificateHealthCheck>("tls_certificate", failureStatus: HealthStatus.Degraded)
     .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded)
     .AddCheck<TrustBundleHealthCheck>("trust-bundle", failureStatus: HealthStatus.Degraded)
     .AddCheck<RateLimitPersistenceHealthCheck>("rate-limit-persistence", failureStatus: HealthStatus.Unhealthy);
@@ -116,10 +115,6 @@ builder.Services.AddScoped<IHealthWarningService, HealthWarningService>();
 builder.Services.AddScoped<IHealthWarningDataProvider, HealthWarningDataProvider>();
 builder.Services.AddScoped<ITokenHealthProvider, TokenHealthProvider>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
-
-
-// Singleton: TLS certificate metadata caching from trusted proxy headers
-builder.Services.AddSingleton<ITlsCertificateMetadataService, TlsCertificateMetadataService>();
 
 // Retention: periodic cleanup of expired artifacts
 builder.Services.AddSingleton<IArtifactRetentionService, ArtifactRetentionService>();
@@ -448,27 +443,12 @@ var app = builder.Build();
 // Establish the correlation scope before any request-processing middleware.
 app.UseMiddleware<CorrelationIdMiddleware>();
 
-// ── TLS Metadata Middleware ───────────────────────────────────
-// Reads X-SealForge-Tls-* headers from trusted reverse proxy
-// requests and caches certificate metadata for health display
-// and fingerprint change detection.
-// MUST RUN BEFORE forwarded headers middleware so that
-// HttpContext.Connection.RemoteIpAddress still holds the direct
-// Nginx peer IP, not the external client IP
-// that UseForwardedHeaders will inject from X-Forwarded-For.
-// Trusted-header validation (IsTrustedRemoteIp) relies on the
-// real peer address, not the forwarded client IP.
-app.UseMiddleware<TlsMetadataMiddleware>();
-
 // ── Forwarded Headers (HTTPS termination behind Nginx) ──────────
 // Trust forwarded headers only from explicitly configured proxy
 // addresses/networks. Broad RFC1918 trust would let a direct Web
 // exposure accept attacker-controlled forwarding headers.
 // The configured flags include ForwardedHeaders.XForwardedFor,
 // ForwardedHeaders.XForwardedProto, and ForwardedHeaders.XForwardedHost.
-// Must run after TlsMetadataMiddleware (which needs the raw peer IP)
-// and before UseHttpsRedirection.
-// See: https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer
 var forwardedHeadersOptions = TrustedProxyConfiguration.Create(builder.Configuration);
 
 // Log the active proxy trust configuration for operational visibility.
@@ -821,21 +801,8 @@ v1Api.MapPost("/signing-jobs", async (
     IArtifactStorage storage,
     IArtifactTypeDetector detector,
     ISigningPermissionAuthorizationService permissions,
-    ITlsCertificateMetadataService tlsMetadata,
     CancellationToken ct) =>
 {
-    // ── TLS Fingerprint Blocker Check ────────────────────────
-    // If the TLS certificate has changed after startup, block new
-    // signing job submissions until Web/API is restarted.
-    var tlsStatus = tlsMetadata.GetStatus();
-    if (tlsStatus.FingerprintChanged)
-    {
-        await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Denied, 503,
-            metadata: new Dictionary<string, object?> { ["reason"] = "TLS fingerprint blocker active" }, cancellationToken: ct);
-        return Results.Json(
-            new { error = tlsStatus.BlockerMessage },
-            statusCode: 503);
-    }
     if (!request.HasFormContentType)
     {
         await RecordApiAccessAsync(auditService, httpContext, AuditEventTypes.JobSubmit, AuditOutcomes.Failure, 400,

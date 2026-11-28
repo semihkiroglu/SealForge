@@ -150,34 +150,6 @@ public static class PagePollingSemanticComparer
         return string.Equals(leftKey, rightKey, StringComparison.Ordinal);
     }
 
-    public static bool TlsStatusEqual(
-        TlsCertificateMetadataStatus? left,
-        TlsCertificateMetadataStatus? right)
-    {
-        if (left is null || right is null)
-            return left is null && right is null;
-
-        if (left.FingerprintChanged != right.FingerprintChanged ||
-            !string.Equals(left.BlockerMessage, right.BlockerMessage, StringComparison.Ordinal) ||
-            left.ExpiryWarning != right.ExpiryWarning)
-        {
-            return false;
-        }
-
-        var leftMetadata = left.CachedMetadata;
-        var rightMetadata = right.CachedMetadata;
-        if (leftMetadata is null || rightMetadata is null)
-            return leftMetadata is null && rightMetadata is null;
-
-        return string.Equals(leftMetadata.Subject, rightMetadata.Subject, StringComparison.Ordinal) &&
-               string.Equals(leftMetadata.Issuer, rightMetadata.Issuer, StringComparison.Ordinal) &&
-               string.Equals(leftMetadata.NotBefore, rightMetadata.NotBefore, StringComparison.Ordinal) &&
-               string.Equals(leftMetadata.NotAfter, rightMetadata.NotAfter, StringComparison.Ordinal) &&
-               string.Equals(leftMetadata.FingerprintSha256, rightMetadata.FingerprintSha256, StringComparison.Ordinal) &&
-               leftMetadata.SanMatchesPublicUrl == rightMetadata.SanMatchesPublicUrl &&
-               leftMetadata.SelfSigned == rightMetadata.SelfSigned;
-    }
-
     private static string TokenKey(TokenSlotInfo token) => string.Join(
         "|",
         token.SourceLib,

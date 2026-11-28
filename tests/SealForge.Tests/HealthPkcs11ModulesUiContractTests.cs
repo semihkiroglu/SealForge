@@ -215,7 +215,6 @@ public sealed class HealthPkcs11ModulesUiContractTests
         context.Services.AddLogging();
         context.Services.AddSingleton(snapshotService);
         context.Services.AddSingleton<IHealthWarningService>(new UiHealthWarningService());
-        context.Services.AddSingleton<ITlsCertificateMetadataService>(new UiTlsCertificateMetadataService());
         return context;
     }
 
@@ -288,14 +287,5 @@ public sealed class HealthPkcs11ModulesUiContractTests
     private sealed class UiHealthWarningService : IHealthWarningService
     {
         public Task<List<HealthWarning>> GetWarningsAsync() => Task.FromResult(new List<HealthWarning>());
-    }
-
-    private sealed class UiTlsCertificateMetadataService : ITlsCertificateMetadataService
-    {
-        public void Observe(TlsCertificateMetadata metadata)
-        {
-        }
-
-        public TlsCertificateMetadataStatus GetStatus() => new() { BlockerMessage = null };
     }
 }

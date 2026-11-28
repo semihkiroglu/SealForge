@@ -16,9 +16,8 @@ public sealed class HealthWarningServiceTokenTests
 
     private static HealthWarningService CreateService(
         ITokenHealthProvider? tokenHealth = null,
-        ITlsCertificateMetadataService? tlsMetadata = null,
         IHealthWarningDataProvider? dataProvider = null)
-        => new(tlsMetadata, tokenHealth, dataProvider);
+        => new(tokenHealth, dataProvider);
 
     private static ITokenHealthProvider CreateMockProvider(
         TokenHealthSnapshot snapshot)
