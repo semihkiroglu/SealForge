@@ -189,7 +189,7 @@ jobs:
           set -euo pipefail
           bash -n bootstrap.sh
           bash -n deploy/scripts/resolve-opensc-module.sh
-          bash -n deploy/nginx/sealforge-tls.sh
+          bash -n tests/ci/verify-nginx-runtime.sh
           bash -n tests/ci/verify-tls-store.sh
           bash -n tests/ci/smoke-test-usb-token.sh
           bash -n tests/ci/verify-usb-contracts.sh
@@ -199,6 +199,9 @@ jobs:
 
       - name: Managed TLS certificate store behaviour
         run: bash tests/ci/verify-tls-store.sh
+
+      - name: Stock Nginx runtime smoke test
+        run: bash tests/ci/verify-nginx-runtime.sh
 
       - name: TUI installer contracts and dry runs
         run: bash tests/ci/verify-tui-contracts.sh
