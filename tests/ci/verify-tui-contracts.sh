@@ -120,6 +120,8 @@ mkdir -p "$fixtures"
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=tls.test" \
     -addext "subjectAltName=DNS:tls.test" -keyout "$fixtures/key.pem" \
     -out "$fixtures/cert.pem" >/dev/null 2>&1
+chmod 644 "$fixtures/cert.pem"
+chmod 600 "$fixtures/key.pem"
 printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\n\ny\nn\nn\ny\nquit\n' \
     "$fixtures/cert.pem" "$fixtures/key.pem" \
     | run_flow tls-provide bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-provide"
@@ -135,6 +137,8 @@ grep -Fq 'Would initialize the managed TLS store' "$workdir/tls-provide.log" \
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=other.test" \
     -addext "subjectAltName=DNS:other.test" -keyout "$fixtures/other-key.pem" \
     -out "$fixtures/other-cert.pem" >/dev/null 2>&1
+chmod 644 "$fixtures/other-cert.pem"
+chmod 600 "$fixtures/other-key.pem"
 printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\nquit\n' \
     "$fixtures/other-cert.pem" "$fixtures/other-key.pem" \
     | run_flow tls-reject bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-reject"
