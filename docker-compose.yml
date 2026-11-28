@@ -6,19 +6,25 @@ x-logging: &default-logging
 
 services:
   nginx:
-    build:
-      context: .
-      dockerfile: deploy/nginx/Dockerfile
+    # Stock Nginx Official Image. TLS material comes from the host-managed
+    # store through read-only binds; no custom proxy image or entrypoint.
+    image: docker.io/library/nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     restart: unless-stopped
     ports:
       - "${SEALFORGE_HTTPS_PORT:-443}:443"
     volumes:
-      - nginx-local-certs:/var/lib/sealforge/nginx-certs
-    tmpfs:
-      - /run/nginx-certs
-    environment:
-      - SEALFORGE_PUBLIC_URL=${SEALFORGE_PUBLIC_URL:-https://sealforge.example.com}
-      - SEALFORGE_MAX_UPLOAD_SIZE=${SEALFORGE_MAX_UPLOAD_SIZE:-1024}
+      - type: bind
+        source: ./deploy/nginx/conf.d
+        target: /etc/nginx/conf.d
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./tls/active
+        target: /etc/nginx/sealforge-tls
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       - sealforge-web
     networks:
@@ -251,7 +257,6 @@ services:
 volumes:
   pgdata:
   artifacts:
-  nginx-local-certs:
   ca-store:
   pcscd-socket:
   app-secrets:

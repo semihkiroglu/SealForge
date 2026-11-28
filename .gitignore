@@ -486,6 +486,9 @@ $RECYCLE.BIN/
 # Local test certificates
 /certs/
 
+# Host-managed active TLS material (certificate, key, generated config)
+/tls/
+
 # Local deployment secrets
 /secrets/
 

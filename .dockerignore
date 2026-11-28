@@ -12,4 +12,5 @@ NuGet.Config.c2tech.bak
 **/pkcs11/
 **/trust/
 **/certs/
+**/tls/
 **/.hermes/
