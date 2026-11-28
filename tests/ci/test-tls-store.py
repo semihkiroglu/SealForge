@@ -44,6 +44,18 @@ class Certificate:
 
 
 class StoreTests(unittest.TestCase):
+    def write_env(self, directory, text, encoding="ascii"):
+        path = Path(directory) / ".env"
+        path.write_text(text, encoding=encoding)
+        os.chmod(path, 0o600)
+        return path
+
+    def lock_modes(self, certificate):
+        os.chmod(certificate.key, 0o600)
+        if certificate.cert.exists():
+            os.chmod(certificate.cert, 0o644)
+        return certificate
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -65,8 +77,7 @@ class StoreTests(unittest.TestCase):
     def deployment_dir(self, name):
         directory = self.work / name
         directory.mkdir()
-        (directory / ".env").write_text(
-            "SEALFORGE_PUBLIC_URL=https://sealforge.test\n", encoding="ascii")
+        self.write_env(directory, "SEALFORGE_PUBLIC_URL=https://sealforge.test\n")
         return directory
 
     def run_cli(self, *args):
@@ -81,7 +92,7 @@ class StoreTests(unittest.TestCase):
                 "-subj", f"/CN={name}", "-keyout", key, "-out", cert,
                 "-addext", "basicConstraints=critical,CA:TRUE",
                 "-addext", "keyUsage=critical,keyCertSign,cRLSign")
-        return Certificate(key, cert)
+        return self.lock_modes(Certificate(key, cert))
 
     def issue(self, name, san="DNS:sealforge.test", ca=None, eku="serverAuth",
               days="30", extensions=None):
@@ -96,7 +107,7 @@ class StoreTests(unittest.TestCase):
             "keyUsage=critical,digitalSignature,keyEncipherment\n")), encoding="ascii")
         openssl("x509", "-req", "-in", csr, "-CA", ca.cert, "-CAkey", ca.key,
                 "-CAcreateserial", "-days", days, "-sha256", "-extfile", ext, "-out", cert)
-        return Certificate(key, cert, csr)
+        return self.lock_modes(Certificate(key, cert, csr))
 
     def expired(self, name):
         ca_dir = self.work / "ca-db"
@@ -122,7 +133,7 @@ class StoreTests(unittest.TestCase):
         openssl("ca", "-batch", "-config", conf, "-in", csr, "-out", cert,
                 "-startdate", "20200101000000Z", "-enddate", "20200102000000Z",
                 "-extfile", ext, "-extensions", "v3", "-notext")
-        return Certificate(key, cert)
+        return self.lock_modes(Certificate(key, cert))
 
     def init(self, *extra, directory=None):
         deployment = Path(directory or self.deployment)
@@ -180,7 +191,7 @@ class StoreTests(unittest.TestCase):
 
     def test_env_values_are_literal_and_flags_override_them(self):
         marker = self.work / "shell-should-not-run"
-        (self.deployment / ".env").write_text(
+        self.write_env(self.deployment,
             "SEALFORGE_PUBLIC_URL='https://env.sealforge.test'\n"
             "SEALFORGE_HTTPS_PORT=8443\nSEALFORGE_MAX_UPLOAD_SIZE=2048\n"
             f"IGNORED=$(touch {marker})\n", encoding="utf-8")
@@ -195,9 +206,9 @@ class StoreTests(unittest.TestCase):
         self.assertIn("8443", out)
         other = self.work / "override"
         other.mkdir()
-        (other / ".env").write_text(
+        self.write_env(other,
             "SEALFORGE_PUBLIC_URL=https://env.sealforge.test\n"
-            "SEALFORGE_MAX_UPLOAD_SIZE=2048\n", encoding="ascii")
+            "SEALFORGE_MAX_UPLOAD_SIZE=2048\n")
         root = self.init("--public-url", "https://flag.sealforge.test",
                          "--upload-mib", "10", directory=other)
         self.assertEqual(
@@ -250,6 +261,7 @@ class StoreTests(unittest.TestCase):
         self.assertIn("supplied CA", err)
         unordered = self.work / "unordered.pem"
         unordered.write_bytes(self.ca.cert.read_bytes() + leaf.cert.read_bytes())
+        os.chmod(unordered, 0o644)
         code, out, err = self.run_cli(
             "--dir", self.deployment, "--public-url", "https://sealforge.test",
             "validate", "--cert", unordered, "--key", leaf.key, "--ca", self.ca.cert)
@@ -284,6 +296,8 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(fingerprint(first.cert.read_bytes()), self.active_fingerprint())
         (root / "previous" / "fullchain.pem").write_bytes(b"not a certificate")
         (root / "previous" / "key.pem").write_bytes(b"not a key")
+        os.chmod(root / "previous" / "fullchain.pem", 0o644)
+        os.chmod(root / "previous" / "key.pem", 0o600)
         for name in ("second", "third"):
             leaf = self.issue(name)
             code, out, err = self.run_cli(
@@ -323,6 +337,7 @@ class StoreTests(unittest.TestCase):
         key.unlink()
         original = self.work / "original.key"
         original.write_bytes(self.ca.key.read_bytes())
+        os.chmod(original, 0o600)
         os.link(original, key)
         code, out, err = self.run_cli("--dir", self.deployment, "prepare", "--check")
         self.assertNotEqual(0, code)
@@ -357,6 +372,7 @@ class StoreTests(unittest.TestCase):
                        encoding="ascii")
         openssl("x509", "-req", "-in", csr, "-CA", self.ca.cert, "-CAkey", self.ca.key,
                 "-CAcreateserial", "-days", "30", "-sha256", "-extfile", ext, "-out", response)
+        os.chmod(response, 0o644)
         other = self.issue("other")
         code, out, err = self.run_cli(
             "--dir", self.deployment, "install-response", "--cert", other.cert,
@@ -440,6 +456,7 @@ class StoreTests(unittest.TestCase):
         expired = self.expired("expired-leaf")
         (root / "active" / "fullchain.pem").write_bytes(expired.cert.read_bytes())
         (root / "active" / "key.pem").write_bytes(expired.key.read_bytes())
+        os.chmod(root / "active" / "fullchain.pem", 0o644)
         os.chmod(root / "active" / "key.pem", 0o600)
         code, out, err = self.run_cli("--dir", self.deployment, "status")
         self.assertEqual(0, code, err)
@@ -506,21 +523,20 @@ class StoreTests(unittest.TestCase):
         self.assertIn("filesystem root", err)
 
     def test_tls_overlap_and_ambiguous_deployment_paths_are_rejected(self):
-        env = self.deployment / ".env"
-        env.write_text("SEALFORGE_PUBLIC_URL=https://sealforge.test\nPKCS11_DIR=tls/active\n",
-                       encoding="ascii")
+        self.write_env(self.deployment,
+                       "SEALFORGE_PUBLIC_URL=https://sealforge.test\nPKCS11_DIR=tls/active\n")
         code, out, err = self.run_cli("--dir", self.deployment, "validate")
         self.assertNotEqual(0, code)
         self.assertIn("overlap", err)
         link = self.work / "linked-active"
         link.symlink_to(self.deployment / "tls" / "active")
-        env.write_text(f"SEALFORGE_PUBLIC_URL=https://sealforge.test\nPKCS11_DIR={link}\n",
-                       encoding="ascii")
+        self.write_env(self.deployment,
+                       f"SEALFORGE_PUBLIC_URL=https://sealforge.test\nPKCS11_DIR={link}\n")
         code, out, err = self.run_cli("--dir", self.deployment, "validate")
         self.assertNotEqual(0, code)
         self.assertIn("overlap", err)
-        env.write_text("SEALFORGE_PUBLIC_URL=https://sealforge.test\n"
-                       "TRUST_DIR=${SEALFORGE_DATA}/trust\n", encoding="ascii")
+        self.write_env(self.deployment, "SEALFORGE_PUBLIC_URL=https://sealforge.test\n"
+                                        "TRUST_DIR=${SEALFORGE_DATA}/trust\n")
         code, out, err = self.run_cli("--dir", self.deployment, "validate")
         self.assertNotEqual(0, code)
         self.assertIn("ambiguous", err)
@@ -530,14 +546,14 @@ class StoreTests(unittest.TestCase):
                  "TRUST_DIR": "/override-trust", "POSTGRES_PASSWORD": "leak",
                  "DB_HOST": "evil-db", "COMPOSE_FILE": "evil.yml",
                  "DOCKER_HOST": "tcp://evil:2376", "DOCKER_TLS_VERIFY": "1",
-                 "PATH": "/usr/bin"}
+                 "DOCKER_CONTEXT": "remote", "PATH": "/usr/bin"}
         with patch.dict(tls.os.environ, extra, clear=True):
             env = tls._docker_env()
         self.assertEqual("unix:///var/run/docker.sock", env["DOCKER_HOST"])
         self.assertEqual("/usr/bin", env["PATH"])
-        for key in extra:
-            if key != "DOCKER_HOST":
-                self.assertNotIn(key, env)
+        for key in ("SEALFORGE_PUBLIC_URL", "PKCS11_DIR", "TRUST_DIR", "POSTGRES_PASSWORD",
+                    "DB_HOST", "COMPOSE_FILE", "DOCKER_TLS_VERIFY", "DOCKER_CONTEXT"):
+            self.assertNotIn(key, env)
 
     def test_compose_file_must_be_a_regular_non_symlink_file(self):
         compose = self.deployment / "docker-compose.yml"

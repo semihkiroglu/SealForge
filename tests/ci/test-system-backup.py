@@ -237,9 +237,8 @@ class RestoreOrderTests(unittest.TestCase):
         self.assertEqual([("old.compose", "down"), ("candidate.compose", "pull"),
                           ("candidate.compose", "up"),
                           ("candidate.compose", "down"), ("old.compose", "up")], compose_events)
-        pull_args = [call.args for call in trace.mock_calls
-                     if call[0].endswith(".compose") and call[1] == "candidate" and call[2] == "pull"]
-        self.assertIn(("candidate.compose", "pull", "postgres", "nginx"), pull_args)
+        self.assertTrue(any(call.args[:3] == ("pull", "postgres", "nginx")
+                            for call in candidate.compose.call_args_list))
         for call in old.compose.call_args_list:
             self.assertNotIn("--volumes", call.args)
 
@@ -267,7 +266,7 @@ class RestoreOrderTests(unittest.TestCase):
             subprocess_calls = [c for c in mock_subprocess.run.call_args_list
                                 if "sealforge-tls.py" in str(c)]
             self.assertEqual(1, len(subprocess_calls))
-            timeout = subprocess_calls[0][1].get("timeout", subprocess_calls[0][0][5])
+            timeout = subprocess_calls[0][1].get("timeout")
             self.assertEqual(120, timeout)
 
 
@@ -450,7 +449,7 @@ class RestoreOrderTLSTests(ArchiveFixture, unittest.TestCase):
             self.assertEqual(1, len(subprocess_calls))
             call_args = subprocess_calls[0][0]
             self.assertIn("--health", call_args[0])
-            timeout = subprocess_calls[0][1].get("timeout", subprocess_calls[0][0][5])
+            timeout = subprocess_calls[0][1].get("timeout")
             self.assertEqual(120, timeout)
 
     def test_tls_probe_failure_blocks_restore(self):
