@@ -224,7 +224,7 @@ The failure is asynchronous, so poll the job status for:
 | `NUPKG_INNER_NONE_FOUND` | No file matched the selected extensions |
 | `NUPKG_INNER_UNSAFE_ENTRY` | The package contains an unsafe entry path |
 | `NUPKG_INNER_DUPLICATE_ENTRY` | The package contains a duplicated entry path |
-| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits (1024 entries, 16 files, 128 MiB per file, 256 MiB total) |
+| `NUPKG_INNER_LIMIT_EXCEEDED` | The package exceeds the inner-signing limits (20000 entries, 16 files, 128 MiB per file, 256 MiB total) |
 | `NUPKG_INNER_MISSING_ENTRY` | A selected entry disappeared from the package |
 | `NUPKG_INNER_INVALID_PE` | A selected file is not a valid Windows executable |
 | `NUPKG_INNER_INVALID_ARCHIVE` | The package is not a readable NuGet ZIP archive |

@@ -208,7 +208,7 @@ public sealed class NupkgInnerSigningPreflight
             NupkgInnerSigningError.LimitExceeded,
             entry,
             "The package exceeds the inner-signing limits " +
-            "(1024 entries, 16 files, 128 MiB per file, 256 MiB total).");
+            "(20000 entries, 16 files, 128 MiB per file, 256 MiB total).");
 
     private static bool IsDirectory(ZipArchiveEntry entry) =>
         entry.FullName.EndsWith('/');
