@@ -1076,7 +1076,11 @@ migrate_legacy_tls() {
     [[ -n "$mode" ]] || return 0
     info "Migrating the legacy TLS mode setting (one time) ..."
     if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would import a legacy external certificate into the managed store and stop writing SEALFORGE_TLS_MODE."
+        if [[ "$mode" == "external" ]]; then
+            dim "[DRY-RUN] Would import a legacy external certificate into the managed store and stop writing SEALFORGE_TLS_MODE."
+        else
+            dim "[DRY-RUN] Would keep the existing store certificate and stop writing the removed SEALFORGE_TLS_MODE."
+        fi
         return 0
     fi
     if [[ "$mode" == "external" ]]; then

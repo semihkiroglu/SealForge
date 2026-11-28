@@ -319,4 +319,33 @@ make_upgrade_deploy "$upgrade_deploy7" "v1.2.3"
 grep -q "^SEALFORGE_IMAGE_VERSION=v1.2.3$" "$upgrade_deploy7/.env" \
     || { echo "FAIL: .env was modified after no-github abort" >&2; exit 1; }
 
+# A legacy deployment reconfigure migrates the removed mode once: an
+# "external" deployment imports ./certs, a local-self-signed one keeps the
+# store already in its nginx volume.
+legacy_deploy="$workdir/legacy-deploy"
+mkdir -p "$legacy_deploy/certs"
+cat >"$legacy_deploy/.env" <<'ENVEOF'
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=aaaaaaaaaaaaaaaaaaaaaaaa
+WORKER_DB_PASSWORD=bbbbbbbbbbbbbbbbbbbbbbbb
+APP_UID=1654
+WORKER_MEM_LIMIT=256m
+PKCS11_DIR=./pkcs11
+TRUST_DIR=./trust
+SEALFORGE_TLS_MODE=local-self-signed
+SEALFORGE_PUBLIC_URL=https://legacy.test
+SEALFORGE_TLS_CERT_FILE=/etc/nginx/certs/fullchain.pem
+SEALFORGE_TLS_KEY_FILE=/etc/nginx/certs/key.pem
+SEALFORGE_MAX_UPLOAD_SIZE=1024
+SEALFORGE_HTTPS_PORT=443
+ENVEOF
+printf 'PROJECT_NAME=sealforge\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
+    >"$legacy_deploy/.sealforge-tui-state"
+printf 'install\ny\nreview\nquit\n' \
+    | run_flow legacy-mode bash scripts/installer/sealforge-tui.sh --dry-run --dir "$legacy_deploy"
+grep -Fq 'Migrating the legacy TLS mode setting' "$workdir/legacy-mode.log" \
+    || { echo "FAIL: legacy mode was not detected" >&2; exit 1; }
+grep -Fq 'Would keep the existing store certificate' "$workdir/legacy-mode.log" \
+    || { echo "FAIL: local-self-signed legacy mode tried to re-import a certificate" >&2; exit 1; }
+
 echo "TUI contracts: PASS"
