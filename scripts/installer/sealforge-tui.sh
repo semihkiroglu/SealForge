@@ -39,6 +39,8 @@ HOTPLUG_INSTALLED=false
 DB_SECRET_CHANGED=false
 TLS_IMPORT_CERT=""
 TLS_IMPORT_KEY=""
+TLS_IMPORT_CA=""
+TLS_RECONFIGURE=false
 
 ENV_FILE=""
 STATE_FILE=""
@@ -716,6 +718,7 @@ first_run_wizard() {
 
     TLS_IMPORT_CERT=""
     TLS_IMPORT_KEY=""
+    TLS_IMPORT_CA=""
     local tls_choice
     tls_choice=$(tui_menu "TLS certificate" "HTTPS is mandatory. SealForge keeps one managed certificate in a persistent store." \
         provide "Supply a PEM certificate chain and private key now" \
@@ -727,6 +730,7 @@ first_run_wizard() {
             tui_msg "TLS certificate" "Both the certificate chain and the private key are required. A failed import does not fall back to a generated certificate."
             return 1
         }
+        TLS_IMPORT_CA=$(tui_input "Issuing CA (optional)" "Absolute path to the issuing CA root for a private chain. Leave empty when the chain is publicly trusted." "") || return 1
         tls_validate_supplied || return 1
     fi
 
@@ -757,6 +761,8 @@ Choose No to enter them yourself."; then
         settings_menu || return 1
     fi
 
+    tls_validate_final_settings || return 1
+
     tui_text "Review" "$(review_text)"
     tui_yesno "Confirm deployment" "Proceed with install using these settings?" || return 1
     return 0
@@ -773,6 +779,7 @@ copy_tree() {
         --exclude='./certs' \
         --exclude='./pkcs11' \
         --exclude='./trust' \
+        --exclude='./tls' \
         --exclude='*/bin' \
         --exclude='*/obj' \
         -cf - . | tar -C "$target" -xf - \
@@ -841,7 +848,7 @@ prepare_deploy_dir() {
             for entry in "$DEPLOY_DIR"/*; do
                 base="${entry##*/}"
                 case "$base" in
-                    certs|pkcs11|trust|.env|.env.example) ;;
+                    certs|pkcs11|trust|tls|.env|.env.example) ;;
                     *) unexpected+=("$base") ;;
                 esac
             done
@@ -874,8 +881,8 @@ to:
 
 $DEPLOY_DIR
 
-.env, certs/, pkcs11/ and trust/ are never touched. Existing files are
-overwritten; removed files are not deleted." || return 0
+.env, certs/, pkcs11/, tls/ and trust/ are never touched. Existing files
+are overwritten; removed files are not deleted." || return 0
     if [[ "$DRY_RUN" == "true" ]]; then
         dim "[DRY-RUN] Would sync deployment files into $DEPLOY_DIR"
         return 0
@@ -982,149 +989,203 @@ verify_hub_images() {
 }
 
 # --- TLS certificate store ---------------------------------------------
-# The managed store inside the nginx volume is authoritative. The TUI runs the
-# same helper that the nginx image uses; it never needs a Docker socket.
+# The host helper owns the persistent tls/ store. The TUI supplies effective
+# settings and input paths; it never imports through a container.
 
 tls_helper_path() {
-    local helper="$DEPLOY_DIR/deploy/nginx/sealforge-tls.sh"
-    [[ -f "$helper" ]] || helper="$SCRIPT_DIR/deploy/nginx/sealforge-tls.sh"
-    printf '%s' "$helper"
+    printf '%s' "$SCRIPT_DIR/deploy/scripts/sealforge-tls.py"
 }
 
-# Validates a supplied pair without activating it. The same helper that runs in
-# the nginx image performs every check, so the TUI cannot accept a pair the
-# proxy would later reject.
-tls_validate_supplied() {
+tls_helper() {
     local helper
     helper="$(tls_helper_path)"
     [[ -f "$helper" ]] || { err "TLS helper is missing: $helper"; return 1; }
+    python3 -I "$helper" "$@"
+}
+
+tls_settings_args() {
+    # One source of truth for the effective settings passed to the helper.
+    printf '%s\n' \
+        --public-url "${VALUES[SEALFORGE_PUBLIC_URL]:-}" \
+        --https-port "${VALUES[SEALFORGE_HTTPS_PORT]:-443}" \
+        --upload-mib "${VALUES[SEALFORGE_MAX_UPLOAD_SIZE]:-1024}" \
+        --project-name "$PROJECT_NAME" \
+        --source "$SOURCE"
+    if [[ "$USB" == "true" ]]; then
+        printf '%s\n' --usb
+    fi
+}
+
+tls_runtime() {
+    local -a args=(--dir "$DEPLOY_DIR")
+    local line
+    while IFS= read -r line; do
+        args+=("$line")
+    done < <(tls_settings_args)
+    tls_helper "${args[@]}" "$@"
+}
+
+tls_validate_settings() {
+    local cert="${1:-}" key="${2:-}" ca="${3:-}"
+    local -a args=()
+    local line
+    while IFS= read -r line; do
+        args+=("$line")
+    done < <(tls_settings_args)
+    args+=(validate)
+    if [[ -n "$cert" ]]; then
+        args+=(--cert "$cert" --key "$key")
+        [[ -n "$ca" ]] && args+=(--ca "$ca")
+    fi
+    tls_helper "${args[@]}"
+}
+
+tls_validate_supplied() {
+    [[ -n "${TLS_IMPORT_CERT:-}" ]] || return 0
     [[ -f "$TLS_IMPORT_CERT" && -r "$TLS_IMPORT_CERT" ]] \
         || { err "TLS certificate is not readable: $TLS_IMPORT_CERT"; return 1; }
     [[ -f "$TLS_IMPORT_KEY" && -r "$TLS_IMPORT_KEY" ]] \
         || { err "TLS private key is not readable: $TLS_IMPORT_KEY"; return 1; }
-
-    local staging
-    staging="$(mktemp -d "${TMPDIR:-/tmp}/sealforge-tls-import.XXXXXX")"
-    if ! SEALFORGE_CERT_DIR="$staging" SEALFORGE_PUBLIC_URL="${VALUES[SEALFORGE_PUBLIC_URL]}" \
-        sh "$helper" import --cert "$TLS_IMPORT_CERT" --key "$TLS_IMPORT_KEY" >/dev/null; then
-        rm -rf "$staging"
+    if [[ -n "${TLS_IMPORT_CA:-}" ]]; then
+        [[ -f "$TLS_IMPORT_CA" && -r "$TLS_IMPORT_CA" ]] \
+            || { err "TLS CA is not readable: $TLS_IMPORT_CA"; return 1; }
+    fi
+    if ! tls_validate_settings "$TLS_IMPORT_CERT" "$TLS_IMPORT_KEY" "${TLS_IMPORT_CA:-}"; then
         tui_msg "TLS certificate rejected" "SealForge did not accept the supplied certificate and key.
 
 The terminal log shows the exact validation failure. Fix the files and rerun the install; a failed import is never treated as 'skip'."
         return 1
     fi
-    rm -rf "$staging"
-}
-
-# A supplied pair is validated before any deployment file is written, so a
-# rejected certificate aborts the install instead of being treated as "skip".
-install_tls_inputs() {
-    [[ -n "${TLS_IMPORT_CERT:-}" ]] || return 0
-    tls_validate_supplied || return 1
     ok "TLS certificate validated; it is imported before the first start."
 }
 
-# Import happens with the prepared nginx image, which carries the store helper.
-import_tls_inputs() {
-    [[ -n "${TLS_IMPORT_CERT:-}" ]] || return 0
-    tls_store_import "$TLS_IMPORT_CERT" "$TLS_IMPORT_KEY" || {
-        err "TLS certificate import into the managed store failed. The stack was not started."
-        return 1
-    }
-}
-
-tls_store_import() {
-    local cert="$1" key="$2"
-    [[ -f "$cert" && -f "$key" ]] || return 1
-    if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would import $cert and $key into the managed TLS store."
-        return 0
-    fi
-    compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh \
-        -v "$cert:/run/tls-input/cert.pem:ro" \
-        -v "$key:/run/tls-input/key.pem:ro" \
-        nginx import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem
-}
-
-tls_store() {
-    if [[ "$DRY_RUN" == "true" ]]; then
-        printf '[DRY-RUN] tls helper:'
-        printf ' %q' "$@"
-        printf '\n'
-        return 0
-    fi
-    compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh nginx "$@"
-}
-
-tls_presented_fingerprint() {
-    local port="$1" host="$2"
-    if [[ "$host" =~ ^[0-9.]+$ || "$host" == *:* ]]; then
-        openssl s_client -connect "127.0.0.1:${port}" </dev/null 2>/dev/null \
-            | openssl x509 -noout -fingerprint -sha256 2>/dev/null \
-            | sed 's/^.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]'
-    else
-        openssl s_client -connect "127.0.0.1:${port}" -servername "$host" </dev/null 2>/dev/null \
-            | openssl x509 -noout -fingerprint -sha256 2>/dev/null \
-            | sed 's/^.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]'
-    fi
-}
-
-tls_wait_and_verify() {
-    local expected port host attempt presented
-    expected="$(printf '%s' "$1" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-    port="$2"
-    host="$3"
-    printf 'Waiting for HTTPS with the expected certificate'
-    for attempt in $(seq 1 30); do
-        presented="$(tls_presented_fingerprint "$port" "$host" || true)"
-        if [[ -n "$presented" && "$presented" == "$expected" ]]; then
-            printf ' OK\n'
-            # Identity is proven by the fingerprint above; curl only checks that
-            # the application answers, so -k here is not the acceptance proof.
-            if curl -kfsS --max-time 5 -H "Host: $host" "https://127.0.0.1:${port}/health" >/dev/null 2>&1; then
-                return 0
-            fi
-            warn "The certificate matches but the health endpoint did not answer."
-            return 1
+# The helper rechecks the stored paths; this fails early before .env is written.
+tls_check_path_overlap() {
+    local store key value path
+    store="$(realpath -m "$DEPLOY_DIR/tls" 2>/dev/null || true)"
+    [[ -n "$store" ]] || return 0
+    for key in PKCS11_DIR TRUST_DIR; do
+        value="${VALUES[$key]:-}"
+        [[ -n "$value" ]] || continue
+        if [[ "$value" == /* ]]; then
+            path="$(realpath -m "$value" 2>/dev/null || true)"
+        else
+            path="$(realpath -m "$DEPLOY_DIR/$value" 2>/dev/null || true)"
         fi
-        printf '.'
-        sleep 2
+        [[ -n "$path" ]] || continue
+        case "$store" in
+            "$path"|"$path"/*)
+                tui_msg "TLS path overlap" "$key resolves to $path, which overlaps the managed TLS store at $store. Choose a directory outside tls/."
+                return 1 ;;
+        esac
+        case "$path" in
+            "$store"|"$store"/*)
+                tui_msg "TLS path overlap" "$key resolves to $path, which overlaps the managed TLS store at $store. Choose a directory outside tls/."
+                return 1 ;;
+        esac
     done
-    printf ' FAILED\n'
-    warn "The served certificate fingerprint does not match the activated certificate."
-    return 1
+    return 0
 }
 
-tls_apply_and_verify() {
-    local expected="$1" port host
-    port="${VALUES[SEALFORGE_HTTPS_PORT]:-443}"
-    host="$(public_host)"
-    if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would stop nginx, restart sealforge-web, start nginx and verify the TLS fingerprint."
-        return 0
+# Recheck the final effective settings after Advanced settings changed them.
+tls_validate_final_settings() {
+    tls_check_path_overlap || return 1
+    if ! tls_validate_settings "${TLS_IMPORT_CERT:-}" "${TLS_IMPORT_KEY:-}" "${TLS_IMPORT_CA:-}"; then
+        tui_msg "TLS settings rejected" "The final public URL, HTTPS port or certificate input did not pass TLS validation.
+
+Fix the settings and retry; nothing was written."
+        return 1
     fi
-    compose stop nginx || { warn "Could not stop nginx."; return 1; }
-    compose restart sealforge-web || { warn "Could not restart sealforge-web."; return 1; }
-    compose start nginx || { warn "Could not start nginx with the new certificate."; return 1; }
-    tls_wait_and_verify "$expected" "$port" "$host"
+    return 0
 }
 
-tls_apply_with_rollback() {
-    local expected="$1" previous
-    if tls_apply_and_verify "$expected"; then
-        ok "TLS certificate active and verified."
-        return 0
-    fi
-    warn "TLS activation did not pass verification. Restoring the previous certificate."
-    if tls_store rollback; then
-        previous="$(tls_store fingerprint || true)"
-        if [[ -n "$previous" ]] && tls_apply_and_verify "$previous"; then
-            warn "Previous certificate restored and verified."
+tls_active_exists() {
+    [[ -f "$DEPLOY_DIR/tls/active/fullchain.pem" ]]
+}
+
+# Fresh installs initialize once, before the .env is written and before up.
+# A retry keeps the same generated self-signed pair instead of replacing it.
+tls_init_if_needed() {
+    if tls_active_exists; then
+        if [[ -n "${TLS_IMPORT_CERT:-}" ]]; then
+            err "The TLS store at $DEPLOY_DIR/tls is already initialized. Replace the certificate from the TLS menu instead of re-running the first install."
             return 1
         fi
+        return 0
     fi
-    err "The previous certificate could not be restored automatically. Inspect the deployment before signing resumes."
-    return 1
+    if [[ "$DRY_RUN" == "true" ]]; then
+        if [[ -n "${TLS_IMPORT_CERT:-}" ]]; then
+            dim "[DRY-RUN] Would initialize the managed TLS store from $TLS_IMPORT_CERT and $TLS_IMPORT_KEY."
+        else
+            dim "[DRY-RUN] Would initialize the managed TLS store with one self-signed certificate."
+        fi
+        return 0
+    fi
+    local -a args=()
+    if [[ -n "${TLS_IMPORT_CERT:-}" ]]; then
+        args+=(--cert "$TLS_IMPORT_CERT" --key "$TLS_IMPORT_KEY")
+        [[ -n "${TLS_IMPORT_CA:-}" ]] && args+=(--ca "$TLS_IMPORT_CA")
+    fi
+    if ! tls_runtime init "${args[@]}"; then
+        err "TLS store initialization failed. The deployment was not marked installed and was not started."
+        return 1
+    fi
+    return 0
+}
+
+# Non-fresh changes validate the prospective settings before the .env is saved.
+tls_prepare_check() {
+    tls_check_path_overlap || return 1
+    if ! tls_runtime prepare --check; then
+        tui_msg "TLS settings rejected" "The saved TLS store does not match the prospective public URL, HTTPS port or deployment overlays.
+
+Fix the settings and retry; nothing was written."
+        return 1
+    fi
+    return 0
+}
+
+# Recheck the saved paths and render the initial or upgrade configuration.
+tls_prepare_effective() {
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would validate the effective TLS settings before start."
+        return 0
+    fi
+    tls_runtime prepare
+}
+
+# Render the managed instance.conf before up. A changed file needs an
+# nginx-only recreate because Compose does not see bind-mounted content.
+tls_prepare_apply() {
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would validate and prepare the managed TLS configuration."
+        return 0
+    fi
+    local conf="$DEPLOY_DIR/tls/active/instance.conf" before="" after=""
+    if [[ -f "$conf" ]]; then
+        before="$(sha256sum "$conf" | awk '{print $1}')"
+    fi
+    if ! tls_runtime prepare; then
+        return 1
+    fi
+    if [[ -f "$conf" ]]; then
+        after="$(sha256sum "$conf" | awk '{print $1}')"
+    fi
+    if [[ "$before" != "$after" ]]; then
+        info "Recreating nginx to load the updated proxy configuration ..."
+        if ! compose up -d --no-deps --force-recreate --no-build --pull never nginx; then
+            warn "nginx recreation failed after the TLS configuration changed."
+            return 1
+        fi
+        if ! tls_runtime probe; then
+            warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
+        fi
+    else
+        if ! tls_runtime probe; then
+            warn "The existing TLS endpoint did not pass the pre-deploy probe; the redeploy will continue."
+        fi
+    fi
+    return 0
 }
 
 public_host() {
@@ -1136,20 +1197,15 @@ public_host() {
 }
 
 wait_health() {
-    local port="${VALUES[SEALFORGE_HTTPS_PORT]:-443}"
-    local url="https://127.0.0.1:${port}/health"
-    local host
-    host="$(public_host)"
-    local attempt
-    printf 'Waiting for health endpoint'
-    for attempt in $(seq 1 60); do
-        if curl -kfsS --max-time 3 -H "Host: $host" "$url" >/dev/null 2>&1; then
-            printf ' OK\n'
-            return 0
-        fi
-        printf '.'
-        sleep 2
-    done
+    if [[ "$DRY_RUN" == "true" ]]; then
+        dim "[DRY-RUN] Would verify the TLS endpoint and application health with the host helper."
+        return 0
+    fi
+    printf 'Waiting for the verified TLS health endpoint'
+    if tls_runtime probe --health; then
+        printf ' OK\n'
+        return 0
+    fi
     printf ' FAILED\n'
     return 1
 }
@@ -1186,9 +1242,19 @@ Edit them under Update environment settings, or switch to the local build source
             warn "Image build failed. Fix the build error and retry."
             return 1
         fi
+        if ! run compose pull nginx; then
+            warn "Nginx image pull failed. Check registry access and retry."
+            return 1
+        fi
     fi
 
-    if ! import_tls_inputs; then
+    if [[ "$TLS_RECONFIGURE" == "true" ]]; then
+        if ! tls_prepare_apply; then
+            warn "TLS configuration preparation failed. The stack was not started."
+            return 1
+        fi
+    elif ! tls_prepare_effective; then
+        warn "TLS configuration preparation failed. The stack was not started."
         return 1
     fi
 
@@ -1283,6 +1349,8 @@ Reconfigure and redeploy it with the current settings?"; then
         fi
         init_values
         settings_menu || return 0
+        TLS_RECONFIGURE=true
+        tls_prepare_check || return 0
         prepare_deploy_dir
         if [[ "$DB_SECRET_CHANGED" == "true" ]]; then
             tui_msg "Database credentials changed" "Changing the PostgreSQL user or passwords in .env does not change an existing PostgreSQL role or database.
@@ -1296,7 +1364,7 @@ The worker role password is reconciled by the Web service on startup."
         first_run_wizard || return 0
         check_project_collision || return 0
         prepare_deploy_dir
-        install_tls_inputs || return 0
+        tls_init_if_needed || return 1
     fi
 
     write_env_file
@@ -1324,6 +1392,8 @@ Apply the change to PostgreSQL separately, or keep the original credentials."
     fi
     tui_text "Review" "$(review_text)"
     tui_yesno "Apply settings" "Write the settings and redeploy now?" || return 0
+    TLS_RECONFIGURE=true
+    tls_prepare_check || return 0
     write_env_file
     save_state
     if deploy_stack; then
@@ -1342,9 +1412,10 @@ USB: $USB
 
 "
     text+="$(compose ps 2>&1 || true)"
-    local port="${VALUES[SEALFORGE_HTTPS_PORT]:-443}"
-    if curl -kfsS --max-time 5 -H "Host: $(public_host)" "https://127.0.0.1:${port}/health" >/dev/null 2>&1; then
-        text+=$'\n\nHealth: OK'
+    text+=$'\n'
+    text+="$(tls_runtime status 2>&1 || true)"
+    if tls_runtime probe --health >/dev/null 2>&1; then
+        text+=$'\n\nHealth: OK (verified TLS endpoint)'
     else
         text+=$'\n\nHealth: NOT REPORTED'
     fi
@@ -1374,7 +1445,7 @@ cmd_restart_proxy() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
     tui_yesno "Restart proxy and web" "Restart nginx and sealforge-web?
 
-Use this after replacing TLS certificates. The worker is not restarted." || return 0
+The signing worker is not restarted." || return 0
     if run compose restart nginx sealforge-web; then
         ok "nginx and sealforge-web restarted."
     else
@@ -1388,8 +1459,8 @@ cmd_tls_status() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
     init_values
     local status
-    if ! status="$(tls_store status)"; then
-        tui_msg "TLS certificate" "The TLS store could not be read. Check that the nginx image is available and inspect the terminal log."
+    if ! status="$(tls_runtime status 2>&1)"; then
+        tui_msg "TLS certificate" "The host TLS store could not be read. Inspect the terminal log."
         return 1
     fi
     tui_text "TLS certificate" "$status"
@@ -1398,52 +1469,53 @@ cmd_tls_status() {
 cmd_tls_import() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
     init_values
-    local cert key out expected
+    local cert key ca out expected
     cert=$(tui_input "TLS certificate" "Absolute path to the PEM certificate chain (leaf first)." "") || return 0
     key=$(tui_input "TLS private key" "Absolute path to the matching PEM private key." "") || return 0
     [[ -n "$cert" && -n "$key" ]] || return 0
     [[ -f "$cert" && -r "$cert" ]] || { tui_msg "TLS certificate" "Cannot read $cert"; return 0; }
     [[ -f "$key" && -r "$key" ]] || { tui_msg "TLS private key" "Cannot read $key"; return 0; }
-    if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would import $cert and $key, restart nginx/web and verify the fingerprint."
+    ca=$(tui_input "Issuing CA (optional)" "Absolute path to the issuing CA root for a private chain. Leave empty when the chain is publicly trusted." "") || return 0
+    if [[ -n "$ca" && ( ! -f "$ca" || ! -r "$ca" ) ]]; then
+        tui_msg "Issuing CA" "Cannot read $ca"
         return 0
     fi
-    if ! out="$(compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh \
-        -v "$cert:/run/tls-input/cert.pem:ro" \
-        -v "$key:/run/tls-input/key.pem:ro" \
-        nginx import --cert /run/tls-input/cert.pem --key /run/tls-input/key.pem 2>&1)"; then
+    if [[ "$DRY_RUN" == "true" ]]; then
+        tls_validate_settings "$cert" "$key" "$ca" || return 1
+        dim "[DRY-RUN] Would import $cert and $key, recreate only nginx and verify the TLS endpoint."
+        return 0
+    fi
+    local -a args=(--cert "$cert" --key "$key")
+    [[ -n "$ca" ]] && args+=(--ca "$ca")
+    if ! out="$(tls_runtime import "${args[@]}" 2>&1)"; then
         tui_msg "TLS certificate rejected" "The certificate and key were not accepted. Nothing was changed.
 
 $out"
         return 1
     fi
-    expected="$(tls_store fingerprint)" || return 1
-    tls_apply_with_rollback "$expected" || return 1
-    tui_msg "TLS certificate updated" "The new certificate is active and the HTTPS fingerprint was verified.
+    expected="$(printf '%s\n' "$out" | sed -n 's/^Active TLS certificate replaced: //p' | tail -n 1)"
+    tui_msg "TLS certificate updated" "The helper replaced the active pair, recreated only nginx and verified the TLS endpoint.
 
-SHA-256: $expected
+SHA-256: ${expected:-reported in the terminal log}
 
-Install the issuing CA root on every client (browsers, API consumers, CI runners). SealForge cannot verify client trust."
+The Web and signing Worker containers were not restarted. Install the issuing CA root on every client (browsers, API consumers, CI runners). SealForge cannot verify client trust."
 }
 
 cmd_tls_csr() {
     [[ -f "$STATE_FILE" ]] || { tui_msg "Not installed" "No TUI deployment was found at $DEPLOY_DIR."; return 0; }
     init_values
-    local csr path="$DEPLOY_DIR/certs/request.csr"
+    local csr
     if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would generate a pending key and CSR for $(public_host)."
+        dim "[DRY-RUN] Would generate a pending key and CSR for $(public_host) in the host TLS store."
         return 0
     fi
-    if ! csr="$(tls_store csr)"; then
+    if ! csr="$(tls_runtime csr)"; then
         tui_msg "CSR generation failed" "The pending key and CSR could not be created. Inspect the terminal log."
         return 1
     fi
-    mkdir -p "$DEPLOY_DIR/certs"
-    printf '%s\n' "$csr" >"$path"
-    chmod 644 "$path"
     tui_text "Certificate signing request" "Send this CSR to your CA, then use 'Install signed certificate' with the returned chain.
 
-Written to: $path
+The pending private key stays in the host TLS store.
 
 $csr"
 }
@@ -1461,27 +1533,23 @@ cmd_tls_install_response() {
         return 0
     fi
     if [[ "$DRY_RUN" == "true" ]]; then
-        dim "[DRY-RUN] Would install $cert for the pending CSR, restart nginx/web and verify the fingerprint."
+        dim "[DRY-RUN] Would install $cert for the pending CSR, recreate only nginx and verify the TLS endpoint."
         return 0
     fi
-    local -a args=(--cert /run/tls-input/cert.pem)
-    local -a mounts=(-v "$cert:/run/tls-input/cert.pem:ro")
-    if [[ -n "$ca" ]]; then
-        args+=(--ca /run/tls-input/ca.pem)
-        mounts+=(-v "$ca:/run/tls-input/ca.pem:ro")
-    fi
-    if ! out="$(compose run --rm --no-deps --entrypoint /usr/local/bin/sealforge-tls.sh \
-        "${mounts[@]}" nginx install-response "${args[@]}" 2>&1)"; then
+    local -a args=(--cert "$cert")
+    [[ -n "$ca" ]] && args+=(--ca "$ca")
+    if ! out="$(tls_runtime install-response "${args[@]}" 2>&1)"; then
         tui_msg "Signed certificate rejected" "The response was not accepted and the pending CSR is unchanged.
 
 $out"
         return 1
     fi
-    expected="$(tls_store fingerprint)" || return 1
-    tls_apply_with_rollback "$expected" || return 1
-    tui_msg "TLS certificate updated" "The signed certificate is active and the HTTPS fingerprint was verified.
+    expected="$(printf '%s\n' "$out" | sed -n 's/^Signed TLS certificate installed: //p' | tail -n 1)"
+    tui_msg "TLS certificate updated" "The helper installed the signed pair, recreated only nginx and verified the TLS endpoint.
 
-SHA-256: $expected"
+SHA-256: ${expected:-reported in the terminal log}
+
+The Web and signing Worker containers were not restarted."
 }
 
 cmd_tls_menu() {
@@ -1491,14 +1559,12 @@ cmd_tls_menu() {
         status "Show the active certificate and pending CSR" \
         import "Upload a PEM certificate chain and private key" \
         csr "Generate a CSR for a new private key" \
-        install "Install a signed certificate for the pending CSR" \
-        restart "Restart nginx + web without changing the certificate") || return 0
+        install "Install a signed certificate for the pending CSR") || return 0
     case "$choice" in
         status) cmd_tls_status ;;
         import) cmd_tls_import ;;
         csr) cmd_tls_csr ;;
         install) cmd_tls_install_response ;;
-        restart) cmd_restart_proxy ;;
     esac
 }
 
@@ -1638,7 +1704,9 @@ Inspect: docker ps -a --filter label=com.docker.compose.project=$PROJECT_NAME"
         info "Deployment directory kept: the TUI is running from it. Run from the checkout to remove it."
     elif tui_yesno "Deployment files" "Remove the deployment directory $DEPLOY_DIR?
 
-This deletes .env, certificates, PKCS#11 modules and trust files in that directory."; then
+This deletes .env, the managed tls/ certificate store, certs/, and any PKCS#11
+modules and trust files in that directory. Persistent Docker volumes follow the
+data-removal choice above."; then
         local confirmation
         confirmation=$(tui_input "Delete directory" "Type DELETE to remove $DEPLOY_DIR." "") || return 0
         if [[ "$confirmation" == "DELETE" ]]; then
@@ -1935,6 +2003,17 @@ are preserved. Containers will be briefly interrupted."
         return 1
     fi
 
+    if ! tls_prepare_effective; then
+        warn "TLS configuration preparation failed. Rolling back .env to the previous state."
+        VALUES[SEALFORGE_IMAGE_VERSION]="$orig_version"
+        VALUES[SEALFORGE_WEB_IMAGE_DIGEST]="$orig_web_digest"
+        VALUES[SEALFORGE_WORKER_IMAGE_DIGEST]="$orig_worker_digest"
+        VALUES[SEALFORGE_NGINX_IMAGE_DIGEST]="$orig_nginx_digest"
+        write_env_file
+        save_state
+        return 1
+    fi
+
     info "Redeploying the stack ..."
     if ! run compose up -d --remove-orphans; then
         warn "Compose redeploy failed. Rolling back .env to the previous state."
@@ -2039,8 +2118,12 @@ self_test() {
         prompt_hub_inputs assert_separate_dirs check_project_collision \
         assert_deploy_trust sync_deploy_files cmd_uninstall cmd_upgrade cmd_setup_admin \
         cmd_system_backup cmd_restore_system_backup \
-        install_tls_inputs import_tls_inputs tls_validate_supplied \
-        tls_apply_and_verify cmd_tls_menu; do
+        tls_helper_path tls_helper tls_runtime tls_validate_settings \
+        tls_validate_supplied tls_check_path_overlap tls_validate_final_settings \
+        tls_init_if_needed \
+        tls_prepare_check tls_prepare_effective tls_prepare_apply \
+        cmd_tls_status cmd_tls_import \
+        cmd_tls_csr cmd_tls_install_response cmd_tls_menu; do
         declare -F "$fn" >/dev/null || { err "Missing function: $fn"; failures=$((failures + 1)); }
     done
 

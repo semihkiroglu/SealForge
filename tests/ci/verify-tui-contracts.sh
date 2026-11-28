@@ -12,11 +12,12 @@ python3 -B tests/ci/test-system-backup.py
 grep -q '^check_port()' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port() still defined" >&2; exit 1; }
 grep -q 'check_port' scripts/installer/sealforge-tui.sh && { echo "FAIL: check_port still referenced" >&2; exit 1; }
 
-# Health probes: wait_health() and cmd_status() must build localhost /health
-# URLs from the selected port.
-count=$(grep -c 'local port="${VALUES\[SEALFORGE_HTTPS_PORT\]:-443}"' scripts/installer/sealforge-tui.sh)
-[[ "$count" -eq 2 ]] || { echo "FAIL: expected 2 'local port=\"\${VALUES[SEALFORGE_HTTPS_PORT]:-443}\"' assignments (wait_health + cmd_status), found $count" >&2; exit 1; }
-grep -q 'https://127.0.0.1:.*${port}/health' scripts/installer/sealforge-tui.sh || { echo "FAIL: no generated URL using \${port} for /health" >&2; exit 1; }
+# Health probes: wait_health() and cmd_status() must use the host TLS helper's
+# verified endpoint probe instead of an insecure curl.
+! grep -q 'curl -k' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI still uses curl -k for health or TLS checks" >&2; exit 1; }
+grep -q 'tls_runtime probe --health' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: wait_health/status do not use the verified host TLS probe" >&2; exit 1; }
 
 # TLS is mandatory and certificate input is optional; the removed install mode
 # must not come back through Compose or the installer.
@@ -34,8 +35,28 @@ grep -q 'cmd_tls_menu' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: TUI has no TLS certificate menu" >&2; exit 1; }
 grep -q 'install-response' scripts/installer/sealforge-tui.sh \
     || { echo "FAIL: TUI has no signed-certificate install step" >&2; exit 1; }
-[[ -f deploy/nginx/sealforge-tls.sh ]] \
-    || { echo "FAIL: missing deploy/nginx/sealforge-tls.sh" >&2; exit 1; }
+[[ -f deploy/scripts/sealforge-tls.py ]] \
+    || { echo "FAIL: missing host TLS helper deploy/scripts/sealforge-tls.py" >&2; exit 1; }
+grep -q 'deploy/scripts/sealforge-tls.py' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not use the host TLS helper" >&2; exit 1; }
+! grep -q 'deploy/nginx/sealforge-tls.sh' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI still references the removed container TLS helper" >&2; exit 1; }
+! grep -q '/run/tls-input' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI still mounts PEM files into a container" >&2; exit 1; }
+grep -q 'TLS_IMPORT_CA' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI has no optional CA input for supplied certificates" >&2; exit 1; }
+grep -q 'tls_init_if_needed' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not initialize the TLS store before install" >&2; exit 1; }
+grep -q 'tls_prepare_check' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not check the saved TLS store before saving settings" >&2; exit 1; }
+grep -q 'tls_prepare_apply' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TUI does not prepare the TLS config before up" >&2; exit 1; }
+grep -q 'compose pull nginx' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: local installs do not prepare the stock nginx image" >&2; exit 1; }
+grep -q -- "--exclude='./tls'" scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: copy/sync does not exclude the host TLS store" >&2; exit 1; }
+! grep -q 'restart "Restart nginx + web without changing the certificate"' scripts/installer/sealforge-tui.sh \
+    || { echo "FAIL: TLS menu still offers a Web/nginx restart" >&2; exit 1; }
 
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
@@ -50,15 +71,15 @@ run_flow() {
     fi
 }
 
-# The TLS menu is usable when the stack is not running and reports through the
-# helper inside the nginx image contract.
+# The TLS menu is usable when the stack is not running and reports from the
+# host store without needing an nginx image.
 mkdir -p "$workdir/tls-status"
 printf 'PROJECT_NAME=sealforge-tls-contract\nSOURCE=local\nUSB=false\nHOTPLUG_INSTALLED=false\n' \
     >"$workdir/tls-status/.sealforge-tui-state"
 printf 'tls\nstatus\nquit\n' \
     | run_flow tls-status bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-status"
-grep -Fq 'tls helper: status' "$workdir/tls-status.log" \
-    || { echo "FAIL: TLS status did not use the store helper" >&2; exit 1; }
+grep -Fq 'State: not initialized' "$workdir/tls-status.log" \
+    || { echo "FAIL: TLS status did not use the host store helper" >&2; exit 1; }
 
 # Local build flow: HTTPS is always on; no certificate is supplied, so the
 # first start generates exactly one self-signed certificate.
@@ -83,24 +104,28 @@ mkdir -p "$fixtures"
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=tls.test" \
     -addext "subjectAltName=DNS:tls.test" -keyout "$fixtures/key.pem" \
     -out "$fixtures/cert.pem" >/dev/null 2>&1
-printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\ny\nn\nn\ny\nquit\n' \
+printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\n\ny\nn\nn\ny\nquit\n' \
     "$fixtures/cert.pem" "$fixtures/key.pem" \
     | run_flow tls-provide bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-provide"
 grep -Fq 'TLS certificate validated; it is imported before the first start' "$workdir/tls-provide.log" \
     || { echo "FAIL: a supplied certificate was not validated" >&2; exit 1; }
-grep -Fq 'Would import' "$workdir/tls-provide.log" \
-    || { echo "FAIL: a supplied certificate was not imported into the managed store" >&2; exit 1; }
+grep -Fq 'TLS candidate valid.' "$workdir/tls-provide.log" \
+    || { echo "FAIL: the host helper did not validate the candidate" >&2; exit 1; }
+grep -Fq 'Would initialize the managed TLS store' "$workdir/tls-provide.log" \
+    || { echo "FAIL: a supplied certificate was not staged for the managed store" >&2; exit 1; }
 [[ ! -e "$workdir/tls-provide" ]] \
     || { echo "dry run created files: $workdir/tls-provide" >&2; exit 1; }
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=other.test" \
     -addext "subjectAltName=DNS:other.test" -keyout "$fixtures/other-key.pem" \
     -out "$fixtures/other-cert.pem" >/dev/null 2>&1
-printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\nquit\n' \
+printf 'install\nlocal\nhttps://tls.test\nprovide\n%s\n%s\n\nquit\n' \
     "$fixtures/other-cert.pem" "$fixtures/other-key.pem" \
     | run_flow tls-reject bash scripts/installer/sealforge-tui.sh --dry-run --dir "$workdir/tls-reject"
 grep -Fq 'TLS certificate rejected' "$workdir/tls-reject.log" \
     || { echo "FAIL: a certificate with the wrong SAN was not rejected" >&2; exit 1; }
+grep -Fq 'does not match the public host' "$workdir/tls-reject.log" \
+    || { echo "FAIL: the host helper did not report the SAN mismatch" >&2; exit 1; }
 [[ ! -e "$workdir/tls-reject" ]] \
     || { echo "rejected TLS input still wrote deployment files" >&2; exit 1; }
 
