@@ -182,7 +182,7 @@ def _collect_tls(root, prefix):
             continue
         require(child.name in allowed, f"Unexpected host/tls entry: {child.name}")
         info = child.lstat()
-        require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and info.st_nlink == 1,
+        require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode),
                 f"host/tls/{child.name} must be a real directory.")
         required, valid, must_exist = allowed[child.name]
         files = {}
