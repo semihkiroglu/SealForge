@@ -269,21 +269,19 @@ def read_archive(stream, destination=None, dump=None):
             require(root in roots and (name != root or member.isdir()), "Unexpected backup member.")
             if name == "host/tls":
                 require(member.isdir() and not member.issym() and not member.islnk(), "host/tls must be a real directory.")
-                continue
             if name.startswith("host/tls/"):
                 require(not member.issym() and not member.islnk(), "host/tls must not contain links.")
                 depth = len(path.parts)
                 if depth == 3:
                     require(path.parts[2] in ("active", "previous", "pending") and member.isdir(),
                             "host/tls subdirectory must be active, previous, or pending.")
-                    continue
-                if depth == 4:
+                elif depth == 4:
                     parent, filename = path.parts[2], path.parts[3]
                     valid = {"fullchain.pem", "key.pem", "ca.pem"} if parent in ("active", "previous") else ({"key.pem", "request.csr"} if parent == "pending" else set())
                     require(parent in ("active", "previous", "pending") and filename in valid and member.isreg(),
                             f"Unexpected host/tls entry: {name}")
-                    continue
-                require(False, f"Unexpected host/tls entry: {name}")
+                else:
+                    require(False, f"Unexpected host/tls entry: {name}")
             if name in (PROTECTOR, INTERNAL_SECRET):
                 require(member.isreg() and (member.size == 32 if name == PROTECTOR else member.size > 0),
                         "Required application key material is missing or invalid.")
