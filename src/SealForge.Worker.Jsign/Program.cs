@@ -73,7 +73,25 @@ builder.Services.AddTransient<SigningJobQueueService>();
 builder.Services.AddScoped<IAuditService, DefaultAuditService>();
 
 // ── Processor ────────────────────────────────────────────────
-builder.Services.AddTransient<SigningJobProcessor>();
+// The inner-package workspace lives beside the artifact volume, never on the
+// worker's tmpfs /tmp, which is RAM. An explicit factory is required because
+// the optional constructor parameters cannot be resolved by the container.
+var nupkgWorkspacePath = builder.Configuration["Worker:NupkgWorkspacePath"]
+    ?? Path.Combine(
+        builder.Configuration["Worker:ArtifactStoragePath"] ?? "/var/lib/sealforge/artifacts",
+        "nupkg-work");
+builder.Services.AddTransient(serviceProvider => new SigningJobProcessor(
+    serviceProvider.GetRequiredService<IArtifactScanner>(),
+    serviceProvider.GetRequiredService<IKeyAccessProvider>(),
+    serviceProvider.GetRequiredService<ISigningTool>(),
+    serviceProvider.GetRequiredService<IVerificationTool>(),
+    serviceProvider.GetRequiredService<IArtifactStorage>(),
+    serviceProvider.GetRequiredService<ISigningPermissionAuthorizationService>(),
+    serviceProvider.GetRequiredService<IAuditService>(),
+    serviceProvider.GetService<ISecretFileLeaseProvider>(),
+    new NupkgInnerSigningPreflight(),
+    NupkgInnerSigningLimits.Default,
+    nupkgWorkspacePath));
 
 // ── Scanners ─────────────────────────────────────────────────
 builder.Services.AddSingleton<IArtifactScanner, NoOpScanner>();

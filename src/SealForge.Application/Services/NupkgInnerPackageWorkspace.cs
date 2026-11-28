@@ -34,13 +34,18 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
 
     private readonly string _sourcePath;
     private readonly IReadOnlyList<NupkgInnerWorkspaceFile> _files;
+    private readonly NupkgInnerSigningLimits _limits;
 
     private NupkgInnerPackageWorkspace(
-        string rootDirectory, string sourcePath, IReadOnlyList<NupkgInnerWorkspaceFile> files)
+        string rootDirectory,
+        string sourcePath,
+        IReadOnlyList<NupkgInnerWorkspaceFile> files,
+        NupkgInnerSigningLimits limits)
     {
         RootDirectory = rootDirectory;
         _sourcePath = sourcePath;
         _files = files;
+        _limits = limits;
     }
 
     public string RootDirectory { get; }
@@ -83,11 +88,11 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
 
         Directory.CreateDirectory(rootDirectory);
 
-        var workspace = new NupkgInnerPackageWorkspace(rootDirectory, sourcePackagePath, []);
+        var workspace = new NupkgInnerPackageWorkspace(rootDirectory, sourcePackagePath, [], limits);
         try
         {
             var files = await workspace.ExtractAsync(selectedEntries, limits, cancellationToken);
-            return new NupkgInnerPackageWorkspace(rootDirectory, sourcePackagePath, files);
+            return new NupkgInnerPackageWorkspace(rootDirectory, sourcePackagePath, files, limits);
         }
         catch
         {
@@ -149,17 +154,35 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
         return files;
     }
 
+    /// <summary>The earliest timestamp a ZIP entry can store (DOS epoch).</summary>
+    public static readonly DateTimeOffset ZipEpoch =
+        new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// A ZIP entry cannot store a timestamp before 1980; a source entry may
+    /// still report one through its extended-timestamp extra field.
+    /// </summary>
+    public static DateTimeOffset ClampEntryTimestamp(DateTimeOffset value) =>
+        value < ZipEpoch ? ZipEpoch : value;
+
     /// <summary>
     /// Rebuilds the package from the untouched upload plus the current bytes of
     /// the selected workspace files. Returns the published output path.
+    ///
+    /// Unselected entries are streamed under the same cumulative byte budget the
+    /// preflight applies, so a crafted entry cannot inflate the stage.
     /// </summary>
     public async Task<string> BuildAsync(CancellationToken cancellationToken = default)
     {
+        var budget = _limits;
         var outputDirectory = Path.Combine(RootDirectory, "out");
         Directory.CreateDirectory(outputDirectory);
 
         var outputPath = Path.Combine(outputDirectory, Path.GetFileName(_sourcePath));
         var temporaryPath = Path.Combine(outputDirectory, $"{Guid.NewGuid():N}.tmp");
+        var substituted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long totalBytes = 0;
+        var entryCount = 0;
 
         try
         {
@@ -171,22 +194,55 @@ public sealed class NupkgInnerPackageWorkspace : IAsyncDisposable
                 foreach (var entry in source.Entries)
                 {
                     var target = archive.CreateEntry(entry.FullName, CompressionLevel.Optimal);
-                    target.LastWriteTime = entry.LastWriteTime;
+                    target.LastWriteTime = ClampEntryTimestamp(entry.LastWriteTime);
 
                     if (string.IsNullOrEmpty(entry.Name))
                         continue; // directory entry: name and timestamp are enough
 
+                    if (++entryCount > budget.MaxEntries)
+                        throw new NupkgWorkspaceException(
+                            NupkgInnerSigningError.LimitExceeded,
+                            "The package exceeds the inner-signing entry limit.");
+
                     var selected = _files.FirstOrDefault(
                         file => string.Equals(file.EntryName, entry.FullName, StringComparison.OrdinalIgnoreCase));
+                    if (selected is not null && !substituted.Add(selected.EntryName))
+                        throw new NupkgWorkspaceException(
+                            NupkgInnerSigningError.DuplicateEntryPath,
+                            "A selected entry appeared more than once while rebuilding the package.");
 
                     await using var targetStream = target.Open();
                     await using Stream content = selected is null
                         ? entry.Open()
                         : new FileStream(selected.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-                    await content.CopyToAsync(targetStream, cancellationToken);
+                    var remaining = budget.MaxTotalBytes - totalBytes;
+                    if (remaining <= 0)
+                        throw new NupkgWorkspaceException(
+                            NupkgInnerSigningError.LimitExceeded,
+                            "The package exceeds the inner-signing size limit.");
+
+                    try
+                    {
+                        totalBytes += await NupkgEntryCopy.CopyLimitedAsync(
+                            content, targetStream,
+                            Math.Min(budget.MaxEntryBytes, remaining), cancellationToken);
+                    }
+                    catch (NupkgEntryLimitException)
+                    {
+                        throw new NupkgWorkspaceException(
+                            NupkgInnerSigningError.LimitExceeded,
+                            "The package exceeds the inner-signing size limit.");
+                    }
                 }
             }
+
+            // Never publish a package that still carries the unsigned bytes of a
+            // selected entry: the signed file must have replaced it exactly once.
+            if (substituted.Count != _files.Count)
+                throw new NupkgWorkspaceException(
+                    NupkgInnerSigningError.MissingEntry,
+                    "A selected entry was not found while rebuilding the package.");
 
             File.Move(temporaryPath, outputPath, overwrite: true);
             return outputPath;

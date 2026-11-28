@@ -98,6 +98,57 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
     }
 
     [Fact]
+    public async Task UploadedInput_IsDeletedAfterInnerSigningSucceeds()
+    {
+        var package = NupkgFixture.WritePackage(_root,
+            NupkgFixture.Nuspec(),
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+
+        var job = NupkgJob(ArtifactType.Dll);
+        var storage = new PackageStorage(package, storedCopyDirectory: Path.Combine(_root, "stored-input"));
+
+        var result = await Processor(storage, new FakeKeyAccessProvider(success: true),
+                new RecordingSigningTool(), new RecordingVerificationTool())
+            .ProcessAsync(job, new KeyAccessState("key-input-cleanup", "Test Key"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.ReadyForDownload, result);
+        Assert.Contains(package, storage.DeletedInputPaths);
+        Assert.DoesNotContain(storage.StoredSourcePath!, storage.DeletedInputPaths);
+    }
+
+    [Fact]
+    public async Task CancellationInsideTheInnerStage_RemovesTheWorkspace()
+    {
+        var package = NupkgFixture.WritePackage(_root,
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
+        var workspaceRoot = Path.Combine(_root, "workspace");
+        var job = NupkgJob(ArtifactType.Dll);
+        var storage = new PackageStorage(package);
+
+        var processor = new SigningJobProcessor(
+            new FakeArtifactScanner(ScannerStatus.Skipped),
+            new FakeKeyAccessProvider(success: true),
+            new ThrowingSigningTool(),
+            new RecordingVerificationTool(),
+            storage,
+            new TestSigningPermissionAuthorization(),
+            new RecordingAuditService(),
+            secretFileLeaseProvider: null,
+            nupkgPreflight: new NupkgInnerSigningPreflight(),
+            nupkgLimits: NupkgInnerSigningLimits.Default,
+            nupkgWorkspaceRoot: workspaceRoot,
+            availableFreeSpace: _ => 512L * 1024 * 1024);
+
+        var result = await processor.ProcessAsync(
+            job, new KeyAccessState("key-cancel", "Test Key"), CancellationToken.None);
+
+        Assert.Equal(SigningJobStatus.Failed, result);
+        Assert.False(Directory.Exists(workspaceRoot) &&
+                     Directory.EnumerateDirectories(workspaceRoot).Any(),
+            "The inner workspace must be removed when the stage aborts.");
+    }
+
+    [Fact]
     public async Task AlreadySignedInnerFile_FailsBeforeAnyKeyAccessOrSigning()
     {
         var package = NupkgFixture.WritePackage(_root,
@@ -233,6 +284,8 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
 
         public string? StoredCopyPath { get; private set; }
 
+        public List<string> DeletedInputPaths { get; } = [];
+
         public Task<string> PrepareForProcessingAsync(string artifactReference, CancellationToken cancellationToken = default)
             => Task.FromResult(_packagePath);
 
@@ -250,7 +303,10 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
         }
 
         public Task DeleteInputAsync(string inputPath, CancellationToken cancellationToken = default)
-            => Task.CompletedTask;
+        {
+            DeletedInputPaths.Add(inputPath);
+            return Task.CompletedTask;
+        }
 
         public Task DeleteAsync(string artifactReference, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
@@ -290,6 +346,19 @@ public sealed class NupkgInnerSigningProcessorTests : IDisposable
 
         public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
             => Task.FromResult(new TimestampResult(filePath, true));
+    }
+
+    private sealed class ThrowingSigningTool : ISigningTool
+    {
+        public ArtifactType SupportedArtifacts => ArtifactType.Exe | ArtifactType.Dll | ArtifactType.Msi | ArtifactType.Nupkg;
+
+        public Task<SigningResult> SignAsync(
+            string filePath, ArtifactType artifactType, SigningTarget target,
+            CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("simulated tool crash");
+
+        public Task<TimestampResult> TimestampAsync(string filePath, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("simulated tool crash");
     }
 
     private sealed class RecordingVerificationTool : IVerificationTool

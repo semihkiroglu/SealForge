@@ -91,8 +91,9 @@ public class SigningJobProcessor
         _secretFileLeaseProvider = secretFileLeaseProvider;
         _nupkgPreflight = nupkgPreflight ?? new NupkgInnerSigningPreflight();
         _nupkgLimits = nupkgLimits ?? NupkgInnerSigningLimits.Default;
-        _nupkgWorkspaceRoot = nupkgWorkspaceRoot
-            ?? Path.Combine(Path.GetTempPath(), "sealforge-nupkg");
+        _nupkgWorkspaceRoot = string.IsNullOrWhiteSpace(nupkgWorkspaceRoot)
+            ? Path.Combine(Path.GetTempPath(), "sealforge-nupkg")
+            : nupkgWorkspaceRoot;
         _availableFreeSpace = availableFreeSpace ?? DefaultAvailableFreeSpace;
     }
 
@@ -210,6 +211,7 @@ public class SigningJobProcessor
             // 2. Inner package signing: inspect and sign selected package files
             //    before the outer package is signed. Inspection itself never
             //    touches the token.
+            var uploadedArtifactPath = processingPath;
             if (job.ArtifactType == ArtifactType.Nupkg && job.NupkgInnerArtifactTypes != 0)
             {
                 var inner = await SignNupkgInnerAsync(
@@ -324,16 +326,19 @@ public class SigningJobProcessor
                 ClientCorrelationId: job.ClientCorrelationId,
                 Metadata: evidenceMetadata), cancellationToken);
 
-            // 8. Delete input file after successful completion
-            await _storage.DeleteInputAsync(processingPath, cancellationToken);
+            // 8. Delete the uploaded input after successful completion
+            await _storage.DeleteInputAsync(uploadedArtifactPath, cancellationToken);
 
             return job.Status;
         }
         catch (Exception ex)
         {
-            // Unexpected error — fail the job
-            var message = $"Unexpected processing error: {ex.Message}";
-            job.RecordSignFailure(message);
+            // Unexpected error — fail the job. FailureReason is public, so a
+            // worker filesystem path from an IO exception must not reach it.
+            var message = "Unexpected processing error. See the failure detail for administrator review.";
+            job.RecordSignFailure(
+                message,
+                SensitiveDataSanitizer.SanitizeDiagnosticOutput(ex.ToString()));
             await RecordSigningAuditAsync(
                 job,
                 AuditEventTypes.SigningFailed,
@@ -574,6 +579,14 @@ public class SigningJobProcessor
         {
             return new NupkgInnerOutcome(null, await FailInnerAsync(
                 job, MapInnerError(ex.Error), ex.Message, cancellationToken), workspace);
+        }
+        catch
+        {
+            // Cancellation or an unexpected tool failure: the workspace holds
+            // client binaries, so it must never outlive this stage.
+            if (workspace is not null)
+                await workspace.DisposeAsync();
+            throw;
         }
     }
 

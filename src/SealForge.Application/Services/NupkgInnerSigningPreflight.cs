@@ -36,7 +36,7 @@ public sealed record NupkgInnerSigningLimits(
     long MaxTotalBytes)
 {
     public static NupkgInnerSigningLimits Default { get; } = new(
-        MaxEntries: 1024,
+        MaxEntries: 20_000,
         MaxTargets: 16,
         MaxEntryBytes: 128L * 1024 * 1024,
         MaxTotalBytes: 256L * 1024 * 1024);
@@ -240,12 +240,21 @@ public sealed class NupkgInnerSigningPreflight
         return false;
     }
 
-    /// <summary>Strips control characters so an entry name cannot smuggle log lines.</summary>
+    /// <summary>
+    /// Strips control characters and caps the length, so an entry name cannot
+    /// smuggle log lines or overflow the job failure columns.
+    /// </summary>
     private static string Describe(string entryName)
     {
-        var builder = new StringBuilder(entryName.Length);
+        const int maxLength = 200;
+        var builder = new StringBuilder(Math.Min(entryName.Length, maxLength));
         foreach (var character in entryName)
+        {
+            if (builder.Length == maxLength)
+                return builder.Append("...").ToString();
             builder.Append(char.IsControl(character) ? '?' : character);
+        }
+
         return builder.ToString();
     }
 
@@ -280,6 +289,9 @@ public sealed class NupkgInnerSigningPreflight
     {
         using var stream = new MemoryStream(content, writable: false);
         using var reader = new PEReader(stream);
-        return reader.PEHeaders.PEHeader?.CertificateTableDirectory.Size > 0;
+        var directory = reader.PEHeaders.PEHeader?.CertificateTableDirectory;
+        // A signature may be present even when only the offset is set; never
+        // treat such a file as unsigned and append a second signature.
+        return directory is { } value && (value.Size > 0 || value.RelativeVirtualAddress > 0);
     }
 }

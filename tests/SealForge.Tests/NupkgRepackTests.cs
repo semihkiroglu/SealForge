@@ -178,6 +178,33 @@ public sealed class NupkgRepackTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Build_RejectsOversizedUnselectedEntry()
+    {
+        var package = Package(
+            ("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)),
+            ("content/payload.bin", new byte[64 * 1024]));
+        var limits = new NupkgInnerSigningLimits(
+            MaxEntries: 1024, MaxTargets: 16, MaxEntryBytes: 16 * 1024, MaxTotalBytes: 128 * 1024);
+
+        await using var workspace = await PrepareAsync(package, ["lib/A.dll"], limits: limits);
+
+        var error = await Assert.ThrowsAsync<NupkgWorkspaceException>(
+            () => workspace.BuildAsync(CancellationToken.None));
+        Assert.Equal(NupkgInnerSigningError.LimitExceeded, error.Error);
+        Assert.Empty(Directory.GetFiles(Path.Combine(workspace.RootDirectory, "out")));
+    }
+
+    [Fact]
+    public void EntryTimestamp_Before1980_IsClampedToTheZipEpoch()
+    {
+        Assert.Equal(
+            new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            NupkgInnerPackageWorkspace.ClampEntryTimestamp(DateTimeOffset.UnixEpoch));
+        var valid = new DateTimeOffset(2024, 5, 6, 7, 8, 10, TimeSpan.Zero);
+        Assert.Equal(valid, NupkgInnerPackageWorkspace.ClampEntryTimestamp(valid));
+    }
+
+    [Fact]
     public async Task Dispose_RemovesTheWorkspace()
     {
         var package = Package(("lib/A.dll", NupkgFixture.PortableExecutable(withSignature: false)));
