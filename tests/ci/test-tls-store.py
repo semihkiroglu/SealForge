@@ -48,18 +48,26 @@ class StoreTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.work = Path(self.temporary.name)
-        self.deployment = self.work / "deploy"
-        self.deployment.mkdir()
+        self.deployment = self.deployment_dir("deploy")
         self.ca = self.make_ca()
         self.probe = Mock(return_value=None)
+        self.stop = Mock()
+        self.start = Mock()
         patches = [patch.object(tls, "require_root", lambda: None),
                    patch.object(tls, "_recipe", lambda settings: None),
-                   patch.object(tls, "_stop", Mock()),
-                   patch.object(tls, "_start", Mock()),
+                   patch.object(tls, "_stop", self.stop),
+                   patch.object(tls, "_start", self.start),
                    patch.object(tls, "_probe", self.probe)]
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
+
+    def deployment_dir(self, name):
+        directory = self.work / name
+        directory.mkdir()
+        (directory / ".env").write_text(
+            "SEALFORGE_PUBLIC_URL=https://sealforge.test\n", encoding="ascii")
+        return directory
 
     def run_cli(self, *args):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -395,6 +403,147 @@ class StoreTests(unittest.TestCase):
         self.assertIn("nginx was stopped", err)
         self.assertEqual(current, self.active_fingerprint())
         self.assertTrue((root / "previous").exists())
+
+    def test_rollback_renders_config_before_starting_for_previous_with_or_without_it(self):
+        expected = "server_name sealforge.test;\nclient_max_body_size 1029m;\n"
+        for label, keep in (("with-config", True), ("without-config", False)):
+            with self.subTest(label):
+                deployment = self.deployment_dir(label)
+                root = self.init(directory=deployment)
+                for name in ("first", "second"):
+                    leaf = self.issue(f"{label}-{name}")
+                    code, out, err = self.run_cli(
+                        "--dir", deployment, "import", "--cert", leaf.cert,
+                        "--key", leaf.key, "--ca", self.ca.cert)
+                    self.assertEqual(0, code, err)
+                previous_conf = root / "previous" / "instance.conf"
+                if keep:
+                    previous_conf.write_text(
+                        "server_name stale.test;\nclient_max_body_size 1m;\n",
+                        encoding="ascii")
+                else:
+                    previous_conf.unlink()
+                calls = []
+                def start(settings):
+                    conf = settings.active / "instance.conf"
+                    self.assertTrue(conf.is_file())
+                    calls.append(conf.read_text(encoding="ascii"))
+                with patch.object(tls, "_start", start):
+                    code, out, err = self.run_cli("--dir", deployment, "rollback")
+                self.assertEqual(0, code, err)
+                self.assertEqual([expected], calls)
+                self.assertEqual(expected, (root / "active" / "instance.conf").read_text(
+                    encoding="ascii"))
+
+    def test_expired_active_certificate_is_reported_and_does_not_block_csr(self):
+        root = self.init()
+        expired = self.expired("expired-leaf")
+        (root / "active" / "fullchain.pem").write_bytes(expired.cert.read_bytes())
+        (root / "active" / "key.pem").write_bytes(expired.key.read_bytes())
+        os.chmod(root / "active" / "key.pem", 0o600)
+        code, out, err = self.run_cli("--dir", self.deployment, "status")
+        self.assertEqual(0, code, err)
+        self.assertIn("Expires:", out)
+        self.assertIn("(expired)", out)
+        code, out, err = self.run_cli("--dir", self.deployment, "csr")
+        self.assertEqual(0, code, err)
+        self.assertIn("BEGIN CERTIFICATE REQUEST", out)
+        self.assertTrue((root / "pending" / "key.pem").is_file())
+
+    def test_candidate_rename_failure_preserves_and_restarts_the_active_pair(self):
+        root = self.init()
+        original = self.active_fingerprint()
+        leaf = self.issue("candidate")
+        real_rename = os.rename
+        def rename(source, destination):
+            if Path(destination) == root / "active" and Path(source).name.startswith(".stage-"):
+                raise tls.TlsError("simulated rename failure")
+            real_rename(source, destination)
+        self.start.reset_mock()
+        with patch.object(tls, "_rename", rename):
+            code, out, err = self.run_cli(
+                "--dir", self.deployment, "import", "--cert", leaf.cert,
+                "--key", leaf.key, "--ca", self.ca.cert)
+        self.assertNotEqual(0, code)
+        self.assertIn("former certificate remains active and verified", err)
+        self.assertEqual(original, self.active_fingerprint())
+        self.start.assert_called()
+
+    def test_rollback_stop_failure_preserves_both_pairs_without_claiming_stopped(self):
+        root = self.init()
+        for name in ("first", "second"):
+            leaf = self.issue(name)
+            code, out, err = self.run_cli(
+                "--dir", self.deployment, "import", "--cert", leaf.cert,
+                "--key", leaf.key, "--ca", self.ca.cert)
+            self.assertEqual(0, code, err)
+        current = self.active_fingerprint()
+        previous = fingerprint((root / "previous" / "fullchain.pem").read_bytes())
+        self.stop.side_effect = [None, tls.TlsError("stop failed")]
+        self.probe.side_effect = tls.TlsError("endpoint rejected")
+        code, out, err = self.run_cli("--dir", self.deployment, "rollback")
+        self.assertNotEqual(0, code)
+        self.assertIn("nginx may still be running", err)
+        self.assertNotIn("nginx was stopped", err)
+        self.assertEqual(current, self.active_fingerprint())
+        self.assertEqual(previous, fingerprint((root / "previous" / "fullchain.pem").read_bytes()))
+
+    def test_validate_without_dir_does_not_inspect_the_current_deployment(self):
+        code, out, err = self.run_cli("--public-url", "https://sealforge.test", "validate")
+        self.assertEqual(0, code, err)
+        self.assertIn("not inspected", out)
+        self.assertIn("TLS settings valid.", out)
+        leaf = self.issue("standalone")
+        code, out, err = self.run_cli(
+            "--public-url", "https://sealforge.test", "validate",
+            "--cert", leaf.cert, "--key", leaf.key, "--ca", self.ca.cert)
+        self.assertEqual(0, code, err)
+        self.assertIn("TLS candidate valid.", out)
+
+    def test_filesystem_root_is_refused_as_a_write_target(self):
+        code, out, err = self.run_cli("--dir", "/", "init")
+        self.assertNotEqual(0, code)
+        self.assertIn("filesystem root", err)
+
+    def test_tls_overlap_and_ambiguous_deployment_paths_are_rejected(self):
+        env = self.deployment / ".env"
+        env.write_text("SEALFORGE_PUBLIC_URL=https://sealforge.test\nPKCS11_DIR=tls/active\n",
+                       encoding="ascii")
+        code, out, err = self.run_cli("--dir", self.deployment, "validate")
+        self.assertNotEqual(0, code)
+        self.assertIn("overlap", err)
+        link = self.work / "linked-active"
+        link.symlink_to(self.deployment / "tls" / "active")
+        env.write_text(f"SEALFORGE_PUBLIC_URL=https://sealforge.test\nPKCS11_DIR={link}\n",
+                       encoding="ascii")
+        code, out, err = self.run_cli("--dir", self.deployment, "validate")
+        self.assertNotEqual(0, code)
+        self.assertIn("overlap", err)
+        env.write_text("SEALFORGE_PUBLIC_URL=https://sealforge.test\n"
+                       "TRUST_DIR=${SEALFORGE_DATA}/trust\n", encoding="ascii")
+        code, out, err = self.run_cli("--dir", self.deployment, "validate")
+        self.assertNotEqual(0, code)
+        self.assertIn("ambiguous", err)
+
+    def test_docker_environment_drops_recipe_overrides_and_forces_the_local_socket(self):
+        extra = {"SEALFORGE_PUBLIC_URL": "https://evil.test", "PKCS11_DIR": "/override",
+                 "TRUST_DIR": "/override-trust", "POSTGRES_PASSWORD": "leak",
+                 "DB_HOST": "evil-db", "COMPOSE_FILE": "evil.yml",
+                 "DOCKER_HOST": "tcp://evil:2376", "DOCKER_TLS_VERIFY": "1",
+                 "PATH": "/usr/bin"}
+        with patch.dict(tls.os.environ, extra, clear=True):
+            env = tls._docker_env()
+        self.assertEqual("unix:///var/run/docker.sock", env["DOCKER_HOST"])
+        self.assertEqual("/usr/bin", env["PATH"])
+        for key in extra:
+            if key != "DOCKER_HOST":
+                self.assertNotIn(key, env)
+
+    def test_compose_file_must_be_a_regular_non_symlink_file(self):
+        compose = self.deployment / "docker-compose.yml"
+        compose.symlink_to(self.ca.cert)
+        with self.assertRaises(tls.TlsError):
+            tls._compose_file(compose)
 
     def test_ipv4_and_bracketed_ipv6_public_hosts(self):
         for index, (origin, server_name) in enumerate((

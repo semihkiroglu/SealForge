@@ -23,6 +23,11 @@ PROBE_DEADLINE, PROBE_INTERVAL = 60.0, 1.0
 SSL_TIMEOUT, DOCKER_TIMEOUT, COMPOSE_TIMEOUT = 30, 30, 180
 ENV_KEYS = {"SEALFORGE_PUBLIC_URL", "SEALFORGE_HTTPS_PORT",
             "SEALFORGE_MAX_UPLOAD_SIZE", "PKCS11_DIR", "TRUST_DIR"}
+SCRUB_PREFIXES = ("COMPOSE_", "DOCKER_", "SEALFORGE_", "PKCS11", "TRUST_",
+                  "POSTGRES", "DATABASE")
+SCRUB_KEYS = {"DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"}
+READ_ONLY_COMMANDS = {"validate", "status", "probe"}
+AMBIGUOUS_PATH_CHARS = "$`;'\""
 ACTIVE_FILES = {"fullchain.pem", "key.pem", "instance.conf", "ca.pem"}
 PENDING_FILES = {"key.pem", "request.csr"}
 STAGE = ".stage-"
@@ -48,9 +53,11 @@ class Settings:
         self.server_name, self.host_header, self.url_port = server, header, url_port
         self.https_port, self.upload, self.project = port, upload, project
         self.source, self.usb = source, usb
-        self.root = directory / "tls"
-        self.active, self.pending = self.root / "active", self.root / "pending"
-        self.previous, self.lock = self.root / "previous", self.root / ".lock"
+        self.root = directory / "tls" if directory is not None else None
+        self.active = self.root / "active" if self.root else None
+        self.pending = self.root / "pending" if self.root else None
+        self.previous = self.root / "previous" if self.root else None
+        self.lock = self.root / ".lock" if self.root else None
     @property
     def body_mib(self):
         return self.upload + UPLOAD_EXTRA
@@ -251,14 +258,30 @@ def _integer(raw, label, minimum, maximum):
     if not re.match(r"^[0-9]{1,5}$", text) or not minimum <= int(text) <= maximum:
         _fail(f"{label} must be an integer from {minimum} to {maximum}")
     return int(text)
+def _canonical(path):
+    return Path(os.path.realpath(str(path)))
+def _deployment_path(directory, value, key):
+    if (not value or any(c in value for c in AMBIGUOUS_PATH_CHARS)
+            or any(ord(c) < 0x20 or ord(c) == 0x7f for c in value)):
+        _fail(f"{key} contains an ambiguous or unsafe path value")
+    path = Path(value)
+    return _canonical(path if path.is_absolute() else directory / path)
 def _settings(args):
-    raw = getattr(args, "dir", None) or os.getcwd()
-    if not os.path.isabs(raw):
-        _fail("--dir must be an absolute path")
-    directory = Path(os.path.abspath(raw))
-    if not directory.is_dir():
-        _fail(f"deployment directory does not exist: {directory}")
-    env = _env(directory)
+    supplied = getattr(args, "dir", None)
+    read_only = args.command in READ_ONLY_COMMANDS or bool(getattr(args, "check", False))
+    if supplied is None and args.command == "validate":
+        directory, env = None, {}
+    else:
+        raw = supplied or os.getcwd()
+        if not os.path.isabs(raw):
+            _fail("--dir must be an absolute path")
+        directory = Path(os.path.abspath(raw))
+        if not directory.is_dir():
+            _fail(f"deployment directory does not exist: {directory}")
+        if directory == Path("/") and not read_only:
+            _fail("refusing to use the filesystem root as a deployment directory")
+        _ancestors(directory)
+        env = _env(directory)
     url, host, is_ip, server, header, url_port = _origin(
         getattr(args, "public_url", None) or env.get("SEALFORGE_PUBLIC_URL") or DEFAULT_URL)
     port = _integer(getattr(args, "https_port", None) or env.get("SEALFORGE_HTTPS_PORT")
@@ -273,17 +296,16 @@ def _settings(args):
         _fail("--source must be local or hub")
     settings = Settings(directory, url, host, is_ip, server, header, url_port, port,
                         upload, project, source, bool(getattr(args, "usb", False)))
-    store = os.path.abspath(str(settings.root))
-    for key, default in (("PKCS11_DIR", "./pkcs11"), ("TRUST_DIR", "./trust")):
-        other = Path(env.get(key) or default)
-        other = Path(os.path.abspath(str(other if other.is_absolute() else directory / other)))
-        try:
-            common = os.path.commonpath([store, str(other)])
-        except ValueError:
-            continue
-        if common in (store, str(other)):
-            _fail(f"the TLS store must not overlap {key} ({other})")
-    _ancestors(directory)
+    if directory is not None:
+        store = _canonical(settings.root)
+        for key, default in (("PKCS11_DIR", "./pkcs11"), ("TRUST_DIR", "./trust")):
+            other = _deployment_path(directory, env.get(key) or default, key)
+            try:
+                common = os.path.commonpath([str(store), str(other)])
+            except ValueError:
+                continue
+            if common in (str(store), str(other)):
+                _fail(f"the TLS store must not overlap {key} ({other})")
     return settings
 def _conf(settings):
     return f"server_name {settings.server_name};\nclient_max_body_size {settings.body_mib}m;\n".encode()
@@ -509,12 +531,18 @@ def _previous(settings):
     _dir(settings.previous, "tls/previous")
     entries = _entries(settings.previous)
     for entry in entries:
-        if entry.name not in ("fullchain.pem", "key.pem", "ca.pem"):
+        if entry.name not in ("fullchain.pem", "key.pem", "ca.pem", "instance.conf"):
             _fail(f"unexpected entry in tls/previous: {Path(entry.path)}")
     if not {"fullchain.pem", "key.pem"} <= {entry.name for entry in entries}:
         _fail("tls/previous is missing fullchain.pem or key.pem")
+    # instance.conf in a preserved pair is derived output from an older deploy:
+    # validate the PEM against effective settings and re-render the file before nginx starts.
     return _read_pair(settings, settings.previous, "previous TLS certificate")
 def _clean_stages(settings):
+    try:
+        _read_pair(settings, settings.active, "active TLS certificate")
+    except TlsError:
+        return
     for entry in _entries(settings.root):
         if entry.name.startswith(STAGE):
             _rmtree(Path(entry.path))
@@ -549,7 +577,7 @@ def _locked(settings, create):
 # --- compose and probe ----------------------------------------------------
 def _docker_env():
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(("COMPOSE_", "DOCKER_"))}
+           if not key.startswith(SCRUB_PREFIXES) and key not in SCRUB_KEYS}
     env["DOCKER_HOST"] = "unix:///var/run/docker.sock"
     return env
 def _run(command, settings, timeout, label):
@@ -566,10 +594,18 @@ def _run(command, settings, timeout, label):
     return result
 def _docker(settings, args):
     return _run(["docker"] + list(args), settings, DOCKER_TIMEOUT, "docker command")
+def _compose_file(path):
+    try:
+        info = os.lstat(path)
+    except OSError:
+        _fail(f"required Compose file is missing: {path}")
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        _fail(f"Compose file must be a regular non-symlink file: {path}")
+    if os.geteuid() == 0 and info.st_uid != 0:
+        _fail(f"Compose file is not owned by root: {path}")
 def _compose(settings, args):
     for path in settings.compose_files:
-        if not path.is_file():
-            _fail(f"required Compose file is missing: {path}")
+        _compose_file(path)
     command = ["docker", "compose", "--project-directory", str(settings.directory), "-p", settings.project]
     if (settings.directory / ".env").is_file():
         command += ["--env-file", str(settings.directory / ".env")]
@@ -577,22 +613,24 @@ def _compose(settings, args):
         command += ["-f", str(path)]
     return _run(command + list(args), settings, COMPOSE_TIMEOUT, f"docker compose {args[0]}")
 def _recipe(settings):
+    for path in settings.compose_files:
+        _compose_file(path)
     ids = _docker(settings, ["ps", "-a", "--filter",
                              f"label=com.docker.compose.project={settings.project}",
                              "--format", "{{.ID}}"]).stdout.decode().split()
     if not ids:
         return
     expected = os.path.abspath(str(settings.directory))
-    files = {os.path.abspath(str(path)) for path in settings.compose_files}
+    files = [os.path.abspath(str(path)) for path in settings.compose_files]
     for line in _docker(settings, ["inspect", "--format", "{{json .Config.Labels}}"]
                         + ids).stdout.decode().splitlines():
         if not line.strip():
             continue
         try:
             labels = json.loads(line)
-            actual = {os.path.abspath(item.strip())
+            actual = [os.path.abspath(item.strip())
                       for item in labels["com.docker.compose.project.config_files"].split(",")
-                      if item.strip()}
+                      if item.strip()]
             working = os.path.abspath(labels["com.docker.compose.project.working_dir"])
         except (ValueError, KeyError, TypeError, AttributeError):
             _fail("cannot read the existing Compose project recipe labels")
@@ -608,8 +646,11 @@ def _start(settings):
 def _stop_best_effort(settings):
     try:
         _stop(settings)
+        return True
     except TlsError:
-        pass
+        return False
+def _stop_note(stopped):
+    return "nginx was stopped" if stopped else "nginx may still be running (stop failed)"
 def _context(settings, trust):
     if trust == "system CA":
         context = ssl.create_default_context()
@@ -699,33 +740,65 @@ def _stage_csr(settings):
         raise
 def _restore(settings, cause):
     if not settings.previous.exists():
-        _stop_best_effort(settings)
-        _fail(f"new TLS certificate failed verification ({cause}); nginx was stopped and no "
-              f"previous pair exists; recoverable files remain in {settings.active}")
+        stopped = _stop_best_effort(settings)
+        _fail(f"new TLS certificate failed verification ({cause}); {_stop_note(stopped)} and "
+              f"no previous pair exists; recoverable files remain in {settings.active}")
     failed = _new_stage(settings)
     try:
         _rename(settings.active, failed / "failed")
         _rename(settings.previous, settings.active)
-        _start(settings)
+    except TlsError as exc:
+        stopped = _stop_best_effort(settings)
+        _fail(f"new TLS certificate failed verification ({cause}); the previous pair could "
+              f"not be restored ({exc}); {_stop_note(stopped)}; recoverable files remain in "
+              f"{settings.active} and {failed}")
+    try:
         previous = _read_pair(settings, settings.active, "previous TLS certificate")
+        _write(settings.active / "instance.conf", _conf(settings), 0o644, replace=True)
+        _fsync(settings.active)
+        _start(settings)
         _probe(settings, settings.host, previous.leaf_der, previous.trust)
     except TlsError as exc:
-        _stop_best_effort(settings)
-        _fail(f"new TLS certificate failed verification ({cause}); the previous pair could "
-              f"not be restored ({exc}); nginx was stopped; recoverable files remain in "
-              f"{settings.active} and {failed}")
+        stopped = _stop_best_effort(settings)
+        _fail(f"new TLS certificate failed verification ({cause}); the previous pair was "
+              f"restored but could not be verified or started ({exc}); {_stop_note(stopped)}; "
+              f"recoverable files remain in {settings.active} and {failed}")
     _rmtree(failed)
     _fail(f"new TLS certificate failed verification ({cause}); the previous certificate "
           "was restored and verified")
 def _publish(settings, stage, pair, pending=False):
     _recipe(settings)
     rotate = settings.active.exists() or settings.active.is_symlink()
+    _stop(settings)
     if rotate and settings.previous.exists():
         _rmtree(settings.previous)
-    _stop(settings)
     if rotate:
         _rename(settings.active, settings.previous)
-    _rename(stage, settings.active)
+    try:
+        _rename(stage, settings.active)
+    except TlsError as exc:
+        if not rotate:
+            _fail(f"could not install the initial TLS pair ({exc}); recoverable files remain "
+                  f"in {stage}")
+        try:
+            _rename(settings.previous, settings.active)
+        except TlsError as restore_exc:
+            _fail(f"could not switch to the new TLS pair ({exc}) and the former pair could "
+                  f"not be moved back ({restore_exc}); recoverable files remain in "
+                  f"{settings.active}, {settings.previous} and {stage}")
+        try:
+            restored = _read_pair(settings, settings.active, "active TLS certificate")
+            _write(settings.active / "instance.conf", _conf(settings), 0o644, replace=True)
+            _fsync(settings.active)
+            _start(settings)
+            _probe(settings, settings.host, restored.leaf_der, restored.trust)
+        except TlsError as recovery:
+            stopped = _stop_best_effort(settings)
+            _fail(f"could not switch to the new TLS pair ({exc}); the former pair was moved "
+                  f"back but could not be verified or started ({recovery}); {_stop_note(stopped)}; "
+                  f"recoverable files remain in {settings.active} and {stage}")
+        _fail(f"could not switch to the new TLS pair ({exc}); the former certificate remains "
+              f"active and verified; the candidate remains in {stage}")
     _fsync(settings.root)
     try:
         _start(settings)
@@ -738,26 +811,42 @@ def _publish(settings, stage, pair, pending=False):
 def _rollback(settings):
     pair = _previous(settings)
     _recipe(settings)
-    _stop(settings)
+    try:
+        _stop(settings)
+    except TlsError as exc:
+        _fail(f"could not stop nginx before rollback ({exc}); no TLS files were replaced")
     saved = _new_stage(settings)
+    moved = False
     try:
         if settings.active.exists() or settings.active.is_symlink():
             _rename(settings.active, saved / "active")
+            moved = True
         _rename(settings.previous, settings.active)
-        _fsync(settings.root)
-        _start(settings)
-        _probe(settings, settings.host, pair.leaf_der, pair.trust)
     except TlsError as exc:
         try:
-            if settings.active.exists():
-                _rename(settings.active, settings.previous)
+            if moved and (saved / "active").exists():
+                _rename(saved / "active", settings.active)
+        except TlsError:
+            pass
+        stopped = _stop_best_effort(settings)
+        _fail(f"the previous pair could not be activated ({exc}); {_stop_note(stopped)}; "
+              f"recoverable files remain in {settings.active} and {saved}")
+    try:
+        restored = _read_pair(settings, settings.active, "previous TLS certificate")
+        _write(settings.active / "instance.conf", _conf(settings), 0o644, replace=True)
+        _fsync(settings.active)
+        _start(settings)
+        _probe(settings, settings.host, restored.leaf_der, restored.trust)
+    except TlsError as exc:
+        try:
+            _rename(settings.active, settings.previous)
             if (saved / "active").exists():
                 _rename(saved / "active", settings.active)
         except TlsError:
             pass
-        _stop_best_effort(settings)
-        _fail(f"the previous pair could not be activated ({exc}); nginx was stopped; "
-              f"recoverable files remain in {settings.active} and {saved}")
+        stopped = _stop_best_effort(settings)
+        _fail(f"the previous pair could not be activated ({exc}); {_stop_note(stopped)}; "
+              f"both pairs are preserved in {settings.active}, {settings.previous} and {saved}")
     _rmtree(saved)
     return pair.fingerprint
 
@@ -767,6 +856,12 @@ def require_root():
     if os.geteuid() != 0:
         _fail("this command changes the TLS store and must run as root")
 def _print_settings(s):
+    if s.directory is None:
+        print(f"URL {s.url}; host {s.host}:{s.url_port or 443}; "
+              f"HTTPS {s.https_port}->443; upload {s.upload} MiB (nginx {s.body_mib}m); "
+              f"project {s.project}; source {s.source}; USB {s.usb}")
+        print("Deployment directory not inspected (no --dir supplied)")
+        return
     print(f"Deployment {s.directory}; URL {s.url}; host {s.host}:{s.url_port or 443}")
     print(f"HTTPS {s.https_port}->443; upload {s.upload} MiB (nginx {s.body_mib}m); "
           f"project {s.project}; source {s.source}; USB {s.usb}")
@@ -857,20 +952,44 @@ def cmd_prepare(settings, args):
 def cmd_status(settings, args):
     print("SealForge TLS store (saved files only; the live proxy is not probed)")
     _print_settings(settings)
+    if not settings.root.exists() and not settings.root.is_symlink():
+        print("State: not initialized")
+        return 0
+    state = "not initialized"
     try:
-        pair = _active(settings)
-        print(f"State: initialized; SHA-256 {pair.fingerprint}; trust {pair.trust}; "
-              f"SAN {pair.info['san'] or '(none)'}")
+        _check_store(settings)
     except TlsError as exc:
-        print(f"State: not initialized or damaged ({exc})")
+        print(f"State: damaged ({exc})")
+        return 0
+    if settings.active.exists() or settings.active.is_symlink():
+        try:
+            _dir(settings.active, "tls/active")
+            data = _read(settings.active / "fullchain.pem", "active TLS certificate")
+            info = _info(_certs(data, "active TLS certificate")[0])
+            expired = info["not_after"] <= datetime.datetime.now(datetime.timezone.utc)
+            print(f"Saved certificate: {info['subject']}; issuer {info['issuer']}")
+            print(f"Expires: {info['not_after'].isoformat()}{' (expired)' if expired else ''}")
+            print(f"SAN: {info['san'] or '(none)'}; SHA-256 {info['fingerprint']}; "
+                  f"trust {'self-signed' if info['self_signed'] else 'CA-issued'}")
+            key = settings.active / "key.pem"
+            if key.exists():
+                _read(key, "active TLS private key", secret=True)
+                print("Private key: present")
+            else:
+                print("Private key: missing")
+            state = "initialized"
+        except TlsError as exc:
+            state = f"damaged ({exc})"
+    else:
+        print("Active pair: absent")
     for name, label in (("pending", "Pending CSR"), ("previous", "Previous")):
         print(f"{label}: {'present' if (settings.root / name).exists() else 'absent'}")
+    print(f"State: {state}")
     return 0
 def cmd_csr(settings, args):
     require_root()
     with _locked(settings, create=False):
-        _clean_stages(settings)
-        _active(settings)
+        _check_store(settings)
         stage = _stage_csr(settings)
         if settings.pending.exists():
             _rmtree(settings.pending)
