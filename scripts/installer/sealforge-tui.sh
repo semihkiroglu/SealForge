@@ -788,7 +788,6 @@ fix_deploy_ownership() {
     chmod 0750 "$DEPLOY_DIR"
     chmod 0755 "$DEPLOY_DIR/certs" "$DEPLOY_DIR/pkcs11" "$DEPLOY_DIR/trust" 2>/dev/null || true
     if [[ -f "$ENV_FILE" ]]; then chmod 600 "$ENV_FILE"; fi
-    if [[ -f "$DEPLOY_DIR/certs/key.pem" ]]; then chmod 600 "$DEPLOY_DIR/certs/key.pem"; fi
 }
 
 assert_separate_dirs() {

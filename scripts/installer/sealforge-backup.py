@@ -24,11 +24,12 @@ from urllib.parse import urlsplit
 
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
+# certs/ holds CSR output only; the TLS certificate lives in its own volume.
 HOST_DIRS = ("certs", "pkcs11", "trust")
 VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store", "nginx-local-certs")
 WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
 DATA_MOUNTS = {
-    "nginx": {"/etc/nginx/certs": "host/certs", "/var/lib/sealforge/nginx-certs": "volumes/nginx-local-certs"},
+    "nginx": {"/var/lib/sealforge/nginx-certs": "volumes/nginx-local-certs"},
     "sealforge-web": {"/var/lib/sealforge/artifacts": "volumes/artifacts",
                       "/run/sealforge-secrets": "volumes/app-secrets",
                       "/var/lib/sealforge/dataprotection-keys": "volumes/dataprotection-keys"},
