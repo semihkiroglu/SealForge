@@ -8,6 +8,7 @@ Patches require_root in-process for rootless workstation support.
 import hashlib
 import http.client
 import importlib.util
+import json
 import os
 import shutil
 import socket
@@ -251,18 +252,20 @@ class NginxRuntimeTests(unittest.TestCase):
                 response.begin()
                 self.assertEqual(200, response.status)
                 body = response.read()
-                # Assert the JSON keys the echo config returns
-                self.assertIn(b'"host":"sealforge.test"', body)
-                self.assertIn(b'"real":"127.0.0.1"', body)
-                # XFF must be 127.0.0.1 (nginx replaces, not appends)
-                self.assertIn(b'"xff":"127.0.0.1"', body)
-                # forged 1.2.3.4 must be absent
-                self.assertNotIn(b"1.2.3.4", body)
-                # proto must be https
-                self.assertIn(b'"proto":"https"', body)
-                # upgrade header must be passed through
-                self.assertIn(b'"upgrade":"websocket"', body)
-                self.assertIn(b'"connection":"upgrade"', body)
+                # Nginx replaces the client-supplied forwarding headers; the
+                # peer address is the Docker bridge gateway, so assert the
+                # invariants rather than a fixed IP.
+                echo = json.loads(body.decode("utf-8"))
+                self.assertEqual("sealforge.test", echo["host"])
+                self.assertEqual("https", echo["proto"])
+                self.assertEqual("websocket", echo["upgrade"])
+                self.assertEqual("upgrade", echo["connection"])
+                self.assertTrue(echo["real"], "X-Real-IP must not be empty")
+                self.assertEqual(echo["real"], echo["xff"],
+                                 "X-Forwarded-For must be the direct peer, "
+                                 "same as X-Real-IP")
+                self.assertNotEqual("1.2.3.4", echo["xff"],
+                                    "forged X-Forwarded-For must be dropped")
                 # HSTS header present
                 hsts = response.getheader("Strict-Transport-Security")
                 self.assertIsNotNone(hsts)
@@ -485,6 +488,11 @@ class NginxRuntimeTests(unittest.TestCase):
                                          "https://sealforge.test",
                                          "init"])
         self.assertEqual(0, code)
+
+        # Start the stack so nginx can resolve the sealforge-web upstream
+        result = self._start(self.deploy, compose_file, self.host_port)
+        self.assertEqual(0, result.returncode, result.stderr.decode())
+        time.sleep(2)
 
         # Generate CA and leaf A, import it (uses --project-name/--source)
         work = Path(self.tmpdir) / "failtest"
