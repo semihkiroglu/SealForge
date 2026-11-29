@@ -129,7 +129,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
     }
 
     [Fact]
-    public async Task Pkcs11ModulesCard_TokenSlotsUnavailable_ShowsUnavailable()
+    public async Task Pkcs11ModulesCard_TokenSlotsUnavailable_ShowsNotReportedNeutral()
     {
         var snapshotService = await CreateSnapshotServiceAsync(
             UiTestData.DetectedToken(),
@@ -143,9 +143,10 @@ public sealed class HealthPkcs11ModulesUiContractTests
             cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
         var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
 
-        Assert.Contains("Unavailable", card.TextContent);
-        Assert.Contains("mud-chip-color-warning", card.InnerHtml);
-        Assert.Contains("sf-health-card--degraded", card.ClassName);
+        Assert.Contains("Not reported", card.TextContent);
+        Assert.Contains("Module discovery was not reported", card.TextContent);
+        Assert.Contains("mud-chip-color-default", card.InnerHtml);
+        Assert.Contains("sf-health-card--neutral", card.ClassName);
     }
 
     [Fact]

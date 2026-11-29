@@ -20,6 +20,7 @@ using SealForge.Application.Interfaces;
 using SealForge.Domain.Entities;
 using SealForge.Domain.Enums;
 using SealForge.Infrastructure.Persistence;
+using SealForge.Infrastructure.Services;
 using SealForge.Web.Auth;
 using SealForge.Web.HealthChecks;
 using SealForge.Web.Services;
@@ -147,7 +148,6 @@ public sealed class HealthDashboardUiTests
 
         const string tokenNote = "Signing token is not available.";
         var tokenCard = Description(cut, "Token");
-        var certificateCard = Description(cut, "Signing certificates");
         var toolsCard = Description(cut, "Signing tools");
         var modulesCard = Description(cut, "PKCS#11 modules");
         var tsaCard = Description(cut, "Timestamp authority");
@@ -156,9 +156,6 @@ public sealed class HealthDashboardUiTests
         Assert.Contains(tokenNote, tokenCard);
 
         // Each specialist card derives its note from its own source.
-        Assert.Contains("Certificate health is not reported", certificateCard);
-        Assert.DoesNotContain(tokenNote, certificateCard);
-
         Assert.Contains("Jsign and verification tools are ready", toolsCard);
         Assert.DoesNotContain(tokenNote, toolsCard);
 
@@ -174,7 +171,7 @@ public sealed class HealthDashboardUiTests
     // ── Every health subsystem gets a card ──────────────────
 
     [Fact]
-    public async Task HealthPage_RendersEverySubsystemCard()
+    public async Task HealthPage_RendersExactlyEightCardsWithoutCertificateCard()
     {
         var status = UiTestData.DetectedToken();
         var snapshotService = await CreateSnapshotServiceAsync(
@@ -200,59 +197,116 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Trust bundle']")));
 
         var cards = cut.FindAll("[role='region'][aria-label]");
-        Assert.Equal(9, cards.Count);
-        Assert.Equal(9, cut.FindAll(".sf-health-card__body").Count);
+        Assert.Equal(8, cards.Count);
+        Assert.Equal(8, cut.FindAll(".sf-health-card__body").Count);
+        Assert.Empty(cut.FindAll("[role='region'][aria-label='Signing certificates']"));
         Assert.DoesNotContain(null, cards.Select(card => card.GetAttribute("aria-label")));
+    }
+
+    // ── Section grouping and header timestamp ────────────────
+
+    [Fact]
+    public async Task HealthPage_GroupsFourCardsPerSection()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Trust bundle']")));
+
+        var sections = cut.FindAll(".sf-health-section");
+        Assert.Equal(2, sections.Count);
+
+        var platform = sections.First();
+        Assert.Equal(
+            "Platform health",
+            platform.QuerySelector(".sf-health-section-header h6")!.TextContent.Trim());
+        Assert.Equal(
+            new[] { "PostgreSQL", "Worker", "Disk", "Trust bundle" },
+            platform.QuerySelectorAll("[role='region'][aria-label]")
+                .Select(card => card.GetAttribute("aria-label")!)
+                .ToArray());
+
+        var signing = sections.Skip(1).First();
+        Assert.Equal(
+            "Signing readiness",
+            signing.QuerySelector(".sf-health-section-header h6")!.TextContent.Trim());
+        Assert.Equal(
+            new[] { "Token", "Timestamp authority", "Signing tools", "PKCS#11 modules" },
+            signing.QuerySelectorAll("[role='region'][aria-label]")
+                .Select(card => card.GetAttribute("aria-label")!)
+                .ToArray());
+    }
+
+    [Fact]
+    public async Task HealthPage_LastCheckedAppearsInHeaderOnly()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        var header = cut.Find(".sf-health-header");
+        Assert.Equal(1, header.TextContent.Split("Last checked").Length - 1);
+
+        // The label alone is not enough: the header must render an actual
+        // timestamp value, not an empty or placeholder one.
+        var lastChecked = header.QuerySelector(".sf-health-last-checked")
+            ?? throw new InvalidOperationException(
+                "The header last-checked element was not found.");
+        var label = lastChecked.TextContent.Trim();
+        Assert.StartsWith("Last checked ", label);
+        var timestamp = label["Last checked ".Length..].Trim();
+        Assert.NotEmpty(timestamp);
+        Assert.NotEqual("—", timestamp);
+
+        var cards = cut.FindAll("[role='region'][aria-label]");
+        foreach (var card in cards)
+        {
+            Assert.DoesNotContain("Last checked", card.TextContent);
+        }
+    }
+
+    [Fact]
+    public async Task HealthPage_LastCheckedUpdatesForUnchangedHealthResults()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Healthy, "PostgreSQL is reachable.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        var refreshed = await snapshotService.RefreshNowAsync(CancellationToken.None);
+        var refreshPolling = typeof(HealthPage).GetMethod(
+            "RefreshPollingDataAsync",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var changed = await (Task<bool>)refreshPolling.Invoke(
+            cut.Instance,
+            [CancellationToken.None])!;
+        var lastUpdatedAt = typeof(HealthPage).GetField(
+            "_lastUpdatedAt",
+            BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cut.Instance);
+
+        Assert.True(changed);
+        Assert.Equal(refreshed.CheckedAtUtc, lastUpdatedAt);
     }
 
     // ── Card badge correctness ───────────────────────────────
 
-    [Fact]
-    public async Task HealthCards_SigningCertificatesBadgeIsNeutralNotReported()
-    {
-        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
-        await using var context = CreateHealthPageContext(
-            snapshotService,
-            new UiHealthWarningService());
-        var cut = context.Render<HealthPage>();
-
-        cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing certificates']")));
-
-        var card = cut.Find("[role='region'][aria-label='Signing certificates']");
-        Assert.Equal("Not reported", CardBadge(cut, "Signing certificates"));
-        Assert.Contains("sf-health-card--neutral", card.ClassName);
-        Assert.DoesNotContain("sf-health-card--healthy", card.ClassName);
-        Assert.Contains("Certificate health is not reported", card.TextContent);
-    }
-
-    [Fact]
-    public async Task HealthCards_SigningCertificatesDialogUsesNeutralStatus()
-    {
-        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
-        await using var context = CreateHealthPageContext(
-            snapshotService,
-            new UiHealthWarningService());
-        var provider = context.Render<MudDialogProvider>();
-        var cut = context.Render<HealthPage>();
-
-        cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing certificates']")));
-        await cut.Find("[role='region'][aria-label='Signing certificates'] .sf-health-card__body")
-            .ClickAsync(new MouseEventArgs());
-
-        provider.WaitForAssertion(() => Assert.Contains("Signing certificates", provider.Markup));
-        var dialog = provider.Find(".sf-health-details-dialog");
-        Assert.Equal("Signing certificates", dialog.QuerySelector("h5")!.TextContent.Trim());
-        Assert.Null(dialog.QuerySelector("h6"));
-        Assert.Empty(dialog.QuerySelectorAll(".mud-chip"));
-        Assert.Equal("Not reported", DetailFieldValue(dialog, "Status"));
-    }
-
     [Theory]
     [InlineData("Disk", "Disk")]
     [InlineData("Worker", "Worker")]
-    [InlineData("Signing certificates", "Signing certificates")]
     public async Task HealthDetailsDialogs_UseStandardTitleAndStatusDetailRow(
         string cardLabel,
         string dialogTitle)
@@ -289,7 +343,7 @@ public sealed class HealthDashboardUiTests
     }
 
     [Fact]
-    public async Task HealthCards_TsaDegradedFallbackReportsNotReported()
+    public async Task HealthCards_TsaUnreportedShowsNotReportedNeutral()
     {
         var snapshotService = await CreateUnavailableSnapshotServiceAsync();
         await using var context = CreateHealthPageContext(
@@ -303,68 +357,21 @@ public sealed class HealthDashboardUiTests
         var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
         Assert.Equal("Not reported", CardValue(cut, "Timestamp authority"));
         Assert.Equal("Not reported", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "default");
+        Assert.Contains("sf-health-card--neutral", tsa.ClassName);
         Assert.Contains("Timestamp authority status was not reported", tsa.TextContent);
         Assert.DoesNotContain("not configured", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("unreachable", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("sf-health-card--healthy", tsa.ClassName);
 
-        // Degraded fallback omits the inventory keys too; those cards must say
-        // "not reported" rather than inventing a configured-but-broken state.
+        // The degraded worker fallback omits the inventory keys as well, so the
+        // specialist cards must keep reporting that omission instead of
+        // inventing a configured-but-broken state.
         Assert.Contains(
             "Signing tools reported not ready",
             cut.Find("[role='region'][aria-label='Signing tools']").TextContent);
         Assert.Contains(
             "Module discovery was not reported",
             cut.Find("[role='region'][aria-label='PKCS#11 modules']").TextContent);
-    }
-
-    [Fact]
-    public async Task HealthCards_TsaExplicitlyEmptyIsNotConfigured()
-    {
-        var snapshotService = await CreateSnapshotServiceAsync(
-            UiTestData.DetectedToken() with
-            {
-                TimestampUrl = "",
-                TimestampReachable = false
-            });
-        await using var context = CreateHealthPageContext(
-            snapshotService,
-            new UiHealthWarningService());
-        var cut = context.Render<HealthPage>();
-
-        cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
-
-        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
-        Assert.Equal("Not configured", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Not configured", CardBadge(cut, "Timestamp authority"));
-        Assert.Contains("Timestamp authority is not configured", tsa.TextContent);
-        Assert.DoesNotContain("unreachable", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("without reporting", tsa.TextContent, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task HealthCards_TsaConfiguredButUnreachableIsUnreachable()
-    {
-        var snapshotService = await CreateSnapshotServiceAsync(
-            UiTestData.DetectedToken() with
-            {
-                TimestampUrl = "https://tsa.example.test",
-                TimestampReachable = false
-            });
-        await using var context = CreateHealthPageContext(
-            snapshotService,
-            new UiHealthWarningService());
-        var cut = context.Render<HealthPage>();
-
-        cut.WaitForAssertion(() =>
-            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
-
-        Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Unreachable", CardBadge(cut, "Timestamp authority"));
-        Assert.Contains(
-            "Timestamp authority is unreachable",
-            cut.Find("[role='region'][aria-label='Timestamp authority']").TextContent);
     }
 
     // ── Warning load lifecycle and ordering ──────────────────
@@ -611,6 +618,590 @@ public sealed class HealthDashboardUiTests
             Assert.Contains("Dashboard statistics are currently unavailable", cut.Markup));
     }
 
+    // ── Badge label and color assertions ─────────────────────
+
+    [Fact]
+    public async Task HealthCards_HealthyEntryShowsHealthySuccess()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Healthy, "PostgreSQL is reachable.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        var card = cut.Find("[role='region'][aria-label='PostgreSQL']");
+        Assert.Equal("Healthy", CardBadge(cut, "PostgreSQL"));
+        AssertCardBadgeColor(cut, "PostgreSQL", "success");
+        Assert.Contains("sf-health-card--healthy", card.ClassName);
+    }
+
+    [Fact]
+    public async Task HealthCards_DegradedEntryShowsNeedsAttentionWarning()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("worker", new FixedHealthCheck(HealthStatus.Degraded, "Heartbeat is stale.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Worker']")));
+
+        var card = cut.Find("[role='region'][aria-label='Worker']");
+        Assert.Equal("Needs attention", CardBadge(cut, "Worker"));
+        AssertCardBadgeColor(cut, "Worker", "warning");
+        Assert.Contains("sf-health-card--degraded", card.ClassName);
+    }
+
+    [Fact]
+    public async Task HealthCards_UnhealthyEntryShowsUnavailableError()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Unhealthy, "PostgreSQL is down.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        var card = cut.Find("[role='region'][aria-label='PostgreSQL']");
+        Assert.Equal("Unavailable", CardBadge(cut, "PostgreSQL"));
+        AssertCardBadgeColor(cut, "PostgreSQL", "error");
+        Assert.Contains("sf-health-card--unhealthy", card.ClassName);
+    }
+
+    [Fact]
+    public async Task HealthCards_MissingEntryShowsNotReportedNeutral()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Healthy, "PostgreSQL is reachable.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Worker']")));
+
+        var card = cut.Find("[role='region'][aria-label='Worker']");
+        Assert.Equal("Not reported", CardBadge(cut, "Worker"));
+        AssertCardBadgeColor(cut, "Worker", "default");
+        Assert.Contains("sf-health-card--neutral", card.ClassName);
+    }
+
+    [Fact]
+    public async Task HealthCards_MissingPostgresEntryShowsNotReportedNeutral()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("worker", new FixedHealthCheck(HealthStatus.Healthy, "Worker is active.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        var card = cut.Find("[role='region'][aria-label='PostgreSQL']");
+        Assert.Equal("Not reported", CardValue(cut, "PostgreSQL"));
+        Assert.Equal("Not reported", CardBadge(cut, "PostgreSQL"));
+        AssertCardBadgeColor(cut, "PostgreSQL", "default");
+        Assert.Contains("sf-health-card--neutral", card.ClassName);
+    }
+
+    // ── TSA state matrix ─────────────────────────────────────
+
+    [Fact]
+    public async Task HealthCards_TsaReachableShowsHealthyBadge()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                TimestampReachable = true,
+                TimestampUrl = "https://tsa.example.test"
+            });
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
+
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Reachable", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Healthy", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "success");
+        Assert.Contains("sf-health-card--healthy", tsa.ClassName);
+        Assert.Contains("Timestamp authority is reachable", tsa.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_TsaNotConfiguredWithoutRegisteredTokenShowsNotConfigured()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                RegisteredTokenId = null,
+                TimestampUrl = "",
+                TimestampReachable = false
+            });
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
+
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Not configured", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Not configured", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "default");
+        Assert.Contains("sf-health-card--neutral", tsa.ClassName);
+        Assert.Contains("Timestamp authority is not configured", tsa.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_TsaNotConfiguredWithRegisteredTokenShowsUnavailable()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                TimestampUrl = "",
+                TimestampReachable = false
+            });
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
+
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Not configured", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Unavailable", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "error");
+        Assert.Contains("sf-health-card--unhealthy", tsa.ClassName);
+        Assert.Contains("Timestamp authority is not configured", tsa.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_TsaUnreachableWithRegisteredTokenShowsUnavailable()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                TimestampReachable = false,
+                TimestampUrl = "https://tsa.example.test"
+            });
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
+
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Unavailable", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "error");
+        Assert.Contains("sf-health-card--unhealthy", tsa.ClassName);
+        Assert.Contains("Timestamp authority is unreachable", tsa.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_TsaUnreachableWithoutRegisteredTokenShowsNeedsAttention()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                RegisteredTokenId = null,
+                TimestampReachable = false,
+                TimestampUrl = "https://tsa.example.test"
+            });
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
+
+        var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
+        Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Needs attention", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "warning");
+        Assert.Contains("sf-health-card--degraded", tsa.ClassName);
+        Assert.Contains("Timestamp authority is unreachable", tsa.TextContent);
+    }
+
+    // ── Tools status ─────────────────────────────────────────
+
+    [Fact]
+    public async Task HealthCards_ToolsReadyShowsHealthyBadge()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            ToolsReady = true,
+            Tools = new ToolsStatus(JsignAvailable: true, VerificationAvailable: true)
+        };
+        var snapshotService = await CreateSnapshotServiceAsync(status);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing tools']")));
+
+        var card = cut.Find("[role='region'][aria-label='Signing tools']");
+        Assert.Equal("Healthy", CardBadge(cut, "Signing tools"));
+        AssertCardBadgeColor(cut, "Signing tools", "success");
+        Assert.Contains("sf-health-card--healthy", card.ClassName);
+        Assert.Contains("Jsign and verification tools are ready", card.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_ToolsExplicitlyNotReadyShowsUnavailableError()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            ToolsReady = false,
+            Tools = new ToolsStatus(JsignAvailable: false, VerificationAvailable: false)
+        };
+        var snapshotService = await CreateSnapshotServiceAsync(status);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing tools']")));
+
+        var card = cut.Find("[role='region'][aria-label='Signing tools']");
+        Assert.Equal("Unavailable", CardBadge(cut, "Signing tools"));
+        AssertCardBadgeColor(cut, "Signing tools", "error");
+        Assert.Contains("sf-health-card--unhealthy", card.ClassName);
+        Assert.Contains("missing: Jsign, verification", card.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_ToolsUnreportedShowsNotReportedNeutral()
+    {
+        // A health entry without toolsReady is a missing report, unlike the
+        // worker's degraded fallback which explicitly reports toolsReady=false.
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("token-health", new FixedHealthCheck(
+                HealthStatus.Degraded,
+                "Worker omitted tool readiness.",
+                new Dictionary<string, object>())));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Signing tools']")));
+
+        var card = cut.Find("[role='region'][aria-label='Signing tools']");
+        Assert.Equal("Not reported", CardBadge(cut, "Signing tools"));
+        AssertCardBadgeColor(cut, "Signing tools", "default");
+        Assert.Contains("sf-health-card--neutral", card.ClassName);
+        Assert.Contains("Tool readiness was not reported", card.TextContent);
+    }
+
+    // ── PKCS#11 modules status ───────────────────────────────
+
+    [Fact]
+    public async Task HealthCards_ModulesAllLoadedShowsHealthyBadge()
+    {
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries:
+            [
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/opensc-pkcs11.so",
+                    Pkcs11LibraryLoadStatus.Loaded,
+                    null,
+                    null),
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/another.so",
+                    Pkcs11LibraryLoadStatus.Loaded,
+                    null,
+                    null)
+            ],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable);
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken(), slots);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
+        Assert.Equal("Healthy", CardBadge(cut, "PKCS#11 modules"));
+        AssertCardBadgeColor(cut, "PKCS#11 modules", "success");
+        Assert.Contains("sf-health-card--healthy", card.ClassName);
+        Assert.Contains("2 of 2 modules loaded", card.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_ModulesPartialFailureShowsNeedsAttentionWarning()
+    {
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries:
+            [
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/opensc-pkcs11.so",
+                    Pkcs11LibraryLoadStatus.Loaded,
+                    null,
+                    null),
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/broken.so",
+                    Pkcs11LibraryLoadStatus.LoadFailed,
+                    Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                    "PKCS#11 module initialization failed.")
+            ],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable);
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken(), slots);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
+        Assert.Equal("Needs attention", CardBadge(cut, "PKCS#11 modules"));
+        AssertCardBadgeColor(cut, "PKCS#11 modules", "warning");
+        Assert.Contains("sf-health-card--degraded", card.ClassName);
+        Assert.Contains("1 of 2", card.TextContent);
+        Assert.Contains("1 failed", card.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_ModulesAllFailedShowsUnavailableError()
+    {
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries:
+            [
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/broken1.so",
+                    Pkcs11LibraryLoadStatus.LoadFailed,
+                    Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                    "Failed to load."),
+                new Pkcs11LibraryInventory(
+                    "/usr/lib/pkcs11/broken2.so",
+                    Pkcs11LibraryLoadStatus.LoadFailed,
+                    Pkcs11ModuleFailureCode.UnknownLoadFailure,
+                    "Failed to load.")
+            ],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable);
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken(), slots);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
+        Assert.Equal("Unavailable", CardBadge(cut, "PKCS#11 modules"));
+        AssertCardBadgeColor(cut, "PKCS#11 modules", "error");
+        Assert.Contains("sf-health-card--unhealthy", card.ClassName);
+        Assert.Contains("0 of 2", card.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_ModulesUnreportedShowsNotReportedNeutral()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("token-health", new FixedHealthCheck(
+                HealthStatus.Degraded,
+                "Module inventory was not reported.",
+                new Dictionary<string, object>())));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
+        Assert.Equal("Not reported", CardBadge(cut, "PKCS#11 modules"));
+        AssertCardBadgeColor(cut, "PKCS#11 modules", "default");
+        Assert.Contains("sf-health-card--neutral", card.ClassName);
+        Assert.Contains("Module discovery was not reported", card.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_ModulesExplicitlyEmptyShowsUnavailableError()
+    {
+        // An explicit empty list is a reported inventory with no modules loaded,
+        // unlike a missing loadedLibraries key, which means "not reported".
+        var slots = new TokenSlotsResponse(
+            Tokens: [],
+            LoadedLibraries: [],
+            CheckedAtUtc: DateTimeOffset.UtcNow,
+            PcscDiagnostic: PcscDiagnosticStatus.Reachable);
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken(), slots);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PKCS#11 modules']")));
+
+        var card = cut.Find("[role='region'][aria-label='PKCS#11 modules']");
+        Assert.Equal("Unavailable", CardBadge(cut, "PKCS#11 modules"));
+        AssertCardBadgeColor(cut, "PKCS#11 modules", "error");
+        Assert.Contains("sf-health-card--unhealthy", card.ClassName);
+        Assert.Contains("mud-chip-color-error", card.InnerHtml);
+        Assert.Contains("No PKCS#11 modules were discovered", card.TextContent);
+    }
+
+    // ── Warnings-count chip color ────────────────────────────
+
+    [Fact]
+    public async Task HealthPage_WarningsChipShowsSuccessColorWhenNone()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal("0 notice(s)",
+                cut.Find(".sf-health-warnings .mud-chip").TextContent.Trim()));
+
+        Assert.Equal(Color.Success, WarningsChipColor(cut));
+    }
+
+    [Theory]
+    [InlineData(HealthWarningSeverity.Critical, Color.Error)]
+    [InlineData(HealthWarningSeverity.Warning, Color.Warning)]
+    [InlineData(HealthWarningSeverity.Info, Color.Info)]
+    public async Task HealthPage_WarningsChipUsesSeverityColor(
+        HealthWarningSeverity severity,
+        Color expected)
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new StaticHealthWarningService(Warning("TEST_WARNING", severity)));
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal("1 notice(s)",
+                cut.Find(".sf-health-warnings .mud-chip").TextContent.Trim()));
+
+        Assert.Equal(expected, WarningsChipColor(cut));
+    }
+
+    [Fact]
+    public async Task HealthPage_WarningsChipUsesHighestSeverity()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new StaticHealthWarningService(
+                Warning("INFO_NOTICE", HealthWarningSeverity.Info),
+                Warning("WARNING_NOTICE", HealthWarningSeverity.Warning),
+                Warning("CRITICAL_NOTICE", HealthWarningSeverity.Critical)));
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal("3 notice(s)",
+                cut.Find(".sf-health-warnings .mud-chip").TextContent.Trim()));
+
+        Assert.Equal(Color.Error, WarningsChipColor(cut));
+    }
+
+    // ── PostgreSQL rate-limit detail ─────────────────────────
+
+    [Theory]
+    [InlineData(false, "Healthy", "sf-health-detail-value--success")]
+    [InlineData(true, "Unavailable", "sf-health-detail-value--error")]
+    public async Task HealthDetailsDialog_PostgresShowsRateLimitPersistenceStatus(
+        bool failing,
+        string expectedLabel,
+        string expectedValueClass)
+    {
+        var state = new RateLimitPersistenceHealthState();
+        if (failing)
+            state.MarkFailed(new InvalidOperationException("write failed"));
+
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Healthy, "PostgreSQL is reachable.")),
+            ("rate-limit-persistence", new RateLimitPersistenceHealthCheck(state)));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var provider = context.Render<MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        await cut.Find("[role='region'][aria-label='PostgreSQL'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() => Assert.Contains("PostgreSQL", provider.Markup));
+        var dialog = provider.Find(".sf-health-details-dialog");
+
+        Assert.Equal("PostgreSQL", dialog.QuerySelector("h5")!.TextContent.Trim());
+        Assert.Equal(expectedLabel, DetailFieldValue(dialog, "Rate-limit persistence"));
+        Assert.Contains(expectedValueClass, DetailFieldClass(dialog, "Rate-limit persistence"));
+        Assert.Equal("Healthy", CardBadge(cut, "PostgreSQL"));
+    }
+
+    [Fact]
+    public async Task HealthDetailsDialog_PostgresShowsMissingRateLimitPersistenceAsNotReported()
+    {
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Healthy, "PostgreSQL is reachable.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var provider = context.Render<MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']")));
+
+        await cut.Find("[role='region'][aria-label='PostgreSQL'] .sf-health-card__body")
+            .ClickAsync(new MouseEventArgs());
+
+        provider.WaitForAssertion(() => Assert.Contains("PostgreSQL", provider.Markup));
+        var dialog = provider.Find(".sf-health-details-dialog");
+
+        Assert.Equal("Not reported", DetailFieldValue(dialog, "Rate-limit persistence"));
+        Assert.Equal(string.Empty, DetailFieldClass(dialog, "Rate-limit persistence"));
+        Assert.Equal("Healthy", CardBadge(cut, "PostgreSQL"));
+    }
+
     // ── Helpers ──────────────────────────────────────────────
 
     private static BunitContext CreateHealthPageContext(
@@ -655,6 +1246,23 @@ public sealed class HealthDashboardUiTests
             .ConfigurePrimaryHttpMessageHandler(() => new StatusSlotsHandler(status, slots));
         services.AddHealthChecks()
             .AddCheck<WorkerTokenHealthCheck>("token-health", failureStatus: HealthStatus.Degraded);
+
+        var provider = services.BuildServiceProvider();
+        var snapshotService = new HealthSnapshotService(
+            provider.GetRequiredService<HealthCheckService>(),
+            provider.GetRequiredService<ILogger<HealthSnapshotService>>());
+        await snapshotService.RefreshNowAsync(CancellationToken.None);
+        return snapshotService;
+    }
+
+    private static async Task<HealthSnapshotService> CreateSnapshotServiceAsync(
+        params (string Name, IHealthCheck Check)[] checks)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var builder = services.AddHealthChecks();
+        foreach (var (name, check) in checks)
+            builder.AddCheck(name, check);
 
         var provider = services.BuildServiceProvider();
         var snapshotService = new HealthSnapshotService(
@@ -818,16 +1426,37 @@ public sealed class HealthDashboardUiTests
     private static string CardBadge(IRenderedComponent<HealthPage> cut, string label) =>
         cut.Find($"[role='region'][aria-label='{label}'] .mud-chip").TextContent.Trim();
 
-    private static string DetailFieldValue(IElement dialog, string label) =>
-        dialog.QuerySelectorAll(".sf-health-detail-grid > div")
-            .Single(row => row.QuerySelector("span")?.TextContent.Trim() == label)
-            .QuerySelector("strong")?.TextContent.Trim() ?? "";
+    private static void AssertCardBadgeColor(
+        IRenderedComponent<HealthPage> cut,
+        string label,
+        string expectedColor) =>
+        Assert.Contains(
+            $"mud-chip-color-{expectedColor}",
+            cut.Find($"[role='region'][aria-label='{label}'] .mud-chip").ClassName);
 
-    private static HealthWarning Warning(string code) => new()
+    private static string DetailFieldValue(IElement dialog, string label) =>
+        DetailFieldRow(dialog, label).QuerySelector("strong")?.TextContent.Trim() ?? "";
+
+    private static string DetailFieldClass(IElement dialog, string label) =>
+        DetailFieldRow(dialog, label).QuerySelector("strong")?.ClassName ?? "";
+
+    private static IElement DetailFieldRow(IElement dialog, string label) =>
+        dialog.QuerySelectorAll(".sf-health-detail-grid > div")
+            .Single(row => row.QuerySelector("span")?.TextContent.Trim() == label);
+
+    private static Color WarningsChipColor(IRenderedComponent<HealthPage> cut) =>
+        cut.FindComponents<MudChip<string>>()
+            .Single(chip => chip.Markup.Contains("notice(s)", StringComparison.Ordinal))
+            .Instance.Color ?? throw new InvalidOperationException(
+                "The health warnings count chip must have an explicit color.");
+
+    private static HealthWarning Warning(
+        string code,
+        HealthWarningSeverity severity = HealthWarningSeverity.Warning) => new()
     {
         Code = code,
         Message = $"{code} message.",
-        Severity = HealthWarningSeverity.Warning
+        Severity = severity
     };
 
     private static string Description(IRenderedComponent<HealthPage> cut, string label) =>
@@ -843,6 +1472,13 @@ public sealed class HealthDashboardUiTests
 
         public void Complete(params HealthWarning[] warnings) =>
             _completion.TrySetResult([.. warnings]);
+    }
+
+    private sealed class StaticHealthWarningService(params HealthWarning[] warnings)
+        : IHealthWarningService
+    {
+        public Task<List<HealthWarning>> GetWarningsAsync() =>
+            Task.FromResult(new List<HealthWarning>(warnings));
     }
 
     private sealed class FlakyHealthWarningService : IHealthWarningService
@@ -960,6 +1596,17 @@ public sealed class HealthDashboardUiTests
                     _completed[callNumber] = [.. warnings];
             }
         }
+    }
+
+    private sealed class FixedHealthCheck(
+        HealthStatus status,
+        string? description = null,
+        IReadOnlyDictionary<string, object>? data = null) : IHealthCheck
+    {
+        public Task<HealthCheckResult> CheckHealthAsync(
+            HealthCheckContext context,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new HealthCheckResult(status, description, data: data));
     }
 
     private sealed class FailingHealthCheckService : HealthCheckService

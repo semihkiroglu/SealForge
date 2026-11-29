@@ -29,6 +29,9 @@
                 </MudText>
             </div>
             <div class="sf-health-actions">
+                <MudText Typo="Typo.body2" Class="sf-health-last-checked">
+                    Last checked @LastUpdatedLabel
+                </MudText>
                 <MudButton Variant="Variant.Outlined" Color="Color.Default"
                            OnClick="RefreshAsync"
                            StartIcon="@Icons.Material.Filled.Refresh"
@@ -54,6 +57,9 @@
     @if (_healthReport is not null)
     {
         <section class="sf-health-section">
+            <div class="sf-health-section-header">
+                <MudText Typo="Typo.h6">Platform health</MudText>
+            </div>
             <MudGrid Class="sf-health-grid" Spacing="3">
             <MudItem xs="12" sm="6" md="3">
                 <MudPaper Class="@GetCardClass(PostgresEntry)" Elevation="0"
@@ -75,10 +81,6 @@
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             @GetDescription(PostgresEntry)
                         </MudText>
-                        <div class="sf-health-card__updated">
-                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Updated @LastUpdatedLabel
-                        </div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -103,10 +105,6 @@
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             @GetDescription(WorkerEntry)
                         </MudText>
-                        <div class="sf-health-card__updated">
-                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Updated @LastUpdatedLabel
-                        </div>
                     </div>
                 </MudPaper>
             </MudItem>
@@ -131,44 +129,40 @@
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
                             Artifact storage capacity.
                         </MudText>
-                        <div class="sf-health-card__updated">
-                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Updated @LastUpdatedLabel
-                        </div>
                     </div>
                 </MudPaper>
             </MudItem>
 
             <MudItem xs="12" sm="6" md="3">
-                <MudPaper Class="@GetTsaCardClass()" Elevation="0"
-                          role="region" aria-label="Timestamp authority">
+                <MudPaper Class="@GetCardClass(TrustBundleEntry)" Elevation="0"
+                          role="region" aria-label="Trust bundle">
                     <div class="sf-health-card__body"
-                         @onclick="@(() => OpenTsaDialogAsync())"
-                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
+                         @onclick="@(() => OpenTrustBundleDialogAsync())"
+                         @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTrustBundleDialogAsync))"
                          tabindex="0" role="button">
                         <div class="sf-health-card__header">
                             <div class="sf-health-card__title-group">
-                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
-                                <span class="sf-health-card__label">Timestamp authority</span>
+                                <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Shield" Size="Size.Small" /></span>
+                                <span class="sf-health-card__label">Trust bundle</span>
                             </div>
-                            <MudChip T="string" Color="@GetTsaColor()" Size="Size.Small">
-                                @GetTsaLabel()
+                            <MudChip T="string" Color="@GetStatusColor(TrustBundleEntry)" Size="Size.Small">
+                                @GetStatusLabel(TrustBundleEntry)
                             </MudChip>
                         </div>
-                        <span class="sf-health-card__value">@GetTsaValue()</span>
+                        <span class="sf-health-card__value">@GetTrustBundleValue()</span>
                         <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            @GetTsaDescription()
+                            @GetDescription(TrustBundleEntry)
                         </MudText>
-                        <div class="sf-health-card__updated">
-                            <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                            Updated @LastUpdatedLabel
-                        </div>
                     </div>
                 </MudPaper>
             </MudItem>
         </MudGrid>
+        </section>
 
-        @* ── Token Health Group ────────────────────────────── *@
+        <section class="sf-health-section">
+            <div class="sf-health-section-header">
+                <MudText Typo="Typo.h6">Signing readiness</MudText>
+            </div>
             <MudGrid Class="sf-health-grid" Spacing="3">
                 <MudItem xs="12" sm="6" md="3">
                     <MudPaper id="hardware-token-status" Class="@GetCardClass(TokenEntry)" Elevation="0"
@@ -196,38 +190,30 @@
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
                                 @GetDescription(TokenEntry)
                             </MudText>
-                            <div class="sf-health-card__updated">
-                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                                Updated @LastUpdatedLabel
-                            </div>
                         </div>
                     </MudPaper>
                 </MudItem>
 
                 <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetSigningCertificatesCardClass()" Elevation="0"
-                              role="region" aria-label="Signing certificates">
+                    <MudPaper Class="@GetTsaCardClass()" Elevation="0"
+                              role="region" aria-label="Timestamp authority">
                         <div class="sf-health-card__body"
-                             @onclick="@(() => OpenSigningCertDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenSigningCertDialogAsync))"
+                             @onclick="@(() => OpenTsaDialogAsync())"
+                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTsaDialogAsync))"
                              tabindex="0" role="button">
                             <div class="sf-health-card__header">
                                 <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Signing certificates</span>
+                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Schedule" Size="Size.Small" /></span>
+                                    <span class="sf-health-card__label">Timestamp authority</span>
                                 </div>
-                                <MudChip T="string" Color="@GetSigningCertificatesColor()" Size="Size.Small">
-                                    @GetSigningCertificatesLabel()
+                                <MudChip T="string" Color="@GetTsaColor()" Size="Size.Small">
+                                    @GetTsaLabel()
                                 </MudChip>
                             </div>
-                            <span class="sf-health-card__value">Per permission</span>
+                            <span class="sf-health-card__value">@GetTsaValue()</span>
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetSigningCertificatesDescription()
+                                @GetTsaDescription()
                             </MudText>
-                            <div class="sf-health-card__updated">
-                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                                Updated @LastUpdatedLabel
-                            </div>
                         </div>
                     </MudPaper>
                 </MudItem>
@@ -252,10 +238,6 @@
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
                                 @GetToolsDescription()
                             </MudText>
-                            <div class="sf-health-card__updated">
-                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                                Updated @LastUpdatedLabel
-                            </div>
                         </div>
                     </MudPaper>
                 </MudItem>
@@ -280,38 +262,6 @@
                             <MudText Typo="Typo.body2" Class="sf-health-card__description">
                                 @GetModulesDescription()
                             </MudText>
-                            <div class="sf-health-card__updated">
-                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                                Updated @LastUpdatedLabel
-                            </div>
-                        </div>
-                    </MudPaper>
-                </MudItem>
-
-                <MudItem xs="12" sm="6" md="3">
-                    <MudPaper Class="@GetCardClass(TrustBundleEntry)" Elevation="0"
-                              role="region" aria-label="Trust bundle">
-                        <div class="sf-health-card__body"
-                             @onclick="@(() => OpenTrustBundleDialogAsync())"
-                             @onkeydown="@(async (KeyboardEventArgs e) => await HandleCardKeyAsync(e, OpenTrustBundleDialogAsync))"
-                             tabindex="0" role="button">
-                            <div class="sf-health-card__header">
-                                <div class="sf-health-card__title-group">
-                                    <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Shield" Size="Size.Small" /></span>
-                                    <span class="sf-health-card__label">Trust bundle</span>
-                                </div>
-                                <MudChip T="string" Color="@GetStatusColor(TrustBundleEntry)" Size="Size.Small">
-                                    @GetStatusLabel(TrustBundleEntry)
-                                </MudChip>
-                            </div>
-                            <span class="sf-health-card__value">@GetTrustBundleValue()</span>
-                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetDescription(TrustBundleEntry)
-                            </MudText>
-                            <div class="sf-health-card__updated">
-                                <MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />
-                                Updated @LastUpdatedLabel
-                            </div>
                         </div>
                     </MudPaper>
                 </MudItem>
@@ -329,7 +279,7 @@
             </div>
             @if (_warnings is not null && !_warningsFailed)
             {
-                <MudChip T="string" Color="@(_warnings.Count == 0 ? Color.Success : Color.Warning)" Size="Size.Small">
+                <MudChip T="string" Color="@GetWarningsChipColor()" Size="Size.Small">
                     @_warnings.Count notice(s)
                 </MudChip>
             }
@@ -482,6 +432,7 @@
         var volumes = BuildVolumeMetrics(snapshot.Report.Entries.TryGetValue(
             "disk-space", out var diskEntry) ? diskEntry : null);
         var changed = warningsChanged ||
+                      snapshot.CheckedAtUtc != _lastUpdatedAt ||
                       !PagePollingSemanticComparer.HealthReportsEqual(_healthReport, snapshot.Report) ||
                       !_volumes.SequenceEqual(volumes);
         if (!changed)
@@ -671,41 +622,44 @@
 
     private static HealthStatus GetStatus(HealthReportEntry? entry) => entry?.Status ?? HealthStatus.Unhealthy;
 
-    private static Color GetStatusColor(HealthReportEntry? entry) => GetStatus(entry) switch
+    private static Color GetStatusColor(HealthReportEntry? entry) => entry?.Status switch
     {
         HealthStatus.Healthy => Color.Success,
         HealthStatus.Degraded => Color.Warning,
-        _ => Color.Error
+        HealthStatus.Unhealthy => Color.Error,
+        _ => Color.Default
     };
 
-    private static string GetStatusLabel(HealthReportEntry? entry) => GetStatus(entry).ToString();
+    private static string GetStatusLabel(HealthReportEntry? entry) => entry?.Status switch
+    {
+        HealthStatus.Healthy => "Healthy",
+        HealthStatus.Degraded => "Needs attention",
+        HealthStatus.Unhealthy => "Unavailable",
+        _ => "Not reported"
+    };
 
-    private static string GetCardClass(HealthReportEntry? entry) =>
-        $"sf-health-card sf-health-card--{GetStatus(entry).ToString().ToLowerInvariant()} sf-health-card--equal";
+    private static string GetCardClass(HealthReportEntry? entry)
+    {
+        if (entry is null)
+            return GetNeutralCardClass();
+
+        return $"sf-health-card sf-health-card--{entry.Value.Status.ToString().ToLowerInvariant()} sf-health-card--equal";
+    }
 
     private static string GetDescription(HealthReportEntry? entry) =>
         entry?.Description ?? "Component health data is unavailable.";
 
-    // The health report carries no certificate inventory; state that plainly
-    // instead of reusing the token entry's note or badge.
-    private static string GetSigningCertificatesDescription() =>
-        "Certificate health is not reported; permissions apply.";
-
-    private static string GetSigningCertificatesLabel() => "Not reported";
-
-    private static Color GetSigningCertificatesColor() => Color.Default;
-
-    private static string GetSigningCertificatesCardClass() => GetNeutralCardClass();
-
     private static string GetNeutralCardClass() =>
         "sf-health-card sf-health-card--neutral sf-health-card--equal";
 
-    private string GetDatabaseValue(HealthReportEntry? entry) => GetStatus(entry) switch
-    {
-        HealthStatus.Healthy => "Connected",
-        HealthStatus.Degraded => "Attention",
-        _ => "Unavailable"
-    };
+    private string GetDatabaseValue(HealthReportEntry? entry) => entry is null
+        ? "Not reported"
+        : GetStatus(entry) switch
+        {
+            HealthStatus.Healthy => "Connected",
+            HealthStatus.Degraded => "Attention",
+            _ => "Unavailable"
+        };
 
     private string GetWorkerValue()
     {
@@ -934,6 +888,15 @@
         _ => Severity.Info
     };
 
+    private Color GetWarningsChipColor() => _warnings is not { Count: > 0 }
+        ? Color.Success
+        : _warnings.Max(warning => warning.Severity) switch
+        {
+            HealthWarningSeverity.Critical => Color.Error,
+            HealthWarningSeverity.Warning => Color.Warning,
+            _ => Color.Info
+        };
+
     private static string GetSeverityIconClass(HealthWarningSeverity severity) => severity switch
     {
         HealthWarningSeverity.Critical => "me-2 text-error",
@@ -953,9 +916,11 @@
 
     private async Task OpenPostgresDialogAsync()
     {
+        var rateLimitEntry = GetEntry("rate-limit-persistence");
         var details = new List<DetailItem>
         {
             new("Provider", GetDataString(PostgresEntry, "provider")),
+            new("Rate-limit persistence", GetStatusLabel(rateLimitEntry), ValueColor: GetStatusColor(rateLimitEntry)),
             new("Check", "Connection")
         };
 
@@ -1250,42 +1215,66 @@
         _ => "Timestamp authority is unreachable."
     };
 
-    private string GetTsaLabel() => GetTsaValue();
+    private string GetTsaLabel() => GetTsaState() switch
+    {
+        TsaState.NotReported => "Not reported",
+        TsaState.NotConfigured => IsTokenRegistered() ? "Unavailable" : "Not configured",
+        TsaState.Reachable => "Healthy",
+        _ => IsTokenRegistered() ? "Unavailable" : "Needs attention"
+    };
 
     private Color GetTsaColor() => GetTsaState() switch
     {
         TsaState.Reachable => Color.Success,
-        TsaState.Unreachable => Color.Warning,
-        _ => Color.Default
+        TsaState.NotReported => Color.Default,
+        TsaState.NotConfigured => IsTokenRegistered() ? Color.Error : Color.Default,
+        _ => IsTokenRegistered() ? Color.Error : Color.Warning
     };
 
     private string GetTsaCardClass() => GetTsaState() switch
     {
         TsaState.Reachable => "sf-health-card sf-health-card--healthy sf-health-card--equal",
-        TsaState.Unreachable => "sf-health-card sf-health-card--degraded sf-health-card--equal",
-        _ => GetNeutralCardClass()
+        TsaState.NotReported => GetNeutralCardClass(),
+        TsaState.NotConfigured => IsTokenRegistered()
+            ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
+            : GetNeutralCardClass(),
+        _ => IsTokenRegistered()
+            ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
+            : "sf-health-card sf-health-card--degraded sf-health-card--equal"
     };
+
+    private bool IsTokenRegistered() =>
+        GetDataBoolean(TokenEntry?.Data, "tokenRegistered") == true;
 
     private bool? GetToolsReady() => GetDataBoolean(TokenEntry?.Data, "toolsReady");
 
     private string GetToolsLabel() => GetToolsReady() switch
     {
-        true => "Ready",
-        _ => "Unavailable"
+        true => "Healthy",
+        false => "Unavailable",
+        _ => "Not reported"
     };
 
-    private Color GetToolsColor() => GetToolsReady() == true ? Color.Success : Color.Warning;
-
-    private string GetToolsCardClass() =>
-        GetToolsReady() == true
-            ? "sf-health-card sf-health-card--healthy sf-health-card--equal"
-            : "sf-health-card sf-health-card--degraded sf-health-card--equal";
-
-    private string GetToolsValue()
+    private Color GetToolsColor() => GetToolsReady() switch
     {
-        var ready = GetDataBoolean(TokenEntry?.Data, "toolsReady");
-        return ready == true ? "Ready" : "Unavailable";
-    }
+        true => Color.Success,
+        false => Color.Error,
+        _ => Color.Default
+    };
+
+    private string GetToolsCardClass() => GetToolsReady() switch
+    {
+        true => "sf-health-card sf-health-card--healthy sf-health-card--equal",
+        false => "sf-health-card sf-health-card--unhealthy sf-health-card--equal",
+        _ => GetNeutralCardClass()
+    };
+
+    private string GetToolsValue() => GetToolsReady() switch
+    {
+        true => "Ready",
+        false => "Unavailable",
+        _ => "Not reported"
+    };
 
     private string GetToolsDescription()
     {
@@ -1345,7 +1334,7 @@
     private string GetModulesValue()
     {
         if (!HasModulesData())
-            return "Unavailable";
+            return "Not reported";
 
         var loaded = GetModules().Count(module =>
             string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
@@ -1355,40 +1344,42 @@
     private string GetModulesLabel()
     {
         if (!HasModulesData())
-            return "Unavailable";
+            return "Not reported";
 
         var modules = GetModules();
-        var failed = modules.Count(module =>
-            !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
-        return failed == 0 ? "Healthy" : $"{failed} failed";
+        var loaded = modules.Count(module =>
+            string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        if (loaded == modules.Count && modules.Count > 0)
+            return "Healthy";
+        return loaded > 0 ? "Needs attention" : "Unavailable";
     }
 
     private Color GetModulesColor()
     {
         if (!HasModulesData())
-            return Color.Warning;
+            return Color.Default;
 
         var modules = GetModules();
-        var failed = modules.Count(module =>
-            !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
-        if (failed == 0)
+        var loaded = modules.Count(module =>
+            string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        if (loaded == modules.Count && modules.Count > 0)
             return Color.Success;
-        return failed == modules.Count ? Color.Error : Color.Warning;
+        return loaded > 0 ? Color.Warning : Color.Error;
     }
 
     private string GetModulesCardClass()
     {
         if (!HasModulesData())
-            return "sf-health-card sf-health-card--degraded sf-health-card--equal";
+            return GetNeutralCardClass();
 
         var modules = GetModules();
-        var failed = modules.Count(module =>
-            !string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
-        if (failed == 0)
+        var loaded = modules.Count(module =>
+            string.Equals(module.Status, nameof(Pkcs11LibraryLoadStatus.Loaded), StringComparison.Ordinal));
+        if (loaded == modules.Count && modules.Count > 0)
             return "sf-health-card sf-health-card--healthy sf-health-card--equal";
-        return failed == modules.Count
-            ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
-            : "sf-health-card sf-health-card--degraded sf-health-card--equal";
+        return loaded > 0
+            ? "sf-health-card sf-health-card--degraded sf-health-card--equal"
+            : "sf-health-card sf-health-card--unhealthy sf-health-card--equal";
     }
 
     private string GetModulesDescription()
@@ -1496,18 +1487,6 @@
             details,
             inlineAlert,
             lockedInstances: lockedInstances);
-    }
-
-    private async Task OpenSigningCertDialogAsync()
-    {
-        var details = new List<DetailItem>
-        {
-            new("Certificate inventory", "Managed on the Tokens page"),
-            new("Selection", "Explicit signing permission; no default certificate"),
-            new("Validation", "Code-signing eligibility, validity, and private-key match are checked per certificate"),
-        };
-        await ShowCardDetailsDialogAsync("Signing certificates", "signing-cert", TokenEntry, details,
-            statusLabel: GetSigningCertificatesLabel(), statusColor: GetSigningCertificatesColor());
     }
 
     private async Task OpenTsaDialogAsync()

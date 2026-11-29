@@ -548,12 +548,6 @@ html[data-theme-mode="light"] {
     margin-bottom: 2.5rem;
 }
 
-/* The two 5-card grids read as one 2x5 grid: the gap between the rows matches
-   the 12px intra-grid row spacing instead of adding extra section margin. */
-.sf-health-grid + .sf-health-grid {
-    margin-top: 0;
-}
-
 .sf-health-actions {
     display: flex;
     flex-wrap: wrap;
@@ -562,8 +556,8 @@ html[data-theme-mode="light"] {
     gap: 0.5rem;
 }
 
-/* 5 equal columns per row at desktop (2 rows of 5): MudGrid is a 12-col grid,
-   so override the item basis — xs 1 col, sm 2 cols, md 4 cols, lg+ 5 cols. */
+/* Four equal columns per row: MudGrid is a 12-col grid, so override the item
+   basis — xs 1 col, sm 2 cols, md+ 4 cols. Never five. */
 .sf-health-grid > .mud-grid-item {
     display: flex;
     flex: 0 0 100%;
@@ -581,13 +575,6 @@ html[data-theme-mode="light"] {
     .sf-health-grid > .mud-grid-item {
         flex: 0 0 25%;
         max-width: 25%;
-    }
-}
-
-@media (min-width: 1280px) {
-    .sf-health-grid > .mud-grid-item {
-        flex: 0 0 20%;
-        max-width: 20%;
     }
 }
 
@@ -650,7 +637,7 @@ html[data-theme-mode="light"] {
     gap: 0.5rem 0.75rem;
 }
 
-/* Narrow 5-up columns: keep the status chip on its own right-aligned row
+/* Narrow columns: keep the status chip on its own right-aligned row
    instead of letting a long label run underneath it. (MudBlazor 9 wraps the
    chip in a display:contents container, so the chip itself is the flex item.) */
 .sf-health-card__header .mud-chip {
@@ -983,18 +970,6 @@ html[data-theme-mode="light"] {
     color: var(--sf-muted);
     font-size: 0.68rem;
     line-height: 1.3;
-}
-
-.sf-health-card__updated {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    min-height: 1.25rem;
-    margin-top: auto;
-    padding-top: 1rem;
-    color: var(--sf-muted);
-    font-size: 0.72rem;
-    line-height: 1.35;
 }
 
 .sf-health-inline-alert {
