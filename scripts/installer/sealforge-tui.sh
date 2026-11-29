@@ -1238,9 +1238,6 @@ Edit them under Update environment settings, or switch to the local build source
                 warn "nginx recreation failed after the TLS configuration changed."
                 return 1
             fi
-            if ! tls_runtime probe; then
-                warn "The TLS endpoint did not pass the post-recreate probe; the redeploy will continue."
-            fi
         fi
     fi
 

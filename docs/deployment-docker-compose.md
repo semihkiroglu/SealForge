@@ -725,6 +725,22 @@ Client trust is not part of this validation.
 All commands read settings from the deployment `.env` unless an option
 overrides them. Use `--dir` with the deployment root.
 
+**Trust and ownership:** the deployment directory, all its ancestors, and
+every Compose file in it must be owned by root and not group- or other-writable.
+The deployment `.env` must be private (`0600`). The helper walks every parent up to
+the filesystem root and rejects the first entry that is not a root-owned
+directory or that allows group/other write.
+
+**Project and overlay matching:** manual `import`, `install-response`, and
+`rollback` must target the same Compose project that is running. Pass
+`--project-name` to match the active project, and `--source hub` when the
+production overlay is in use (the overlay that pins Docker Hub image digests).
+Use `--usb` when the USB overlay is active. Persist any required Hub pins in
+the deployment `.env` (`SEALFORGE_IMAGE_VERSION`,
+`SEALFORGE_WEB_IMAGE_DIGEST`, `SEALFORGE_WORKER_IMAGE_DIGEST`), not just the
+invoking shell, so the helper can read them while scrubbing ambient Compose
+overrides.
+
 ```bash
 # Validate settings, or a candidate pair without changing the store.
 python3 -I deploy/scripts/sealforge-tls.py --dir "$PWD" validate
