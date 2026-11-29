@@ -287,23 +287,26 @@ class RestoreOrderTests(unittest.TestCase):
         with self.assertRaisesRegex(backup.BackupError, "invalid dump"):
             backup.activate(candidate, old, io.BytesIO(), {}, Path(tempfile.mkdtemp()))
         compose_events = [(call[0], call.args[0]) for call in trace.mock_calls if call[0].endswith(".compose")]
-        self.assertEqual([("old.compose", "down"), ("candidate.compose", "pull"),
-                          ("candidate.compose", "up"),
+        self.assertEqual([("old.compose", "down"), ("candidate.compose", "up"),
                           ("candidate.compose", "down"), ("old.compose", "up")], compose_events)
-        self.assertTrue(any(call.args[:3] == ("pull", "postgres", "nginx")
-                            for call in candidate.compose.call_args_list))
+        for stack in (old, candidate):
+            self.assertFalse(any(call.args and call.args[0] in ("pull", "build")
+                                 for call in stack.compose.call_args_list))
         for call in old.compose.call_args_list:
             self.assertNotIn("--volumes", call.args)
 
-    def test_public_health_failure_blocks_restore(self):
+    def test_private_health_failure_stops_candidate_before_nginx_starts(self):
         candidate = Mock(project="candidate")
         target = Path(tempfile.mkdtemp())
         with patch.object(backup, "wait_health", side_effect=backup.BackupError("offline")):
             with self.assertRaisesRegex(backup.BackupError, "offline"):
                 backup.activate(candidate, None, io.BytesIO(), {}, target)
-        # nginx compose still runs (before TLS probe), but public health fails
-        nginx_calls = [c for c in candidate.compose.call_args_list if "nginx" in str(c.args)]
-        self.assertGreater(len(nginx_calls), 0)
+        ups = [call.args[-1] for call in candidate.compose.call_args_list if call.args[:1] == ("up",)]
+        self.assertIn("sealforge-web", ups)
+        self.assertNotIn("nginx", ups)
+        last = candidate.compose.call_args_list[-1]
+        self.assertEqual("down", last.args[0])
+        self.assertNotIn("--volumes", last.args)
 
     def test_tls_probe_timeout_is_120s(self):
         candidate = Mock(project="candidate")
@@ -321,6 +324,14 @@ class RestoreOrderTests(unittest.TestCase):
             self.assertEqual(1, len(subprocess_calls))
             timeout = subprocess_calls[0][1].get("timeout")
             self.assertEqual(120, timeout)
+
+
+class PrepareImagesTests(unittest.TestCase):
+    def test_local_config_pulls_base_images_then_builds(self):
+        stack = Mock(source="local")
+        backup.prepare_images(stack, {})
+        self.assertEqual([("config", "--quiet"), ("pull", "postgres", "nginx"), ("build", "--pull")],
+                         [call.args for call in stack.compose.call_args_list])
 
 
 @unittest.skipUnless(os.environ.get("SEALFORGE_TEST_BACKUP_POSTGRES") == "1",
@@ -442,6 +453,15 @@ class TLSCollectorTests(ArchiveFixture, unittest.TestCase):
             self.assertIn("host/tls/active", names)
             self.assertNotIn("host/tls/previous", names)
             self.assertNotIn("host/tls/pending", names)
+
+    def test_missing_active_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "tls"
+            (root / "pending").mkdir(parents=True)
+            (root / "pending" / "key.pem").write_bytes(KEY)
+            (root / "pending" / "request.csr").write_bytes(b"csr")
+            with self.assertRaisesRegex(backup.BackupError, "host/tls/active is required"):
+                list(backup._collect_tls(root, "host/tls"))
 
     def test_symlink_in_active_raises(self):
         with tempfile.TemporaryDirectory() as temp:

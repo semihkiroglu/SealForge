@@ -25,7 +25,6 @@ from urllib.parse import urlsplit
 
 STATE = ".sealforge-tui-state"
 COMPOSE = "docker-compose.yml"
-# certs/ holds CSR output only; the TLS certificate lives in its own volume.
 HOST_DIRS = ("pkcs11", "trust")
 VOLUMES = ("artifacts", "app-secrets", "dataprotection-keys", "pin-store")
 WRITERS = ("nginx", "sealforge-web", "sealforge-worker-jsign")
@@ -172,12 +171,14 @@ def _collect_tls(root, prefix):
     root_info = root.lstat()
     require(stat.S_ISDIR(root_info.st_mode) and not stat.S_ISLNK(root_info.st_mode),
             "host/tls must be a real directory.")
+    children = sorted(root.iterdir())
+    require(any(child.name == "active" for child in children), "host/tls/active is required.")
     root_member = tarfile.TarInfo(prefix); root_member.mode = stat.S_IMODE(root_info.st_mode) & 0o777
     root_member.type = tarfile.DIRTYPE; yield root_member, None
     allowed = {"active": ({"fullchain.pem", "key.pem"}, {"fullchain.pem", "key.pem", "ca.pem"}, True),
                "previous": ({"fullchain.pem", "key.pem"}, {"fullchain.pem", "key.pem", "ca.pem"}, False),
                "pending": ({"key.pem", "request.csr"}, {"key.pem", "request.csr"}, False)}
-    for child in sorted(root.iterdir()):
+    for child in children:
         if child.name == ".lock" or child.name.startswith(".stage-"):
             continue
         require(child.name in allowed, f"Unexpected host/tls entry: {child.name}")
@@ -647,7 +648,6 @@ def activate(candidate, previous, dump, values, target):
             # Compose uses a fixed subnet and port. Release them, but keep every old volume.
             previous.compose("down", "--timeout", "60", timeout=180)
         candidate_started = True
-        candidate.compose("pull", "postgres", "nginx", timeout=120)
         candidate.compose(*up, "--wait", "--wait-timeout", "60", "postgres", timeout=100)
         candidate.postgres16()
         dump.seek(0)
