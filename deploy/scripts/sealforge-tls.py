@@ -601,6 +601,8 @@ def _compose_file(path):
         _fail(f"required Compose file is missing: {path}")
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
         _fail(f"Compose file must be a regular non-symlink file: {path}")
+    if info.st_mode & 0o022:
+        _fail(f"Compose file has unsafe permissions ({stat.S_IMODE(info.st_mode):04o}): {path}")
     if os.geteuid() == 0 and info.st_uid != 0:
         _fail(f"Compose file is not owned by root: {path}")
 def _compose(settings, args):
@@ -840,13 +842,22 @@ def _rollback(settings):
     except TlsError as exc:
         try:
             _rename(settings.active, settings.previous)
-            if (saved / "active").exists():
-                _rename(saved / "active", settings.active)
-        except TlsError:
-            pass
-        stopped = _stop_best_effort(settings)
-        _fail(f"the previous pair could not be activated ({exc}); {_stop_note(stopped)}; "
-              f"both pairs are preserved in {settings.active}, {settings.previous} and {saved}")
+            if not moved:
+                _fail("no former active pair exists to restore")
+            _rename(saved / "active", settings.active)
+            original = _read_pair(settings, settings.active, "active TLS certificate")
+            _write(settings.active / "instance.conf", _conf(settings), 0o644, replace=True)
+            _fsync(settings.active)
+            _start(settings)
+            _probe(settings, settings.host, original.leaf_der, original.trust)
+        except TlsError as recovery:
+            stopped = _stop_best_effort(settings)
+            _fail(f"the previous pair could not be activated ({exc}); recovery failed "
+                  f"({recovery}); {_stop_note(stopped)}; recoverable files remain "
+                  f"in {settings.root}")
+        _rmtree(saved)
+        _fail(f"the previous pair could not be activated ({exc}); the original certificate "
+              f"was restored and verified")
     _rmtree(saved)
     return pair.fingerprint
 

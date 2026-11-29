@@ -170,6 +170,7 @@ class NginxRuntimeTests(unittest.TestCase):
             f"        bind:\n"
             f"          create_host_path: false\n",
             encoding="ascii")
+        compose_file.chmod(0o644)
 
     def _setup_fixture(self, deploy_dir):
         """Copy default.conf into fixture conf.d (never rename)."""

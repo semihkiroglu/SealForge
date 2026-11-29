@@ -420,6 +420,32 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(current, self.active_fingerprint())
         self.assertTrue((root / "previous").exists())
 
+    def test_rollback_probe_failure_restores_and_verifies_the_original_pair(self):
+        root = self.init("--public-url", "https://sealforge.test")
+        original = self.active_fingerprint()
+        leaf = self.issue("replacement")
+        code, out, err = self.run_cli(
+            "--dir", self.deployment, "import", "--cert", leaf.cert,
+            "--key", leaf.key, "--ca", self.ca.cert)
+        self.assertEqual(0, code, err)
+        current = self.active_fingerprint()
+        self.start.reset_mock()
+        self.probe.reset_mock()
+        self.probe.side_effect = [tls.TlsError("rollback candidate rejected"), None]
+        code, out, err = self.run_cli("--dir", self.deployment, "rollback")
+        self.assertNotEqual(0, code)
+        self.assertIn("original certificate was restored and verified", err)
+        self.assertEqual(current, self.active_fingerprint())
+        self.assertEqual(original, fingerprint(
+            (root / "previous" / "fullchain.pem").read_bytes()))
+        self.assertEqual(2, self.start.call_count)
+        self.assertEqual(2, self.probe.call_count)
+        self.assertEqual("self-signed", self.probe.call_args_list[0].args[3])
+        self.assertEqual("private CA", self.probe.call_args_list[1].args[3])
+        self.assertEqual(ssl.PEM_cert_to_DER_cert(
+            (root / "active" / "fullchain.pem").read_text(encoding="ascii")),
+            self.probe.call_args_list[1].args[2])
+
     def test_rollback_renders_config_before_starting_for_previous_with_or_without_it(self):
         expected = "server_name sealforge.test;\nclient_max_body_size 1029m;\n"
         for label, keep in (("with-config", True), ("without-config", False)):
@@ -560,6 +586,17 @@ class StoreTests(unittest.TestCase):
         compose.symlink_to(self.ca.cert)
         with self.assertRaises(tls.TlsError):
             tls._compose_file(compose)
+
+    def test_compose_file_rejects_group_or_other_write_modes(self):
+        compose = self.deployment / "docker-compose.yml"
+        compose.write_bytes(b"services: {}\n")
+        os.chmod(compose, 0o644)
+        tls._compose_file(compose)
+        for mode in (0o664, 0o646):
+            with self.subTest(mode=f"{mode:04o}"):
+                os.chmod(compose, mode)
+                with self.assertRaisesRegex(tls.TlsError, "unsafe permissions"):
+                    tls._compose_file(compose)
 
     def test_ipv4_and_bracketed_ipv6_public_hosts(self):
         for index, (origin, server_name) in enumerate((
