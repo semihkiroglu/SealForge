@@ -555,7 +555,8 @@ def create(source, target, installer):
                             fcntl.flock(tls_lock_file.fileno(), fcntl.LOCK_SH)
                             try:
                                 tls_entries = [e for e in _collect_tls(tls_path, "host/tls")]
-                                entries = [entry for root, path in paths.items()
+                                # host/tls uses _collect_tls above so .lock and instance.conf stay out.
+                                entries = [entry for root, path in paths.items() if root != "host/tls"
                                            for entry in collect_tree(path, root, root.startswith("volumes/"))]
                                 entries.extend(tls_entries)
                                 require(len(entries) + len(compose_files) + 3 <= 200_000,

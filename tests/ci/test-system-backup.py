@@ -224,6 +224,57 @@ class ArchiveTests(ArchiveFixture, unittest.TestCase):
             mock_subprocess.run.assert_not_called()
 
 
+class CreateInventoryTests(ArchiveFixture, unittest.TestCase):
+    def test_archive_has_one_tls_pair_and_no_runtime_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            stack_directory = directory / "stack"
+            (stack_directory / "pkcs11").mkdir(parents=True)
+            (stack_directory / "trust").mkdir()
+            (stack_directory / ".env").write_bytes(
+                b"POSTGRES_USER=fixture\nPOSTGRES_PASSWORD=fixture-password\n"
+                b"WORKER_DB_PASSWORD=fixture-worker\n")
+            (stack_directory / backup.COMPOSE).write_bytes(b"services: {}\n")
+            tls = self.make_tls(stack_directory, name="tls", ca=False)
+            (tls / "active" / "instance.conf").write_bytes(b"runtime")
+            (tls / ".lock").write_bytes(b"")
+            (tls / ".stage-x").mkdir()
+            volumes = {name: directory / f"volume-{name}" for name in backup.VOLUMES}
+            for path in volumes.values():
+                path.mkdir()
+            (volumes["app-secrets"] / "sealforge_protector_key").write_bytes(b"a" * 32)
+            (volumes["app-secrets"] / "Worker__InternalApiSecret").write_bytes(b"synthetic")
+            stack = Mock(directory=stack_directory, project="fixture", source="local", usb=False,
+                         files=[backup.COMPOSE])
+            stack.validate_container_scope.return_value = []
+            stack.running.return_value = ["postgres"]
+            stack.pg.side_effect = lambda *args, stdout=None, **kwargs: stdout.write(DUMP)
+            stream = io.BytesIO()
+            age = Mock(stdin=stream, wait=Mock(return_value=0), poll=Mock(return_value=0))
+            original_open_regular = backup.open_regular
+            target = directory / "backup.tar.age"
+            with (patch.object(backup.Stack, "installed", return_value=stack),
+                  patch.object(backup, "checked_directory", side_effect=Path),
+                  patch.object(backup, "volume_path", side_effect=lambda project, name: volumes[name]),
+                  patch.object(backup, "verify_mounts"),
+                  patch.object(backup, "open_regular",
+                               side_effect=lambda path, trusted=False: original_open_regular(path)),
+                  patch.object(backup.subprocess, "Popen", return_value=contextlib.nullcontext(age)),
+                  patch.object(stream, "close")):
+                backup.create(stack_directory, target, stack_directory)
+                data = stream.getvalue()
+            self.assertTrue(target.is_file())
+            manifest, settings = backup.read_archive(io.BytesIO(data))
+            self.assertEqual("fixture", manifest["project"])
+            self.assertEqual("fixture", settings["POSTGRES_USER"])
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as members:
+                tls_names = {name for name in members.getnames()
+                             if name == "host/tls" or name.startswith("host/tls/")}
+            self.assertEqual({"host/tls", "host/tls/active", "host/tls/active/fullchain.pem",
+                              "host/tls/active/key.pem"}, tls_names)
+            self.assertNotIn("host/tls/.stage-x", tls_names)
+
+
 class RestoreOrderTests(unittest.TestCase):
     def test_failed_candidate_is_stopped_before_old_deployment_is_restarted(self):
         old = Mock(project="old")
