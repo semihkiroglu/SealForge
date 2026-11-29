@@ -244,6 +244,11 @@ jobs:
           rm -rf "$staging"
           mkdir -p "$staging"
           tar -xzf "$RUNNER_TEMP/sealforge-release/sealforge-${VERSION}.tar.gz" -C "$staging"
-          docker compose --project-directory "$staging" config --quiet
-          docker compose --project-directory "$staging" build --pull=false
-          echo "Release bundle Compose config and Docker build: PASS"
+          project="sealforge-release-permissions"
+          docker compose --project-name "$project" --project-directory "$staging" config --quiet
+          docker compose --project-name "$project" --project-directory "$staging" build --pull=false
+          for service in sealforge-web sealforge-worker-jsign; do
+            docker run --rm --network none --pull never --entrypoint /bin/sh "${project}-${service}" -c \
+              'test "$(id -u)" = 1654 && test -r /app/appsettings.json && test ! -w /app/appsettings.json'
+          done
+          echo "Release bundle Compose config, Docker build and runtime permissions: PASS"
