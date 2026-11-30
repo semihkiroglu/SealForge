@@ -15,7 +15,7 @@ using HealthPage = SealForge.Web.Components.Pages.Admin.Health.Index;
 namespace SealForge.Tests;
 
 /// <summary>
-/// UI contract for the Health page "PKCS#11 modules" card — value, chip
+/// UI contract for the Health page "PKCS#11 modules" card — value, status
 /// label/color, and card class derived from the worker token-slots inventory.
 /// </summary>
 public sealed class HealthPkcs11ModulesUiContractTests
@@ -52,7 +52,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
 
         Assert.Contains("2 loaded", card.TextContent);
         Assert.Contains("Healthy", card.TextContent);
-        Assert.Contains("mud-chip-color-success", card.InnerHtml);
+        Assert.Contains("sf-health-card__status--healthy", card.InnerHtml);
         Assert.Contains("sf-health-card--healthy", card.ClassName);
     }
 
@@ -88,7 +88,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
 
         Assert.Contains("1 loaded", card.TextContent);
         Assert.Contains("1 failed", card.TextContent);
-        Assert.Contains("mud-chip-color-warning", card.InnerHtml);
+        Assert.Contains("sf-health-card__status--warning", card.InnerHtml);
         Assert.Contains("sf-health-card--degraded", card.ClassName);
     }
 
@@ -124,7 +124,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
 
         Assert.Contains("None loaded", card.TextContent);
         Assert.Contains("2 failed", card.TextContent);
-        Assert.Contains("mud-chip-color-error", card.InnerHtml);
+        Assert.Contains("sf-health-card__status--unhealthy", card.InnerHtml);
         Assert.Contains("sf-health-card--unhealthy", card.ClassName);
     }
 
@@ -145,7 +145,7 @@ public sealed class HealthPkcs11ModulesUiContractTests
 
         Assert.Contains("Not reported", card.TextContent);
         Assert.Contains("Module discovery was not reported", card.TextContent);
-        Assert.Contains("mud-chip-color-default", card.InnerHtml);
+        Assert.Contains("sf-health-card__status--neutral", card.InnerHtml);
         Assert.Contains("sf-health-card--neutral", card.ClassName);
     }
 

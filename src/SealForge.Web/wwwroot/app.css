@@ -557,7 +557,7 @@ html[data-theme-mode="light"] {
 }
 
 .sf-health-section {
-    margin-bottom: 2.5rem;
+    margin-bottom: 1rem;
 }
 
 .sf-health-actions {
@@ -577,6 +577,25 @@ html[data-theme-mode="light"] {
 
 .sf-health-last-checked {
     display: block;
+}
+
+.sf-health-summary {
+    --sf-health-summary-accent: var(--mud-palette-warning);
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid color-mix(in srgb, var(--sf-health-summary-accent) 30%, var(--sf-border));
+    border-radius: var(--sf-radius);
+    background: color-mix(in srgb, var(--sf-health-summary-accent) 5%, var(--sf-surface));
+    color: var(--sf-health-summary-accent);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.sf-health-summary--error {
+    --sf-health-summary-accent: var(--mud-palette-error);
 }
 
 /* Four equal columns per row: MudGrid is a 12-col grid, so override the item
@@ -604,29 +623,28 @@ html[data-theme-mode="light"] {
 .sf-health-card {
     --sf-health-accent: var(--sf-accent);
     width: 100%;
-    min-height: 12rem;
+    min-height: 10.5rem;
     display: flex;
     flex-direction: column;
     overflow: hidden;
     border: 1px solid var(--sf-border);
-    border-top: 3px solid var(--sf-health-accent);
     border-radius: var(--sf-radius);
     background: var(--sf-surface);
     color: var(--sf-text);
     box-shadow: var(--sf-shadow);
     cursor: pointer;
-    transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
-.sf-health-card:focus-visible {
+.sf-health-card__body:focus-visible {
     outline: 2px solid var(--sf-accent);
-    outline-offset: 2px;
+    outline-offset: -2px;
 }
 
 .sf-health-card:hover {
     border-color: color-mix(in srgb, var(--sf-health-accent) 60%, var(--sf-border));
     box-shadow: var(--sf-shadow-md);
-    transform: translateY(-2px);
+    background: color-mix(in srgb, var(--sf-health-accent) 3%, var(--sf-surface));
 }
 
 .sf-health-card--healthy,
@@ -649,44 +667,34 @@ html[data-theme-mode="light"] {
     flex: 1;
     flex-direction: column;
     min-width: 0;
-    padding: 1.15rem 1.2rem 1.05rem;
+    padding: 1rem;
 }
 
 .sf-health-card__header {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.55rem;
-}
-
-/* MudBlazor 9 wraps the chip in a display:contents container, so the chip
-   itself is the flex item below the complete title row. */
-.sf-health-card__header .mud-chip {
-    flex: 0 0 auto;
-    max-width: 100%;
-    margin-left: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
 }
 
 .sf-health-card__title-group {
     display: flex;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     min-width: 0;
     max-width: 100%;
-    width: 100%;
+    width: auto;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.55rem;
 }
 
 .sf-health-card__label {
     flex: 1 1 auto;
     min-width: 0;
-    color: var(--sf-muted);
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.045em;
+    color: var(--sf-text);
+    font-size: 0.95rem;
+    font-weight: 600;
     line-height: 1.25;
-    white-space: nowrap;
-    text-transform: uppercase;
+    overflow-wrap: anywhere;
 }
 
 .sf-health-card__icon {
@@ -694,28 +702,91 @@ html[data-theme-mode="light"] {
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    width: 2.2rem;
-    height: 2.2rem;
-    border-radius: 0.65rem;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.6rem;
     background: color-mix(in srgb, var(--sf-health-accent) 14%, transparent);
     color: var(--sf-health-accent);
 }
 
+.sf-health-card__chevron {
+    flex: 0 0 auto;
+    color: var(--sf-muted);
+    opacity: 0.75;
+}
+
+.sf-health-card:hover .sf-health-card__chevron {
+    color: var(--sf-health-accent);
+    opacity: 1;
+}
+
 .sf-health-card__value {
     display: block;
-    margin-top: 1.15rem;
+    margin-top: 0.7rem;
     color: var(--sf-text);
-    font-size: 1.7rem;
-    font-weight: 750;
+    font-size: 1.65rem;
+    font-weight: 650;
     letter-spacing: -0.04em;
     line-height: 1.1;
 }
 
 .sf-health-card__description {
-    min-height: 3.1rem;
-    margin-top: 0.55rem;
+    display: -webkit-box;
+    margin-top: 0.4rem;
+    overflow: hidden;
     color: var(--sf-muted) !important;
     line-height: 1.4;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.sf-health-card__progress {
+    margin-top: 0.6rem;
+}
+
+.sf-health-card__status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: auto;
+    padding-top: 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.sf-health-card__status--healthy {
+    color: var(--mud-palette-success);
+}
+
+.sf-health-card__status--warning {
+    color: var(--mud-palette-warning);
+}
+
+.sf-health-card__status--unhealthy {
+    color: var(--mud-palette-error);
+}
+
+.sf-health-card__status--neutral {
+    color: var(--sf-muted);
+}
+
+.sf-health-card__status-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.sf-health-card__note {
+    margin-top: 0.35rem;
+    font-size: 0.72rem;
+    line-height: 1.2;
+}
+
+.sf-health-card__note--warning {
+    color: var(--mud-palette-warning);
 }
 
 .sf-health-detail-grid,

@@ -52,7 +52,7 @@ public sealed class HealthDashboardUiTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.NotEmpty(cut.FindAll("[role='status']"));
+            Assert.NotEmpty(cut.FindAll(".sf-health-warnings [role='status']"));
             Assert.Contains("Loading health warnings", cut.Markup);
             Assert.NotEmpty(cut.FindAll(".mud-progress-linear"));
         });
@@ -67,7 +67,7 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("TOKEN_STATUS_UNAVAILABLE", cut.Markup);
-            Assert.Empty(cut.FindAll("[role='status']"));
+            Assert.Empty(cut.FindAll(".sf-health-warnings [role='status']"));
         });
     }
 
@@ -231,6 +231,96 @@ public sealed class HealthDashboardUiTests
     }
 
     [Fact]
+    public async Task HealthPage_SummaryShowsOnlyWarningAndUnhealthyCardStates()
+    {
+        var healthySnapshot = await CreateSnapshotServiceAsync(
+            UiTestData.DetectedToken() with
+            {
+                TimestampUrl = "https://tsa.example.test"
+            });
+        await using var healthyContext = CreateHealthPageContext(
+            healthySnapshot,
+            new UiHealthWarningService());
+        var healthyCut = healthyContext.Render<HealthPage>();
+
+        healthyCut.WaitForAssertion(() =>
+            Assert.NotEmpty(healthyCut.FindAll("[role='region'][aria-label='Token']")));
+
+        Assert.Empty(healthyCut.FindAll(".sf-health-summary"));
+        Assert.DoesNotContain("pending", healthyCut.Markup, StringComparison.OrdinalIgnoreCase);
+
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("postgres", new FixedHealthCheck(HealthStatus.Degraded, "Database needs attention.")),
+            ("worker", new FixedHealthCheck(HealthStatus.Healthy, "Worker is active.")),
+            ("disk-space", new FixedHealthCheck(HealthStatus.Unhealthy, "Storage is unavailable.")));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Disk']")));
+
+        var summary = cut.Find(".sf-health-summary");
+        Assert.Equal("1 warning · 1 unhealthy component", summary.TextContent.Trim());
+        Assert.Contains("sf-health-summary--error", summary.ClassName);
+        Assert.DoesNotContain("pending", summary.TextContent, StringComparison.OrdinalIgnoreCase);
+
+        var warningSnapshot = await CreateSnapshotServiceAsync(
+            ("worker", new FixedHealthCheck(HealthStatus.Degraded, "Worker needs attention.")));
+        await using var warningContext = CreateHealthPageContext(
+            warningSnapshot,
+            new UiHealthWarningService());
+        var warningCut = warningContext.Render<HealthPage>();
+
+        warningCut.WaitForAssertion(() =>
+            Assert.NotEmpty(warningCut.FindAll("[role='region'][aria-label='Worker']")));
+
+        var warningSummary = warningCut.Find(".sf-health-summary");
+        Assert.Equal("1 warning", warningSummary.TextContent.Trim());
+        Assert.Contains("sf-health-summary--warning", warningSummary.ClassName);
+    }
+
+    [Fact]
+    public async Task HealthCards_ShowStatusInFooterAndDiskUsageAsProgress()
+    {
+        var diskData = new Dictionary<string, object>
+        {
+            ["volumes"] = new Dictionary<string, object>
+            {
+                ["artifactStorage"] = new Dictionary<string, object>
+                {
+                    ["usedPercentage"] = 72.5d
+                }
+            }
+        };
+        var snapshotService = await CreateSnapshotServiceAsync(
+            ("disk-space", new FixedHealthCheck(HealthStatus.Healthy, "Storage is available.", diskData)));
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Disk']")));
+
+        var cards = cut.FindAll("[role='region'][aria-label]");
+        Assert.Equal(8, cards.Count);
+        Assert.Equal(8, cut.FindAll(".sf-health-card__status").Count);
+        Assert.Empty(cut.FindAll(".sf-health-card .mud-chip"));
+        Assert.All(cards, card =>
+        {
+            Assert.Equal("button", card.QuerySelector(".sf-health-card__body")?.GetAttribute("role"));
+            Assert.NotNull(card.QuerySelector(".sf-health-card__status-dot"));
+            Assert.NotNull(card.QuerySelector(".sf-health-card__chevron"));
+        });
+
+        var progress = cut.Find("[aria-label='Disk'] .sf-health-card__progress");
+        Assert.Equal("72.5", progress.GetAttribute("aria-valuenow"));
+        Assert.Equal("width:72.5%", progress.QuerySelector("span")?.GetAttribute("style"));
+    }
+
+    [Fact]
     public async Task HealthPage_LastCheckedAppearsInDescriptionOnly()
     {
         var snapshotService = await CreateSnapshotServiceAsync(UiTestData.DetectedToken());
@@ -260,6 +350,10 @@ public sealed class HealthDashboardUiTests
         var timestamp = label["Last checked ".Length..].Trim();
         Assert.NotEmpty(timestamp);
         Assert.NotEqual("—", timestamp);
+        var time = lastChecked.QuerySelector(".sf-health-last-checked__time")
+            ?? throw new InvalidOperationException("The bold last-checked time was not found.");
+        Assert.Matches(@"^\d{2}:\d{2}:\d{2}$", time.TextContent.Trim());
+        Assert.Equal($"Last checked {time.TextContent.Trim()}", label);
 
         var cards = cut.FindAll("[role='region'][aria-label]");
         foreach (var card in cards)
@@ -296,7 +390,7 @@ public sealed class HealthDashboardUiTests
         Assert.Equal(refreshed.CheckedAtUtc, lastUpdatedAt);
     }
 
-    // ── Card badge correctness ───────────────────────────────
+    // ── Card status correctness ──────────────────────────────
 
     [Theory]
     [InlineData("Disk", "Disk")]
@@ -384,7 +478,7 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
         {
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='PostgreSQL']"));
-            Assert.NotEmpty(cut.FindAll("[role='status']"));
+            Assert.NotEmpty(cut.FindAll(".sf-health-warnings [role='status']"));
 
             var refresh = cut.FindAll("button")
                 .First(button => button.TextContent.TrimStart().StartsWith("Refresh"));
@@ -439,7 +533,7 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
         {
             Assert.Empty(cut.FindAll("[role='alert']"));
-            Assert.NotEmpty(cut.FindAll("[role='status']"));
+            Assert.NotEmpty(cut.FindAll(".sf-health-warnings [role='status']"));
         });
 
         warningService.CompleteRetry(new HealthWarning
@@ -452,7 +546,7 @@ public sealed class HealthDashboardUiTests
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("TOKEN_STATUS_UNAVAILABLE", cut.Markup);
-            Assert.Empty(cut.FindAll("[role='status']"));
+            Assert.Empty(cut.FindAll(".sf-health-warnings [role='status']"));
         });
     }
 
@@ -1131,7 +1225,7 @@ public sealed class HealthDashboardUiTests
         Assert.Equal("Unhealthy", CardBadge(cut, "PKCS#11 modules"));
         AssertCardBadgeColor(cut, "PKCS#11 modules", "error");
         Assert.Contains("sf-health-card--unhealthy", card.ClassName);
-        Assert.Contains("mud-chip-color-error", card.InnerHtml);
+        Assert.Contains("sf-health-card__status--unhealthy", card.InnerHtml);
         Assert.Contains("No PKCS#11 modules were discovered", card.TextContent);
     }
 
@@ -1483,15 +1577,24 @@ public sealed class HealthDashboardUiTests
         cut.Find($"[role='region'][aria-label='{label}'] .sf-health-card__value").TextContent.Trim();
 
     private static string CardBadge(IRenderedComponent<HealthPage> cut, string label) =>
-        cut.Find($"[role='region'][aria-label='{label}'] .mud-chip").TextContent.Trim();
+        cut.Find($"[role='region'][aria-label='{label}'] .sf-health-card__status-label").TextContent.Trim();
 
     private static void AssertCardBadgeColor(
         IRenderedComponent<HealthPage> cut,
         string label,
-        string expectedColor) =>
+        string expectedColor)
+    {
+        var status = expectedColor switch
+        {
+            "success" => "healthy",
+            "warning" => "warning",
+            "error" => "unhealthy",
+            _ => "neutral"
+        };
         Assert.Contains(
-            $"mud-chip-color-{expectedColor}",
-            cut.Find($"[role='region'][aria-label='{label}'] .mud-chip").ClassName);
+            $"sf-health-card__status--{status}",
+            cut.Find($"[role='region'][aria-label='{label}'] .sf-health-card__status").ClassName);
+    }
 
     private static string DetailFieldValue(IElement dialog, string label) =>
         DetailFieldRow(dialog, label).QuerySelector("strong")?.TextContent.Trim() ?? "";
