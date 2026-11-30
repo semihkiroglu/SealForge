@@ -345,8 +345,8 @@ public sealed class CoreSigningUiConsistencyTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
         // A registered token lock opens the modal on the key-access tab; the
-        // General tab hosts the read-only certificate inventory.
-        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("General"))
+        // Certificates tab hosts the read-only certificate inventory.
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Certificates"))
             .ClickAsync(new MouseEventArgs());
         var inventory = cut.Find(".sf-token-inventory");
         Assert.NotNull(inventory.QuerySelector(".mud-table-container"));

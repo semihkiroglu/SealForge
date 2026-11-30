@@ -274,15 +274,18 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Single(cut.FindAll(".sf-token-details-tabs"));
         Assert.Single(cut.FindAll("button[aria-label='Close token details']"));
 
-        // General tab content — token metadata + registered certificates table
+        // General tab content — informational token metadata only.
         Assert.Contains("Token Details", cut.Markup);
-        Assert.Contains("TestCert", cut.Markup);
         Assert.Contains("/usr/lib/pkcs11/libtoken.so", cut.Markup);
-        Assert.Contains(RegistrationThumbprintSha1, cut.Markup);
+        Assert.Contains("Provisioned", cut.Find(".sf-token-details-general").TextContent);
+        Assert.Empty(cut.FindAll(".sf-token-details-general .mud-chip"));
 
-        // PIN state chip in General tab
-        var pinChip = Assert.Single(cut.FindAll(".sf-token-details-general .mud-chip"));
-        Assert.Contains("Provisioned", pinChip.TextContent);
+        // Certificates move to their own read-only tab.
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Certificates"))
+            .ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-inventory")));
+        Assert.Contains("TestCert", cut.Markup);
+        Assert.Contains(RegistrationThumbprintSha1, cut.Markup);
 
         // Key access and Actions tabs exist (header text)
         Assert.Contains("Key access", cut.Markup);

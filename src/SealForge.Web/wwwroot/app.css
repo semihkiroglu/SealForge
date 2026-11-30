@@ -1255,7 +1255,7 @@ html[data-theme-mode="light"] {
 .sf-modal .mud-tabs .mud-tabs-tabbar {
     border-bottom: 1px solid var(--sf-border);
     border-radius: 0;
-    background: transparent;
+    background: var(--sf-surface);
 }
 .sf-modal .mud-tab {
     padding: 0.625rem 1rem;
@@ -1281,9 +1281,10 @@ html[data-theme-mode="light"] {
     background: var(--sf-accent);
 }
 
-/* Tabbed modal bodies scroll; keep their tab headers in view. MudBlazor owns
-   horizontal tab overflow on .mud-tabs-tabbar-content, so only the bar itself
-   sticks and keeps the existing border and theme surface. */
+/* Tabbed modal bodies scroll; keep their tab headers in view. The sticky bar
+   must stay opaque or scrolled content shows through the inactive tabs.
+   MudBlazor owns horizontal tab overflow on .mud-tabs-tabbar-content, so only
+   the bar itself sticks and keeps the existing border and theme surface. */
 .sf-modal__body--tabs .mud-tabs-tabbar {
     position: sticky;
     top: 0;

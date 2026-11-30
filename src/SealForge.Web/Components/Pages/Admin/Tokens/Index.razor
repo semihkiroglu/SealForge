@@ -529,19 +529,6 @@
             </div>
 
             <div class="sf-modal__body sf-modal__body--tabs">
-            @if (_detailsMessage is not null)
-            {
-                <MudAlert Severity="@(_detailsMessageIsError ? Severity.Error : Severity.Success)"
-                          Dense="true"
-                          Class="mb-4">
-                    @_detailsMessage
-                </MudAlert>
-            }
-            @if (_detailsWarning is not null)
-            {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">@_detailsWarning</MudAlert>
-            }
-
             <MudTabs @bind-ActivePanelIndex="_detailsTabIndex"
                      Rounded="true"
                      Elevation="0"
@@ -555,30 +542,48 @@
                             </MudAlert>
                         }
 
+                        <MudText Typo="Typo.h6" GutterBottom="true">Token identity</MudText>
                         <div class="sf-detail-grid">
                             <DetailField Label="Slot" Value="@_selectedTokenRow.SlotId.ToString(CultureInfo.InvariantCulture)" />
                             <DetailField Label="Token label" Value="@DisplayValue(_selectedTokenRow.TokenLabel)" />
-                            <DetailField Label="PIN storage" Value="Encrypted worker flow" />
-                            <DetailField Label="PIN persistence" Value="@(_persistedSelection?.PinPersist == true ? "Enabled" : "Disabled")" />
-                            <DetailField Label="Timestamp authority" Value="@TimestampAuthorityLabel(_persistedSelection?.TimestampUrl)" />
+                            <DetailField Label="Serial number" Value="@DisplayValue(_selectedTokenRow.TokenSerial)" Code="true" />
+                            <DetailField Label="Manufacturer" Value="@DisplayValue(_selectedTokenRow.TokenManufacturer)" />
+                            <DetailField Label="PIN state" Value="@_selectedTokenRow.PinState" ValueClass="@GetDetailValueClass(_selectedTokenRow.PinColor)" />
                             <DetailField Label="Last status" Value="@GetLastStatusLabel()" />
+                            <DetailField Label="Certificates" Value="@CertificateCountLabel()" />
                             <DetailField Label="Source library" Value="@_selectedTokenRow.SourceLib" Code="true" Full="true" />
-                            <div>
-                                <span>PIN state</span>
-                                <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small">
-                                    @_selectedTokenRow.PinState
-                                </MudChip>
-                            </div>
+                        </div>
+
+                        <MudDivider Class="my-4" />
+                        <MudText Typo="Typo.h6" GutterBottom="true">Operational status</MudText>
+                        <MudAlert Severity="@GetTokenStatusSeverity()" Dense="true">
+                            @GetTokenStatusMessage()
+                        </MudAlert>
+                        <MudLink Href="/admin/health#hardware-token-status" Class="d-block mt-3">
+                            View Token Health
+                        </MudLink>
+                    </div>
+                </MudTabPanel>
+
+                <MudTabPanel Text="Signing">
+                    <div class="sf-token-details-signing">
+                        @if (_detailsMessageTabIndex == 1)
+                        {
+                            <TokenDetailsAlerts Message="_detailsMessage"
+                                                IsError="_detailsMessageIsError" />
+                        }
+                        <MudText Typo="Typo.h6" GutterBottom="true">Signing configuration</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            Timestamp authority and PIN persistence belong to this token. Saving this policy does not change the PIN.
+                        </MudText>
+
+                        <div class="sf-detail-grid mt-4">
+                            <DetailField Label="Timestamp authority" Value="@TimestampAuthorityLabel(_persistedSelection?.TimestampUrl)" />
+                            <DetailField Label="PIN persistence" Value="@(_persistedSelection?.PinPersist == true ? "Enabled" : "Disabled")" />
+                            <DetailField Label="Worker state" Value="@GetWorkerPolicyLabel()" ValueClass="@GetDetailValueClass(GetWorkerPolicyColor())" />
                         </div>
 
                         <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
-                            <div class="d-flex align-center gap-2 mb-1">
-                                <MudIcon Icon="@Icons.Material.Filled.Tune" Size="Size.Small" />
-                                <MudText Typo="Typo.subtitle1">Signing configuration</MudText>
-                            </div>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-3">
-                                Timestamp authority and PIN persistence belong to this token. Saving this policy does not change the PIN.
-                            </MudText>
                             <MudTextField Label="Timestamp authority URL (optional)"
                                           @bind-Value="_editTimestampUrl"
                                           Variant="Variant.Outlined"
@@ -596,10 +601,6 @@
                                 Off: the worker creates a new key after every restart and the PIN must be entered again.
                                 On: the encrypted PIN and RSA key remain in the owner-only secret volume.
                             </MudText>
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                Saved: @TimestampAuthorityLabel(_persistedSelection?.TimestampUrl) ·
-                                PIN persistence @(_persistedSelection?.PinPersist == true ? "enabled" : "disabled")
-                            </MudText>
                             <div class="d-flex align-center flex-wrap gap-2 mt-3">
                                 <MudButton Variant="Variant.Filled"
                                            Color="Color.Primary"
@@ -616,34 +617,37 @@
                                            Disabled="@(IsTokenDetailsBusy || !HasSettingsDraftChanged)">
                                     Cancel
                                 </MudButton>
-                                <MudChip T="string" Size="Size.Small" Color="@GetWorkerPolicyColor()">
-                                    @GetWorkerPolicyLabel()
-                                </MudChip>
                             </div>
                         </MudPaper>
+                    </div>
+                </MudTabPanel>
 
-                        <div class="mt-4">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary mb-2">Registered certificates</MudText>
-                            <MudTable Items="@(_persistedSelection?.Certificates ?? Array.Empty<TokenCertificateInfo>())" Dense="true" Hover="true" Class="sf-token-inventory">
+                <MudTabPanel Text="Certificates">
+                    <div class="sf-token-details-certificates">
+                        <MudText Typo="Typo.h6" GutterBottom="true">Available certificates</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            All inventoried certificates can be assigned in Signing Permissions. No certificate is selected by default.
+                        </MudText>
+
+                        @if (_persistedSelection?.Certificates is { Count: > 0 } certificates)
+                        {
+                            <MudTable Items="@certificates" Dense="true" Hover="true" Class="sf-token-inventory mt-4">
                                 <HeaderContent>
-                                    <MudTh>Certificate label</MudTh>
+                                    <MudTh>Certificate</MudTh>
                                     <MudTh>SHA-1 thumbprint</MudTh>
                                 </HeaderContent>
                                 <RowTemplate>
-                                    <MudTd DataLabel="Certificate label">@DisplayValue(context.Label)</MudTd>
+                                    <MudTd DataLabel="Certificate">@DisplayValue(context.Label)</MudTd>
                                     <MudTd DataLabel="SHA-1 thumbprint"><code>@context.Thumbprint</code></MudTd>
                                 </RowTemplate>
                             </MudTable>
-                        </div>
-
-                        <MudDivider Class="my-4" />
-                        <MudText Typo="Typo.h6" GutterBottom="true">Operational status</MudText>
-                        <MudAlert Severity="@GetTokenStatusSeverity()" Dense="true">
-                            @GetTokenStatusMessage()
-                        </MudAlert>
-                        <MudLink Href="/admin/health#hardware-token-status" Class="d-block mt-3">
-                            View Token Health
-                        </MudLink>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary sf-empty-state mt-4">
+                                No certificates are inventoried for this token.
+                            </MudText>
+                        }
                     </div>
                 </MudTabPanel>
 
@@ -656,9 +660,7 @@
                                     Review sanitized key-access state. Re-enable requires fresh MFA and the exact confirmation phrase.
                                 </MudText>
                             </div>
-                            <MudChip T="string" Color="@GetKeyAccessSummaryColor()" Size="Size.Small">
-                                @GetKeyAccessSummary()
-                            </MudChip>
+                            <span class="@GetDetailValueClass(GetKeyAccessSummaryColor())">@GetKeyAccessSummary()</span>
                         </div>
 
                         @if (_keyStates is null)
@@ -689,9 +691,9 @@
                                         <MudTd DataLabel="Key Instance"><code class="sf-token-code sf-key-instance">@context.KeyInstanceId</code></MudTd>
                                         <MudTd DataLabel="Display Name">@context.DisplayName</MudTd>
                                         <MudTd DataLabel="State">
-                                            <MudChip T="string" Color="@(context.IsLocked ? Color.Error : Color.Success)" Size="Size.Small">
+                                            <span class="@GetDetailValueClass(context.IsLocked ? Color.Error : Color.Success)">
                                                 @(context.IsLocked ? "Locked" : "Available")
-                                            </MudChip>
+                                            </span>
                                         </MudTd>
                                         <MudTd DataLabel="Can Sign">@(context.CanSign ? "Yes" : "No")</MudTd>
                                         <MudTd DataLabel="Sanitized Summary">@(context.SanitizedSummary ?? "—")</MudTd>
@@ -777,6 +779,11 @@
 
                 <MudTabPanel Text="Actions">
                     <div class="sf-token-details-actions">
+                        @if (_detailsMessageTabIndex == 4)
+                        {
+                            <TokenDetailsAlerts Message="_detailsMessage"
+                                                IsError="_detailsMessageIsError" />
+                        }
                         <MudText Typo="Typo.h6">Registration</MudText>
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">
                             PostgreSQL is the only runtime configuration source. Signing Permissions select certificates per request.
@@ -787,12 +794,6 @@
                             The browser encrypts the PIN before the worker receives it. The plaintext PIN is never stored in PostgreSQL.
                             Replacing the PIN is separate from saving the signing configuration.
                         </MudText>
-                        <div class="mt-3">
-                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Current state</MudText>
-                            <MudChip T="string" Color="@_selectedTokenRow.PinColor" Size="Size.Small">
-                                @_selectedTokenRow.PinState
-                            </MudChip>
-                        </div>
                         <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
                             <MudField Label="Replacement token PIN (optional)"
                                       Variant="Variant.Outlined"
@@ -881,6 +882,7 @@
     private HardwareTokenStatusResponse? _wizardHealth;
     private string? _message;
     private string? _detailsMessage;
+    private int _detailsMessageTabIndex;
     private string? _wizardMessage;
     private bool _messageIsError;
     private bool _messageIsWarning;
@@ -919,7 +921,6 @@
     private Func<Task>? _pendingMfaAction;
     private bool _pendingKeyReEnable;
     private bool _pendingTokenRemoval;
-    private string? _detailsWarning;
     private string ConfirmationPhrase { get; set; } = string.Empty;
     private AdminActionAuthorization _keyAdminAuthorization = AdminActionAuthorization.Denied;
     private bool _isKeyMfaFresh;
@@ -958,6 +959,20 @@
         => string.IsNullOrWhiteSpace(timestampUrl)
             ? "Not configured — signing blocked"
             : timestampUrl;
+
+    private string CertificateCountLabel()
+    {
+        var count = _persistedSelection?.Certificates?.Count ?? 0;
+        return count > 0 ? $"{count} available" : "None";
+    }
+
+    private static string GetDetailValueClass(Color color) => color switch
+    {
+        Color.Success => "sf-health-detail-value--success",
+        Color.Warning => "sf-health-detail-value--warning",
+        Color.Error => "sf-health-detail-value--error",
+        _ => string.Empty
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -1099,13 +1114,15 @@
         var primaryLabel = DisplayValue(selection.TokenLabel);
         var certificateCount = selection.Certificates?.Count ?? 0;
         var secondaryLabel = certificateCount > 0
-            ? $"{certificateCount} registered certificate(s)"
+            ? $"{certificateCount} certificate(s) available"
             : "No certificate inventory available";
 
         var row = new TokenRow(
             RowKey: BuildRowKey(selection),
             SlotId: selection.SlotId,
             TokenLabel: selection.TokenLabel,
+            TokenSerial: selection.TokenSerial,
+            TokenManufacturer: selection.TokenManufacturer,
             SourceLib: selection.SourceLib,
             PrimaryLabel: primaryLabel,
             SecondaryLabel: secondaryLabel,
@@ -1140,6 +1157,7 @@
 
         ResetTokenSettingsDraft();
         _detailsMessage = null;
+        _detailsMessageTabIndex = 0;
         _detailsMessageIsError = false;
     }
 
@@ -1149,7 +1167,7 @@
             return;
 
         _selectedKeyState = state;
-        _detailsTabIndex = 1;
+        _detailsTabIndex = 3;
         ConfirmationPhrase = string.Empty;
         _keyMessage = null;
     }
@@ -1161,9 +1179,9 @@
 
         _selectedTokenRow = _tokenRows.FirstOrDefault(candidate => candidate.RowKey == row.RowKey) ?? row;
         _showTokenDetails = true;
-        _detailsTabIndex = row.KeyAccessState == "Soft-locked" ? 1 : 0;
+        _detailsTabIndex = row.KeyAccessState == "Soft-locked" ? 3 : 0;
         _detailsMessage = null;
-        _detailsWarning = null;
+        _detailsMessageTabIndex = 0;
         _detailsMessageIsError = false;
         _keyMessage = null;
         _keyMessageIsError = false;
@@ -1188,7 +1206,7 @@
         _selectedTokenRow = null;
         _selectedKeyState = null;
         _detailsMessage = null;
-        _detailsWarning = null;
+        _detailsMessageTabIndex = 0;
         _detailsMessageIsError = false;
         _keyMessage = null;
         _keyMessageIsError = false;
@@ -1205,6 +1223,7 @@
         if (_persistedSelection is not { } registration || IsTokenDetailsBusy || !HasSettingsDraftChanged)
             return;
 
+        _detailsMessageTabIndex = 1;
         if (!TimestampAuthorityUrl.TryNormalize(_editTimestampUrl, out var normalizedUrl, out _))
         {
             _detailsMessage = "Enter an absolute HTTP or HTTPS timestamp authority URL without user information, or leave it empty.";
@@ -1249,6 +1268,7 @@
         TokenOperationalSettings original,
         TokenOperationalSettings desired)
     {
+        _detailsMessageTabIndex = 1;
         try
         {
             var authorization = await AdminAuth.GetCurrentAsync();
@@ -1580,6 +1600,7 @@
         if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
             return;
 
+        _detailsMessageTabIndex = 4;
         if (!_removeArmed)
         {
             _removeArmed = true;
@@ -1595,6 +1616,7 @@
 
     private async Task RemoveTokenCoreAsync(Guid? expectedRegistrationId = null)
     {
+        _detailsMessageTabIndex = 4;
         expectedRegistrationId ??= _persistedSelection?.Id;
         if (expectedRegistrationId is null)
         {
@@ -2010,6 +2032,7 @@
         else
         {
             _detailsMessage = $"Fresh MFA verification is required before {actionDescription}.";
+            _detailsMessageTabIndex = _detailsTabIndex;
             _detailsMessageIsError = true;
         }
     }
@@ -2227,6 +2250,8 @@
         string RowKey,
         ulong SlotId,
         string? TokenLabel,
+        string TokenSerial,
+        string TokenManufacturer,
         string SourceLib,
         string PrimaryLabel,
         string SecondaryLabel,
@@ -2241,6 +2266,7 @@
         if (_selectedTokenRow is null || _persistedSelection is null || IsTokenDetailsBusy)
             return;
 
+        _detailsMessageTabIndex = 4;
         _pinProvisioning = true;
         try
         {
@@ -2272,6 +2298,7 @@
 
     private async Task ReplaceTokenPinCoreAsync(Guid expectedRegistrationId)
     {
+        _detailsMessageTabIndex = 4;
         _detailsMessage = null;
         try
         {
