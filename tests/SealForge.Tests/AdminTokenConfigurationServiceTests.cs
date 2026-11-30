@@ -158,7 +158,7 @@ public sealed class AdminTokenConfigurationServiceTests
 
         Assert.False(result.Succeeded);
         Assert.Equal(
-            "V1 supports one registered physical token. Remove it before enrolling another.",
+            "V1 supports one registered signing token. Remove it before enrolling another.",
             result.Error);
         Assert.Equal(registrationCount, await db.RegisteredTokens.CountAsync());
         Assert.Equal(certificateCount, await db.TokenCertificates.CountAsync());

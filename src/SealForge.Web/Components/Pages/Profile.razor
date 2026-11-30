@@ -72,14 +72,14 @@ else
                 }
                 else
                 {
-                    <MudTextField @bind-Value="_currentPassword" Label="Current password"
+                    <MudTextField @bind-Value="_currentPassword" Label="Current password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
-                    <MudTextField @bind-Value="_newPassword" Label="New password"
+                    <MudTextField @bind-Value="_newPassword" Label="New password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true"
                                   OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
-                    <MudTextField @bind-Value="_confirmPassword" Label="Confirm new password"
+                    <MudTextField @bind-Value="_confirmPassword" Label="Confirm new password *"
                                   Variant="Variant.Outlined" Margin="Margin.Dense" InputType="InputType.Password"
                                   Immediate="true" OnKeyDown="OnPasswordKeyDown" Class="mb-4" />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true"

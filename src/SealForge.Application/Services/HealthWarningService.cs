@@ -179,9 +179,8 @@ public class HealthWarningService : IHealthWarningService
                 });
             }
 
-            // A registered token makes TSA configuration mandatory. Without a
-            // token, the TOKEN_NOT_CONFIGURED warning already explains the
-            // blocked signing path, so a second timestamp warning is noise.
+            // A registered token makes TSA configuration mandatory. Before
+            // registration, TSA status is not required.
             if (snapshot.TokenRegistered && !snapshot.TimestampReachable)
             {
                 var timestampConfigured = !string.IsNullOrWhiteSpace(snapshot.TimestampUrl);
@@ -191,16 +190,6 @@ public class HealthWarningService : IHealthWarningService
                     Message = timestampConfigured
                         ? "Timestamp authority (TSA) server is unreachable or returned errors. Signed artifacts cannot be timestamped until it responds."
                         : "Timestamp authority (TSA) is not configured. Configure signing.timestamp_url under Admin → Settings → Signing; signing remains blocked without mandatory timestamping.",
-                    Severity = HealthWarningSeverity.Critical
-                });
-            }
-
-            if (!snapshot.TokenRegistered)
-            {
-                warnings.Add(new HealthWarning
-                {
-                    Code = "TOKEN_NOT_REGISTERED",
-                    Message = "No physical signing token is registered. Signing is unavailable until a token is enrolled in Admin → Tokens.",
                     Severity = HealthWarningSeverity.Critical
                 });
             }
@@ -293,7 +282,7 @@ public class HealthWarningService : IHealthWarningService
         var module = snapshot.Pkcs11Module!;
         switch (module.State)
         {
-            case Dtos.Pkcs11ModuleState.NotConfigured:
+            case Dtos.Pkcs11ModuleState.NotConfigured when snapshot.TokenRegistered:
                 AddTokenNotConfiguredWarning(warnings, module.Reason, tokenId);
                 break;
 
@@ -315,7 +304,7 @@ public class HealthWarningService : IHealthWarningService
             }
         }
 
-        if (module.State == Dtos.Pkcs11ModuleState.Loaded)
+        if (snapshot.TokenRegistered && module.State == Dtos.Pkcs11ModuleState.Loaded)
         {
             switch (snapshot.Token?.State)
             {
@@ -363,7 +352,7 @@ public class HealthWarningService : IHealthWarningService
         string tokenId = "")
     {
         var message = reason
-            ?? "A physical signing token has not been registered.";
+            ?? "Signing token configuration is incomplete.";
         if (tokenId.Length > 0)
             message = $"{tokenId}: {message}";
 

@@ -247,7 +247,7 @@ public sealed class SigningPermissionActionLockTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
 
         var principalAutocomplete = cut.FindComponents<MudAutocomplete<AssignmentsPage.PrincipalOption>>()
-            .Single(component => component.Instance.Label == "User or client");
+            .Single(component => component.Instance.Label == "User or client *");
         var search = principalAutocomplete.Instance.SearchFunc
             ?? throw new InvalidOperationException("Principal search was not configured.");
         var searchTask = search("Action Lock", CancellationToken.None);

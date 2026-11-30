@@ -403,9 +403,21 @@ curl https://sealforge.example.com/health
 {"status":"Healthy","checkedAt":"2026-06-15T10:30:00.0000000+00:00"}
 ```
 
-Possible values for `status` are `Healthy`, `Degraded`, and `Unhealthy`. The
+Possible aggregate values for `status` are `Healthy`, `Warning`, and `Unhealthy`. The
 `checkedAt` value is the UTC timestamp of the most recent background health
 collection (at most ~30 seconds old).
+
+Example warning response:
+
+```json
+{"status":"Warning","checkedAt":"2026-06-15T10:30:00.0000000+00:00"}
+```
+
+An unhealthy response uses HTTP `503 Service Unavailable`:
+
+```json
+{"status":"Unhealthy","checkedAt":"2026-06-15T10:30:00.0000000+00:00"}
+```
 
 ### Mode 2 — Authenticated (Detailed)
 
@@ -460,12 +472,13 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
     },
     {
       "name": "token-health",
-      "status": "Healthy",
+      "status": "NotConfigured",
       "duration": 250.0,
-      "description": "All token health checks passed.",
+      "description": "Token is not registered. Signing readiness remains blocked.",
       "data": {
         "workerStatusApiUrl": "http://sealforge-worker-jsign:8081/",
-        "tokenStatus": "Detected",
+        "tokenStatus": "NotConfigured",
+        "tokenRegistered": false,
         "moduleConfigured": true,
         "moduleAvailable": true,
         "configurationComplete": true,
@@ -478,7 +491,7 @@ curl -H "Authorization: Bearer ***" https://sealforge.example.com/health
         "timestampUrl": "https://tsa.example.com",
         "pkcs11Module": { "state": "Loaded", "failureCode": "", "reason": "" },
         "token": { "state": "TokenPresent", "label": "Example EV Code Signing Token", "serialNumber": "0123456789ABCDEF", "reason": "" },
-        "signingReadiness": { "state": "Ready", "reasonCode": "", "reason": "" },
+        "signingReadiness": { "state": "Blocked", "reasonCode": "TOKEN_NOT_CONFIGURED", "reason": "No signing token is registered." },
         "checkedAtUtc": "2026-06-15T10:29:59.0000000+00:00",
         "lockedInstanceCount": 0,
         "jsignAvailable": true,
@@ -509,19 +522,20 @@ responses. The anonymous (Mode 1) response contains only `status` and
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `status` | string | Aggregate status: `Healthy`, `Degraded`, or `Unhealthy` |
+| `status` | string | Aggregate status: `Healthy`, `Warning`, or `Unhealthy` |
 | `duration` | number | Total check duration in milliseconds |
 | `components` | array | Per-component health entries |
 | `components[].name` | string | Component key (`disk-space`, `postgres`, `token-health`, `worker`, `trust-bundle`, `rate-limit-persistence`) |
-| `components[].status` | string | Component status: `Healthy`, `Degraded`, or `Unhealthy` |
+| `components[].status` | string | Component status: `Healthy`, `Warning`, `Unhealthy`, or `NotConfigured` for an unregistered token |
 | `components[].duration` | number | Component check duration in milliseconds |
 | `components[].description` | string | Human-readable component health description |
 | `components[].data` | object | Data dictionary that varies by component and configuration |
 | `components[].data.volumes` | object | **disk-space** — map of volume name → volume info (path, totalBytes, availableBytes, usedPercentage) |
-| `components[].data.thresholdPercentage` | number | **disk-space** — usage percentage that triggers Degraded status |
+| `components[].data.thresholdPercentage` | number | **disk-space** — usage percentage that triggers `Warning` status |
 | `components[].data.provider` | string | **postgres** — connection provider (`"Npgsql"`) |
 | `components[].data.pgdataVolume` | object | **postgres** — present only when `HealthChecks__PgDataPath` is configured. Fields: `path`, `totalBytes`, `availableBytes`, `usedPercentage`. When not configured, the postgres `data` object contains only `provider` |
-| `components[].data.tokenStatus` | string | **token-health** — hardware token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
+| `components[].data.tokenStatus` | string | **token-health** — token state (`Detected`, `NotDetected`, `NotConfigured`, `Unavailable`) |
+| `components[].data.tokenRegistered` | bool | **token-health** — whether a token has an active registration |
 | `components[].data.moduleConfigured` | bool | **token-health** — whether the PKCS#11 module path is configured |
 | `components[].data.moduleAvailable` | bool | **token-health** — whether the PKCS#11 module is accessible on disk |
 | `components[].data.configurationComplete` | bool | **token-health** — whether all required token configuration is present |
@@ -551,11 +565,16 @@ component/configuration (e.g. `pkcs11Module`, `loadedLibraries`,
 The HTTP status code is set by ASP.NET Core's default health-check middleware
 **before** the custom ResponseWriter runs:
 
-- `200 OK` — aggregate status `Healthy` or `Degraded`
+- `200 OK` — aggregate status `Healthy` or `Warning`
 - `503 Service Unavailable` — aggregate status `Unhealthy`
 
-A `Degraded` component does not change the HTTP status — the endpoint still
+A `Warning` component does not change the HTTP status — the endpoint still
 returns `200`.
+
+When no token is registered, the detailed `token-health` component reports
+`NotConfigured`; the aggregate remains based on operational health checks.
+Signing readiness stays `Blocked`. Timestamp authority is not required until a
+token is registered; registered-token TSA failures remain reportable.
 
 ### Background Collection
 

@@ -143,14 +143,12 @@ public sealed class HealthWarningServiceTokenTests
     }
 
     [Fact]
-    public async Task GetWarningsAsync_DetectedTokenWithoutRegistration_EmitsCriticalNotRegisteredWarning()
+    public async Task GetWarningsAsync_DetectedTokenWithoutRegistration_EmitsNoTokenWarnings()
     {
         var snapshot = HealthySnapshot with { TokenRegistered = false };
         var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
 
-        var warning = Assert.Single(warnings, w => w.Code == "TOKEN_NOT_REGISTERED");
-        Assert.Equal(HealthWarningSeverity.Critical, warning.Severity);
-        Assert.Contains("No physical signing token is registered", warning.Message);
+        Assert.Empty(warnings);
     }
 
     [Fact]
@@ -165,12 +163,13 @@ public sealed class HealthWarningServiceTokenTests
             SigningReadiness = new SigningReadinessStatus(
                 SigningReadinessState.Blocked,
                 "TOKEN_NOT_CONFIGURED",
-                "No physical token is registered.")
+                "No signing token is registered.")
         };
 
         var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
 
-        Assert.DoesNotContain(warnings, warning => warning.Code == "TOKEN_NOT_CONFIGURED");
+        Assert.DoesNotContain(warnings, warning =>
+            warning.Code is "TOKEN_NOT_REGISTERED" or "TOKEN_NOT_CONFIGURED");
     }
 
     [Fact]
@@ -638,8 +637,7 @@ public sealed class HealthWarningServiceTokenTests
     [Fact]
     public async Task GetWarningsAsync_UnregisteredTokenDoesNotEmitTimestampWarning()
     {
-        // Without a registered token the TOKEN_NOT_CONFIGURED warning already
-        // explains why signing is blocked; a TSA warning would be duplicate noise.
+        // TSA is not required until token enrollment.
         var snapshot = HealthySnapshot with
         {
             TokenRegistered = false,
@@ -654,8 +652,34 @@ public sealed class HealthWarningServiceTokenTests
 
         var warnings = await service.GetWarningsAsync();
 
-        Assert.Contains(warnings, w => w.Code == "TOKEN_NOT_CONFIGURED");
+        Assert.DoesNotContain(warnings, w =>
+            w.Code is "TOKEN_NOT_REGISTERED" or "TOKEN_NOT_CONFIGURED");
         Assert.DoesNotContain(warnings, w => w.Code.StartsWith("TIMESTAMP_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetWarningsAsync_UnregisteredTokenWithUnloadableModule_StillWarns()
+    {
+        var snapshot = HealthySnapshot with
+        {
+            Status = HardwareTokenStatus.Unavailable,
+            TokenRegistered = false,
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.PresentButNotLoadable,
+                Pkcs11ModuleFailureCode.InitializationFailed,
+                "PKCS#11 module initialization failed."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "PKCS#11 module initialization failed.")
+        };
+
+        var warnings = await CreateService(CreateMockProvider(snapshot)).GetWarningsAsync();
+
+        Assert.Contains(warnings, warning => warning.Code == "PKCS11_MODULE_MISSING_UNLOADABLE");
+        Assert.DoesNotContain(warnings, warning =>
+            warning.Code is "TOKEN_NOT_REGISTERED" or "TOKEN_NOT_CONFIGURED");
     }
 
     [Fact]

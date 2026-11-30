@@ -75,7 +75,7 @@ public class HealthEndpointIntegrationTests
     }
 
     [Fact]
-    public async Task PublicSingleDegraded_Returns200AndDegraded()
+    public async Task PublicSingleDegraded_Returns200AndWarning()
     {
         using var factory = CreateFactory(componentStatuses: new Dictionary<string, HealthStatus>
         {
@@ -87,7 +87,58 @@ public class HealthEndpointIntegrationTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         var json = JsonNode.Parse(body)!;
-        Assert.Equal("Degraded", json["status"]!.ToString());
+        Assert.Equal("Warning", json["status"]!.ToString());
+        Assert.DoesNotContain("Degraded", body);
+    }
+
+    [Fact]
+    public async Task PublicTokenNotConfigured_DoesNotLowerAggregateStatus()
+    {
+        var (factory, healthKey, _) = CreateFactoryWithApiKeys(
+            componentStatuses: new Dictionary<string, HealthStatus>
+            {
+                ["token-health"] = HealthStatus.Healthy
+            },
+            componentData: new Dictionary<string, Dictionary<string, object>>
+            {
+                ["token-health"] = new() { ["tokenRegistered"] = false }
+            });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", healthKey);
+
+        var response = await client.GetAsync("/health");
+        var body = await response.Content.ReadAsStringAsync();
+        var json = JsonNode.Parse(body)!;
+        var tokenHealth = json["components"]!.AsArray()
+            .Single(component => component!["name"]!.GetValue<string>() == "token-health");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Healthy", json["status"]!.ToString());
+        Assert.Equal("NotConfigured", tokenHealth!["status"]!.ToString());
+    }
+
+    [Fact]
+    public async Task HealthDetailedMode_MapsDegradedAggregateAndComponentToWarning()
+    {
+        var (factory, healthKey, _) = CreateFactoryWithApiKeys(
+            componentStatuses: new Dictionary<string, HealthStatus>
+            {
+                ["postgres"] = HealthStatus.Degraded
+            });
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", healthKey);
+
+        var response = await client.GetAsync("/health");
+        var body = await response.Content.ReadAsStringAsync();
+        var json = JsonNode.Parse(body)!;
+        var postgres = json["components"]!.AsArray()
+            .Single(component => component!["name"]!.GetValue<string>() == "postgres");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Warning", json["status"]!.ToString());
+        Assert.Equal("Warning", postgres!["status"]!.ToString());
     }
 
     [Fact]
@@ -327,7 +378,7 @@ public class HealthEndpointIntegrationTests
                     services.PostConfigure<HealthCheckServiceOptions>(options =>
                     {
                         options.Registrations.Clear();
-                        foreach (var name in new[] { "postgres", "worker", "disk-space" })
+                        foreach (var name in new[] { "postgres", "worker", "disk-space", "token-health" })
                         {
                             var status = allHealthy
                                 ? HealthStatus.Healthy
@@ -365,7 +416,8 @@ public class HealthEndpointIntegrationTests
             bool allHealthy = false,
             Dictionary<string, HealthStatus>? componentStatuses = null,
             int maxRequests = 100,
-            int windowSeconds = 60)
+            int windowSeconds = 60,
+            Dictionary<string, Dictionary<string, object>>? componentData = null)
     {
         componentStatuses ??= new Dictionary<string, HealthStatus>();
 
@@ -411,7 +463,7 @@ public class HealthEndpointIntegrationTests
                     services.PostConfigure<HealthCheckServiceOptions>(options =>
                     {
                         options.Registrations.Clear();
-                        foreach (var name in new[] { "postgres", "worker", "disk-space" })
+                        foreach (var name in new[] { "postgres", "worker", "disk-space", "token-health" })
                         {
                             var status = allHealthy
                                 ? HealthStatus.Healthy
@@ -422,7 +474,11 @@ public class HealthEndpointIntegrationTests
 
                             options.Registrations.Add(new HealthCheckRegistration(
                                 name,
-                                sp => new StubHealthCheck(name, status, description),
+                                sp => new StubHealthCheck(
+                                    name,
+                                    status,
+                                    description,
+                                    componentData?.GetValueOrDefault(name)),
                                 failureStatus: null,
                                 tags: null));
                         }
@@ -454,11 +510,17 @@ public class HealthEndpointIntegrationTests
     {
         private readonly HealthStatus _status;
         private readonly string _description;
+        private readonly Dictionary<string, object>? _data;
 
-        public StubHealthCheck(string name, HealthStatus status, string description)
+        public StubHealthCheck(
+            string name,
+            HealthStatus status,
+            string description,
+            Dictionary<string, object>? data = null)
         {
             _status = status;
             _description = description;
+            _data = data;
         }
 
         public Task<HealthCheckResult> CheckHealthAsync(
@@ -468,7 +530,7 @@ public class HealthEndpointIntegrationTests
             return Task.FromResult(new HealthCheckResult(
                 _status,
                 _description,
-                data: new Dictionary<string, object>
+                data: _data ?? new Dictionary<string, object>
                 {
                     ["stub"] = true
                 }));

@@ -36,7 +36,7 @@ public sealed class UiHeaderAndCreateFormTests
         Assert.Single(cut.FindAll("[role='dialog'][aria-label='Create User']"));
 
         var realmSelect = cut.FindComponents<MudSelect<Guid>>()
-            .Single(select => select.Instance.Label == "Authentication Realm");
+            .Single(select => select.Instance.Label == "Authentication Realm *");
         await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync(ldapRealmId));
 
         cut.WaitForAssertion(() => Assert.Contains("Look up", cut.Markup));
@@ -93,7 +93,7 @@ public sealed class UiHeaderAndCreateFormTests
             .ClickAsync(new MouseEventArgs());
 
         var realmSelect = cut.FindComponents<MudSelect<Guid>>()
-            .Single(select => select.Instance.Label == "Authentication Realm");
+            .Single(select => select.Instance.Label == "Authentication Realm *");
         await cut.InvokeAsync(() => realmSelect.Instance.ValueChanged.InvokeAsync(ldapRealmId));
 
         var displayName = cut.FindComponents<MudTextField<string>>()

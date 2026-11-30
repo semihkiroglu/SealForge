@@ -247,10 +247,14 @@ public sealed class HealthDashboardUiTests
 
         // The label alone is not enough: the header must render an actual
         // timestamp value, not an empty or placeholder one.
+        var description = header.QuerySelector(".sf-health-description")
+            ?? throw new InvalidOperationException("The health page description was not found.");
         var lastChecked = header.QuerySelector(".sf-health-last-checked")
             ?? throw new InvalidOperationException(
                 "The header last-checked element was not found.");
-        Assert.Contains(lastChecked, header.QuerySelector(".mud-typography-body2")!.Children);
+        Assert.Same(description.ParentElement, lastChecked.ParentElement);
+        Assert.Same(description, lastChecked.ParentElement!.Children[0]);
+        Assert.Same(lastChecked, lastChecked.ParentElement.Children[1]);
         var label = lastChecked.TextContent.Trim();
         Assert.StartsWith("Last checked ", label);
         var timestamp = label["Last checked ".Length..].Trim();
@@ -758,7 +762,7 @@ public sealed class HealthDashboardUiTests
     }
 
     [Fact]
-    public async Task HealthCards_TsaNotConfiguredWithoutRegisteredTokenShowsNotConfigured()
+    public async Task HealthCards_TsaBeforeTokenRegistrationShowsNotRequired()
     {
         var snapshotService = await CreateSnapshotServiceAsync(
             UiTestData.DetectedToken() with
@@ -776,11 +780,11 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
 
         var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
-        Assert.Equal("Not configured", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Not configured", CardBadge(cut, "Timestamp authority"));
+        Assert.Equal("Not required", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Not required", CardBadge(cut, "Timestamp authority"));
         AssertCardBadgeColor(cut, "Timestamp authority", "default");
         Assert.Contains("sf-health-card--neutral", tsa.ClassName);
-        Assert.Contains("Timestamp authority is not configured", tsa.TextContent);
+        Assert.Contains("Timestamp authority is not required until a token is registered", tsa.TextContent);
     }
 
     [Fact]
@@ -834,7 +838,7 @@ public sealed class HealthDashboardUiTests
     }
 
     [Fact]
-    public async Task HealthCards_TsaUnreachableWithoutRegisteredTokenShowsNeedsAttention()
+    public async Task HealthCards_TsaUnreachableWithoutRegisteredTokenShowsNotRequired()
     {
         var snapshotService = await CreateSnapshotServiceAsync(
             UiTestData.DetectedToken() with
@@ -852,11 +856,47 @@ public sealed class HealthDashboardUiTests
             Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Timestamp authority']")));
 
         var tsa = cut.Find("[role='region'][aria-label='Timestamp authority']");
-        Assert.Equal("Unreachable", CardValue(cut, "Timestamp authority"));
-        Assert.Equal("Warning", CardBadge(cut, "Timestamp authority"));
-        AssertCardBadgeColor(cut, "Timestamp authority", "warning");
-        Assert.Contains("sf-health-card--degraded", tsa.ClassName);
-        Assert.Contains("Timestamp authority is unreachable", tsa.TextContent);
+        Assert.Equal("Not required", CardValue(cut, "Timestamp authority"));
+        Assert.Equal("Not required", CardBadge(cut, "Timestamp authority"));
+        AssertCardBadgeColor(cut, "Timestamp authority", "default");
+        Assert.Contains("sf-health-card--neutral", tsa.ClassName);
+        Assert.Contains("Timestamp authority is not required until a token is registered", tsa.TextContent);
+    }
+
+    [Fact]
+    public async Task HealthCards_UnregisteredTokenShowsNotConfiguredNeutralAndSigningBlocked()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            RegisteredTokenId = null,
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_CONFIGURED",
+                "No signing token is registered.")
+        };
+        var snapshotService = await CreateSnapshotServiceAsync(status);
+        await using var context = CreateHealthPageContext(
+            snapshotService,
+            new UiHealthWarningService());
+        var provider = context.Render<MudDialogProvider>();
+        var cut = context.Render<HealthPage>();
+
+        cut.WaitForAssertion(() =>
+            Assert.NotEmpty(cut.FindAll("[role='region'][aria-label='Token']")));
+
+        var token = cut.Find("[role='region'][aria-label='Token']");
+        Assert.Equal("Not configured", CardBadge(cut, "Token"));
+        AssertCardBadgeColor(cut, "Token", "default");
+        Assert.Contains("sf-health-card--neutral", token.ClassName);
+        Assert.Equal("Not configured", CardValue(cut, "Token"));
+        Assert.Equal("Not required", CardBadge(cut, "Timestamp authority"));
+
+        await token.QuerySelector(".sf-health-card__body")!
+            .ClickAsync(new MouseEventArgs());
+        provider.WaitForAssertion(() =>
+            Assert.NotEmpty(provider.FindAll(".sf-health-details-dialog")));
+        var dialog = provider.Find(".sf-health-details-dialog");
+        Assert.Equal("Blocked", DetailFieldValue(dialog, "Signing readiness"));
     }
 
     // ── Tools status ─────────────────────────────────────────

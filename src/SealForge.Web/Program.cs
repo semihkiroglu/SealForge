@@ -526,6 +526,25 @@ app.UseMiddleware<DatabaseUnavailableMiddleware>();
 // endpoint returns a full component breakdown (status, duration,
 // components[]).  Never returns 401/403 — unauthenticated callers
 // always receive the minimal response.
+static string ToPublicHealthStatus(HealthStatus status) => status switch
+{
+    HealthStatus.Degraded => "Warning",
+    _ => status.ToString()
+};
+
+static string ToPublicHealthComponentStatus(string name, HealthReportEntry entry)
+{
+    if (name == "token-health" &&
+        entry.Status == HealthStatus.Healthy &&
+        entry.Data.TryGetValue("tokenRegistered", out var registered) &&
+        registered is false)
+    {
+        return "NotConfigured";
+    }
+
+    return ToPublicHealthStatus(entry.Status);
+}
+
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
     ResponseWriter = async (context, report) =>
@@ -558,7 +577,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
                     .Select(entry => new
                     {
                         name = entry.Key,
-                        status = entry.Value.Status.ToString(),
+                        status = ToPublicHealthComponentStatus(entry.Key, entry.Value),
                         duration = Math.Round(entry.Value.Duration.TotalMilliseconds, 3),
                         description = entry.Value.Description,
                         data = entry.Value.Data.ToDictionary(item => item.Key, item => item.Value)
@@ -567,7 +586,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
 
                 await context.Response.WriteAsJsonAsync(new
                 {
-                    status = effectiveReport.Status.ToString(),
+                    status = ToPublicHealthStatus(effectiveReport.Status),
                     duration = Math.Round(effectiveReport.TotalDuration.TotalMilliseconds, 3),
                     components,
                     checkedAt = checkedAt.ToString("O")
@@ -588,7 +607,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
         // Minimal response — never 401/403
         await context.Response.WriteAsJsonAsync(new
         {
-            status = effectiveReport.Status.ToString(),
+            status = ToPublicHealthStatus(effectiveReport.Status),
             checkedAt = checkedAt.ToString("O")
         });
     }

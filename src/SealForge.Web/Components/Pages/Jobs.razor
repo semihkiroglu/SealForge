@@ -132,22 +132,25 @@ else
                             }
                         </MudSelect>
                     }
-                    <MudFileUpload T="IBrowserFile"
-                                   FilesChanged="OnFileSelected"
-                                   Accept=".exe,.dll,.msi,.nupkg"
-                                   Disabled="@(IsBusy || _permissions.Count == 0)"
-                                   Class="sf-full-width">
-                        <CustomContent Context="fileUpload">
-                            <MudButton Variant="Variant.Outlined"
-                                       Color="Color.Primary"
+                    <div role="group" aria-labelledby="job-artifact-label">
+                        <MudText id="job-artifact-label" Typo="Typo.subtitle2" Class="mb-2">Artifact *</MudText>
+                        <MudFileUpload T="IBrowserFile"
+                                       FilesChanged="OnFileSelected"
+                                       Accept=".exe,.dll,.msi,.nupkg"
                                        Disabled="@(IsBusy || _permissions.Count == 0)"
-                                       StartIcon="@Icons.Material.Filled.UploadFile"
-                                       OnClick="@fileUpload.OpenFilePickerAsync"
-                                       FullWidth="true">
-                                Choose artifact
-                            </MudButton>
-                        </CustomContent>
-                    </MudFileUpload>
+                                       Class="sf-full-width">
+                            <CustomContent Context="fileUpload">
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Primary"
+                                           Disabled="@(IsBusy || _permissions.Count == 0)"
+                                           StartIcon="@Icons.Material.Filled.UploadFile"
+                                           OnClick="@fileUpload.OpenFilePickerAsync"
+                                           FullWidth="true">
+                                    Choose artifact
+                                </MudButton>
+                            </CustomContent>
+                        </MudFileUpload>
+                    </div>
 
                     @if (_selectedFile is not null)
                     {

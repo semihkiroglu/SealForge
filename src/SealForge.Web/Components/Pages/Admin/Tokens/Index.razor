@@ -643,8 +643,8 @@
                                     }
 
                                     <div class="mb-3">
-                                        <MudText Typo="Typo.body2">Confirmation Phrase</MudText>
-                                        <MudTextField @bind-Value="ConfirmationPhrase" Variant="Variant.Outlined" FullWidth="true" Immediate="true"
+                                        <MudTextField @bind-Value="ConfirmationPhrase" Label="Confirmation Phrase *"
+                                                      Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                                       Disabled="@IsTokenDetailsBusy"
                                                       Placeholder="Enter the required confirmation phrase to re-enable..." />
                                         <MudText Typo="Typo.caption" Class="mud-text-secondary">

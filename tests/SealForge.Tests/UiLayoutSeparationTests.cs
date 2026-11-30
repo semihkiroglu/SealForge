@@ -570,7 +570,7 @@ public class UiLayoutSeparationTests
         });
         cut.WaitForAssertion(() => Assert.Contains("Recovery Code", cut.Markup));
         var recoveryField = cut.FindComponents<MudTextField<string>>()
-            .Single(field => string.Equals(field.Instance.Label, "Recovery code", StringComparison.OrdinalIgnoreCase));
+            .Single(field => string.Equals(field.Instance.Label, "Recovery code *", StringComparison.OrdinalIgnoreCase));
 
         Assert.True(recoveryField.Instance.Immediate);
         Assert.True(recoveryField.Instance.OnKeyDown.HasDelegate);

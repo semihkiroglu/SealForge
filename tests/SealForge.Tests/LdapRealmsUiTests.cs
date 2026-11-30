@@ -344,6 +344,27 @@ public sealed class LdapRealmsUiTests
     }
 
     [Fact]
+    public async Task AddDialog_BindCredentialsShowRequiredMarkersOnlyWhenPaired()
+    {
+        await using var page = await PageFixture.CreateAsync();
+
+        await page.OpenCreateDialogAsync();
+
+        Assert.Equal("Bind DN or account name", page.Field("Bind DN or account name").Label);
+        Assert.Equal("Bind Secret", page.Field("Bind Secret").Label);
+
+        await page.SetFieldAsync("Bind DN or account name", "cn=svc,dc=corp,dc=example");
+        Assert.Equal("Bind Secret *", page.Field("Bind Secret").Label);
+
+        await page.SetFieldAsync("Bind DN or account name", string.Empty);
+        await page.SetFieldAsync("Bind Secret", "secret");
+        Assert.Equal("Bind DN or account name *", page.Field("Bind DN or account name").Label);
+
+        await page.SetFieldAsync("Bind Secret", "   ");
+        Assert.Equal("Bind DN or account name *", page.Field("Bind DN or account name").Label);
+    }
+
+    [Fact]
     public async Task EditDialog_AlignsFieldsWithAddLayout()
     {
         await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
@@ -353,7 +374,7 @@ public sealed class LdapRealmsUiTests
         var gridItems = dialog.QuerySelectorAll(".mud-grid .mud-grid-item");
         var expectedLabels = new[]
         {
-            "Name", "LDAP Server", "Port", "Base DN", "Bind DN", "Bind Secret", "Search Filter"
+            "Name *", "LDAP Server *", "Port *", "Base DN", "Bind DN", "Bind Secret", "Search Filter"
         };
         Assert.Equal(expectedLabels.Length, gridItems.Length);
         for (var i = 0; i < expectedLabels.Length; i++)
@@ -394,6 +415,25 @@ public sealed class LdapRealmsUiTests
         Assert.Contains("blank", bindSecret.HelperText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("server, port, and bind DN", bindSecret.HelperText);
         Assert.Contains("unchanged", bindSecret.HelperText);
+    }
+
+    [Fact]
+    public async Task EditDialog_BindSecretMarkerTracksChangedEndpointAndIdentity()
+    {
+        await using var page = await PageFixture.CreateAsync(seedLdapRealm: true);
+        await page.OpenEditDialogAsync();
+
+        Assert.Equal("Bind Secret", page.Field("Bind Secret").Label);
+        await page.SetFieldAsync("LDAP Server", "ldap.changed.example");
+        Assert.Equal("Bind Secret *", page.Field("Bind Secret").Label);
+
+        await page.SetFieldAsync("Bind DN", string.Empty);
+        Assert.Equal("Bind Secret", page.Field("Bind Secret").Label);
+
+        await page.SetFieldAsync("Bind DN", "cn=other,dc=corp,dc=example");
+        Assert.Equal("Bind Secret *", page.Field("Bind Secret").Label);
+        await page.SetFieldAsync("Bind Secret", "rotated-secret");
+        Assert.Equal("Bind DN *", page.Field("Bind DN").Label);
     }
 
     [Fact]
@@ -826,13 +866,13 @@ public sealed class LdapRealmsUiTests
         public async Task SetFieldAsync(string label, string value)
         {
             var field = Cut.FindComponents<MudTextField<string>>()
-                .Single(component => component.Instance.Label == label);
+                .Single(component => LabelWithoutMarker(component.Instance.Label) == label);
             await Cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(value));
         }
 
         public MudTextField<string> Field(string label) =>
             Cut.FindComponents<MudTextField<string>>()
-                .Single(component => component.Instance.Label == label)
+                .Single(component => LabelWithoutMarker(component.Instance.Label) == label)
                 .Instance;
 
         public Task ClickCreateAsync() =>
@@ -870,9 +910,14 @@ public sealed class LdapRealmsUiTests
         public async Task SetCredentialFieldAsync(string label, string value)
         {
             var field = Cut.FindComponents<MudTextField<string>>()
-                .Single(c => c.Instance.Label == label);
+                .Single(c => LabelWithoutMarker(c.Instance.Label) == label);
             await Cut.InvokeAsync(() => field.Instance.ValueChanged.InvokeAsync(value));
         }
+
+        private static string LabelWithoutMarker(string? label) =>
+            label?.EndsWith(" *", StringComparison.Ordinal) == true
+                ? label[..^2]
+                : label ?? string.Empty;
 
         public async Task ClickTestCredentialAsync()
         {
@@ -1055,7 +1100,7 @@ public sealed class LdapRealmsUiTests
         Assert.Equal("b1ndS3cr3t", authenticatedRealm.LdapBindSecret);
         Assert.Equal("(sAMAccountName={0})", authenticatedRealm.LdapFilter);
         Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
-            .Single(c => c.Instance.Label == "Password").Instance.GetState(x => x.Value));
+            .Single(c => c.Instance.Label == "Password *").Instance.GetState(x => x.Value));
         Assert.Equal(0, await page.CountLdapRealmsAsync());
         Assert.Empty(page.Audit.AuditRecords);
     }
@@ -1102,7 +1147,7 @@ public sealed class LdapRealmsUiTests
         await page.ClickTestAsync();
 
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
-            .Single(c => c.Instance.Label == "Password");
+            .Single(c => c.Instance.Label == "Password *");
         Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
         Assert.Equal("preserved-realm", page.Field("Name").GetState(x => x.Value));
     }
@@ -1126,7 +1171,7 @@ public sealed class LdapRealmsUiTests
         await page.FillValidFormAsync();
         await page.ClickTestAsync();
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
-            .Single(c => c.Instance.Label == "Password");
+            .Single(c => c.Instance.Label == "Password *");
         Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
     }
 
@@ -1147,7 +1192,7 @@ public sealed class LdapRealmsUiTests
         await page.ClickTestCredentialAsync();
 
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
-            .Single(c => c.Instance.Label == "Password");
+            .Single(c => c.Instance.Label == "Password *");
         Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
         Assert.Equal(1, page.Authenticator.CallCount);
 
@@ -1177,7 +1222,7 @@ public sealed class LdapRealmsUiTests
         await page.ClickTestCredentialAsync();
 
         var passwordField = page.Cut.FindComponents<MudTextField<string>>()
-            .Single(c => c.Instance.Label == "Password");
+            .Single(c => c.Instance.Label == "Password *");
         Assert.Equal(string.Empty, passwordField.Instance.GetState(x => x.Value));
         Assert.Contains("LDAP authentication test failed", page.Cut.Markup);
     }
@@ -1246,7 +1291,7 @@ public sealed class LdapRealmsUiTests
         Assert.Empty(page.Audit.AuditRecords);
         Assert.Equal(protectedValueCount, page.Protector.ProtectedValues.Count);
         Assert.Equal(string.Empty, page.Cut.FindComponents<MudTextField<string>>()
-            .Single(component => component.Instance.Label == "Password").Instance.GetState(x => x.Value));
+            .Single(component => component.Instance.Label == "Password *").Instance.GetState(x => x.Value));
     }
 
     [Theory]

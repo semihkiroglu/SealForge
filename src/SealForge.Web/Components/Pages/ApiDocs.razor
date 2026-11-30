@@ -303,15 +303,16 @@
                             <pre class="sf-code-block"><code>curl --request GET \
   --url https://your-sealforge-host:your-sealforge-port/health</code></pre>
                             <div class="sf-health-status-list">
-                                <div><span class="sf-status sf-status-success">200 OK</span><span>Healthy or Degraded</span></div>
+                                <div><span class="sf-status sf-status-success">200 OK</span><span>Healthy or Warning</span></div>
                                 <div><span class="sf-status sf-status-error">503 Service Unavailable</span><span>Unhealthy</span></div>
                             </div>
                         </div>
                         <div>
                             <MudText Typo="Typo.subtitle1" Class="sf-example-title">Public response</MudText>
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">application/json</MudText>
-                            <pre class="sf-code-block"><code>{
-  "status": "Healthy"
+<pre class="sf-code-block"><code>{
+  "status": "Healthy",
+  "checkedAt": "2026-06-15T10:30:00.0000000+00:00"
 }</code></pre>
                         </div>
                     </div>
@@ -340,7 +341,8 @@
       "description": "PostgreSQL connection pool OK",
       "data": {}
     }
-  ]
+  ],
+  "checkedAt": "2026-06-15T10:30:00.0000000+00:00"
 }</code></pre>
                         </div>
                     </div>

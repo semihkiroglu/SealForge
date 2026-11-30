@@ -24,11 +24,11 @@
     <div class="sf-health-header">
         <MudText Typo="Typo.h4">Health</MudText>
         <div class="sf-health-section-header">
-            <div>
-                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+            <div class="sf-health-page-description">
+                <MudText Typo="Typo.body2" Class="sf-health-description mud-text-secondary">
                     Live status of the system's core services, dependencies, and token infrastructure.
-                    <span class="sf-health-last-checked">Last checked @LastUpdatedLabel</span>
                 </MudText>
+                <span class="sf-health-last-checked">Last checked @LastUpdatedLabel</span>
             </div>
             <div class="sf-health-actions">
                 <MudButton Variant="Variant.Outlined" Color="Color.Default"
@@ -158,7 +158,7 @@
         <section class="sf-health-section">
             <MudGrid Class="sf-health-grid" Spacing="3">
                 <MudItem xs="12" sm="6" md="3">
-                    <MudPaper id="hardware-token-status" Class="@GetCardClass(TokenEntry)" Elevation="0"
+                    <MudPaper id="hardware-token-status" Class="@GetTokenCardClass()" Elevation="0"
                               role="region" aria-label="Token">
                         <div class="sf-health-card__body"
                              @onclick="@(() => OpenTokenDialogAsync())"
@@ -169,8 +169,8 @@
                                     <span class="sf-health-card__icon"><MudIcon Icon="@Icons.Material.Filled.Token" Size="Size.Small" /></span>
                                     <span class="sf-health-card__label">Token</span>
                                 </div>
-                                <MudChip T="string" Color="@GetStatusColor(TokenEntry)" Size="Size.Small">
-                                    @GetStatusLabel(TokenEntry)
+                                <MudChip T="string" Color="@GetTokenStatusColor()" Size="Size.Small">
+                                    @GetTokenStatusLabel()
                                 </MudChip>
                             </div>
                             <span class="sf-health-card__value">@GetTokenValue()</span>
@@ -1009,6 +1009,9 @@
 
     private string GetTokenValue()
     {
+        if (IsTokenNotConfigured())
+            return "Not configured";
+
         var moduleState = GetDataString(GetNestedData(TokenEntry, "pkcs11Module"), "state");
         return moduleState switch
         {
@@ -1050,6 +1053,24 @@
 
         return "Not observed";
     }
+
+    private bool IsTokenNotConfigured() =>
+        string.Equals(
+            GetDataString(TokenEntry, "tokenStatus"),
+            nameof(HardwareTokenStatus.NotConfigured),
+            StringComparison.Ordinal);
+
+    private bool IsExpectedUnregisteredToken() =>
+        IsTokenNotConfigured() && TokenEntry?.Status == HealthStatus.Healthy;
+
+    private string GetTokenStatusLabel() =>
+        IsExpectedUnregisteredToken() ? "Not configured" : GetStatusLabel(TokenEntry);
+
+    private Color GetTokenStatusColor() =>
+        IsExpectedUnregisteredToken() ? Color.Default : GetStatusColor(TokenEntry);
+
+    private string GetTokenCardClass() =>
+        IsExpectedUnregisteredToken() ? GetNeutralCardClass() : GetCardClass(TokenEntry);
 
     private string GetPinSecretValue()
     {
@@ -1170,6 +1191,7 @@
     private enum TsaState
     {
         NotReported,
+        NotRequired,
         NotConfigured,
         Reachable,
         Unreachable
@@ -1181,6 +1203,9 @@
     // unreachable.
     private TsaState GetTsaState()
     {
+        if (GetDataBoolean(TokenEntry?.Data, "tokenRegistered") == false)
+            return TsaState.NotRequired;
+
         if (TokenEntry?.Data is not { } data || !data.ContainsKey("timestampUrl"))
             return TsaState.NotReported;
 
@@ -1195,6 +1220,7 @@
     private string GetTsaValue() => GetTsaState() switch
     {
         TsaState.NotReported => "Not reported",
+        TsaState.NotRequired => "Not required",
         TsaState.NotConfigured => "Not configured",
         TsaState.Reachable => "Reachable",
         _ => "Unreachable"
@@ -1203,6 +1229,7 @@
     private string GetTsaDescription() => GetTsaState() switch
     {
         TsaState.NotReported => "Timestamp authority status was not reported.",
+        TsaState.NotRequired => "Timestamp authority is not required until a token is registered.",
         TsaState.NotConfigured => "Timestamp authority is not configured.",
         TsaState.Reachable => "Timestamp authority is reachable.",
         _ => "Timestamp authority is unreachable."
@@ -1211,6 +1238,7 @@
     private string GetTsaLabel() => GetTsaState() switch
     {
         TsaState.NotReported => "Not reported",
+        TsaState.NotRequired => "Not required",
         TsaState.NotConfigured => IsTokenRegistered() ? "Unhealthy" : "Not configured",
         TsaState.Reachable => "Healthy",
         _ => IsTokenRegistered() ? "Unhealthy" : "Warning"
@@ -1220,6 +1248,7 @@
     {
         TsaState.Reachable => Color.Success,
         TsaState.NotReported => Color.Default,
+        TsaState.NotRequired => Color.Default,
         TsaState.NotConfigured => IsTokenRegistered() ? Color.Error : Color.Default,
         _ => IsTokenRegistered() ? Color.Error : Color.Warning
     };
@@ -1228,6 +1257,7 @@
     {
         TsaState.Reachable => "sf-health-card sf-health-card--healthy sf-health-card--equal",
         TsaState.NotReported => GetNeutralCardClass(),
+        TsaState.NotRequired => GetNeutralCardClass(),
         TsaState.NotConfigured => IsTokenRegistered()
             ? "sf-health-card sf-health-card--unhealthy sf-health-card--equal"
             : GetNeutralCardClass(),
@@ -1436,8 +1466,11 @@
                 "Token", "token", TokenEntry,
                 new List<DetailItem>
                 {
-                    new("Configuration", "Not registered — enroll a physical token in the token wizard.")
-                });
+                    new("Configuration", "Not registered — enroll a signing token in the token wizard."),
+                    new("Signing readiness", GetSigningReadinessValue())
+                },
+                statusLabel: GetTokenStatusLabel(),
+                statusColor: GetTokenStatusColor());
             return;
         }
 

@@ -83,7 +83,7 @@
                     </MudItem>
                     <MudItem xs="12">
                         <MudSelect T="Guid" @bind-Value="_createRealmId" @bind-Value:after="OnCreateRealmChanged"
-                                   Label="Authentication Realm"
+                                    Label="Authentication Realm *"
                                    Variant="Variant.Outlined" FullWidth="true"
                                    Disabled="@_createUserBusy">
                             @foreach (var realm in _createRealms)
@@ -154,7 +154,7 @@
                         @if (!string.IsNullOrWhiteSpace(_createPassword))
                         {
                             <MudItem xs="12">
-                                <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password"
+                                 <MudTextField @bind-Value="_createConfirmPassword" Label="Confirm Password *"
                                               Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                               InputType="InputType.Password"
                                               UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "new-password" }'

@@ -535,7 +535,7 @@ public sealed class HardwareTokenStatusUiContractTests
     }
 
     [Fact]
-    public async Task HealthTokenModal_NotConfigured_ShowsConfigurationGuidanceOnly()
+    public async Task HealthTokenModal_NotConfigured_ShowsConfigurationGuidanceAndBlockedReadiness()
     {
         var snapshotService = await CreateSnapshotServiceAsync(
             UiTestData.DetectedToken() with
@@ -544,7 +544,12 @@ public sealed class HardwareTokenStatusUiContractTests
                 ModuleConfigured = false,
                 ModuleAvailable = false,
                 ConfigurationComplete = false,
-                TokenDetected = false
+                TokenDetected = false,
+                RegisteredTokenId = null,
+                SigningReadiness = new SigningReadinessStatus(
+                    SigningReadinessState.Blocked,
+                    "TOKEN_NOT_CONFIGURED",
+                    "No signing token is registered.")
             });
 
         await using var context = CreateHealthPageContext(snapshotService);
@@ -557,12 +562,13 @@ public sealed class HardwareTokenStatusUiContractTests
             .ClickAsync(new MouseEventArgs());
 
         provider.WaitForAssertion(() => Assert.Contains(
-            "Not registered — enroll a physical token in the token wizard.", provider.Markup));
+            "Not registered — enroll a signing token in the token wizard.", provider.Markup));
 
         Assert.Contains("Configuration", provider.Markup);
         Assert.DoesNotContain("PKCS#11 module", provider.Markup);
         Assert.DoesNotContain("Loaded", provider.Markup);
-        Assert.DoesNotContain("Signing readiness", provider.Markup);
+        Assert.Contains("Signing readiness", provider.Markup);
+        Assert.Contains("Blocked", provider.Markup);
         Assert.DoesNotContain("Token label", provider.Markup);
         Assert.DoesNotContain("Timestamp URL", provider.Markup);
     }

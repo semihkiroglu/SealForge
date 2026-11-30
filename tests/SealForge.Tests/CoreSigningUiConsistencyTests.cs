@@ -128,15 +128,27 @@ public sealed class CoreSigningUiConsistencyTests
 
         var user = Assert.Single(await SearchPrincipals("alice.local"));
         Assert.False(user.IsApiClient);
-        Assert.Equal("Alice Example (alice.local) (user)", user.DisplayLabel);
+        Assert.Equal("Alice Example (alice.local)", user.DisplayLabel);
+        Assert.Equal("User", user.GroupLabel);
         Assert.Empty(await SearchPrincipals("alice.disabled"));
         Assert.Empty(await SearchPrincipals("alice.rotated"));
         Assert.Empty(await SearchPrincipals("alice.disabled-realm"));
-        var client = Assert.Single(
+        var clientByUsername = Assert.Single(
             await SearchPrincipals("client.owner"),
             option => option.IsApiClient);
+        Assert.StartsWith("CI Pipeline", clientByUsername.DisplayLabel);
+        Assert.Contains("owner: Client Owner (client.owner)", clientByUsername.DisplayLabel);
+        Assert.DoesNotContain("(client)", clientByUsername.DisplayLabel);
+        var client = Assert.Single(
+            await SearchPrincipals("API client"),
+            option => option.IsApiClient);
         Assert.True(client.IsApiClient);
+        Assert.Equal("API client", client.GroupLabel);
+        Assert.DoesNotContain("(client)", client.DisplayLabel);
         Assert.Contains("owner: Client Owner (client.owner)", client.Label);
+        var suggestions = await SearchPrincipals(string.Empty);
+        Assert.Contains(suggestions, option => option.GroupLabel == "User" && option.ShowGroupHeading);
+        Assert.Contains(suggestions, option => option.GroupLabel == "API client" && option.ShowGroupHeading);
         await cut.InvokeAsync(() => principalAutocomplete.Instance.ValueChanged.InvokeAsync(user));
 
         var certificateSelect = FindCertificateSelect(cut);
@@ -556,7 +568,7 @@ public sealed class CoreSigningUiConsistencyTests
     private static IRenderedComponent<MudAutocomplete<PermissionsPage.PrincipalOption>>
         FindPrincipalAutocomplete(IRenderedComponent<PermissionsPage> cut) =>
         cut.FindComponents<MudAutocomplete<PermissionsPage.PrincipalOption>>()
-            .Single(autocomplete => autocomplete.Instance.Label == "User or client");
+            .Single(autocomplete => autocomplete.Instance.Label == "User or client *");
 
     private static PermissionSeed SeedPermissionData(DbContextOptions<SealForgeDbContext> options)
     {

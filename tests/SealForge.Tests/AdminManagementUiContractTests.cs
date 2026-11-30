@@ -106,7 +106,7 @@ public sealed class AdminManagementUiContractTests
         await createButton.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         Assert.Single(cut.FindComponents<MudAutocomplete<AssignmentsPage.PrincipalOption>>(),
-            autocomplete => autocomplete.Instance.Label == "User or client");
+            autocomplete => autocomplete.Instance.Label == "User or client *");
 
         var permissionDialog = cut.Find("[role='dialog'][aria-label$='Permission']");
         await permissionDialog.QuerySelectorAll("button")
@@ -325,7 +325,7 @@ public sealed class AdminManagementUiContractTests
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label$='Permission']")));
         var principalSelect = cut.FindComponents<MudAutocomplete<AssignmentsPage.PrincipalOption>>()
-            .Single(select => select.Instance.Label == "User or client");
+            .Single(select => select.Instance.Label == "User or client *");
 #pragma warning disable MUD0012 // Test-only read of the rendered component's parameter state.
         Assert.Equal(client.Id, principalSelect.Instance.Value?.Id);
         Assert.True(principalSelect.Instance.Value?.IsApiClient);

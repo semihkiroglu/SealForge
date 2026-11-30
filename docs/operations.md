@@ -2,7 +2,7 @@
 
 ## Health and monitoring
 
-`GET /health` reads a snapshot collected every 30 seconds; requests do not run native probes. Anonymous responses contain `status` and `checkedAt`. An API key with the `health:read` scope can obtain component details from the same endpoint. Healthy/Degraded returns HTTP 200; Unhealthy returns HTTP 503. An unauthorized request for details falls back to the minimal response; rate limiting can return 429. Admin → Health refreshes every 25 seconds; Refresh collects a new snapshot.
+`GET /health` reads a snapshot collected every 30 seconds; requests do not run native probes. Anonymous responses contain `status` and `checkedAt`. An API key with the `health:read` scope can obtain component details from the same endpoint. Healthy/Warning returns HTTP 200; Unhealthy returns HTTP 503. An unauthorized request for details falls back to the minimal response; rate limiting can return 429. Admin → Health refreshes every 25 seconds; Refresh collects a new snapshot.
 
 ```bash
 curl https://sealforge.example.com/health

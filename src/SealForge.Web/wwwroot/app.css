@@ -525,6 +525,18 @@ html[data-theme-mode="light"] {
     margin-left: auto;
 }
 
+.sf-principal-option__group {
+    color: var(--sf-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sf-principal-option__label {
+    line-height: 1.4;
+}
+
 /* ── Admin health dashboard ─────────────────────────────── */
 .sf-health-page {
     color: var(--sf-text);
@@ -554,6 +566,17 @@ html[data-theme-mode="light"] {
     align-items: center;
     justify-content: flex-end;
     gap: 0.5rem;
+}
+
+.sf-health-page-description {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+}
+
+.sf-health-last-checked {
+    display: block;
 }
 
 /* Four equal columns per row: MudGrid is a 12-col grid, so override the item
@@ -631,26 +654,25 @@ html[data-theme-mode="light"] {
 
 .sf-health-card__header {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: flex-start;
-    justify-content: space-between;
-    gap: 0.5rem 0.75rem;
+    gap: 0.55rem;
 }
 
-/* Narrow columns: keep the status chip on its own right-aligned row
-   instead of letting a long label run underneath it. (MudBlazor 9 wraps the
-   chip in a display:contents container, so the chip itself is the flex item.) */
+/* MudBlazor 9 wraps the chip in a display:contents container, so the chip
+   itself is the flex item below the complete title row. */
 .sf-health-card__header .mud-chip {
     flex: 0 0 auto;
     max-width: 100%;
-    margin-left: auto;
+    margin-left: 0;
 }
 
 .sf-health-card__title-group {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
     max-width: 100%;
+    width: 100%;
     align-items: center;
     gap: 0.65rem;
 }
@@ -663,7 +685,7 @@ html[data-theme-mode="light"] {
     font-weight: 700;
     letter-spacing: 0.045em;
     line-height: 1.25;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
     text-transform: uppercase;
 }
 

@@ -97,11 +97,21 @@
 
             <MudGrid Spacing="2">
                 <MudItem xs="12">
-                    <MudAutocomplete T="PrincipalOption" @bind-Value="formPrincipal" Label="User or client"
+                    <MudAutocomplete T="PrincipalOption" @bind-Value="formPrincipal" Label="User or client *"
                                      Variant="Variant.Outlined" FullWidth="true"
                                      SearchFunc="SearchPrincipals"
                                      ToStringFunc="@(principal => principal?.DisplayLabel ?? string.Empty)"
-                                     CoerceValue="false" ResetValueOnEmptyText="true" />
+                                     CoerceValue="false" ResetValueOnEmptyText="true">
+                        <ItemTemplate Context="principal">
+                            @if (principal.ShowGroupHeading)
+                            {
+                                <MudText Typo="Typo.caption" Class="sf-principal-option__group">
+                                    @principal.GroupLabel
+                                </MudText>
+                            }
+                            <MudText Class="sf-principal-option__label">@principal.DisplayLabel</MudText>
+                        </ItemTemplate>
+                    </MudAutocomplete>
                 </MudItem>
                 <MudItem xs="12" md="6">
                     <MudSelect T="Guid?" @bind-Value="formTokenId" Label="Token" Variant="Variant.Outlined" FullWidth="true" Disabled="true">
@@ -356,8 +366,23 @@ else
     {
         var term = value?.Trim() ?? string.Empty;
         IEnumerable<PrincipalOption> matches = principalOptions.Where(option =>
-            option.DisplayLabel.Contains(term, StringComparison.OrdinalIgnoreCase));
-        return Task.FromResult(matches.Take(50));
+            option.Label.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+            option.GroupLabel.Contains(term, StringComparison.OrdinalIgnoreCase));
+        var results = matches
+            .OrderBy(option => option.IsApiClient)
+            .ThenBy(option => option.Label, StringComparer.OrdinalIgnoreCase)
+            .Take(50)
+            .ToList();
+        for (var index = 0; index < results.Count; index++)
+        {
+            results[index] = results[index] with
+            {
+                ShowGroupHeading = index == 0 ||
+                    results[index - 1].IsApiClient != results[index].IsApiClient
+            };
+        }
+
+        return Task.FromResult<IEnumerable<PrincipalOption>>(results);
     }
 
     private PrincipalOption? PrincipalForAssignment(SigningAssignment assignment)
@@ -664,6 +689,8 @@ else
 
     public sealed record PrincipalOption(Guid Id, string Label, bool IsApiClient)
     {
-        public string DisplayLabel => $"{Label} ({(IsApiClient ? "client" : "user")})";
+        public string DisplayLabel => Label;
+        public string GroupLabel => IsApiClient ? "API client" : "User";
+        public bool ShowGroupHeading { get; init; }
     }
 }

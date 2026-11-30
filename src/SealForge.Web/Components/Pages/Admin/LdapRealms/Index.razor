@@ -156,36 +156,36 @@ else
             <MudForm>
                 <MudGrid Spacing="2">
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createName" Label="Name"
+                        <MudTextField @bind-Value="_createName" Label="Name *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Error="@(_nameError is not null)" ErrorText="@_nameError" />
                     </MudItem>
                     <MudItem xs="12" md="8">
-                        <MudTextField @bind-Value="_createServer" Label="LDAP Server"
+                        <MudTextField @bind-Value="_createServer" Label="LDAP Server *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Placeholder="ldap.example.com"
                                       Error="@(_serverError is not null)" ErrorText="@_serverError" />
                     </MudItem>
                     <MudItem xs="12" md="4">
-                        <MudTextField @bind-Value="_createPort" Label="Port"
+                        <MudTextField @bind-Value="_createPort" Label="Port *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Number"
                                       Error="@(_portError is not null)" ErrorText="@_portError" />
                     </MudItem>
                     <MudItem xs="12">
-                        <MudTextField @bind-Value="_createBaseDn" Label="Base DN"
+                        <MudTextField @bind-Value="_createBaseDn" Label="Base DN *"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       Placeholder="DC=example,DC=com"
                                       Error="@(_baseDnError is not null)" ErrorText="@_baseDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createBindDn" Label="Bind DN or account name"
+                        <MudTextField @bind-Value="_createBindDn" Label="@CreateBindDnLabel"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       HelperText="Optional — leave empty for anonymous search"
                                       Error="@(_bindDnError is not null)" ErrorText="@_bindDnError" />
                     </MudItem>
                     <MudItem xs="12" md="6">
-                        <MudTextField @bind-Value="_createBindSecret" Label="Bind Secret"
+                        <MudTextField @bind-Value="_createBindSecret" Label="@CreateBindSecretLabel"
                                       Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                       InputType="InputType.Password"
                                       HelperText="Required when a bind DN is configured."
@@ -266,13 +266,13 @@ else
                 <MudForm>
                     <MudGrid Spacing="2">
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_testUsername" Label="Username"
+                            <MudTextField @bind-Value="_testUsername" Label="Username *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Disabled="@_testBusy"
                                           UserAttributes='new Dictionary<string, object> { ["autocomplete"] = "off", ["name"] = "test-username" }' />
                         </MudItem>
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_testPassword" Label="Password"
+                            <MudTextField @bind-Value="_testPassword" Label="Password *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           Disabled="@_testBusy"
@@ -390,18 +390,18 @@ else
                 <MudForm>
                     <MudGrid Spacing="2">
                         <MudItem xs="12">
-                            <MudTextField @bind-Value="_editName" Label="Name"
+                            <MudTextField @bind-Value="_editName" Label="Name *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Error="@(_editNameError is not null)" ErrorText="@_editNameError" />
                         </MudItem>
                         <MudItem xs="12" md="8">
-                            <MudTextField @bind-Value="_editServer" Label="LDAP Server"
+                            <MudTextField @bind-Value="_editServer" Label="LDAP Server *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Placeholder="ldap.example.com"
                                           Error="@(_editServerError is not null)" ErrorText="@_editServerError" />
                         </MudItem>
                         <MudItem xs="12" md="4">
-                            <MudTextField @bind-Value="_editPort" Label="Port"
+                            <MudTextField @bind-Value="_editPort" Label="Port *"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Number"
                                           Error="@(_editPortError is not null)" ErrorText="@_editPortError" />
@@ -411,12 +411,12 @@ else
                                           Variant="Variant.Outlined" FullWidth="true" ReadOnly="true" />
                         </MudItem>
                         <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_editBindDn" Label="Bind DN"
+                            <MudTextField @bind-Value="_editBindDn" Label="@EditBindDnLabel"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           Error="@(_editBindDnError is not null)" ErrorText="@_editBindDnError" />
                         </MudItem>
                         <MudItem xs="12" md="6">
-                            <MudTextField @bind-Value="_editBindSecret" Label="Bind Secret"
+                            <MudTextField @bind-Value="_editBindSecret" Label="@EditBindSecretLabel"
                                           Variant="Variant.Outlined" FullWidth="true" Immediate="true"
                                           InputType="InputType.Password"
                                           HelperText="Leave blank to keep the current secret only when the server, port, and bind DN stay unchanged."
@@ -593,6 +593,37 @@ else
     private bool _deleteConfirmMode;
     private LdapRealmDeletionImpact? _deleteImpact;
     private string? _deleteError;
+
+    private string CreateBindDnLabel =>
+        $"Bind DN or account name{(string.IsNullOrEmpty(_createBindSecret) ? string.Empty : " *")}";
+
+    private string CreateBindSecretLabel =>
+        $"Bind Secret{(string.IsNullOrWhiteSpace(_createBindDn) ? string.Empty : " *")}";
+
+    private string EditBindDnLabel =>
+        $"Bind DN{(string.IsNullOrWhiteSpace(_editBindSecret) ? string.Empty : " *")}";
+
+    private string EditBindSecretLabel => $"Bind Secret{(IsEditBindSecretRequired ? " *" : string.Empty)}";
+
+    private bool IsEditBindSecretRequired
+    {
+        get
+        {
+            if (_selectedRealm is null)
+                return false;
+
+            var bindDn = string.IsNullOrWhiteSpace(_editBindDn) ? null : _editBindDn.Trim();
+            if (bindDn is null)
+                return false;
+
+            var server = _editServer.Trim();
+            var endpointChanged = server.Length > 0 &&
+                (server != _selectedRealm.LdapServer ||
+                 int.TryParse(_editPort.Trim(), out var port) && port != _selectedRealm.LdapPort);
+            var bindIdentityChanged = bindDn != _selectedRealm.LdapBindDn;
+            return endpointChanged || bindIdentityChanged;
+        }
+    }
 
     private int ActiveFilterCount =>
         (string.IsNullOrWhiteSpace(searchText) ? 0 : 1) +

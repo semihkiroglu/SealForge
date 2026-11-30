@@ -119,9 +119,16 @@ public sealed class WorkerTokenHealthCheckTests
     }
 
     [Fact]
-    public async Task CheckHealthAsync_DetectedTokenWithoutRegistration_IsDegradedAndReportsNotConfigured()
+    public async Task CheckHealthAsync_DetectedTokenWithoutRegistration_IsHealthyAndReportsNotConfigured()
     {
-        var status = UiTestData.DetectedToken() with { RegisteredTokenId = null };
+        var status = UiTestData.DetectedToken() with
+        {
+            RegisteredTokenId = null,
+            SigningReadiness = new SigningReadinessStatus(
+                SigningReadinessState.Blocked,
+                "TOKEN_NOT_CONFIGURED",
+                "No signing token is registered.")
+        };
         using var client = new HttpClient(new StubHandler(status));
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -133,10 +140,13 @@ public sealed class WorkerTokenHealthCheckTests
 
         var result = await check.CheckHealthAsync(new HealthCheckContext());
 
-        Assert.Equal(HealthStatus.Degraded, result.Status);
-        Assert.Contains("No physical signing token is registered", result.Description);
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Contains("not registered", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("physical", result.Description, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("NotConfigured", result.Data["tokenStatus"]);
         Assert.False((bool)result.Data["tokenRegistered"]);
+        var readiness = Assert.IsType<Dictionary<string, object>>(result.Data["signingReadiness"]);
+        Assert.Equal("Blocked", readiness["state"]);
     }
 
     [Fact]
@@ -144,6 +154,8 @@ public sealed class WorkerTokenHealthCheckTests
     {
         var status = HardwareTokenStatusResponse.Unavailable("No signing token is registered.") with
         {
+            ToolsReady = true,
+            Tools = new ToolsStatus(JsignAvailable: true, VerificationAvailable: true),
             Pkcs11Module = new Pkcs11ModuleStatus(
                 Pkcs11ModuleState.NotConfigured,
                 null,
@@ -158,7 +170,43 @@ public sealed class WorkerTokenHealthCheckTests
                 "TOKEN_NOT_CONFIGURED",
                 "No signing token is registered."),
             TimestampReachable = false,
-            TimestampUrl = null
+            TimestampUrl = null,
+            RegisteredTokenId = null
+        };
+        using var client = new HttpClient(new StubHandler(status));
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Worker:StatusApiUrl"] = "http://worker.test/"
+            })
+            .Build();
+        var check = new WorkerTokenHealthCheck(new StubHttpClientFactory(client), configuration);
+
+        var result = await check.CheckHealthAsync(new HealthCheckContext());
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+        Assert.Contains("not registered", result.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Signing token is not available", result.Description);
+        Assert.DoesNotContain("Timestamp authority", result.Description);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_UnregisteredTokenWithUnloadableModule_RemainsDegraded()
+    {
+        var status = UiTestData.DetectedToken() with
+        {
+            Status = HardwareTokenStatus.Unavailable,
+            ModuleAvailable = false,
+            Pkcs11Module = new Pkcs11ModuleStatus(
+                Pkcs11ModuleState.PresentButNotLoadable,
+                Pkcs11ModuleFailureCode.InitializationFailed,
+                "PKCS#11 module initialization failed."),
+            Token = new HardwareTokenDetails(
+                HardwareTokenState.NotQueried,
+                null,
+                null,
+                "PKCS#11 module initialization failed."),
+            RegisteredTokenId = null
         };
         using var client = new HttpClient(new StubHandler(status));
         var configuration = new ConfigurationBuilder()
@@ -172,8 +220,8 @@ public sealed class WorkerTokenHealthCheckTests
         var result = await check.CheckHealthAsync(new HealthCheckContext());
 
         Assert.Equal(HealthStatus.Degraded, result.Status);
-        Assert.Contains("Signing token is not available", result.Description);
-        Assert.DoesNotContain("Timestamp authority", result.Description);
+        Assert.Contains("PKCS#11 module initialization failed.", result.Description);
+        Assert.DoesNotContain("No physical signing token is registered", result.Description);
     }
 
     [Fact]

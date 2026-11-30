@@ -7,8 +7,8 @@ namespace SealForge.Web.HealthChecks;
 
 /// <summary>
 /// Fetches token health data from the worker status API and derives
-/// a composite health status. All token issues degrade the system
-/// (the web app itself remains up).
+/// a composite health status. Independent token and signing-tool faults can
+/// degrade the system (the web app itself remains up).
 ///
 /// Data payload passes through the worker response fields so the UI
 /// can render the four token health cards (Token, Certificate, TSA, Tools).
@@ -129,16 +129,11 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             ["lockedInstanceCount"] = status.LockedInstances?.Count ?? 0
         };
 
-        // A detected but unregistered token must never read as healthy: signing
-        // needs an enrolled token identity in PostgreSQL.
+        // An unregistered token is expected before signing setup is complete.
         var tokenRegistered = status.RegisteredTokenId is not null;
         data["tokenRegistered"] = tokenRegistered;
         if (!tokenRegistered)
-        {
             data["tokenStatus"] = HardwareTokenStatus.NotConfigured.ToString();
-            if (status.Status == HardwareTokenStatus.Detected)
-                issues.Add("No physical signing token is registered. Enroll one in Admin → Tokens.");
-        }
 
         // Current component metadata is required; older worker contracts are unsupported.
         if (status.Pkcs11Module is null || status.Token is null || status.SigningReadiness is null)
@@ -174,10 +169,21 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             };
         }
 
-        // Token not detected / unavailable
-        if (status.Status == HardwareTokenStatus.Unavailable ||
-            status.Status == HardwareTokenStatus.NotDetected ||
-            (status.Status == HardwareTokenStatus.NotConfigured && !status.ConfigurationComplete))
+        var moduleUnavailable = status.Pkcs11Module?.State is
+            Pkcs11ModuleState.Missing or Pkcs11ModuleState.PresentButNotLoadable;
+        if (moduleUnavailable)
+        {
+            issues.Add(status.Pkcs11Module?.Reason
+                ?? "PKCS#11 module is missing or cannot be loaded.");
+        }
+
+        // An absent registration means token discovery is not an operational
+        // failure. Registered-token availability remains part of health.
+        if (tokenRegistered &&
+            !moduleUnavailable &&
+            (status.Status == HardwareTokenStatus.Unavailable ||
+             status.Status == HardwareTokenStatus.NotDetected ||
+             (status.Status == HardwareTokenStatus.NotConfigured && !status.ConfigurationComplete)))
         {
             issues.Add("Signing token is not available.");
         }
@@ -188,8 +194,7 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
             issues.Add("Signing or verification tools are unavailable.");
         }
 
-        // TSA check — only meaningful once a token is registered. Before that,
-        // the missing-token issue already describes the blocked signing path.
+        // TSA check — only meaningful once a token is registered.
         if (status.RegisteredTokenId is not null && !status.TimestampReachable)
         {
             issues.Add(string.IsNullOrWhiteSpace(status.TimestampUrl)
@@ -247,6 +252,13 @@ public sealed class WorkerTokenHealthCheck : IHealthCheck
         {
             return HealthCheckResult.Degraded(
                 string.Join(" ", issues),
+                data: data);
+        }
+
+        if (!tokenRegistered)
+        {
+            return HealthCheckResult.Healthy(
+                "Token is not registered. Signing readiness remains blocked.",
                 data: data);
         }
 

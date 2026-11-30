@@ -27,7 +27,7 @@ public sealed class AdminTokenConfigurationService(
         var adminId = await AuthorizeAsync(cancellationToken);
         if (!adminId.HasValue) return TokenConfigurationResult.Failure("A fresh MFA-authenticated administrator session is required.");
         if (await db.RegisteredTokens.AnyAsync(t => t.Enabled, cancellationToken))
-            return TokenConfigurationResult.Failure("V1 supports one registered physical token. Remove it before enrolling another.");
+            return TokenConfigurationResult.Failure("V1 supports one registered signing token. Remove it before enrolling another.");
         // Registration-time authenticated inventory: the worker re-checks the
         // selected identity against the configured discovery and reads every
         // certificate object (public and PIN-protected) through a fresh PIN
