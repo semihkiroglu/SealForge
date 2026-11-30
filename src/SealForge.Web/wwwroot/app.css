@@ -1469,6 +1469,18 @@ html[data-theme-mode="light"] {
 .sf-token-wizard-dialog .mud-stepper-content {
     padding-bottom: 0;
 }
+.sf-token-wizard-pin-input {
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+}
+.sf-token-wizard-summary,
+.sf-token-wizard-summary code {
+    overflow-wrap: anywhere;
+}
 /* Add Token wizard: no step indicator; content and action bar carry the flow. */
 .sf-token-stepper-nav {
     display: none !important;

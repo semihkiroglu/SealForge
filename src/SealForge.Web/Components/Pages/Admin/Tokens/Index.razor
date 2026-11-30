@@ -292,20 +292,25 @@
                                 The plaintext PIN never crosses the Blazor interop boundary.
                             </MudText>
 
-                            <label for="token-wizard-pin-input" class="mud-input-label mud-input-label-inputcontrol">
-                                Token PIN (optional)
-                            </label>
-                            <input id="token-wizard-pin-input"
-                                   name="token-wizard-pin"
-                                   type="password"
-                                   autocomplete="new-password"
-                                   class="mud-input-root mud-input mud-input-outlined w-100"
-                                   aria-describedby="token-wizard-pin-help" />
-                            <MudText id="token-wizard-pin-help" Typo="Typo.caption" Class="mud-text-secondary">
-                                Leave empty to keep the current PIN provisioning state unchanged.
-                            </MudText>
-
-                            <MudPaper Class="pa-4 mt-4 sf-token-wizard-persist" Outlined="true">
+                            <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
+                                <MudField Label="Token PIN"
+                                          Variant="Variant.Outlined"
+                                          FullWidth="true"
+                                          Adornment="Adornment.Start"
+                                          AdornmentIcon="@Icons.Material.Filled.Key">
+                                    @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
+                                    <input id="token-wizard-pin-input"
+                                           name="token-wizard-pin"
+                                           type="password"
+                                           autocomplete="new-password"
+                                           class="mud-input-slot sf-token-wizard-pin-input"
+                                           aria-label="Token PIN"
+                                           aria-describedby="token-wizard-pin-help" />
+                                </MudField>
+                                <MudText id="token-wizard-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                    Optional. Leave empty to keep the current PIN provisioning state unchanged.
+                                </MudText>
+                                <MudDivider Class="my-4" />
                                 <MudSwitch T="bool"
                                            @bind-Value="_wizardPinPersist"
                                            Color="Color.Warning"
@@ -357,28 +362,28 @@
                             else
                             {
                                 <MudPaper Class="pa-4 sf-token-wizard-summary" Outlined="true">
-                                    <MudGrid>
-                                        <MudItem xs="12" sm="6">
+                                    <MudGrid Spacing="3">
+                                        <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Token Label</MudText>
                                             <MudText Typo="Typo.body2">@DisplayValue(_wizardSelectedToken.Label)</MudText>
                                         </MudItem>
-                                        <MudItem xs="12" sm="6">
+                                        <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Serial number</MudText>
                                             <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                         </MudItem>
-                                        <MudItem xs="12">
+                                        <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Detected certificates</MudText>
                                             <MudText Typo="Typo.body2">@GetTokenCertificates(_wizardSelectedToken).Count certificate(s)</MudText>
                                         </MudItem>
-                                        <MudItem xs="12">
+                                        <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Source library</MudText>
                                             <MudText Typo="Typo.body2"><code>@_wizardSelectedToken.SourceLib</code></MudText>
                                         </MudItem>
-                                        <MudItem xs="12">
+                                        <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">Timestamp authority (Settings)</MudText>
                                             <MudText Typo="Typo.body2">@TimestampAuthorityLabel(RuntimeConfiguration.Current.TimestampUrl)</MudText>
                                         </MudItem>
-                                        <MudItem xs="12">
+                                        <MudItem xs="12" sm="6" md="4">
                                             <MudText Typo="Typo.caption" Class="mud-text-secondary">PIN persistence</MudText>
                                             <MudText Typo="Typo.body2">@(_wizardPinPersist ? "Enabled — secret volume" : "Disabled — re-enter after restart")</MudText>
                                         </MudItem>
