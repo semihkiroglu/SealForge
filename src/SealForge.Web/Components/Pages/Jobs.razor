@@ -90,8 +90,16 @@ else
             <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt, "dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
-                           OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
+                <div class="d-flex flex-wrap align-center gap-2">
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
+                               OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
+                    @if (job.Status == SigningJobStatus.ReadyForDownload)
+                    {
+                        <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Download"
+                                   Href="@($"/jobs/{job.Id}/download")">Download</MudButton>
+                    }
+                </div>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? "You have no signing jobs yet. Use New Job to submit an artifact." : "No jobs match the selected filters.")</MudText></NoRecordsContent>
@@ -276,6 +284,14 @@ else
             </div>
             <div class="sf-modal__footer">
                 <div class="sf-modal__primary-actions">
+                    @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Download"
+                                   Href="@($"/jobs/{_jobStatus.JobId}/download")">
+                            Download signed artifact
+                        </MudButton>
+                    }
                     <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
                 </div>
             </div>

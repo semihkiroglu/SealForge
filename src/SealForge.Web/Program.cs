@@ -704,6 +704,33 @@ static async Task RecordApiAccessAsync(
         Metadata: metadata), cancellationToken);
 }
 
+static async Task RecordInteractiveAccessAsync(
+    IAuditService auditService,
+    HttpContext httpContext,
+    string eventType,
+    string outcome,
+    int httpStatus,
+    Guid userId,
+    Guid? jobId = null,
+    string? clientCorrelationId = null,
+    IReadOnlyDictionary<string, object?>? metadata = null,
+    CancellationToken cancellationToken = default)
+{
+    await auditService.RecordAccessAsync(new AccessRecord(
+        eventType,
+        outcome,
+        AuditActorTypes.User,
+        ActorUserId: userId,
+        SourceIp: ResolveSourceIp(httpContext),
+        Endpoint: httpContext.Request.Path.Value,
+        HttpMethod: httpContext.Request.Method,
+        HttpStatus: httpStatus,
+        JobId: jobId,
+        ClientCorrelationId: clientCorrelationId,
+        RequestId: Activity.Current?.Id ?? httpContext.TraceIdentifier,
+        Metadata: metadata), cancellationToken);
+}
+
 // Admin audit export. The endpoint is separate from the interactive page so the
 // browser can download the response directly without sending a 10,000-row
 // payload through the Blazor circuit.
@@ -1114,6 +1141,73 @@ v1Api.MapGet("/signing-jobs/{jobId:guid}/download", async (
 })
 .RequireApiScope(ApiScope.Download)
 .WithName("DownloadSignedArtifact");
+
+// GET /jobs/{jobId}/download — owner download for interactive signing jobs
+app.MapGet("/jobs/{jobId:guid}/download", async (
+    Guid jobId,
+    HttpContext httpContext,
+    IAuditService auditService,
+    SealForgeDbContext db,
+    DownloadGate downloadGate,
+    IArtifactStorage storage,
+    IRuntimeConfigurationService runtimeConfiguration,
+    CancellationToken ct) =>
+{
+    if (!Guid.TryParse(httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+        return Results.Forbid();
+
+    var job = await db.SigningJobs.FindAsync(new object[] { jobId }, ct);
+    if (job is null || job.UserId != ownerId || job.ApiClientId is not null)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.NotFound, 404, ownerId, jobId,
+            metadata: new Dictionary<string, object?> { ["reason"] = "Signing job not found" },
+            cancellationToken: ct);
+        return Results.NotFound(new { error = "Signing job not found." });
+    }
+
+    var gateResult = downloadGate.CanDownload(job.Status);
+    if (!gateResult.IsAllowed)
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.Denied, 403, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?>
+            {
+                ["status"] = job.Status.ToString(),
+                ["reason"] = "Download gate denied"
+            }, cancellationToken: ct);
+        return Results.Forbid();
+    }
+
+    if (string.IsNullOrEmpty(job.OutputArtifactReference))
+    {
+        await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+            AuditOutcomes.NotFound, 404, ownerId, job.Id,
+            clientCorrelationId: job.ClientCorrelationId,
+            metadata: new Dictionary<string, object?>
+            {
+                ["status"] = job.Status.ToString(),
+                ["reason"] = "Output artifact not available"
+            }, cancellationToken: ct);
+        return Results.NotFound(new { error = "Artifact not available." });
+    }
+
+    var stream = await storage.RetrieveAsync(job.OutputArtifactReference, ct);
+    var runtime = await runtimeConfiguration.RefreshAsync(ct);
+    job.MarkDownloaded(runtime.PerJobPostDownloadExpiry);
+    await db.SaveChangesAsync(ct);
+
+    await RecordInteractiveAccessAsync(auditService, httpContext, AuditEventTypes.ArtifactDownload,
+        AuditOutcomes.Success, 200, ownerId, job.Id,
+        clientCorrelationId: job.ClientCorrelationId,
+        metadata: new Dictionary<string, object?> { ["fileName"] = job.FileName },
+        cancellationToken: ct);
+
+    return Results.File(stream, "application/octet-stream", job.FileName);
+})
+.RequireAuthorization(AuthConstants.InteractiveUserPolicy)
+.WithName("DownloadOwnSignedArtifact");
 
 // ── Rate Limit Admin Endpoints ────────────────────────────────────
 // GET /admin/rate-limits — returns list of blocked IPs, active user locks,
