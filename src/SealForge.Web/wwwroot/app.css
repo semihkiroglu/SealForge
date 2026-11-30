@@ -623,7 +623,7 @@ html[data-theme-mode="light"] {
 .sf-health-card {
     --sf-health-accent: var(--sf-accent);
     width: 100%;
-    min-height: 10.5rem;
+    min-height: 11rem;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -667,7 +667,7 @@ html[data-theme-mode="light"] {
     flex: 1;
     flex-direction: column;
     min-width: 0;
-    padding: 1rem;
+    padding: 1.25rem 1rem;
 }
 
 .sf-health-card__header {
@@ -722,9 +722,9 @@ html[data-theme-mode="light"] {
 
 .sf-health-card__value {
     display: block;
-    margin-top: 0.7rem;
+    margin-top: 0.85rem;
     color: var(--sf-text);
-    font-size: 1.65rem;
+    font-size: 1.5rem;
     font-weight: 650;
     letter-spacing: -0.04em;
     line-height: 1.1;
@@ -732,7 +732,7 @@ html[data-theme-mode="light"] {
 
 .sf-health-card__description {
     display: -webkit-box;
-    margin-top: 0.4rem;
+    margin-top: 0.5rem;
     overflow: hidden;
     color: var(--sf-muted) !important;
     line-height: 1.4;
@@ -741,7 +741,7 @@ html[data-theme-mode="light"] {
 }
 
 .sf-health-card__progress {
-    margin-top: 0.6rem;
+    margin-top: 0.7rem;
 }
 
 .sf-health-card__status {
@@ -749,7 +749,7 @@ html[data-theme-mode="light"] {
     align-items: center;
     gap: 0.4rem;
     margin-top: auto;
-    padding-top: 0.55rem;
+    padding-top: 0.65rem;
     font-size: 0.72rem;
     font-weight: 600;
     line-height: 1.2;
@@ -780,7 +780,7 @@ html[data-theme-mode="light"] {
 }
 
 .sf-health-card__note {
-    margin-top: 0.35rem;
+    margin-top: 0.45rem;
     font-size: 0.72rem;
     line-height: 1.2;
 }
