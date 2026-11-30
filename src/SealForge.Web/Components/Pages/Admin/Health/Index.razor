@@ -87,10 +87,12 @@
                             <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                      Class="sf-health-card__chevron" aria-hidden="true" />
                         </div>
-                        <span class="sf-health-card__value">@GetDatabaseValue(PostgresEntry)</span>
-                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            @GetDescription(PostgresEntry)
-                        </MudText>
+                        <div class="sf-health-card__content">
+                            <span class="sf-health-card__value">@GetDatabaseValue(PostgresEntry)</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(PostgresEntry)
+                            </MudText>
+                        </div>
                         <div class="@GetHealthCardStatusClass(GetStatusColor(PostgresEntry))">
                             <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                             <span class="sf-health-card__status-label">@GetStatusLabel(PostgresEntry)</span>
@@ -114,10 +116,12 @@
                             <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                      Class="sf-health-card__chevron" aria-hidden="true" />
                         </div>
-                        <span class="sf-health-card__value">@GetWorkerValue()</span>
-                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            @GetDescription(WorkerEntry)
-                        </MudText>
+                        <div class="sf-health-card__content">
+                            <span class="sf-health-card__value">@GetWorkerValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(WorkerEntry)
+                            </MudText>
+                        </div>
                         <div class="@GetHealthCardStatusClass(GetStatusColor(WorkerEntry))">
                             <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                             <span class="sf-health-card__status-label">@GetStatusLabel(WorkerEntry)</span>
@@ -141,20 +145,22 @@
                             <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                      Class="sf-health-card__chevron" aria-hidden="true" />
                         </div>
-                        <span class="sf-health-card__value">@GetDiskValue()</span>
-                        @if (GetDiskUsedPercentage() is double usedPercentage)
-                        {
-                            <div class="sf-health-progress sf-health-card__progress @GetVolumeClass(_volumes[0])"
-                                 role="progressbar" aria-label="Artifact storage used"
-                                 aria-valuemin="0" aria-valuemax="100"
-                                 aria-valuenow="@GetPercentageValue(usedPercentage)"
-                                 aria-valuetext="@FormatPercentage(usedPercentage)">
-                                <span style="width:@FormatPercentageCss(usedPercentage)"></span>
-                            </div>
-                        }
-                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            Artifact storage capacity.
-                        </MudText>
+                        <div class="sf-health-card__content">
+                            <span class="sf-health-card__value">@GetDiskValue()</span>
+                            @if (GetDiskUsedPercentage() is double usedPercentage)
+                            {
+                                <div class="sf-health-progress sf-health-card__progress @GetVolumeClass(_volumes[0])"
+                                     role="progressbar" aria-label="Artifact storage used"
+                                     aria-valuemin="0" aria-valuemax="100"
+                                     aria-valuenow="@GetPercentageValue(usedPercentage)"
+                                     aria-valuetext="@FormatPercentage(usedPercentage)">
+                                    <span style="width:@FormatPercentageCss(usedPercentage)"></span>
+                                </div>
+                            }
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                Artifact storage capacity.
+                            </MudText>
+                        </div>
                         <div class="@GetHealthCardStatusClass(GetStatusColor(DiskEntry))">
                             <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                             <span class="sf-health-card__status-label">@GetStatusLabel(DiskEntry)</span>
@@ -178,10 +184,12 @@
                             <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                      Class="sf-health-card__chevron" aria-hidden="true" />
                         </div>
-                        <span class="sf-health-card__value">@GetTrustBundleValue()</span>
-                        <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                            @GetDescription(TrustBundleEntry)
-                        </MudText>
+                        <div class="sf-health-card__content">
+                            <span class="sf-health-card__value">@GetTrustBundleValue()</span>
+                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                @GetDescription(TrustBundleEntry)
+                            </MudText>
+                        </div>
                         <div class="@GetHealthCardStatusClass(GetStatusColor(TrustBundleEntry))">
                             <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                             <span class="sf-health-card__status-label">@GetStatusLabel(TrustBundleEntry)</span>
@@ -209,16 +217,18 @@
                                 <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                          Class="sf-health-card__chevron" aria-hidden="true" />
                             </div>
-                            <span class="sf-health-card__value">@GetTokenValue()</span>
-                            @if (GetLockedCount() > 0)
-                            {
-                                <span class="sf-health-card__note sf-health-card__note--warning">
-                                    @GetLockedCount() locked
-                                </span>
-                            }
-                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetDescription(TokenEntry)
-                            </MudText>
+                            <div class="sf-health-card__content">
+                                <span class="sf-health-card__value">@GetTokenValue()</span>
+                                @if (GetLockedCount() > 0)
+                                {
+                                    <span class="sf-health-card__note sf-health-card__note--warning">
+                                        @GetLockedCount() locked
+                                    </span>
+                                }
+                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                    @GetDescription(TokenEntry)
+                                </MudText>
+                            </div>
                             <div class="@GetHealthCardStatusClass(GetTokenStatusColor())">
                                 <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                                 <span class="sf-health-card__status-label">@GetTokenStatusLabel()</span>
@@ -242,10 +252,12 @@
                                 <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                          Class="sf-health-card__chevron" aria-hidden="true" />
                             </div>
-                            <span class="sf-health-card__value">@GetTsaValue()</span>
-                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetTsaDescription()
-                            </MudText>
+                            <div class="sf-health-card__content">
+                                <span class="sf-health-card__value">@GetTsaValue()</span>
+                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                    @GetTsaDescription()
+                                </MudText>
+                            </div>
                             <div class="@GetHealthCardStatusClass(GetTsaColor())">
                                 <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                                 <span class="sf-health-card__status-label">@GetTsaLabel()</span>
@@ -269,10 +281,12 @@
                                 <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                          Class="sf-health-card__chevron" aria-hidden="true" />
                             </div>
-                            <span class="sf-health-card__value">@GetToolsValue()</span>
-                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetToolsDescription()
-                            </MudText>
+                            <div class="sf-health-card__content">
+                                <span class="sf-health-card__value">@GetToolsValue()</span>
+                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                    @GetToolsDescription()
+                                </MudText>
+                            </div>
                             <div class="@GetHealthCardStatusClass(GetToolsColor())">
                                 <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                                 <span class="sf-health-card__status-label">@GetToolsLabel()</span>
@@ -296,10 +310,12 @@
                                 <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small"
                                          Class="sf-health-card__chevron" aria-hidden="true" />
                             </div>
-                            <span class="sf-health-card__value">@GetModulesValue()</span>
-                            <MudText Typo="Typo.body2" Class="sf-health-card__description">
-                                @GetModulesDescription()
-                            </MudText>
+                            <div class="sf-health-card__content">
+                                <span class="sf-health-card__value">@GetModulesValue()</span>
+                                <MudText Typo="Typo.body2" Class="sf-health-card__description">
+                                    @GetModulesDescription()
+                                </MudText>
+                            </div>
                             <div class="@GetHealthCardStatusClass(GetModulesColor())">
                                 <span class="sf-health-card__status-dot" aria-hidden="true"></span>
                                 <span class="sf-health-card__status-label">@GetModulesLabel()</span>

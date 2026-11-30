@@ -623,7 +623,7 @@ html[data-theme-mode="light"] {
 .sf-health-card {
     --sf-health-accent: var(--sf-accent);
     width: 100%;
-    min-height: 11rem;
+    min-height: 11.5rem;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -667,7 +667,7 @@ html[data-theme-mode="light"] {
     flex: 1;
     flex-direction: column;
     min-width: 0;
-    padding: 1.25rem 1rem;
+    padding: 1rem;
 }
 
 .sf-health-card__header {
@@ -695,6 +695,10 @@ html[data-theme-mode="light"] {
     font-weight: 600;
     line-height: 1.25;
     overflow-wrap: anywhere;
+}
+
+.sf-health-card__content {
+    padding-block: 0.5rem;
 }
 
 .sf-health-card__icon {
