@@ -354,7 +354,7 @@ public sealed class CoreSigningUiConsistencyTests
         Assert.Contains("Backup certificate", inventory.TextContent);
 
         // Key access shows the registered token's own lock only — never retired/historical locks.
-        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Key access"))
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"))
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".sf-token-key-states")));
         Assert.NotEmpty(cut.FindAll("table .sf-key-instance"));

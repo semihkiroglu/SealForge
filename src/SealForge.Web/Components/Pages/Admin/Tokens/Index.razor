@@ -557,11 +557,15 @@
                         <MudDivider Class="my-4" />
                         <MudText Typo="Typo.h6" GutterBottom="true">Operational status</MudText>
                         <MudAlert Severity="@GetTokenStatusSeverity()" Dense="true">
-                            @GetTokenStatusMessage()
+                            <div class="sf-token-status-alert">
+                                <span>@GetTokenStatusMessage()</span>
+                                <MudLink Href="/admin/health#hardware-token-status"
+                                         Typo="Typo.subtitle2"
+                                         Class="sf-token-health-link">
+                                    View Token Health
+                                </MudLink>
+                            </div>
                         </MudAlert>
-                        <MudLink Href="/admin/health#hardware-token-status" Class="d-block mt-3">
-                            View Token Health
-                        </MudLink>
                     </div>
                 </MudTabPanel>
 
@@ -619,6 +623,42 @@
                                 </MudButton>
                             </div>
                         </MudPaper>
+
+                        <MudDivider Class="my-6" />
+                        <MudText Typo="Typo.h6" GutterBottom="true">PIN replacement</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                            Replace the worker-encrypted PIN independently from the saved persistence policy.
+                            The plaintext PIN never reaches PostgreSQL.
+                        </MudText>
+                        <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
+                            <MudField Label="Replacement token PIN (optional)"
+                                      Variant="Variant.Outlined"
+                                      FullWidth="true"
+                                      Disabled="@IsTokenDetailsBusy"
+                                      Adornment="Adornment.Start"
+                                      AdornmentIcon="@Icons.Material.Filled.Key">
+                                @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
+                                <input id="token-pin-input"
+                                       name="token-pin"
+                                       type="password"
+                                       autocomplete="off"
+                                       class="mud-input-slot sf-token-wizard-pin-input"
+                                       aria-label="Replacement token PIN"
+                                       aria-describedby="token-pin-help"
+                                       disabled="@IsTokenDetailsBusy" />
+                            </MudField>
+                            <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+                                Leave blank to keep the current PIN. A filled field is encrypted in the browser and sent only when you choose Replace PIN.
+                            </MudText>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
+                                       Color="Color.Warning"
+                                       StartIcon="@Icons.Material.Filled.Key"
+                                       OnClick="ReplaceTokenPinAsync"
+                                       Disabled="@IsTokenDetailsBusy"
+                                       Class="mt-3 sf-token-pin-provision">
+                                @(_pinProvisioning ? "Replacing..." : "Replace PIN")
+                            </MudButton>
+                        </MudPaper>
                     </div>
                 </MudTabPanel>
 
@@ -651,13 +691,19 @@
                     </div>
                 </MudTabPanel>
 
-                <MudTabPanel Text="Key access">
+                <MudTabPanel Text="Security">
                     <div class="sf-token-details-key-access">
+                        @if (_detailsMessageTabIndex == 3)
+                        {
+                            <TokenDetailsAlerts Message="_detailsMessage"
+                                                IsError="_detailsMessageIsError" />
+                        }
                         <div class="d-flex align-center justify-space-between gap-3 mb-3">
                             <div>
-                                <MudText Typo="Typo.h6">Token key access</MudText>
+                                <MudText Typo="Typo.h6">Key access</MudText>
                                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                    Review sanitized key-access state. Re-enable requires fresh MFA and the exact confirmation phrase.
+                                    Shows each key instance the worker can use and whether it is soft-locked.
+                                    Re-enable a locked key with fresh MFA and the exact confirmation phrase.
                                 </MudText>
                             </div>
                             <span class="@GetDetailValueClass(GetKeyAccessSummaryColor())">@GetKeyAccessSummary()</span>
@@ -774,55 +820,6 @@
                                 </MudCardContent>
                             </MudCard>
                         }
-                    </div>
-                </MudTabPanel>
-
-                <MudTabPanel Text="Actions">
-                    <div class="sf-token-details-actions">
-                        @if (_detailsMessageTabIndex == 4)
-                        {
-                            <TokenDetailsAlerts Message="_detailsMessage"
-                                                IsError="_detailsMessageIsError" />
-                        }
-                        <MudText Typo="Typo.h6">Registration</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            PostgreSQL is the only runtime configuration source. Signing Permissions select certificates per request.
-                        </MudText>
-                        <MudDivider Class="my-6" />
-                        <MudText Typo="Typo.h6">Worker PIN</MudText>
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                            The browser encrypts the PIN before the worker receives it. The plaintext PIN is never stored in PostgreSQL.
-                            Replacing the PIN is separate from saving the signing configuration.
-                        </MudText>
-                        <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
-                            <MudField Label="Replacement token PIN (optional)"
-                                      Variant="Variant.Outlined"
-                                      FullWidth="true"
-                                      Disabled="@IsTokenDetailsBusy"
-                                      Adornment="Adornment.Start"
-                                      AdornmentIcon="@Icons.Material.Filled.Key">
-                                @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
-                                <input id="token-pin-input"
-                                       name="token-pin"
-                                       type="password"
-                                       autocomplete="off"
-                                       class="mud-input-slot sf-token-wizard-pin-input"
-                                       aria-label="Replacement token PIN"
-                                       aria-describedby="token-pin-help"
-                                       disabled="@IsTokenDetailsBusy" />
-                            </MudField>
-                            <MudText id="token-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                Leave blank to keep the current PIN. A filled field is encrypted in the browser and sent only when you choose Replace PIN.
-                            </MudText>
-                            <MudButton Variant="Variant.Outlined" Size="Size.Small"
-                                       Color="Color.Warning"
-                                       StartIcon="@Icons.Material.Filled.Key"
-                                       OnClick="ReplaceTokenPinAsync"
-                                       Disabled="@IsTokenDetailsBusy"
-                                       Class="mt-3 sf-token-pin-provision">
-                                @(_pinProvisioning ? "Replacing..." : "Replace PIN")
-                            </MudButton>
-                        </MudPaper>
 
                         <MudDivider Class="my-6" />
                         <MudText Typo="Typo.h6" Class="sf-warning-text">Danger zone</MudText>
@@ -1600,7 +1597,7 @@
         if (_persistedSelection is null || _selectedTokenRow is null || IsTokenDetailsBusy)
             return;
 
-        _detailsMessageTabIndex = 4;
+        _detailsMessageTabIndex = 3;
         if (!_removeArmed)
         {
             _removeArmed = true;
@@ -1616,7 +1613,7 @@
 
     private async Task RemoveTokenCoreAsync(Guid? expectedRegistrationId = null)
     {
-        _detailsMessageTabIndex = 4;
+        _detailsMessageTabIndex = 3;
         expectedRegistrationId ??= _persistedSelection?.Id;
         if (expectedRegistrationId is null)
         {
@@ -2266,7 +2263,7 @@
         if (_selectedTokenRow is null || _persistedSelection is null || IsTokenDetailsBusy)
             return;
 
-        _detailsMessageTabIndex = 4;
+        _detailsMessageTabIndex = 1;
         _pinProvisioning = true;
         try
         {
@@ -2298,7 +2295,7 @@
 
     private async Task ReplaceTokenPinCoreAsync(Guid expectedRegistrationId)
     {
-        _detailsMessageTabIndex = 4;
+        _detailsMessageTabIndex = 1;
         _detailsMessage = null;
         try
         {

@@ -287,12 +287,11 @@ public sealed class HardwareTokenStatusUiContractTests
         Assert.Contains("TestCert", cut.Markup);
         Assert.Contains(RegistrationThumbprintSha1, cut.Markup);
 
-        // Key access and Actions tabs exist (header text)
-        Assert.Contains("Key access", cut.Markup);
-        Assert.Contains("Actions", cut.Markup);
+        // Security tab carries key access and token removal.
+        Assert.Contains("Security", cut.Markup);
 
-        // Switch to Key access tab → shows empty state (no key states in DB)
-        var keyAccessTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Key access"));
+        // Switch to Security tab → shows empty state (no key states in DB)
+        var keyAccessTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Security"));
         Assert.NotNull(keyAccessTab);
         await keyAccessTab!.ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains(
@@ -358,7 +357,7 @@ public sealed class HardwareTokenStatusUiContractTests
     }
 
     [Fact]
-    public async Task TokensPage_ActionsTabShowsSaveAndRemoveTwoStep()
+    public async Task TokensPage_SecurityTabShowsPinAndRemoveTwoStep()
     {
         await using var context = UiRenderTestHelpers.CreateContext();
         UiRenderTestHelpers.SetUser(context, isAdmin: true);
@@ -389,37 +388,33 @@ public sealed class HardwareTokenStatusUiContractTests
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[role='dialog'][aria-label='Token Details']")));
 
-        // Switch to Actions tab by clicking it
-        var actionsTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Actions"));
-        Assert.NotNull(actionsTab);
-        await actionsTab!.ClickAsync(new MouseEventArgs());
+        // Switch to Security tab by clicking it
+        var securityTab = cut.FindAll(".mud-tab").FirstOrDefault(t => t.TextContent.Contains("Security"));
+        Assert.NotNull(securityTab);
+        await securityTab!.ClickAsync(new MouseEventArgs());
 
-        // Actions tab content
-        Assert.Single(cut.FindAll(".sf-token-details-actions"));
-
-        // Save/apply path: registrations are written by the Add Token wizard;
-        // the Actions tab renders the Registration section instead of a save button.
-        Assert.Contains("Registration", cut.Markup);
-
-        // Remove button present
-        Assert.Single(cut.FindAll(".sf-token-details-actions button"),
-            b => b.TextContent.Trim() == "Remove token");
+        // Security tab content: key access state and token removal.
+        Assert.Single(cut.FindAll(".sf-token-details-key-access"));
         Assert.Contains("Remove token", cut.Markup);
 
-        // PIN provision button present
-        Assert.Single(cut.FindAll(".sf-token-details-actions button"),
-            b => b.TextContent.Trim().StartsWith("Provision", StringComparison.Ordinal));
+        // PIN replacement lives with the signing configuration.
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Signing"))
+            .ClickAsync(new MouseEventArgs());
+        Assert.Single(cut.FindAll(".sf-token-details-signing button"),
+            b => b.TextContent.Trim() == "Replace PIN");
 
         // Click Remove → arms (two-step confirm)
-        await cut.FindAll(".sf-token-details-actions button")
+        await cut.FindAll(".mud-tab").Single(tab => tab.TextContent.Contains("Security"))
+            .ClickAsync(new MouseEventArgs());
+        await cut.FindAll(".sf-token-details-key-access button")
             .Single(b => b.TextContent.Trim() == "Remove token")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.Contains("Confirm remove", cut.Markup));
-        Assert.Single(cut.FindAll(".sf-token-details-actions button"),
+        Assert.Single(cut.FindAll(".sf-token-details-key-access button"),
             b => b.TextContent.Trim() == "Cancel");
 
         // Click Cancel → unarms
-        await cut.FindAll(".sf-token-details-actions button").Single(b => b.TextContent.Trim() == "Cancel")
+        await cut.FindAll(".sf-token-details-key-access button").Single(b => b.TextContent.Trim() == "Cancel")
             .ClickAsync(new MouseEventArgs());
         cut.WaitForAssertion(() => Assert.DoesNotContain("Confirm remove", cut.Markup));
     }
