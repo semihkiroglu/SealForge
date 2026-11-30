@@ -5,10 +5,12 @@ The only provisioning path is browser WebCrypto → encrypted envelope → Worke
 ## PIN provisioning
 
 1. Open Admin → Tokens over HTTPS. Select the physical identity in Add Token; tokens requiring a PIN or exposing no public certificates remain selectable.
-2. Enter the PIN only in the browser password input. It is not bound to a Blazor/.NET model.
-3. The browser obtains the Worker's RSA-2048 public SPKI key, encrypts the PIN with AES-256-GCM, and wraps the random AES key using RSA-OAEP-SHA256.
-4. Web forwards only the encrypted envelope to internal `/api/v1/pin/blob`. Fresh-MFA admin authorization applies; plaintext PIN never reaches the Web backend or PostgreSQL.
-5. After PIN provisioning, Verify & Save reads public and PIN-protected certificates through an authenticated Worker session. Permission activation separately requires live certificate/private-key proof.
+2. Enter the selected token's PKCS#11 user PIN, even if discovery lists public certificates. Add Token requires a new entry rather than reusing the Worker's current PIN. The password input is not bound to a Blazor/.NET model.
+3. Before opening Verify & Save, the browser encrypts the PIN with AES-256-GCM and wraps the random AES key with the Worker's RSA-2048 public key using RSA-OAEP-SHA256. The wizard holds only the encrypted envelope and discards it on Back or Cancel.
+4. On Save, Web forwards only the encrypted envelope to internal `/api/v1/pin/blob`. Fresh-MFA admin authorization applies; plaintext PIN never reaches the Web backend or PostgreSQL.
+5. After provisioning the PIN, Save reads public and PIN-protected certificates through an authenticated Worker session. Permission activation separately requires live certificate/private-key proof.
+
+The wizard does not impose a vendor-specific PIN format. Tokens that require a protected authentication path, such as a hardware PIN pad, need a separate integration; leaving the field blank does not enable that path.
 
 The envelope contains only `keyId`, `version`, `wrappedKey`, `nonce`, and authenticated `ciphertext`. The RSA private key never leaves the Worker. A mismatched key ID or AES-GCM/RSA verification error fails closed.
 

@@ -73,10 +73,10 @@ public sealed class RequiredFormMarkerUiContractTests
 
         var tokens = ReadPage("Admin", "Tokens", "Index.razor");
         Assert.Contains("Label=\"Confirmation Phrase *\"", tokens);
-        Assert.Contains("Label=\"Token PIN\"", tokens);
-        Assert.Contains("Optional. Leave empty to keep the current PIN provisioning state unchanged.", tokens);
-        Assert.DoesNotContain("Token PIN (optional)", tokens);
-        Assert.DoesNotContain("Token PIN *", tokens);
+        Assert.Contains("Label=\"Token PIN *\"", tokens);
+        Assert.Contains("Token PIN (optional)", tokens);
+        Assert.DoesNotContain("Label=\"Token PIN (optional)\"", tokens);
+        Assert.DoesNotContain("Optional. Leave empty to keep the current PIN provisioning state unchanged.", tokens);
     }
 
     private static string ReadPage(params string[] pathParts)

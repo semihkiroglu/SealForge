@@ -138,6 +138,7 @@
                     <MudIconButton Icon="@Icons.Material.Filled.Close"
                                    Color="Color.Default"
                                    OnClick="CloseAddTokenWizardAsync"
+                                   Disabled="@_wizardBusy"
                                    aria-label="Close add token wizard" />
                 </div>
 
@@ -288,14 +289,22 @@
                         <MudStep Title="PIN">
                             <MudText Typo="Typo.h6" GutterBottom="true">Provision the token PIN</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                The PIN is encrypted in the browser with WebCrypto before the encrypted envelope is sent to the worker.
-                                The plaintext PIN never crosses the Blazor interop boundary.
+                                The worker uses the token's PKCS#11 user PIN to read the full certificate inventory.
+                                Your browser encrypts the PIN before review. Only the encrypted PIN is sent to the worker on Save.
                             </MudText>
 
+                            @if (_wizardMessage is not null)
+                            {
+                                <MudAlert Severity="@(_wizardMessageIsError ? Severity.Error : Severity.Info)" Dense="true" Class="mb-4">
+                                    @_wizardMessage
+                                </MudAlert>
+                            }
+
                             <MudPaper Class="pa-4 mt-4 sf-token-wizard-pin-settings" Outlined="true">
-                                <MudField Label="Token PIN"
+                                <MudField Label="Token PIN *"
                                           Variant="Variant.Outlined"
                                           FullWidth="true"
+                                          Disabled="@_wizardBusy"
                                           Adornment="Adornment.Start"
                                           AdornmentIcon="@Icons.Material.Filled.Key">
                                     @* Keep PIN in the browser DOM; a bound text field sends plaintext through Blazor. *@
@@ -305,15 +314,18 @@
                                            autocomplete="new-password"
                                            class="mud-input-slot sf-token-wizard-pin-input"
                                            aria-label="Token PIN"
-                                           aria-describedby="token-wizard-pin-help" />
+                                           aria-describedby="token-wizard-pin-help"
+                                           disabled="@_wizardBusy"
+                                           required />
                                 </MudField>
                                 <MudText id="token-wizard-pin-help" Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
-                                    Optional. Leave empty to keep the current PIN provisioning state unchanged.
+                                    Enter the user PIN for the selected token, not your administrator or MFA code.
                                 </MudText>
                                 <MudDivider Class="my-4" />
                                 <MudSwitch T="bool"
                                            @bind-Value="_wizardPinPersist"
                                            Color="Color.Warning"
+                                           Disabled="@_wizardBusy"
                                            Label="Persist encrypted PIN/key across worker restart" />
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
                                     Off: the worker creates a new key after every restart and the PIN must be entered again.
@@ -343,7 +355,7 @@
                         <MudStep Title="Verify &amp; Save">
                             <MudText Typo="Typo.h6" GutterBottom="true">Verify and save</MudText>
                             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-                                Confirm the token metadata and PIN persistence choice before writing the runtime configuration.
+                                Confirm the token details and PIN persistence choice. Save sends the encrypted PIN to the worker before reading the full certificate inventory.
                             </MudText>
 
                             @if (_wizardMessage is not null)
@@ -361,6 +373,13 @@
                             }
                             else
                             {
+                                @if (_wizardEncryptedPin is null && !_wizardBusy)
+                                {
+                                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+                                        Go back and re-enter the token PIN before retrying.
+                                    </MudText>
+                                }
+
                                 <MudPaper Class="pa-4 sf-token-wizard-summary" Outlined="true">
                                     <MudGrid Spacing="3">
                                         <MudItem xs="12" sm="6" md="4">
@@ -372,7 +391,7 @@
                                             <MudText Typo="Typo.body2"><code>@DisplayValue(_wizardSelectedToken.Serial)</code></MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
-                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Detected certificates</MudText>
+                                            <MudText Typo="Typo.caption" Class="mud-text-secondary">Certificates visible before login</MudText>
                                             <MudText Typo="Typo.body2">@GetTokenCertificates(_wizardSelectedToken).Count certificate(s)</MudText>
                                         </MudItem>
                                         <MudItem xs="12" sm="6" md="4">
@@ -401,32 +420,32 @@
                     <div class="sf-modal__secondary-actions">
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Default"
                                    OnClick="@(() => GoToWizardStep(_wizardStep - 1))"
-                                   Disabled="@_wizardSaving">Back</MudButton>
+                                   Disabled="@_wizardBusy">Back</MudButton>
                     </div>
                 }
                 <div class="sf-modal__primary-actions">
                     <MudButton Variant="Variant.Text" Color="Color.Default"
-                               OnClick="CloseAddTokenWizardAsync" Disabled="@_wizardSaving">Cancel</MudButton>
+                               OnClick="CloseAddTokenWizardAsync" Disabled="@_wizardBusy">Cancel</MudButton>
                     @if (_wizardStep == 0)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="@(() => GoToWizardStep(1))"
-                                   Disabled="@(_wizardSaving || _wizardScanning || !CanAdvanceFromScan())"
+                                   Disabled="@(_wizardBusy || _wizardScanning || !CanAdvanceFromScan())"
                                    Class="sf-token-wizard-scan-next">Next</MudButton>
                     }
                     else if (_wizardStep == 1)
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   OnClick="@(() => GoToWizardStep(2))"
-                                   Disabled="@(_wizardSaving || !CanAdvanceFromScan())"
-                                   Class="sf-token-wizard-pin-next">Next</MudButton>
+                                   OnClick="PrepareWizardPinAsync"
+                                   Disabled="@(_wizardBusy || !CanAdvanceFromScan())"
+                                   Class="sf-token-wizard-pin-next">@(_wizardBusy ? "Encrypting..." : "Next")</MudButton>
                     }
                     else
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    OnClick="SaveWizardAsync"
-                                   Disabled="@(_wizardSaving || !CanAdvanceFromScan())"
-                                   Class="sf-token-wizard-save">@(_wizardSaving ? "Saving..." : "Save")</MudButton>
+                                   Disabled="@(_wizardBusy || !CanAdvanceFromScan() || _wizardEncryptedPin is null)"
+                                   Class="sf-token-wizard-save">@(_wizardBusy ? "Saving..." : "Save")</MudButton>
                     }
                 </div>
             </div>
@@ -782,8 +801,9 @@
     private bool _showAddTokenWizard;
     private bool _showTokenDetails;
     private bool _wizardScanning;
-    private bool _wizardSaving;
+    private bool _wizardBusy;
     private bool _wizardPinPersist;
+    private EncryptedPinBlob? _wizardEncryptedPin;
     private int _wizardStep;
     private DateTimeOffset? _lastWizardScanAt;
     private CancellationTokenSource? _wizardPollingCts;
@@ -1169,6 +1189,7 @@
 
         _showAddTokenWizard = true;
         _wizardStep = 0;
+        _wizardEncryptedPin = null;
         _response = null;
         _wizardSelectedToken = null;
         _wizardMessage = null;
@@ -1256,8 +1277,9 @@
                     ? inventory.Error ?? "Token inventory could not be loaded."
                     : $"{inventory.Error} Showing the last known inventory until the worker responds.";
             var nextMessageIsError = !inventory.Succeeded || nextResponse is null;
-            var messageChanged = !string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
-                                 _wizardMessageIsError != nextMessageIsError;
+            var messageChanged = _wizardStep == 0 &&
+                (!string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
+                 _wizardMessageIsError != nextMessageIsError);
 
             _lastWizardScanAt = DateTimeOffset.UtcNow;
             if (!responseChanged && !healthChanged && !messageChanged)
@@ -1265,12 +1287,17 @@
 
             _response = nextResponse;
             _wizardHealth = effectiveHealth;
-            _wizardMessage = nextMessage;
-            _wizardMessageIsError = nextMessageIsError;
+            if (messageChanged)
+            {
+                _wizardMessage = nextMessage;
+                _wizardMessageIsError = nextMessageIsError;
+            }
+
             if (_wizardSelectedToken is not null &&
                 (_response is null || !_response.Tokens.Any(TokenMatchesSelection)))
             {
                 _wizardSelectedToken = null;
+                _wizardEncryptedPin = null;
             }
 
             return true;
@@ -1282,8 +1309,8 @@
         catch
         {
             var nextMessage = "Token scan failed. Verify the USB connection, driver, and PKCS#11 module.";
-            var changed = !string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) ||
-                          !_wizardMessageIsError;
+            var changed = _wizardStep == 0 &&
+                (!string.Equals(_wizardMessage, nextMessage, StringComparison.Ordinal) || !_wizardMessageIsError);
             _lastWizardScanAt = DateTimeOffset.UtcNow;
             if (changed)
             {
@@ -1405,6 +1432,10 @@
 
     private async Task CloseAddTokenWizardAsync()
     {
+        if (_wizardBusy)
+            return;
+
+        _wizardEncryptedPin = null;
         await StopWizardPollingAsync();
         await ClearWizardPinInputAsync();
         _showAddTokenWizard = false;
@@ -1471,13 +1502,15 @@
 
     private void GoToWizardStep(int step)
     {
-        if (_wizardSaving)
+        if (_wizardBusy)
             return;
 
-        if (step > _wizardStep && !CanAdvanceFromScan())
+        if (step > _wizardStep && (!CanAdvanceFromScan() || (step >= 2 && _wizardEncryptedPin is null)))
             return;
 
         _wizardStep = Math.Clamp(step, 0, 2);
+        if (_wizardStep < 2)
+            _wizardEncryptedPin = null;
         _wizardMessage = null;
         _wizardMessageIsError = false;
     }
@@ -1490,7 +1523,7 @@
 
     private void SelectWizardToken(TokenSlotInfo token)
     {
-        if (!CanEnrollToken(token))
+        if (_wizardStep != 0 || !CanEnrollToken(token))
             return;
 
         _wizardSelectedToken = token;
@@ -1503,39 +1536,81 @@
             && string.Equals(_wizardSelectedToken.SourceLib, token.SourceLib, StringComparison.OrdinalIgnoreCase)
             && string.Equals(_wizardSelectedToken.Serial, token.Serial, StringComparison.OrdinalIgnoreCase);
 
-    private async Task SaveWizardAsync()
+    private async Task PrepareWizardPinAsync()
     {
-        if (_wizardSelectedToken is not { } selectedToken || _wizardSaving || !CanEnrollToken(selectedToken))
+        if (_wizardStep != 1 || _wizardBusy || _wizardSelectedToken is not { } token || !CanEnrollToken(token))
             return;
 
-        var authorization = await AdminAuth.GetCurrentAsync();
-        if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
+        _wizardBusy = true;
+        _wizardMessage = null;
+        _wizardMessageIsError = true;
+        try
         {
-            _wizardMessage = "An MFA-authenticated administrator session is required to save the token configuration.";
-            _wizardMessageIsError = true;
-            return;
-        }
+            if (!await JSRuntime.InvokeAsync<bool>("SealForge.tokenPinHasInput", "token-wizard-pin-input"))
+            {
+                _wizardMessage = "Enter the PKCS#11 user PIN to continue.";
+                return;
+            }
 
-        if (!authorization.IsMfaFresh)
+            var encryptionKey = await WorkerPinSecretService.GetPublicKeyAsync();
+            if (encryptionKey is null)
+            {
+                _wizardMessage = "The worker PIN encryption key is unavailable.";
+                return;
+            }
+
+            var encryptedPin = await JSRuntime.InvokeAsync<EncryptedPinBlob>(
+                "SealForge.encryptPinFromInput",
+                encryptionKey.PublicKeySpkiBase64,
+                encryptionKey.KeyId,
+                "token-wizard-pin-input");
+            if (encryptedPin is null || string.IsNullOrWhiteSpace(encryptedPin.Ciphertext))
+            {
+                _wizardMessage = "The browser did not encrypt the token PIN.";
+                return;
+            }
+
+            if (!IsWizardSelected(token))
+            {
+                _wizardMessage = "The selected token is no longer available. Go back and scan again.";
+                return;
+            }
+
+            // The stepper unmounts the PIN input during review; retain only the encrypted envelope.
+            _wizardEncryptedPin = encryptedPin;
+            _wizardStep = 2;
+            _wizardMessageIsError = false;
+        }
+        catch (JSException)
         {
-            RequestWizardMfa("saving the token configuration", SaveWizardCoreAsync);
-            return;
+            _wizardMessage = "The browser could not encrypt the token PIN. Use HTTPS and try again.";
         }
-
-        await SaveWizardCoreAsync();
+        finally
+        {
+            try
+            {
+                if (_wizardStep == 1)
+                    await ClearWizardPinInputAsync();
+            }
+            finally
+            {
+                _wizardBusy = false;
+            }
+        }
     }
 
-    private async Task SaveWizardCoreAsync()
+    private async Task SaveWizardAsync()
     {
-        if (_wizardSelectedToken is not { } selectedToken || _wizardSaving || !CanEnrollToken(selectedToken))
+        if (_wizardStep != 2 || _wizardBusy || _showMfaReVerification ||
+            _wizardSelectedToken is not { } token || !CanEnrollToken(token) ||
+            _wizardEncryptedPin is not { } encryptedPin)
             return;
 
-        _wizardSaving = true;
+        _wizardBusy = true;
         _wizardMessage = null;
         _wizardMessageIsError = false;
         try
         {
-            var token = _wizardSelectedToken;
             var authorization = await AdminAuth.GetCurrentAsync();
             if (!authorization.IsAdmin || !authorization.IsMfaAuthenticated)
             {
@@ -1546,9 +1621,12 @@
 
             if (!authorization.IsMfaFresh)
             {
-                RequestWizardMfa("saving the token configuration", SaveWizardCoreAsync);
+                RequestWizardMfa("saving the token configuration", SaveWizardAsync);
                 return;
             }
+
+            if (!IsWizardSelected(token))
+                return;
 
             RuntimeConfigurationChange persistChange;
             try
@@ -1580,71 +1658,23 @@
                     }));
             }
 
-            bool pinRequested;
-            try
+            if (!IsWizardSelected(token))
+                return;
+
+            _wizardEncryptedPin = null;
+            var pinResult = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedPin);
+            if (!pinResult.Success)
             {
-                pinRequested = await JSRuntime.InvokeAsync<bool>(
-                    "SealForge.tokenPinHasInput",
-                    "token-wizard-pin-input");
-            }
-            catch (JSException)
-            {
-                _wizardMessage = "Token enrollment was not completed because the browser PIN input is unavailable.";
+                _wizardStep = 1;
+                if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
+                {
+                    RequestWizardMfa("provisioning the token PIN", ResumeWizardAfterMfaAsync);
+                    return;
+                }
+
+                _wizardMessage = pinResult.Message ?? "The encrypted PIN could not be delivered to the worker.";
                 _wizardMessageIsError = true;
                 return;
-            }
-
-            var pinProvisioned = false;
-            if (pinRequested)
-            {
-                var encryptionKey = await WorkerPinSecretService.GetPublicKeyAsync();
-                if (encryptionKey is null)
-                {
-                    _wizardMessage = "Token enrollment was not completed because the worker PIN encryption key is unavailable.";
-                    _wizardMessageIsError = true;
-                    return;
-                }
-
-                EncryptedPinBlob encryptedPin;
-                try
-                {
-                    encryptedPin = await JSRuntime.InvokeAsync<EncryptedPinBlob>(
-                        "SealForge.encryptPinFromInput",
-                        encryptionKey.PublicKeySpkiBase64,
-                        encryptionKey.KeyId,
-                        "token-wizard-pin-input");
-                }
-                catch (JSException)
-                {
-                    _wizardMessage = "Token enrollment was not completed because WebCrypto could not encrypt the PIN.";
-                    _wizardMessageIsError = true;
-                    return;
-                }
-
-                if (string.IsNullOrWhiteSpace(encryptedPin.Ciphertext))
-                {
-                    _wizardMessage = "Token enrollment was not completed because the PIN input was empty.";
-                    _wizardMessageIsError = true;
-                    return;
-                }
-
-                var pinResult = await WorkerPinSecretService.StoreEncryptedBlobAsync(encryptedPin);
-                if (!pinResult.Success)
-                {
-                    if (await IsMfaFailureAfterPinRequestAsync(pinResult.Message))
-                    {
-                        _wizardStep = 1;
-                        RequestWizardMfa("provisioning the token PIN", ResumeWizardAfterMfaAsync);
-                        return;
-                    }
-
-                    _wizardMessage = pinResult.Message
-                        ?? "Token enrollment was not completed because the encrypted PIN could not be delivered to the worker.";
-                    _wizardMessageIsError = true;
-                    return;
-                }
-
-                pinProvisioned = true;
             }
 
             var selectionResult = await TokenConfigurationService.RegisterAsync(token);
@@ -1652,7 +1682,8 @@
             {
                 if (IsMfaFailure(selectionResult.Error))
                 {
-                    RequestWizardMfa("saving the token configuration", SaveWizardCoreAsync);
+                    _wizardStep = 1;
+                    RequestWizardMfa("saving the token configuration", ResumeWizardAfterMfaAsync);
                     return;
                 }
 
@@ -1668,9 +1699,7 @@
             _persistedSelection = await TokenConfigurationService.GetRegistrationAsync();
             await LoadTokenStatusAsync();
             RefreshTokenRows();
-            _message = pinProvisioned
-                ? "Token saved and PIN provisioned through the encrypted worker flow."
-                : "Token registration saved to PostgreSQL.";
+            _message = "Token saved and PIN provisioned through the encrypted worker flow.";
             if (string.IsNullOrWhiteSpace(RuntimeConfiguration.Current.TimestampUrl))
             {
                 _message += " No timestamp authority is configured; signing remains blocked until one is set in Admin → Settings → Signing.";
@@ -1683,11 +1712,6 @@
             _response = null;
             _wizardSelectedToken = null;
         }
-        catch (JSException)
-        {
-            _wizardMessage = "The browser PIN operation could not be completed.";
-            _wizardMessageIsError = true;
-        }
         catch
         {
             _wizardMessage = "The token configuration could not be saved.";
@@ -1695,8 +1719,7 @@
         }
         finally
         {
-            _wizardSaving = false;
-            await ClearWizardPinInputAsync();
+            _wizardBusy = false;
         }
     }
 
@@ -1723,7 +1746,7 @@
     private Task ResumeWizardAfterMfaAsync()
     {
         _wizardStep = 1;
-        _wizardMessage = "MFA verification succeeded. Re-enter the PIN if needed, then continue to Verify & Save.";
+        _wizardMessage = "MFA verification succeeded. Re-enter the token PIN, then continue to Verify & Save.";
         _wizardMessageIsError = false;
         return Task.CompletedTask;
     }

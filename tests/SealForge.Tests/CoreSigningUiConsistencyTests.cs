@@ -503,6 +503,7 @@ public sealed class CoreSigningUiConsistencyTests
         await cut.Find(".sf-token-wizard-select").ClickAsync(new MouseEventArgs());
         await cut.Find(".sf-token-wizard-scan-next").ClickAsync(new MouseEventArgs());
         await cut.Find(".sf-token-wizard-pin-next").ClickAsync(new MouseEventArgs());
+        Assert.Empty(events);
         await cut.Find(".sf-token-wizard-save").ClickAsync(new MouseEventArgs());
         Assert.Equal(pinStorageSucceeds ? new[] { "pin-store", "enroll" } : new[] { "pin-store" }, events);
         if (!pinStorageSucceeds)
