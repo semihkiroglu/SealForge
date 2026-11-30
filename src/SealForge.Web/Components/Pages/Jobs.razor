@@ -90,16 +90,8 @@ else
             <MudTd DataLabel="Status"><MudChip T="string" Color="@GetStatusColor(job.Status.ToString())" Size="Size.Small">@SigningJobStatusText.Of(job.Status)</MudChip></MudTd>
             <MudTd DataLabel="Created">@DisplayTimeZone.Format(job.CreatedAt, "dd.MM.yyyy HH:mm")</MudTd>
             <MudTd DataLabel="Actions" Class="sf-table-actions-cell">
-                <div class="d-flex flex-wrap align-center gap-2">
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
-                               OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
-                    @if (job.Status == SigningJobStatus.ReadyForDownload)
-                    {
-                        <MudButton Variant="Variant.Filled" Size="Size.Small" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Download"
-                                   Href="@($"/jobs/{job.Id}/download")">Download</MudButton>
-                    }
-                </div>
+                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility"
+                           OnClick="@(() => OpenJobDetailsAsync(job.Id))">Details</MudButton>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent><MudText Class="pa-4 mud-text-secondary">@(_jobs.Count == 0 ? "You have no signing jobs yet. Use New Job to submit an artifact." : "No jobs match the selected filters.")</MudText></NoRecordsContent>
@@ -241,59 +233,40 @@ else
             </div>
 
             <div class="sf-modal__body">
-            <MudGrid Spacing="2">
-                <MudItem xs="12" sm="6">
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Job ID</MudText>
-                    <MudText Class="font-monospace">@_jobStatus.JobId</MudText>
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">File</MudText>
-                    <MudText>@_jobStatus.FileName</MudText>
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Artifact type</MudText>
-                    <MudText>@(_jobStatus.ArtifactType ?? "—")</MudText>
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Status</MudText>
-                    <MudChip T="string" Color="@GetStatusColor(_jobStatus.Status)" Size="Size.Small">
-                        @SigningJobStatusText.Of(_jobStatus.Status)
-                    </MudChip>
-                </MudItem>
-                @if (_jobStatus.CompletedAt is not null)
-                {
-                    <MudItem xs="12">
-                        <MudText Typo="Typo.caption" Class="mud-text-secondary">Completed</MudText>
-                        <MudText>@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)</MudText>
-                    </MudItem>
-                }
-            </MudGrid>
-
-            @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
-            {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">
-                    @_jobStatus.FailureReason
-                </MudAlert>
-            }
-            else if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
-            {
-                <MudAlert Severity="Severity.Success" Dense="true" Class="mt-4">
-                    The artifact was signed successfully and passed final verification.
-                </MudAlert>
-            }
+                <div class="sf-detail-grid sf-health-detail-grid">
+                    <DetailField Label="Job ID" Value="@_jobStatus.JobId.ToString()" Code="true" Full="true" />
+                    <DetailField Label="File" Value="@_jobStatus.FileName" Full="true" />
+                    <DetailField Label="Artifact type" Value="@(_jobStatus.ArtifactType ?? "—")" />
+                    <DetailField Label="Status"
+                                 Value="@SigningJobStatusText.Of(_jobStatus.Status)"
+                                 ValueClass="@GetStatusValueClass(_jobStatus.Status)" />
+                    @if (_jobStatus.CompletedAt is not null)
+                    {
+                        <DetailField Label="Completed" Value="@DisplayTimeZone.Format(_jobStatus.CompletedAt.Value)" Full="true" />
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_jobStatus.FailureReason))
+                    {
+                        <DetailField Label="Failure reason"
+                                     Value="@_jobStatus.FailureReason"
+                                     ValueClass="sf-health-detail-value--error sf-detail-value--wrap"
+                                     Full="true" />
+                    }
+                </div>
             </div>
             <div class="sf-modal__footer">
-                <div class="sf-modal__primary-actions">
-                    @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
-                    {
+                <div class="sf-modal__secondary-actions">
+                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
+                </div>
+                @if (string.Equals(_jobStatus.Status, nameof(SigningJobStatus.ReadyForDownload), StringComparison.Ordinal))
+                {
+                    <div class="sf-modal__primary-actions">
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
                                    StartIcon="@Icons.Material.Filled.Download"
                                    Href="@($"/jobs/{_jobStatus.JobId}/download")">
-                            Download signed artifact
+                            Download
                         </MudButton>
-                    }
-                    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="CloseResultDialog">Close</MudButton>
-                </div>
+                    </div>
+                }
             </div>
         </MudPaper>
     </MudOverlay>
@@ -731,6 +704,14 @@ else
         nameof(SigningJobStatus.Cancelled) => Color.Secondary,
         nameof(SigningJobStatus.Expired) => Color.Warning,
         _ => Color.Info
+    };
+
+    private static string GetStatusValueClass(string status) => status switch
+    {
+        nameof(SigningJobStatus.ReadyForDownload) => "sf-health-detail-value--success",
+        nameof(SigningJobStatus.Failed) or nameof(SigningJobStatus.BlockedByTokenState) => "sf-health-detail-value--error",
+        nameof(SigningJobStatus.Expired) or nameof(SigningJobStatus.AwaitingAdminApproval) => "sf-health-detail-value--warning",
+        _ => string.Empty
     };
 
     private static string NormalizeFileName(string fileName)

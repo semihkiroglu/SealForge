@@ -958,6 +958,13 @@ html[data-theme-mode="light"] {
     color: var(--mud-palette-error) !important;
 }
 
+.sf-detail-grid strong.sf-detail-value--wrap {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+}
+
 .sf-health-detail-grid--full,
 .sf-detail-grid--full {
     grid-column: 1 / -1;
